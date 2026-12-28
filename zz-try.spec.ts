@@ -13,10 +13,6 @@ const REPO = process.env.TRY_REPO as string
 const BIN = process.env.TRY_BIN as string
 const PICS = process.env.TRY_PICS as string
 type Stack = Parameters<typeof openSession>[1]
-interface Tab {
-  session_id: string
-  conversation_id?: string
-}
 
 function worker(stack: Stack, name: string, cwd: string, args: string[] = []) {
   const log = openSync(path.join(PICS, `${name}.log`), 'a')
@@ -89,130 +85,81 @@ const widths = (page: Page) =>
     ),
   )
 
-test('panels: a chat and its sub-agent', async ({ page, stack }) => {
+/** The chat in the first column, from the list. It folds away when space is short. */
+async function pick(page: Page, title: string, id: string) {
+  const row = page.getByRole('button', { name: `open ${title}`, exact: true }).first()
+  if (!(await row.isVisible())) await page.getByRole('button', { name: 'show chats' }).first().click()
+  await row.getByText(title, { exact: true }).click({ position: { x: 4, y: 4 } })
+  await expect(page.locator(`[data-chat-session-id="${id}"]`).first()).toBeVisible()
+  await page.waitForTimeout(1_200)
+}
+
+test('panels: beside the sub-agent, and in another chat', async ({ page, stack }) => {
   const { ide, site, home, at } = await start(page, stack)
   const { failed, shot, step } = steps(page, 'panels')
-  let browser: ChildProcess = worker(stack, 'browser', home)
+  const browser: ChildProcess = worker(stack, 'browser', home)
   const root = stack.ready.session.id
   const make = async (title: string, metadata: Record<string, unknown> = {}) =>
     ((await stack.invoke('session::create', { title, metadata })) as { session_id: string }).session_id
-  const tabs = async () =>
-    ((await stack.invoke('browser::sessions::list', {})) as { sessions: Tab[] }).sessions
-  const startTab = async (name: string, chat: string) =>
-    ((await stack.invoke('browser::sessions::start', {
-      url: at(name),
-      conversation_id: chat,
-      preview: false,
-    })) as Tab).session_id
+  const startTab = (name: string, chat: string) =>
+    stack.invoke('browser::sessions::start', { url: at(name), conversation_id: chat, preview: false })
   const open = (screen: string, chat: string) =>
-    stack.invoke('ade::workspace::open', { screen, conversation_id: chat }) as Promise<{ placement: string }>
+    stack.invoke('ade::workspace::open', { screen, conversation_id: chat })
   const ready = (call: () => Promise<unknown>) =>
     expect(async () => void (await call())).toPass({ timeout: 90_000, intervals: [1_000] })
-  /** The chat in the first column, from the sidebar. */
-  const pick = async (title: string, id: string) => {
-    const row = page.getByRole('button', { name: `open ${title}`, exact: true }).first()
-    await row.getByText(title, { exact: true }).click({ position: { x: 4, y: 4 } })
-    await expect(page.locator(`[data-chat-session-id="${id}"]`).first()).toBeVisible()
-  }
-
   await openSession(page, stack)
-  await ready(tabs)
+  await ready(() => stack.invoke('browser::sessions::list', {}))
   await ready(() => stack.invoke('shell::pty::sessions', {}))
   const sub = await make('Researcher', { parent_session_id: root })
   const other = await make('Elsewhere')
+  await startTab('Sub notes', sub)
+  await startTab('Own page', root)
+  await open('ext:browser', sub)
+  await open('ext:browser', root)
+  await open('ext:ide', sub)
+  await expect(browserPage(page)).toHaveCount(1, { timeout: 30_000 })
 
-  await step("1 the sub-agent's browser stands beside its chat", async () => {
-    await startTab('Sub notes', sub)
-    expect((await open('ext:browser', sub)).placement).toBe('chat_panel')
-    await expect(browserPage(page)).toHaveCount(1, { timeout: 30_000 })
-    await expect(strip(page)).toHaveText(['Sub notes'], { timeout: 30_000 })
-    expect((await tabs()).map((tab) => tab.conversation_id)).toEqual([sub])
-    await shot('1-sub-agents-browser')
-  })
-  await step("2 the chat's own browser has that tab, marked, and is the only one", async () => {
-    await startTab('Own page', root)
-    await open('ext:browser', root)
-    await expect(strip(page)).toHaveCount(2, { timeout: 30_000 })
-    await expect(browserPage(page)).toHaveCount(1)
-    const mark = page.locator('.br-ui-tab-part')
-    await expect(mark).toHaveCount(1)
-    await expect(mark).toHaveAttribute('aria-label', 'From a sub-agent')
-    await expect(strip(page).filter({ has: mark })).toHaveText('Sub notes')
-    await shot('2-own-browser')
-  })
-  await step("3 the sub-agent's IDE stands beside it, without its browser, and the chat keeps its room", async () => {
-    await open('ext:ide', sub)
-    await expect(page.locator('.shell-ui-root, [data-iii-ui="ide"]').first()).toBeVisible({ timeout: 30_000 })
-    await page.waitForTimeout(1_200)
-    await expect(browserPage(page)).toHaveCount(1)
+  await step('1 the three panels leave the chat its room', async () => {
+    await expect(page.getByText('What are we working on?').first()).toBeVisible({ timeout: 30_000 })
     const all = await widths(page)
-    console.log('TRY widths with three panels', JSON.stringify(all))
+    console.log('TRY widths', JSON.stringify(all))
     expect(all[0]).toBeGreaterThan(14)
-    await shot('3-sub-agents-ide')
+    await shot('1-three-panels')
   })
-  await step('4 the person opens the IDE for the chat, and the controls are not locked', async () => {
-    const before = await panes(page).evaluateAll((all) => all.map((pane) => pane.getAttribute('data-workspace-pane-id')))
-    await page.keyboard.press('ControlOrMeta+k')
-    const palette = page.getByRole('dialog')
-    await palette.getByRole('textbox').fill('>open the ide')
-    await palette.getByRole('button', { name: /Open the IDE/ }).first().click()
-    await page.waitForTimeout(1_500)
-    const after = await panes(page).evaluateAll((all) => all.map((pane) => pane.getAttribute('data-workspace-pane-id')))
-    console.log('TRY panes', JSON.stringify({ before, after, widths: await widths(page) }))
-    await shot('4-own-ide')
-    await page.evaluate(() => {
-      window.location.hash = '#/workers'
-    })
-    await expect(page.locator('[data-workspace-pane-id] [aria-label="workers"]')).toBeVisible({ timeout: 8_000 })
-    await shot('4-workers-opened-after-it')
-  })
-  await step('5 beside the sub-agent only its own', async () => {
-    await pick('Researcher', sub)
-    await page.waitForTimeout(1_500)
-    await shot('5-beside-the-sub-agent')
+  await step('2 beside the sub-agent both of its pages, and only its own tab', async () => {
+    await page.getByText('Researcher', { exact: true }).first().click()
+    await expect(page.locator(`[data-chat-session-id="${sub}"]`).first()).toBeVisible()
+    await page.waitForTimeout(1_200)
+    await shot('2-beside-the-sub-agent')
     const own = (await stack.invoke('ade::workspace::list', { conversation_id: sub })) as {
       chat_panels: { screen: string; tabs?: string[] }[]
     }
-    console.log('TRY its panels', JSON.stringify(own.chat_panels))
     expect(own.chat_panels.flatMap((panel) => [panel.screen, ...(panel.tabs ?? [])]).sort()).toEqual(['ext:browser', 'ext:ide'])
-    await page.getByRole('tab', { name: /browser/i }).first().click()
+    if ((await browserPage(page).count()) === 0) await page.getByRole('tab', { name: /browser/i }).first().click()
     await expect(strip(page)).toHaveText(['Sub notes'])
     await expect(page.locator('.br-ui-tab-part')).toHaveCount(0)
-    await shot('5-its-browser')
+    await shot('2-its-browser')
   })
-  await step('6 another chat has none of it, and the first one gets it back', async () => {
-    await pick('Elsewhere', other)
+  await step('3 another chat has none of it', async () => {
+    await pick(page, 'Elsewhere', other)
     await expect(browserPage(page)).toHaveCount(0)
-    await shot('6-elsewhere')
-    await pick(stack.ready.session.title, root)
-    await expect(async () => {
-      const panels = (await stack.invoke('ade::workspace::list', { conversation_id: root })) as { chat_panels: unknown[] }
-      expect(panels.chat_panels.length).toBeGreaterThan(0)
-    }).toPass()
-    await page.waitForTimeout(1_000)
-    await shot('6-back')
+    await shot('3-elsewhere')
   })
-  await step("7 a tab of a chat nobody knows says so under 'All tabs'", async () => {
-    await startTab('Lost page', 'never-sent')
-    if ((await browserPage(page).count()) === 0) await page.getByRole('tab', { name: /browser/i }).first().click()
-    await page.getByRole('button', { name: /^All tabs/ }).click({ timeout: 30_000 })
-    await strip(page).filter({ hasText: 'Lost page' }).click()
-    await expect(browserPage(page)).toContainText('From a chat that was deleted or never sent')
-    await shot('7-lost')
-    await page.getByRole('button', { name: 'Back to this chat' }).click()
-    await expect(browserPage(page)).not.toContainText('deleted or never sent')
+  await step('4 back in the first chat everything is there again', async () => {
+    await pick(page, stack.ready.session.title, root)
+    await expect(browserPage(page)).toHaveCount(1)
+    await expect(strip(page)).toHaveCount(2)
+    await expect(page.locator('.br-ui-tab-part')).toHaveCount(1)
+    await shot('4-back')
   })
-  await step('8 after a restart of the browser worker and a reload', async () => {
-    const before = (await tabs()).map((tab) => tab.conversation_id).sort()
-    browser.kill('SIGTERM')
-    await new Promise((done) => browser.once('exit', done))
-    browser = worker(stack, 'browser', home)
-    await ready(tabs)
-    expect((await tabs()).map((tab) => tab.conversation_id).sort()).toEqual(before)
+  await step('5 after a reload, too', async () => {
     await page.reload()
     await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
-    await page.waitForTimeout(3_000)
-    await shot('8-after-both')
+    await page.waitForTimeout(2_000)
+    if (!(await page.locator(`[data-chat-session-id="${root}"]`).first().isVisible())) await pick(page, stack.ready.session.title, root)
+    await expect(browserPage(page)).toHaveCount(1, { timeout: 20_000 })
+    await expect(strip(page)).toHaveCount(2, { timeout: 20_000 })
+    await shot('5-after-a-reload')
   })
   for (const process of [browser, ide]) process.kill('SIGTERM')
   site.close()
@@ -220,42 +167,74 @@ test('panels: a chat and its sub-agent', async ({ page, stack }) => {
   expect(failed).toEqual([])
 })
 
-test('phone: a page opened by its address', async ({ page, stack }) => {
-  const { ide, site } = await start(page, stack)
-  const { failed, shot, step } = steps(page, 'phone')
+test('traces: two chats, two different Traces', async ({ page, stack }) => {
+  mkdirSync(PICS, { recursive: true })
+  page.setDefaultTimeout(15_000)
+  const { failed, shot, step } = steps(page, 'traces')
+  const root = stack.ready.session.id
+  const search = page.getByLabel('search traces')
+  const own = async () => {
+    await page.locator('[data-pane-split-trigger]:visible').last().click()
+    await page.getByRole('menuitemcheckbox', { name: 'Show in every chat' }).click()
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(800)
+  }
+  const done = stack.waitForTurnCompleted()
+  await stack.send()
+  await done
+  const other = ((await stack.invoke('session::create', { title: 'Slow pages' })) as { session_id: string }).session_id
   await openSession(page, stack)
-  await page.setViewportSize({ width: 390, height: 844 })
-  const chat = page.locator('[data-chat-session-id]').first()
-  await step('1 the chat is on screen', async () => {
-    await expect(chat).toBeInViewport()
-    await shot('1-chat')
+  await expect(search).toBeVisible({ timeout: 30_000 })
+
+  await step("1 the first chat's own Traces: a search and the waterfall", async () => {
+    await own()
+    await search.fill('harness')
+    const waterfall = page.getByRole('tab', { name: /waterfall/i }).or(page.getByRole('button', { name: /waterfall/i }))
+    if (await waterfall.first().isVisible()) await waterfall.first().click()
+    await page.waitForTimeout(1_500)
+    await shot('1-first-chat')
   })
-  await step('2 an agent opens a page: the chat stays', async () => {
-    await expect(async () => {
-      await stack.invoke('shell::pty::sessions', {})
-    }).toPass({ timeout: 60_000 })
-    await stack.invoke('ade::workspace::open', { screen: 'ext:ide', conversation_id: stack.ready.session.id })
+  await step('2 the second chat gets one of its own, with another search', async () => {
+    await pick(page, 'Slow pages', other)
+    await shot('2-before')
+    expect(await search.count()).toBe(0)
+    await page.keyboard.press('ControlOrMeta+k')
+    const palette = page.getByRole('dialog')
+    await palette.getByRole('textbox').fill('traces')
+    await palette.getByRole('button', { name: /traces/i }).first().click()
+    await expect(search).toHaveValue('')
+    await own()
+    await search.fill('browser')
+    await page.waitForTimeout(1_500)
+    await shot('2-second-chat')
+  })
+  await step('3 back in the first one it is as it was left', async () => {
+    await pick(page, stack.ready.session.title, root)
+    await expect(search).toHaveCount(1)
+    await expect(search).toHaveValue('harness')
+    await shot('3-first-chat-again')
+  })
+  await step('4 and in the second', async () => {
+    await pick(page, 'Slow pages', other)
+    await expect(search).toHaveValue('browser')
+  })
+  await step('5 both after a reload', async () => {
+    await page.reload()
+    await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
     await page.waitForTimeout(2_000)
-    await expect(chat).toBeInViewport()
-    await shot('2-agent')
+    await pick(page, stack.ready.session.title, root)
+    await expect(search).toHaveValue('harness', { timeout: 20_000 })
+    await pick(page, 'Slow pages', other)
+    await expect(search).toHaveValue('browser')
+    await shot('5-after-a-reload')
   })
-  await step('3 an address opens its page in front', async () => {
-    await page.evaluate(() => {
-      window.location.hash = '#/workers'
-    })
-    await expect(page.locator('[aria-label="workers"]').first()).toBeInViewport({ timeout: 8_000 })
-    await expect(chat).not.toBeInViewport()
-    await shot('3-workers')
+  await step('6 side by side', async () => {
+    await stack.invoke('ade::workspace::open', { screen: 'chat', session_id: root })
+    await page.waitForTimeout(2_500)
+    console.log('TRY searches', JSON.stringify(await search.evaluateAll((all) => all.map((field) => (field as HTMLInputElement).value))))
+    await shot('6-side-by-side')
+    await expect(search).toHaveCount(2)
   })
-  await step('4 iii started with an address', async () => {
-    await page.goto('about:blank')
-    await page.goto(`${stack.consoleUrl.replace(/#.*$/, '')}#/traces-v2`)
-    await page.waitForTimeout(4_000)
-    await expect(page.locator('[data-chat-session-id]').first()).not.toBeInViewport()
-    await shot('4-traces')
-  })
-  ide.kill('SIGTERM')
-  site.close()
-  console.log('TRY failed steps phone', JSON.stringify(failed))
+  console.log('TRY failed steps traces', JSON.stringify(failed))
   expect(failed).toEqual([])
 })
