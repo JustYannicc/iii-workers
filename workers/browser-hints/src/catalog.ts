@@ -53,7 +53,8 @@ export const buildCatalog = (
   extra: readonly Mapping[] = []
 ): Catalog => {
   const configured = new Set(extra.map(({ worker }) => worker));
-  const groups = groupFunctions(rows, namespace, mode, configured);
+  const named = new Set(extra.flatMap(({ reads }) => reads));
+  const groups = groupFunctions(rows, namespace, mode, named);
   const index = new Map<string, Match>();
   const ambiguous = new Set<string>();
   const scoped = new Set<string>();
@@ -137,8 +138,8 @@ export const buildCatalog = (
       );
     }
   }
-  for (const { host, worker } of extra) {
-    add(host, worker, true);
+  for (const { host, reads, worker } of extra) {
+    add(host, worker, true, reads);
   }
   for (const [worker, group] of groups) {
     // Explicit product sites supersede incidental URLs in descriptions.
@@ -239,7 +240,7 @@ const groupFunctions = (
   rows: readonly FunctionRow[],
   namespace: string,
   mode: "list" | "default_deny",
-  configured: ReadonlySet<string>
+  named: ReadonlySet<string>
 ) => {
   const groups = new Map<string, FunctionRow[]>();
   for (const fn of rows) {
@@ -249,10 +250,11 @@ const groupFunctions = (
       !fn.function_id.startsWith(`${fn.worker}::`) ||
       !id.test(fn.function_id) ||
       fn.function_id.length > 100 ||
-      // Some stock workers omit read marks. Only the guard can supply one.
+      // Some stock workers omit read marks. The operator names their reads, and the guard has to
+      // list them as such too.
       !(
         fn.says_it_reads ||
-        (configured.has(fn.worker) &&
+        (named.has(fn.function_id) &&
           fn.standing === "reads" &&
           // The guard refuses such a call until the worker marks it itself.
           fn.needs_read_only_mark !== true &&
