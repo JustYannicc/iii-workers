@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: d2e254a1a8183c619424228f6d650ed93029b134
+  COMMIT: 508a8648e16f1b887934be66b29aa93dfd8efde5
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -122,66 +122,3 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && startsWith(matrix.name, 'written')
         with: { name: "written-${{ matrix.folder }}", path: written.patch }
-  web:
-    name: ade/web · ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: tests 1/4, run: "pnpm exec vitest run --shard=1/4" }
-          - { name: tests 2/4, run: "pnpm exec vitest run --shard=2/4" }
-          - { name: tests 3/4, run: "pnpm exec vitest run --shard=3/4" }
-          - { name: tests 4/4, run: "pnpm exec vitest run --shard=4/4" }
-          - { name: types and lint, run: "pnpm typecheck; t=$?; pnpm lint:design; d=$?; pnpm exec biome check src/lib/sent-from.ts src/lib/sent-from.test.ts src/components/chat/SentFromMark.tsx src/components/chat/CopyMessageButton.tsx src/components/chat/Message.tsx src/pages/Configuration/tabs/MessageDeviceRows.tsx src/pages/Configuration/tabs/MessageDeviceRows.test.tsx src/lib/sessions/entry-mapper.ts src/lib/sessions/entry-mapper.test.ts src/hooks/use-chat-settings.ts src/lib/backend/real.ts src/lib/backend/harness-send.ts e2e/harness-stack.ts e2e/ui-send.spec.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts; b=$?; echo types $t design $d biome $b; [ $t$d$b = 000 ]" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Run it
-        working-directory: ade/web
-        shell: bash
-        run: |
-          set +e
-          node scripts/generate-vendor-shims.mjs
-          ${{ matrix.run }}
-  settings:
-    name: the row under a message in a running console (this page, programs of 51f81b72de)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit and the script
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-row.spec.ts > ade/web/e2e/zz-row.spec.ts
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { path: got, run-id: 52191423747, github-token: "${{ github.token }}" }
-      - run: for t in got/bin-*/bin.tar.zst; do tar --zstd -xf $t; done; tar --zstd -xf got/pages/pages.tar.zst; rm -rf ade/web/dist; chmod +x bin/*; ls bin
-      - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: This page
-        working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
-      - name: The browser
-        timeout-minutes: 20
-        working-directory: ade/web
-        run: |
-          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
-          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
-      - name: Try
-        working-directory: ade/web
-        run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test e2e/zz-row.spec.ts --reporter=line --workers=1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pics-row, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
