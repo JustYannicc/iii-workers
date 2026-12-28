@@ -84,7 +84,6 @@ import { choiceShown, whyNotWords } from "./service-choice.ts";
 import {
   claim,
   listedServices,
-  ownerOf,
   PinnedOwners,
   recordedOwnerOf,
   servesSite,
@@ -102,7 +101,7 @@ import {
   replaceMembers,
   signsInAlike,
 } from "./suite-replaced.ts";
-import { addedBy } from "./suite-workers.ts";
+import { addedBy, knownAmong } from "./suite-workers.ts";
 import type { Known } from "./suite-workers.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 import { whyNotTools } from "./tool-rules.ts";
@@ -1215,13 +1214,8 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
       }));
     // Each service's worker: it names who reads a key its own worker reads, and a row another
     // service is drawn on must be the same worker's.
-    const owners = new Map<string, string>();
-    for (const service of known) {
-      const owner = yield* ownerOf(service.id);
-      if (Option.isSome(owner)) {
-        owners.set(service.id, owner.value);
-      }
-    }
+    const together = yield* knownAmong(known);
+    const { owners } = together;
     // Who may send as its accounts besides its own worker, for the page to say.
     const beside = new Map<string, readonly string[]>();
     for (const service of known) {
@@ -1289,12 +1283,6 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
     }
     // The workers a row may name: none for a declared service.
     const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
-    const pinned = yield* PinnedOwners;
-    const together: Known = {
-      isVouchedFor: (id) => declaredRows.has(id) || Object.hasOwn(pinned, id),
-      owners,
-      services: known,
-    };
     const off = yield* SelfFetch.use((self) => self.last);
     const taken = yield* takenNames;
     const offeredRows = {

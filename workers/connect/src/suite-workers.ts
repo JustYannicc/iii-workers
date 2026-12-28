@@ -1,12 +1,15 @@
 // Whose the services of a suite are. Any worker can describe a service in any suite, with nothing
 // but the provider's own addresses, and its account's access is then the whole suite's. So the
 // page ticks by itself only what comes from a worker that belongs to the suite, and says of any
-// other whose it is and what it could use.
+// other whose it is and what it could use. An import and a site's sign-in turn on by themselves
+// only what belongs, too.
+import { Effect, Option } from "effect";
 import type { Types } from "effect";
 
 import { suiteOf } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
-import { namedFor } from "./service-owners.ts";
+import { closedToWorkers } from "./declared-entries.ts";
+import { namedFor, ownerOf, PinnedOwners } from "./service-owners.ts";
 import { atSite } from "./sites.ts";
 
 /**
@@ -45,7 +48,7 @@ const FOR_SEVERAL: ReadonlySet<string> = new Set([
 /** A worker's name as the page may say it: one that could pass for a sentence is not said. */
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/iu;
 
-/** What connect knows of the services beside each other when the page asks. */
+/** What connect knows of services beside each other: whole suites, since they are compared. */
 export interface Known {
   /** Whoever runs the engine named its worker, or declared it. */
   readonly isVouchedFor: (id: string) => boolean;
@@ -53,11 +56,34 @@ export interface Known {
   readonly services: readonly Service[];
 }
 
+/** Whose these services are, and which of them whoever runs the engine vouches for. */
+export const knownAmong = Effect.fn("connect.knownAmong")(function* knownAmong(
+  services: readonly Service[]
+) {
+  const pinned = yield* PinnedOwners;
+  const owners = new Map<string, string>();
+  const vouched = new Set<string>();
+  for (const { id } of services) {
+    const owner = yield* ownerOf(id);
+    if (Option.isSome(owner)) {
+      owners.set(id, owner.value);
+    }
+    if (Object.hasOwn(pinned, id) || (yield* closedToWorkers(id))) {
+      vouched.add(id);
+    }
+  }
+  return {
+    isVouchedFor: (id: string) => vouched.has(id),
+    owners,
+    services,
+  } satisfies Known;
+});
+
 const membersOf = (service: Service, { services }: Known) =>
   services.filter((other) => suiteOf(other) === suiteOf(service));
 
-/** Whether a service comes from a worker that belongs to its suite. */
-const belongs = (service: Service, known: Known): boolean => {
+/** Whether a service comes from a worker that belongs to its suite: an unknown worker does not. */
+export const belongs = (service: Service, known: Known): boolean => {
   if (known.isVouchedFor(service.id)) {
     return true;
   }
