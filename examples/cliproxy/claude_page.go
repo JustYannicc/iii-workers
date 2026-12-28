@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -36,6 +37,9 @@ type pageClock struct {
 	next, asked time.Time
 	backoff     time.Duration
 	failures    int
+	// The last answer, and the first question since this sign-in. An account
+	// serves on after that answer, and without one it does not serve at all.
+	heard, begun time.Time
 	// Closed when the question that is out has its answer.
 	out chan struct{}
 }
@@ -48,6 +52,7 @@ func jitter(most time.Duration) time.Duration {
 }
 
 func (p *pageClock) answered(now time.Time) {
+	p.heard = now
 	p.backoff, p.failures = 0, 0
 	p.next = now.Add(p.pace.every - p.pace.spread + jitter(2*p.pace.spread))
 }
@@ -131,6 +136,9 @@ func (e *claudeEvidence) turn(identity string, now time.Time) (ask bool, generat
 		p.out = make(chan struct{})
 	}
 	p.asked = now
+	if p.begun.IsZero() {
+		p.begun = now
+	}
 	return true, e.generation, p.out
 }
 
@@ -164,6 +172,7 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 		e.turns++
 	case !r.Healthy:
 		e.page.failed(now)
+		e.page.heard = now
 		e.odd, e.ended, e.heardAt = &r, endedSignIn{}, at
 		e.turns++
 	default:
@@ -245,4 +254,30 @@ func (a *slot) captured(last evidence, now time.Time) evidence {
 		return last
 	}
 	return evidence{r, now.UnixMilli()}
+}
+
+const usagePagesName = "X-Pool-Usage-Pages"
+
+// Which Claude accounts have a usage page that was asked and gives no answer,
+// and since when. "never" means that none came since this sign-in or this start
+// of the proxy, so the account does not serve.
+func (p *pool) usagePages(now time.Time) string {
+	parts := []string{"v1"}
+	for _, name := range p.order {
+		e := p.slots[name].quota.evidence()
+		if e == nil || p.slots[name].Inactive {
+			continue
+		}
+		e.mu.Lock()
+		page := e.page
+		e.mu.Unlock()
+		switch {
+		case page.begun.IsZero():
+		case page.heard.IsZero():
+			parts = append(parts, name+"=never,"+strconv.FormatInt(page.begun.UnixMilli(), 10))
+		case now.Sub(page.heard) > page.pace.every+2*page.pace.spread:
+			parts = append(parts, name+"=silent,"+strconv.FormatInt(page.heard.UnixMilli(), 10))
+		}
+	}
+	return strings.Join(parts, ";")
 }
