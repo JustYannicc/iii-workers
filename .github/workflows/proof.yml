@@ -23,8 +23,9 @@ env:
   L13: ad0188361de90d5ff2dded4faf2ec59ad7a9fbe1
   L14: 2bc67080795f64c101f8cad8ca0129c2cbf7b928
   L15: 9b3fcddb984f08e3ee45f9d04e83b2c628d9d4c4
-  # Stands alone on main.
-  L16: 26ddafcddc6845eef4a9efc9088048ec4493448d
+  # Each stands alone on main.
+  L16: d8d7993fbe13b12636de2239b59ea1c548ea63bc
+  L17: 8d46b377bf262bdf0f55391025b3f57b4d0a6e3d
 
 jobs:
   test:
@@ -34,10 +35,8 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: claude-code, layers: "6 9", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: claude-code-top, layers: "12 15", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
           - { name: dead-connections, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: acp-client, layers: "12", kind: merged, crates: acp-client, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: retry-replaces-the-cut-off, layers: "17", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -53,7 +52,7 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L12" "$L13" "$L14" "$L15" "$L16"
+          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L12" "$L13" "$L14" "$L15" "$L16" "$L17"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
           git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L12" | wc -l
       - name: Build the pages the crates carry
@@ -222,7 +221,7 @@ jobs:
             curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C /tmp actionlint
           fi
           for n in $LAYERS; do
-            this="L$n"; prev="L$((n - 1))"; case $n in 5|6|16) prev=L0 ;; 13|15) prev=L9 ;; 14) prev=L5 ;; esac; before="${!prev}"
+            this="L$n"; prev="L$((n - 1))"; case $n in 5|6|16|17) prev=L0 ;; 13|15) prev=L9 ;; 14) prev=L5 ;; esac; before="${!prev}"
             git checkout -q -f --detach "${!this}"
             "$KIND"
           done
