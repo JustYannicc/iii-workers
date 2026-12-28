@@ -11,13 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness, the user's own words", commit: 5c7b6bdf05c4d9832c8d8781dc6a22810fb2f2d4, dir: harness }
-          - { name: "harness, collecting", commit: b42dbdf7a2dcdcad955e18e928f8bcbcf003608c, dir: harness }
-          - { name: "harness, asks before each call", commit: 16c9de454372c92cb0b288cc73f6d256a407295f, dir: harness }
-          - { name: "iii-directory, the user's own words", commit: 5c7b6bdf05c4d9832c8d8781dc6a22810fb2f2d4, dir: iii-directory }
-          - { name: "iii-directory, collecting", commit: b42dbdf7a2dcdcad955e18e928f8bcbcf003608c, dir: iii-directory }
-          - { name: "iii-directory, asks before each call", commit: 16c9de454372c92cb0b288cc73f6d256a407295f, dir: iii-directory }
-          - { name: "ade/web, the user's own words", commit: 5c7b6bdf05c4d9832c8d8781dc6a22810fb2f2d4, dir: ade/web }
+          - { name: "ade/web, a held call is answered in the chat", commit: 813f0d609cf0cf47c03257ef4d869c3b795e3517, dir: ade/web }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -63,7 +57,7 @@ jobs:
         if: matrix.dir == 'ade/web'
         working-directory: ade/web
         run: |
-          red=0; pnpm exec vitest run src/components/chat src/components/observer-activity || red=1
+          red=0; pnpm exec vitest run src/components/chat src/components/function-call src/lib/backend || red=1
           pnpm exec tsc -b --noEmit || red=1
-          pnpm exec biome check src/components/chat/observer-registration.test.ts src/components/observer-activity/model.ts || red=1
+          pnpm exec biome check src/components/chat/ChatView.held-call.test.tsx src/components/chat/ChatView.tsx src/components/chat/Message.tsx src/components/chat/MessageList.tsx src/components/chat/use-held-calls.ts src/components/function-call/HeldCallCard.test.tsx src/components/function-call/HeldCallCard.tsx src/lib/backend/held-calls.test.ts src/lib/backend/held-calls.ts src/lib/backend/real.ts src/lib/backend/types.ts src/types/chat.ts || red=1
           exit $red
