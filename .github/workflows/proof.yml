@@ -11,17 +11,17 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - commit: 711aad350ff61fcba99ffc1fd8e456a7c85879f4
+          - commit: 1d42eb0336888b2d98fdbc41772c136158e34793
             run: cargo test --locked -p iii --no-fail-fast --lib --bins
-          - commit: 711aad350ff61fcba99ffc1fd8e456a7c85879f4
+          - commit: 1d42eb0336888b2d98fdbc41772c136158e34793
             run: cargo test --locked -p iii --no-fail-fast --test '*'
-          - commit: 4107ccc35a51bd34a31aa9af0d31e39b3705221c
+          - commit: 38b37e673d68ac7cbc9dd5a9361a0791ebf9638d
             run: cargo test --locked -p iii --no-fail-fast --lib --bins
-          - commit: 4107ccc35a51bd34a31aa9af0d31e39b3705221c
+          - commit: 38b37e673d68ac7cbc9dd5a9361a0791ebf9638d
             run: cargo test --locked -p iii --no-fail-fast --test '*'
-          - commit: 711aad350ff61fcba99ffc1fd8e456a7c85879f4
+          - commit: 1d42eb0336888b2d98fdbc41772c136158e34793
             run: cargo fmt --all -- --check && cargo test --locked -p iii-helpers --all-features --no-fail-fast && cargo test --locked -p iii-sdk --lib --test observe_fixtures --test observe_mock --no-fail-fast
-          - commit: 4107ccc35a51bd34a31aa9af0d31e39b3705221c
+          - commit: 38b37e673d68ac7cbc9dd5a9361a0791ebf9638d
             run: |
               set -o pipefail
               lint() { cargo clippy --locked -p iii --lib --tests --no-deps --message-format json | jq -r 'select(.reason == "compiler-message" and .message.code != null) | .message | "\(.level) \(.code.code) \(.spans[0].file_name) \(.message)"' | sort > "$1"; }
