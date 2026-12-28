@@ -1,0 +1,47 @@
+name: Open engine pull requests still compile with iii's newest main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: "merged with main: engine, SDK and all their tests compile"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_URL: ws://127.0.0.1:9
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      PULLS: "2948 2905 2947 2909 2946 2949 2821 2901"
+    steps:
+      - name: Get main and the pull requests
+        run: |
+          git init -q . && git remote add up https://github.com/iii-hq/iii.git
+          git config user.name proof && git config user.email proof@example.invalid
+          refs=""; for n in $PULLS; do refs="$refs +pull/$n/head:refs/pr/$n"; done
+          git fetch -q --filter=blob:none up main $refs && git checkout -q -B main FETCH_HEAD
+          git log --oneline -1
+      - name: Build the page the engine compiles in
+        run: |
+          npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir engine/src/workers/observability/ui build
+      - name: Compile each one
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          main=$(git rev-parse main); red=0
+          one() {
+            if cargo check --locked -p iii -p iii-sdk -p iii-helpers --lib --bins --tests > "$RUNNER_TEMP/$1" 2>&1; then echo "GOOD $1 $2"
+            else echo "BAD $1 $2"; grep -E -A6 "^error" "$RUNNER_TEMP/$1" | head -60; return 1; fi
+          }
+          one main "$main" || red=1
+          for n in $PULLS; do
+            git checkout -q -f --detach "$main"
+            head=$(git rev-parse "refs/pr/$n")
+            if ! git merge -q --no-edit "$head" > /dev/null 2>&1; then echo "CLASH $n $head"; git merge --abort || true; red=1; continue; fi
+            one "$n" "$head" || red=1
+          done
+          exit $red
