@@ -1,0 +1,95 @@
+name: Made-up pools whose accounts wait after a refusal
+on:
+  push:
+    branches: ["proof/release-pass-waiting-account-tests-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  suite:
+    name: Watch, part ${{ matrix.part }} of 4
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile --reporter=silent
+      - working-directory: workers/watch
+        run: pnpm exec vitest run --config ../../vitest.config.ts --shard=${{ matrix.part }}/4
+  profile:
+    name: where the time goes, ${{ matrix.order }}
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ["no yes", "yes no"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ORDER: ${{ matrix.order }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          for r in $ORDER; do
+            echo "== rushes $r"
+            mkdir -p "$RUNNER_TEMP/$r"
+            RUSHES=$r node --max-old-space-size=8000 --cpu-prof --cpu-prof-dir="$RUNNER_TEMP/$r" tests/wait-prof.ts
+            (cd "$RUNNER_TEMP/$r" && node "$GITHUB_WORKSPACE/workers/watch/tests/prof-top.mjs")
+          done
+  measure:
+    name: measure ${{ matrix.kind }} ${{ matrix.tight && 'tight' }} ${{ matrix.from }}
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include:
+          - { kind: busy, tight: "1", from: 8001, except: "yes" }
+          - { kind: long, tight: "1", from: 8001, except: "yes" }
+          - { kind: pair, tight: "1", from: 8001, except: "yes" }
+          - { kind: empty, tight: "", from: 7001 }
+          - { kind: empty, tight: "", from: 7041 }
+          - { kind: empty, tight: "1", from: 8001 }
+          - { kind: empty, tight: "1", from: 8041 }
+          - { kind: emptybest, tight: "", from: 7001 }
+          - { kind: emptybest, tight: "", from: 7041 }
+          - { kind: emptybest, tight: "1", from: 8001 }
+          - { kind: emptybest, tight: "1", from: 8041 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WAITS: ${{ matrix.kind }}
+      TIGHT: ${{ matrix.tight }}
+      EXCEPT: ${{ matrix.except }}
+      FROM: ${{ matrix.from }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - name: Plan forty pools three ways
+        working-directory: workers/watch
+        run: |
+          set +e
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/waits-sweep.ts "$((FROM + n * 10))" 10 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 10 of 10')" == 4 ]]
