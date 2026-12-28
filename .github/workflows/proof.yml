@@ -17,6 +17,7 @@ jobs:
       max-parallel: 8
       matrix:
         of:
+          - {name: fields, commit: e2db3325c11d7eab8ee937221ac782218658829b}
           - {name: single, commit: e4f141330fb28d597aea4675c777e80f21d754cc}
           - {name: card, commit: caf6a569841b12d4278693c9f01fa1ccce8c726f}
           - {name: kiro, commit: 017e0e3a1d59a53287f0dea6fb19ce633479a9f9}
@@ -107,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         of:
-          - {name: notice, commit: e660b195f68e73abe92bebad4b1c0c49b39accd3}
+          - {name: notice, commit: e2db3325c11d7eab8ee937221ac782218658829b}
           - {name: no-description, commit: d2204e3957642c3f45a95d742c9fb6085842210e}
         part: [unit, integration, style]
     runs-on: ubuntu-24.04
@@ -158,7 +159,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      COMMIT: e660b195f68e73abe92bebad4b1c0c49b39accd3
+      COMMIT: 624099bfd5a2a046d5cd554370a1db8a170b36e7
       SKIP_UI_BUILD: "1"
       STORYBOOK_DISABLE_TELEMETRY: "1"
     steps:
@@ -181,7 +182,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      COMMIT: e660b195f68e73abe92bebad4b1c0c49b39accd3
+      COMMIT: 624099bfd5a2a046d5cd554370a1db8a170b36e7
       SKIP_UI_BUILD: "1"
       STORYBOOK_DISABLE_TELEMETRY: "1"
     steps:
