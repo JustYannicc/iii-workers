@@ -13,9 +13,13 @@ jobs:
       matrix:
         include:
           - { name: "ide, #2921", os: ubuntu-24.04, commit: "b55aa0a93f7681b191343a1f9cbaa1d635d89822", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2922", os: ubuntu-24.04, commit: "21939493687a8b25fbdb420055bdbcb5f92290da", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2922, through a real engine", os: ubuntu-24.04, commit: "21939493687a8b25fbdb420055bdbcb5f92290da", folder: ide, run: "e2e worktree_create worktree_remove worktree_sweep" }
-          - { name: "ide, #2922, worktree tests on a Mac", os: macos-15, commit: "21939493687a8b25fbdb420055bdbcb5f92290da", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
+          - { name: "ide, #2922, before the last two commits", os: ubuntu-24.04, commit: "21939493687a8b25fbdb420055bdbcb5f92290da", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2922", os: ubuntu-24.04, commit: "9b3a4e55e4550a029444b3cc8f1bb671712d5c8a", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #3178", os: ubuntu-24.04, commit: "917b33a22457e9ebccbc46ec4c260272c1b3d4f1", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #3178, through a real engine", os: ubuntu-24.04, commit: "917b33a22457e9ebccbc46ec4c260272c1b3d4f1", folder: ide, run: "e2e worktree_create worktree_remove worktree_sweep" }
+          - { name: "ide, #2922, through a real engine", os: ubuntu-24.04, commit: "9b3a4e55e4550a029444b3cc8f1bb671712d5c8a", folder: ide, run: "e2e worktree_create worktree_remove worktree_sweep" }
+          - { name: "ide, #2922, worktree tests on a Mac", os: macos-15, commit: "9b3a4e55e4550a029444b3cc8f1bb671712d5c8a", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
+          - { name: "ide, #3178, worktree tests on a Mac", os: macos-15, commit: "917b33a22457e9ebccbc46ec4c260272c1b3d4f1", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
           - { name: "ide, #3395, on a Mac as in iii CI", os: macos-latest, commit: "8f2ef853b8b4cb601a9f5e227945dd0057e1fe69", folder: ide, run: "export III_TEST_MUST_CLONE=1; cargo test --locked --all-features --no-fail-fast" }
           - { name: "ide, #3395, clippy, format, on Btrfs", os: ubuntu-24.04, commit: "8f2ef853b8b4cb601a9f5e227945dd0057e1fe69", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; export III_TEST_MUST_CLONE=1; on_btrfs cargo test --locked --no-fail-fast --test worktree_fast_checkout || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
