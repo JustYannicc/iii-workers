@@ -153,6 +153,8 @@ class ManagedSignals(unittest.TestCase):
         self.assertEqual(read([]), {"accounts": [], "read": [other], "unserved": [], "withoutWeek": [],
                                     "order": order})
         self.assertEqual(read([], withoutWeek=[4, 2])["withoutWeek"], [2, 4])
+        unclear = {**claude, "reason": "extra_usage_unclear"}
+        self.assertEqual(read([unclear])["accounts"], [unclear])
         self.assertEqual(read([claude, codex]), {"accounts": [codex, claude], "read": [other], "unserved": ["claude"],
                                                 "withoutWeek": [], "order": order})
         for change in ({"position": 0}, {"position": True}, {"provider": "private"}, {"provider": []},
@@ -164,6 +166,29 @@ class ManagedSignals(unittest.TestCase):
                        {"order": None}, {"withoutWeek": None}, {"withoutWeek": [0]}, {"withoutWeek": ["private"]},
                        {"extra": 1}):
             self.assertIsNone(read([claude], **change))
+
+    def test_silent_usage_pages_are_closed_and_join_only_their_own_inventory(self):
+        writer = sample(freshnessDeadlineAt=NOW + 25_000)
+        self.write(writer)
+        self.assertIsNone(self.check()[0]["usagePages"])
+        companion = self.health / "operator.json.usage-pages"
+        fields = "version runSequence launchOrdinal generation startedAt sequence checkedAt".split()
+        binding = {**{key: writer[key] for key in fields}, "observedAt": NOW - 1000}
+        long = {"position": 2, "provider": "claude", "since": NOW - 900, "answered": True, "counted": True}
+        short = {"position": 1, "provider": "claude", "since": NOW - 5, "answered": False, "counted": False}
+
+        def read(rows, **changes):
+            companion.write_text(json.dumps({**binding, "accounts": rows, **changes}))
+            companion.chmod(0o600)
+            return self.check()[0]["usagePages"]
+
+        self.assertEqual(read([]), [])
+        self.assertEqual(read([short, long]), [long, short])
+        for change in ({"position": 0}, {"position": True}, {"provider": "codex"}, {"provider": []}, {"since": "soon"},
+                       {"answered": 1}, {"counted": None}, {"account": "private"}):
+            self.assertIsNone(read([{**long, **change}]), change)
+        for change in ({"sequence": 18}, {"generation": 8}, {"observedAt": NOW}, {"accounts": None}, {"extra": 1}):
+            self.assertIsNone(read([long], **change))
 
     def test_accounts_out_keep_later_words_and_join_only_their_own_inventory(self):
         writer = sample(freshnessDeadlineAt=NOW + 25_000)

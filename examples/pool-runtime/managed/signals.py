@@ -412,7 +412,7 @@ def _renewals(directory, uid, snapshot, report, now):
     return sorted(rows, key=lambda row: row["until"])
 
 
-LEFT_OUT_REASONS = {"claude": "extra_usage_enabled", "codex": "credits_available"}
+LEFT_OUT_REASONS = {"claude": ("extra_usage_enabled", "extra_usage_unclear"), "codex": ("credits_available",)}
 
 
 def _left_out(directory, uid, snapshot, report, now):
@@ -428,7 +428,7 @@ def _left_out(directory, uid, snapshot, report, now):
         if (type(row) is not dict or row.keys() != {"position", "provider", "reason"}
                 or not _safe_integer(row["position"])
                 or type(row["provider"]) is not str or type(row["reason"]) is not str
-                or LEFT_OUT_REASONS.get(row["provider"]) != row["reason"]):
+                or row["reason"] not in LEFT_OUT_REASONS.get(row["provider"], ())):
             return None
     for row in item["read"]:
         if (type(row) is not dict or row.keys() != {"position", "provider", "left"}
@@ -468,6 +468,20 @@ def _accounts_out(directory, uid, snapshot, report, now):
     if len({row["position"] for row in out}) != len(out):
         return None
     return sorted(out, key=lambda row: (row.get("until", MAX_SAFE_INTEGER), row["position"]))
+
+
+def _usage_pages(directory, uid, snapshot, report, now):
+    """Accounts whose usage page gives no answer, the longest silence first, or None while nobody can say."""
+    item, _ = _observation(directory, uid, snapshot, report, now, "usage-pages", {"accounts"})
+    rows = item["accounts"] if item is not None else None
+    if type(rows) is not list or len(rows) > 512:
+        return None
+    for row in rows:
+        if (type(row) is not dict or row.keys() != {"position", "provider", "since", "answered", "counted"}
+                or not _safe_integer(row["position"]) or not _safe_integer(row["since"])
+                or type(row["answered"]) is not bool or type(row["counted"]) is not bool or row["provider"] != "claude"):
+            return None
+    return sorted(rows, key=lambda row: (row["since"], row["position"]))
 
 
 OUTSIDE_STATES = frozenset("""
@@ -565,6 +579,7 @@ def check_writer(
     result["renewals"] = _renewals(health_directory, expected_uid, snapshot, result, now_ms)
     result["leftOut"] = _left_out(health_directory, expected_uid, snapshot, result, now_ms)
     result["accountsOut"] = _accounts_out(health_directory, expected_uid, snapshot, result, now_ms)
+    result["usagePages"] = _usage_pages(health_directory, expected_uid, snapshot, result, now_ms)
     result["outside"] = outside(health_directory, snapshot, expected_uid=expected_uid)
     result["teamAvailability"] = _team_availability(
         health_directory, expected_uid, snapshot, result, now_ms)

@@ -94,6 +94,42 @@ test.each([
   }
 );
 
+test.for([
+  ["knows of no list", undefined],
+  [
+    "names a silent page",
+    [
+      {
+        answered: true,
+        counted: false,
+        position: 2,
+        provider: "claude",
+        since: 7,
+      },
+    ],
+  ],
+] as const)(
+  "a writer that %s says no more about usage pages",
+  async ([, pages]) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "usage-pages-"));
+    onTestFinished(async () => {
+      await rm(dir, { recursive: true, force: true });
+    });
+    const file = path.join(dir, "operator.json");
+    const signals = writerSignals(file, { runSequence: 5, launchOrdinal: 2 });
+    signals.generation(3);
+    signals.usagePages(pages);
+    signals.record("scheduled_inventory_available");
+    await signals.close();
+    const written = readFile(`${file}.usage-pages`, "utf-8");
+    if (pages === undefined) {
+      await assert.rejects(written);
+    } else {
+      assert.deepEqual(json(await written).accounts, pages);
+    }
+  }
+);
+
 test("a writer that cannot read its journal says so with the list's own file", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "renewals-"));
   onTestFinished(async () => {
