@@ -119,7 +119,9 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       await expect(over).toBeVisible()
     })
     await step('8 Add to Chat goes to the chat', async () => {
-      await over.getByText('line 14 of the greeting').first().click()
+      // Without a selection the editor's own Ctrl+L selects the line.
+      await over.getByText('line 14 of the greeting').first().click({ clickCount: 3 })
+      await expect(over.getByText('Add to Chat').first()).toBeVisible()
       await page.keyboard.press('Control+l')
       await expect(over).toHaveCount(0)
       await page.keyboard.type('what about this')
@@ -129,6 +131,8 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       expect(box).toContain('what about this')
     })
     await step('9 a file in the home folder', async () => {
+      // Whatever step 8 left open.
+      if (await over.count()) await over.getByRole('button', { name: 'Close' }).first().click()
       await setting('panel')
       await link('~/notes/plan.md').click()
       await expect(page.getByText('water the pear tree').first()).toBeVisible({ timeout: 30_000 })
