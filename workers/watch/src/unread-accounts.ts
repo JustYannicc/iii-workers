@@ -17,6 +17,18 @@ export const isUnread = (models: readonly Slot[]) =>
       (r.unavailable === true || outForPaidUsage(r)) && r.windows.length === 0
   );
 
+/** An account that somebody has to sign in, or give back to the pool. */
+export const isSignedOut = (
+  models: readonly (Slot & Pick<RouteReading, "billing" | "connected">)[]
+) =>
+  models.every(
+    (r) =>
+      r.billing === "quota" &&
+      !r.connected &&
+      r.unavailable !== true &&
+      !outForPaidUsage(r)
+  );
+
 const unread = (slots: readonly Slot[], provider: string) => {
   const own = slots.filter((r) => r.provider === provider);
   return new Set(

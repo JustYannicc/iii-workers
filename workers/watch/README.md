@@ -353,6 +353,7 @@ Two readings two minutes or more apart, or a quarter hour without a sealed recor
 - **Gauge:** the strictest run, always marked as an upper bound. Its count of weeks adds up all runs, so four weeks can mean two runs of two.
 - **Warnings:** a new reserve warning comes only from a run that ends with the last calendar week, and only if the planner would send it for that run. A run never warns where the full history has an answer and would not warn. Both can warn about the last two weeks although today’s accounts are enough, for example after the team shrank. After an account joined or left, the full history gives no answer, so a run can warn then. Open reserve and budget warnings stay open.
 - **Fewer than three people, or a metered project:** no bound. Both stay in learning.
+- **Reason:** a reader that asks for `gaps: true` gets “Some minutes of the last four weeks are missing from the record” in the forecast and `gap: true` on the dial. That covers a restart, a quarter hour nobody recorded and an [account that was not read](#an-account-that-was-not-read) or was signed out. If the provider’s requests were refused in those weeks, the reason speaks of that instead. Any other reader gets the words for refused work in both cases, as before.
 
 For a run that other weeks follow, Watch estimates no use after its last reading. A run compares its use per week and per limit period with the limits, so a shortage that only the minute replay finds is missing from the minimum. Two incomplete weeks, or a stop across a week boundary, can leave no run of two weeks, and the forecast then stays in learning. The last week also counts as incomplete until its last quarters are sealed.
 
@@ -365,6 +366,8 @@ This fills one missing minute. It fills a second one in a row only if the accoun
 An account can also wait after its provider refused a request. If one of its limits was empty, that minute counts as usual however long it waits, since the balance already says that nothing goes. If every limit had room, Watch accepts up to ten minutes in a row and an hour a day. Those two numbers are guesses. After longer waits it gives no figures until the four weeks no longer hold them, because the account had less to give than its balances say.
 
 What an account used between its last answer and the end of a period is estimated from the rest of that period. A single very large request in exactly that minute can be missed. In 14 made-up pairs of pools, once read with answers up to 71 seconds old and once at every capture, this never cost an account: five-hour use came out at most 0.05% too low.
+
+**While an account is signed out** or out of the pool, there are no figures. The forecast says “Restore disconnected accounts before sizing more capacity”. The dial counts the account as `signedOut` for a reader that asks for `gaps: true`, and stays without a reason for any other. An account left out because of [paid use](#operations-channel) is not signed out.
 
 An account can lack a usable reading for longer, or for weeks when its provider reports other limits than the declaration names. The others keep their figures:
 

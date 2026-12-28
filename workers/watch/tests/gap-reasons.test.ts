@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+
+import { Effect } from "effect";
+import { missingMinutes } from "health-contract/forecast-view";
+import { forGaugeReader } from "health-contract/gauges";
+import { test } from "vitest";
+
+import { published } from "../src/capacity-forecast.ts";
+import { gaugeView } from "../src/gauge-projection.ts";
+import type { Evidence } from "../src/planning.ts";
+import { prepareCapacity } from "../src/prepare-capacity.ts";
+import { projectCapacity, refusedWork } from "../src/projection.ts";
+import { paidUsage } from "../src/readings.ts";
+import type { RouteReading } from "../src/readings.ts";
+import { bookedPool } from "./booked-pools.ts";
+import { minute, start } from "./claude-data.ts";
+import { evidenceFor } from "./session-pools.ts";
+
+const day = 1440 * minute;
+const quarter = 15 * minute;
+const restore = "Restore disconnected accounts before sizing more capacity";
+
+// Three accounts, four full weeks and half an hour of the fifth.
+const whole = evidenceFor(
+  bookedPool({
+    accounts: 3,
+    booked: 0,
+    busy: 0.5,
+    provider: "claude",
+    real: 40,
+    weeks: 4,
+  }),
+  6,
+  "claude",
+  "slot-2"
+);
+const inThirdWeek = start + 16 * day + 10 * 60 * minute;
+
+const edited = (
+  input: Evidence,
+  from: number,
+  to: number,
+  change: Partial<RouteReading>
+): Evidence => ({
+  ...input,
+  history: input.history.map((row) =>
+    row.at >= from && row.at < to
+      ? {
+          at: row.at,
+          regular: true,
+          routes: row.routes.map((r) =>
+            r.account === "slot-0"
+              ? { ...r, healthy: false, windows: [], ...change }
+              : r
+          ),
+        }
+      : row
+  ),
+});
+const signedOut = { connected: false };
+const notRead = { unavailable: true };
+
+const without = (input: Evidence, from: number, to: number): Evidence => ({
+  ...input,
+  history: input.history.filter((row) => row.at < from || row.at >= to),
+});
+const refused = (input: Evidence, bucket: number): Evidence => ({
+  ...input,
+  counters: input.counters.map((row) =>
+    row.bucket === bucket ? { ...row, blocked: 1, provider: "claude" } : row
+  ),
+});
+
+const read = (input: Evidence, gaps = true) => {
+  const { request, verify } = prepareCapacity(input, [], false, true);
+  const projection = projectCapacity(request, verify, "exhausted");
+  const page = Effect.runSync(published(projection, true, true, true, gaps));
+  const gauges = gaugeView(prepareCapacity(input, [], true));
+  const [dial] = forGaugeReader(gauges, {
+    accounts: true,
+    apart: true,
+    bounds: true,
+    ...(gaps && { gaps: true as const }),
+  }).providers;
+  return {
+    dial,
+    planned: projection.stages[0]?.providers[0],
+    row: page.stages[0]?.providers[0],
+  };
+};
+
+const bucket = Math.floor(inThirdWeek / quarter) * quarter;
+const gaps = {
+  "a missing quarter in the ledger": {
+    ...whole,
+    counters: whole.counters.filter((row) => row.bucket !== bucket),
+  },
+  "a restart": without(whole, inThirdWeek, inThirdWeek + 5 * minute),
+  "an account that could not be read": edited(
+    whole,
+    inThirdWeek,
+    inThirdWeek + 5 * minute,
+    notRead
+  ),
+  "an account that was signed out and is back": edited(
+    whole,
+    inThirdWeek,
+    inThirdWeek + 5 * minute,
+    signedOut
+  ),
+};
+
+for (const [what, input] of Object.entries(gaps)) {
+  test(`${what} is told as missing minutes, not as refused work`, () => {
+    const now = read(input);
+    assert.equal(now.row?.reason, missingMinutes);
+    assert.ok(now.dial && "sparePercent" in now.dial);
+    assert.equal(now.dial.upperBound, true);
+    assert.equal(now.dial.gap, true);
+    // The planner's own reason stays, and with it every warning.
+    assert.equal(now.planned?.reason, refusedWork);
+    // Whoever doesn't know the words gets what it got before.
+    const before = read(input, false);
+    assert.deepEqual(before.row, { ...now.row, reason: refusedWork });
+    const { gap: _gap, ...known } = now.dial;
+    assert.deepEqual(before.dial, known);
+  });
+}
+
+test("refused work beside a gap stays refused work", () => {
+  const { dial, row } = read(refused(gaps["a restart"], start + day));
+  assert.equal(row?.reason, refusedWork);
+  assert.ok(dial && "sparePercent" in dial);
+  assert.equal(dial.gap, undefined);
+});
+
+test("two gaps that leave no two weeks in a row are told as missing minutes", () => {
+  const first = without(whole, start + 9 * day, start + 9 * day + 5 * minute);
+  const { row } = read(
+    without(first, start + 23 * day, start + 23 * day + 5 * minute)
+  );
+  assert.equal(row?.reason, missingMinutes);
+  assert.equal(row.minimumAccounts, undefined);
+});
+
+test("a pool with one week of history still waits for the second", () => {
+  const { row } = read({
+    ...whole,
+    history: whole.history.filter((r) => r.at >= start + 20 * day),
+  });
+  assert.equal(
+    row?.reason,
+    "Fewer than two complete comparable periods are available"
+  );
+});
+
+test("a week before enrolment was known is no missing minute", () => {
+  const { row } = read({
+    ...whole,
+    roster: { ...whole.roster, since: start + 20 * day },
+  });
+  assert.notEqual(row?.reason, missingMinutes);
+});
+
+test("while an account is signed out both say so", () => {
+  const out = edited(whole, whole.now - 10 * minute, Infinity, signedOut);
+  const now = read(out);
+  assert.equal(now.row?.reason, restore);
+  assert.equal(now.row.quality, "review");
+  assert.equal(now.row.required, null);
+  assert.deepEqual([now.row.healthy, now.row.paid], [2, 3]);
+  assert.deepEqual(now.dial, {
+    accounts: { measured: 2, signedOut: 1, unknown: 0 },
+    observedAt: whole.now,
+    provider: "claude",
+    state: "unavailable",
+  });
+  // An older page refuses a count it doesn't know.
+  assert.deepEqual(read(out, false).dial, {
+    observedAt: null,
+    provider: "claude",
+    state: "unavailable",
+  });
+});
+
+test("an account left out for paid use is not signed out", () => {
+  const { dial, row } = read(
+    edited(whole, whole.now - 10 * minute, Infinity, {
+      connected: false,
+      hold: { kind: paidUsage },
+    })
+  );
+  assert.notEqual(row?.reason, restore);
+  assert.ok(
+    dial?.state !== "unavailable" || dial.accounts?.signedOut === undefined
+  );
+});
+
+test("a pool whose newest reading is too old is stale, whoever is signed out", () => {
+  const out = edited(whole, whole.now - 10 * minute, Infinity, signedOut);
+  const { row } = read({ ...out, now: out.now + 5 * minute });
+  assert.equal(row?.reason, "Quota readings are stale");
+});

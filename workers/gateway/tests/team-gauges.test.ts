@@ -279,6 +279,24 @@ const beforeLarge = defineFunction({
   internal: true,
   readOnly: true,
 });
+const optionsBeforeGaps = Schema.Struct({
+  largeRequests: option,
+  ...optionsBeforeLarge.fields,
+});
+// Watch before it could tell missing minutes from refused work.
+const beforeGaps = defineFunction({
+  id: gauges.id,
+  description: gauges.description,
+  input: Schema.StructWithRest(optionsBeforeGaps, [
+    Schema.Record(Schema.String, Schema.Unknown),
+  ])
+    .check(...dashboardInputChecks(Object.keys(optionsBeforeGaps.fields)))
+    .pipe(Schema.decodeTo(optionsBeforeGaps)),
+  output: gauges.output,
+  error: gauges.error,
+  internal: true,
+  readOnly: true,
+});
 const previous = defineFunction({
   id: gauges.id,
   description: gauges.description,
@@ -345,6 +363,45 @@ for (const mode of ["legacy", "redacted"]) {
           serve(
             teamGaugesLive,
             implement(beforeLarge, (received) =>
+              Effect.sync(() => {
+                asked.push(received);
+                return view;
+              })
+            )
+          ).pipe(
+            Layer.provide(configured),
+            Layer.provideMerge(
+              testLayer({
+                name: "gateway",
+                caller: { worker: "browser:console-1" },
+              })
+            )
+          )
+        )
+      )
+    );
+    assert.deepEqual(result, view);
+    assert.deepEqual(asked, [input]);
+  });
+
+  test(`a ${mode} Watch that does not know missing minutes keeps every older option`, async () => {
+    vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", mode);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const input = {
+      accounts: true,
+      apart: true,
+      largeRequests: true,
+      live: true,
+    } as const;
+    const asked: unknown[] = [];
+    const result = await Effect.runPromise(
+      call(teamGauges, { ...input, gaps: true }).pipe(
+        Effect.provide(
+          serve(
+            teamGaugesLive,
+            implement(beforeGaps, (received) =>
               Effect.sync(() => {
                 asked.push(received);
                 return view;

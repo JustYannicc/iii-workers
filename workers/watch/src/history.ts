@@ -1859,7 +1859,7 @@ const currentInventory = (
   };
 };
 
-const operationHasBlocked = (
+export const operationHasBlocked = (
   operations: readonly OperationalBucket[],
   provider: string
 ): boolean =>

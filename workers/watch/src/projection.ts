@@ -43,6 +43,8 @@ export interface ProjectionProvider {
   readonly partial?: true;
   /** Accounts the latest reading leaves out. Only a bound can carry them. */
   readonly unread?: ReadonlySet<string> | undefined;
+  /** What keeps an exact number away, if no request was refused. */
+  readonly cause?: "gap" | "signed_out";
   /** Accounts without a weekly limit. The plan leaves out their use too. */
   readonly apart?: number;
   /** The team is larger than in any complete week beside them. */
@@ -587,8 +589,10 @@ export const exceedsBudget = (
     : stage.annualUsd !== null && stage.annualUsd > limit;
 };
 
-const apartIn = ({ apart }: ProjectionProvider) =>
-  apart === undefined ? {} : { apart };
+const apartIn = ({ apart, cause }: ProjectionProvider) => ({
+  ...(apart !== undefined && { apart }),
+  ...(cause && { cause }),
+});
 // Nobody knows the price of an account that is kept apart.
 const priceOf = ({ apart, monthlyUsdPerAccount }: ProjectionProvider) =>
   apart === undefined ? monthlyUsdPerAccount : null;

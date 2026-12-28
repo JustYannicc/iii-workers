@@ -20,7 +20,7 @@ import {
 import type { Reading, RouteReading } from "./readings.ts";
 import { refusedShare } from "./refused-share.ts";
 import { knownCycle } from "./subscription-cycle.ts";
-import { isUnread } from "./unread-accounts.ts";
+import { isSignedOut, isUnread } from "./unread-accounts.ts";
 
 interface Snapshot {
   readonly request: ProjectionInput;
@@ -69,7 +69,7 @@ const constraint = (binding: ProjectionReplayResult | undefined) => {
 
 // Explain an incomplete capture without dropping any account from replay.
 // Each slot may have several models. Omit the counts if a slot cannot
-// be classified, for example when it is disconnected.
+// be classified.
 const missingAccounts = (
   capture: Reading,
   unsupported: number,
@@ -85,10 +85,13 @@ const missingAccounts = (
     return;
   }
   let measured = 0;
+  let signedOut = 0;
   let unknown = 0;
   for (const models of Map.groupBy(routes, (route) => route.account).values()) {
     if (isUnread(models)) {
       unknown += 1;
+    } else if (isSignedOut(models)) {
+      signedOut += 1;
     } else if (
       models.every(
         (r) =>
@@ -114,10 +117,15 @@ const missingAccounts = (
       return;
     }
   }
-  if (unsupported > 0) {
-    return { measured, unsupported, unknown };
+  if (unsupported + unknown + signedOut === 0) {
+    return;
   }
-  return unknown > 0 ? { measured, unknown } : undefined;
+  return {
+    measured,
+    ...(signedOut > 0 && { signedOut }),
+    ...(unsupported > 0 && { unsupported }),
+    unknown,
+  };
 };
 
 export const observation = (
@@ -393,6 +401,7 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
     state: weeks === 4 ? "ready" : "limited",
     weeks,
     ...share,
+    ...(source.runs && source.cause === "gap" && { gap: true as const }),
   };
 };
 

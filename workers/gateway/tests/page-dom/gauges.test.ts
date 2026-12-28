@@ -219,6 +219,7 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
     [
       {
         apart: true,
+        gaps: true,
         largeRequests: true,
         minimumAccounts: true,
         singleAddition: true,
@@ -226,6 +227,7 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
       },
       {
         apart: true,
+        gaps: true,
         largeRequests: true,
         minimumAccounts: true,
         singleAddition: true,
@@ -542,6 +544,35 @@ for (const reason of ["busy", "timeout"] as const) {
     assert.equal(reads().length, attempts + 1);
   });
 }
+
+test("a signed-out account is named beside a dial without figures", () => {
+  const markup = renderToStaticMarkup(
+    createElement(ProviderGauge, {
+      row: {
+        accounts: { measured: 3, signedOut: 1, unknown: 0 },
+        observedAt: at,
+        provider: "claude",
+        state: "unavailable",
+      },
+      now: at,
+    })
+  );
+  assert.match(markup, /1 of 4 accounts signed out/u);
+  assert.match(markup, /back once all of them are signed in/u);
+  assert.doesNotMatch(markup, /not measured|<meter|pool-gauge-needle|%/u);
+});
+
+test("a bound names missing minutes where nothing was refused", () => {
+  const bound = { ...estimate, upperBound: true } as const;
+  const render = (row: typeof bound & { gap?: true }) =>
+    renderToStaticMarkup(createElement(ProviderGauge, { row, now: at }));
+  const gap = render({ ...bound, gap: true });
+  assert.match(gap, /At most 37%/u);
+  assert.match(gap, /Some minutes of the last four weeks are missing/u);
+  assert.match(gap, /It ends by itself, at the latest four weeks after/u);
+  assert.doesNotMatch(gap, /refused/u);
+  assert.match(render(bound), /requests were refused or may be missing/u);
+});
 
 test("an unavailable provider explains the reason without adding a needle", () => {
   const row = {

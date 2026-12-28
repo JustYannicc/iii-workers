@@ -1,6 +1,6 @@
 // The page shows verified counts or a weekly lower bound for each provider.
 // Raw usage and timing figures never enter the model.
-import { largeRequests } from "health-contract/forecast-view";
+import { largeRequests, missingMinutes } from "health-contract/forecast-view";
 
 import type {
   ForecastProviderView,
@@ -98,6 +98,18 @@ const refused = "Blocked work is not quantified";
 export const missed =
   "Some requests were refused or may be missing from the record";
 
+/** When a figure held back by missing minutes is whole again. */
+export const gapEnds =
+  "It ends by itself, at the latest four weeks after the last week with such a gap.";
+
+// Only a minimum can be known then, and why.
+const causes = new Map([
+  [refused, { ends: "", text: missed }],
+  [missingMinutes, { ends: ` ${gapEnds}`, text: missingMinutes }],
+]);
+const causeOf = ({ reason }: ForecastProviderView) =>
+  reason === null ? undefined : causes.get(reason);
+
 const weekly = (row: ForecastProviderView) =>
   row.quality === "review" && row.exactNotComputed === true;
 
@@ -107,7 +119,7 @@ const needs = (row: ForecastProviderView, prefix = ""): ForecastCell => {
       ? null
       : { minimum: formatCount(row.minimumAccounts) };
   }
-  if (row.reason === refused) {
+  if (causeOf(row)) {
     return null;
   }
   if (row.quality !== "ready" || row.required === null) {
@@ -122,13 +134,15 @@ const reviewReason = (
   current: ForecastProviderView,
   later?: ForecastProviderView
 ) => {
-  if (current.reason === refused) {
+  const cause = causeOf(current);
+  if (cause) {
+    const { ends, text } = cause;
     if (current.minimumAccounts !== undefined) {
-      return `${missed}, so this is a minimum.`;
+      return `${text}, so this is a minimum.${ends}`;
     }
     return later?.minimumAccounts === undefined
-      ? `${missed}. The measured use does not establish a minimum.`
-      : `${missed}. Only the larger team has a proven minimum.`;
+      ? `${text}. The measured use does not establish a minimum.${ends}`
+      : `${text}. Only the larger team has a proven minimum.${ends}`;
   }
   const partial = weekly(current) ? current : later;
   if (partial && weekly(partial)) {

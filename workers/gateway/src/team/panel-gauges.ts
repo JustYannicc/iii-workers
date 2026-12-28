@@ -32,11 +32,17 @@ export const teamGaugesLive = implement(teamGauges, (input) =>
     if (!pool.configured) {
       return yield* new TeamNotConfigured();
     }
-    const { largeRequests, ...earlier } = input;
+    const { gaps, ...before } = input;
+    const { largeRequests, ...earlier } = before;
     const { apart, ...known } = earlier;
     const { accounts, ...older } = known;
     const answer = yield* call(source, input).pipe(
       // A Watch version rejects an option it does not know before replay.
+      Effect.catch((error) =>
+        gaps === true && unknownOption(error)
+          ? call(source, before)
+          : Effect.fail(error)
+      ),
       Effect.catch((error) =>
         largeRequests === true && unknownOption(error)
           ? call(source, earlier)

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { missingMinutes } from "health-contract/forecast-view";
 import { GaugeReason } from "health-contract/gauges";
 import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 
@@ -11,6 +12,7 @@ import { plural } from "../pool/summary-format.ts";
 import { Again } from "./again.tsx";
 import {
   enrollmentMessage,
+  gapEnds,
   keptApart,
   learningMessage,
   missed,
@@ -21,6 +23,16 @@ import type { PageGauge as Row, PageGauges } from "./panels-state.ts";
 
 const knownReason = Schema.is(GaugeReason);
 type Estimate = Extract<Row, { sparePercent: number }>;
+/** The status line of a dial without figures. */
+const withheld = ({ accounts }: Extract<Row, { state: "unavailable" }>) => {
+  if (accounts?.signedOut === undefined) {
+    return "Reading unavailable";
+  }
+  const { measured, signedOut, unknown, unsupported = 0 } = accounts;
+  const all = measured + signedOut + unknown + unsupported;
+  return `${signedOut} of ${plural(all, "account", "accounts")} signed out`;
+};
+
 const missing = (row: Exclude<Row, Estimate>) => {
   switch (row.state) {
     case "waiting": {
@@ -37,13 +49,16 @@ const missing = (row: Exclude<Row, Estimate>) => {
       if (!row.accounts || row.observedAt === null) {
         return reason ?? "Projection unavailable";
       }
-      const { measured, unknown, unsupported = 0 } = row.accounts;
+      const { measured, signedOut, unknown, unsupported = 0 } = row.accounts;
+      if (signedOut !== undefined) {
+        return "The dial needs every account. It is back once all of them are signed in.";
+      }
       const absent = unknown + unsupported;
-      const withheld =
+      const counted =
         !measured && unsupported && !unknown
           ? "Not measured"
           : `Gauge withheld · ${absent} of ${plural(measured + absent, "account", "accounts")} not measured`;
-      return reason === undefined ? withheld : `${withheld} · ${reason}`;
+      return reason === undefined ? counted : `${counted} · ${reason}`;
     }
     default: {
       return "Reading unavailable";
@@ -183,7 +198,7 @@ const describePace = (row: Estimate, dial: Dial, details: GaugeDetail[]) => {
   } else if (row.upperBound) {
     details.unshift({
       label: row.window === "week" ? "Weekly limit" : "Upper limit",
-      value: `${missed}, so spare quota may be lower. Growth is excluded. The dial may jump when those weeks drop out and growth returns.`,
+      value: `${row.gap ? missingMinutes : missed}, so spare quota may be lower. Growth is excluded. The dial may jump when those weeks drop out and growth returns.${row.gap ? ` ${gapEnds}` : ""}`,
     });
   }
   if (row.largeRequests) {
@@ -242,7 +257,7 @@ export const ProviderGauge = ({
       return (
         <GaugeCard
           {...shared}
-          status="Reading unavailable"
+          status={withheld(row)}
           details={[{ label: "Reason", value: label }]}
         />
       );
