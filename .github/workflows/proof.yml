@@ -12,22 +12,22 @@ jobs:
       matrix:
         include:
           - name: acp-client tests
-            commit: 8868cc243ad41cd84bf2b7d90d0627dc8c448b2d
+            commit: c7a72b4ce7169a18240fbbb03875c033b5f97bbb
             folder: acp-client
             run: |
               cargo test --locked --all-features --no-fail-fast
           - name: acp-client Clippy and format
-            commit: 8868cc243ad41cd84bf2b7d90d0627dc8c448b2d
+            commit: c7a72b4ce7169a18240fbbb03875c033b5f97bbb
             folder: acp-client
             run: |
               cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
           - name: harness tests
-            commit: 8868cc243ad41cd84bf2b7d90d0627dc8c448b2d
+            commit: c7a72b4ce7169a18240fbbb03875c033b5f97bbb
             folder: harness
             run: |
               cargo test --locked --all-features --no-fail-fast
           - name: harness Clippy and format
-            commit: 8868cc243ad41cd84bf2b7d90d0627dc8c448b2d
+            commit: c7a72b4ce7169a18240fbbb03875c033b5f97bbb
             folder: harness
             run: |
               cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -48,20 +48,10 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
       - name: Build the pages of everything that is compiled
-        run: |
-          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
-          need="$FOLDER $ALSO"; seen=
-          while set -- $need; [ $# -gt 0 ]; do
-            w=$1; shift; need="$*"
-            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
-            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
-          done
-          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
-          echo "compiled:$seen"; echo "pages: $pages"
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
+        run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- "$FOLDER"
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
