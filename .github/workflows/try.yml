@@ -11,6 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { what: rec, commit: 63bc97765f6de112f82d979c564a5c4b28563f5b, voice: "" }
           - { what: mic, commit: df8f86361c28bfc9cf11adbbd648b1d8df1184de, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -58,6 +59,8 @@ jobs:
         include:
           - { name: settings and switches, commit: 80ad1df5e33d96866f772332130f8eafb05723c9 }
           - { name: mic, commit: df8f86361c28bfc9cf11adbbd648b1d8df1184de }
+          - { name: kept dictation, commit: 0acb9110288c10cd5b455bb03205065e44b6c630 }
+          - { name: speak and send, commit: 63bc97765f6de112f82d979c564a5c4b28563f5b }
           - { name: reading settings alone, commit: 0a01f5947339ff919a618fda5233263589087f54 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
