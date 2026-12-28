@@ -1,14 +1,14 @@
 name: Try a built stack in a browser
 on:
   push:
-    branches: ["proof/n14-traces-**"]
+    branches: ["proof/n14-panels-**"]
 permissions:
   contents: read
   actions: read
 jobs:
   try:
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [panels, traces] } }
+    strategy: { fail-fast: false, matrix: { part: [panels] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -43,30 +43,3 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: "pics-${{ matrix.part }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
-  tests:
-    name: "Traces as you left it: tests, types and lint"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      III_ENGINE_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 608f5e5dd4cf6b1b85faf060762c0de584cef204 0cd4f9f4d025ca698681bf6e405632049774f0b2 && git checkout -q 608f5e5dd4cf6b1b85faf060762c0de584cef204 && git log --oneline -1
-      - name: Install
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Types
-        run: pnpm --dir ade/web exec tsc -b --noEmit && pnpm --dir packages/traces-ui typecheck
-      - name: The package's tests
-        if: ${{ !cancelled() }}
-        run: pnpm --dir packages/traces-ui test
-      - name: The console's tests
-        if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web test
-      - name: Lint what changed
-        if: ${{ !cancelled() }}
-        run: |
-          B=0cd4f9f4d025ca698681bf6e405632049774f0b2
-          (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d $B HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F)
-          (cd packages/traces-ui && ../../ade/web/node_modules/.bin/biome check --diagnostic-level=error src)

@@ -75,8 +75,12 @@ function steps(page: Page, name: string) {
 }
 
 const browserPage = (page: Page) => page.locator('.br-ui-browser:visible')
-const strip = (page: Page) => browserPage(page).locator('.br-ui-tab')
 const panes = (page: Page) => page.locator('[data-workspace-pane-id]')
+/** The tabs of every browser on screen, those of a sub-agent marked. */
+const strips = (page: Page) =>
+  browserPage(page).evaluateAll((all) =>
+    all.map((one) => [...one.querySelectorAll('.br-ui-tab')].map((tab) => `${tab.textContent?.trim()}${tab.querySelector('.br-ui-tab-part') ? ' (part)' : ''}`)),
+  )
 /** Each pane's share of the window, in per cent. */
 const widths = (page: Page) =>
   panes(page).evaluateAll((all) =>
@@ -119,6 +123,12 @@ test('panels: beside the sub-agent, and in another chat', async ({ page, stack }
   await open('ext:ide', sub)
   await expect(browserPage(page)).toHaveCount(1, { timeout: 30_000 })
 
+  const ofChat = ['Sub notes (part)', 'Own page']
+  const ofSub = ['Sub notes']
+  const seen = async (expected: string[][]) => {
+    await expect.poll(() => strips(page), { timeout: 20_000 }).toEqual(expected)
+    console.log('TRY strips', JSON.stringify(await strips(page)))
+  }
   await step('1 the three panels leave the chat its room', async () => {
     await expect(page.getByText('What are we working on?').first()).toBeVisible({ timeout: 30_000 })
     const all = await widths(page)
@@ -139,23 +149,17 @@ test('panels: beside the sub-agent, and in another chat', async ({ page, stack }
     await expect(browserPage(page)).toHaveCount(1)
     await page.locator('[data-workspace-pane-id]').filter({ hasText: 'What are we working on?' }).getByText('browser', { exact: true }).first().click()
     await expect(browserPage(page)).toHaveCount(2)
-    const strips = await browserPage(page).evaluateAll((all) =>
-      all.map((one) => [...one.querySelectorAll('.br-ui-tab')].map((tab) => `${tab.textContent?.trim()}${tab.querySelector('.br-ui-tab-part') ? ' (part)' : ''}`)),
-    )
-    console.log('TRY strips', JSON.stringify(strips))
-    expect(strips).toEqual([['Sub notes (part)', 'Own page'], ['Sub notes']])
+    await seen([ofChat, ofSub])
     await shot('2-its-browser')
   })
-  await step('3 another chat has none of it', async () => {
+  await step('3 another chat has none of it, the sub-agent keeps its own', async () => {
     await pick(page, 'Elsewhere', other)
-    await expect(browserPage(page)).toHaveCount(0)
+    await seen([ofSub])
     await shot('3-elsewhere')
   })
   await step('4 back in the first chat everything is there again', async () => {
     await pick(page, stack.ready.session.title, root)
-    await expect(browserPage(page)).toHaveCount(1)
-    await expect(strip(page)).toHaveCount(2)
-    await expect(page.locator('.br-ui-tab-part')).toHaveCount(1)
+    await seen([ofChat, ofSub])
     await shot('4-back')
   })
   await step('5 after a reload, too', async () => {
@@ -163,13 +167,54 @@ test('panels: beside the sub-agent, and in another chat', async ({ page, stack }
     await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
     await page.waitForTimeout(2_000)
     if (!(await page.locator(`[data-chat-session-id="${root}"]`).first().isVisible())) await pick(page, stack.ready.session.title, root)
-    await expect(browserPage(page)).toHaveCount(1, { timeout: 20_000 })
-    await expect(strip(page)).toHaveCount(2, { timeout: 20_000 })
+    await seen([ofChat, ofSub])
     await shot('5-after-a-reload')
   })
   for (const process of [browser, ide]) process.kill('SIGTERM')
   site.close()
   console.log('TRY failed steps panels', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})
+
+test('panels: the preview names another chat', async ({ page, stack }) => {
+  const { ide, site, home, at } = await start(page, stack)
+  const { failed, shot, step } = steps(page, 'preview')
+  const browser: ChildProcess = worker(stack, 'browser', home)
+  const root = stack.ready.session.id
+  const make = async (title: string, metadata: Record<string, unknown> = {}) =>
+    ((await stack.invoke('session::create', { title, metadata })) as { session_id: string }).session_id
+  const preview = (name: string, chat: string) =>
+    stack.invoke('browser::sessions::start', { url: at(name), conversation_id: chat })
+  await openSession(page, stack)
+  await expect(async () => void (await stack.invoke('browser::sessions::list', {}))).toPass({ timeout: 90_000, intervals: [1_000] })
+  await page.waitForTimeout(3_000)
+  const sub = await make('Researcher', { parent_session_id: root })
+  const other = await make('Elsewhere')
+  const card = page.getByRole('region', { name: 'Live browser preview' })
+  const label = card.getByText('Another chat', { exact: true })
+  await step('1 a sub-agent of the chat on screen is not another chat', async () => {
+    await preview('Sub notes', sub)
+    await expect(card.locator('img').first()).toBeVisible({ timeout: 40_000 })
+    await page.waitForTimeout(2_000)
+    await shot('1-sub-agent')
+    await expect(label).toHaveCount(0)
+  })
+  await step('2 another chat is named, behind the one on screen', async () => {
+    await preview('Elsewhere page', other)
+    await expect(label).toHaveCount(1, { timeout: 40_000 })
+    await expect(card.locator('.br-ui-pip-card')).toHaveCount(2)
+    await expect(card.locator('.br-ui-pip-card').last().locator('.br-ui-pip-chat')).toHaveCount(0)
+    await shot('2-another-chat')
+  })
+  await step('3 with that chat on screen it is the other way round', async () => {
+    await pick(page, 'Elsewhere', other)
+    await expect(label).toHaveCount(1)
+    await expect(card.locator('.br-ui-pip-card').last().locator('.br-ui-pip-chat')).toHaveCount(0)
+    await shot('3-the-other-way')
+  })
+  for (const process of [browser, ide]) process.kill('SIGTERM')
+  site.close()
+  console.log('TRY failed steps preview', JSON.stringify(failed))
   expect(failed).toEqual([])
 })
 
