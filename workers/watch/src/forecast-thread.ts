@@ -109,7 +109,9 @@ export const forecastAnswer = <E, R>(
     ...(minimumMode && { minimumMode }),
     ...(admittedThrough !== undefined && { admittedThrough }),
   }).pipe(
-    Effect.flatMap((row) => published(row, minimumMode !== undefined, true, true))
+    Effect.flatMap((row) =>
+      published(row, minimumMode !== undefined, true, true)
+    )
   );
 
 /** The thread's side: one read, one reply carrying nothing of a failure. */
