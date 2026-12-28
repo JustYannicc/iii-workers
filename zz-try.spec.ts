@@ -26,7 +26,12 @@ test('a short path opens the file it means', async ({ page, stack }) => {
   put('beds/shed.md', 'another shed\n')
   put('node_modules/x/gate.ts', '// not this one\n')
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
-  const ide = spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], { cwd: shop, stdio: ['ignore', log, log] })
+  const home = path.join(path.dirname(shop), 'ada')
+  mkdirSync(home)
+  writeFileSync(path.join(home, 'plum.md'), 'plums are at home\n')
+  const start = (env: NodeJS.ProcessEnv) => spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], { cwd: shop, env, stdio: ['ignore', log, log] })
+  const { HOME: _home, ...homeless } = process.env
+  let ide = start(homeless)
   const failed: string[] = []
   const step = async (name: string, run: () => Promise<void>) => {
     try {
@@ -50,7 +55,7 @@ test('a short path opens the file it means', async ({ page, stack }) => {
       await page.waitForTimeout(1_000)
     }
     await call('session::patch-meta', { session_id, set: { fs_scope: { root: shop } } })
-    const text = 'The check is in [the gate](gate.ts:12), the page in `app/[id].tsx`, the tools in `garden/shed.md`. Both beds have a `plan.md`, and `gone.ts` is no more.'
+    const text = 'The check is in [the gate](gate.ts:12), the page in `app/[id].tsx`, the tools in `garden/shed.md`. Both beds have a `plan.md`, and `gone.ts` is no more. At home: `~/plum.md`.'
     await call('session::append', { session_id, message: { role: 'assistant', content: [{ type: 'text', text }], stop_reason: 'end', model: 'made-up', provider: 'made-up', timestamp: Date.now() } })
     await openSession(page, stack)
     const link = (name: string) => page.getByRole('button', { name, exact: true }).first()
@@ -75,6 +80,24 @@ test('a short path opens the file it means', async ({ page, stack }) => {
     await step('5 none fits', async () => {
       await link('gone.ts').click()
       await expect(page.getByText(/no longer exists/i).first()).toBeVisible({ timeout: 30_000 })
+    })
+    await step('6 nobody says where home is', async () => {
+      await link('~/plum.md').click()
+      const alert = page.getByRole('alert').filter({ hasText: '~/plum.md could not be opened' }).first()
+      await expect(alert).toBeVisible({ timeout: 20_000 })
+      say('alert', await alert.textContent())
+      await page.screenshot({ path: `${PICS}/6-no-home.png` })
+      ide.kill()
+      await page.waitForTimeout(2_000)
+      ide = start({ ...process.env, HOME: home })
+      for (let i = 0; i < 30; i++) {
+        const got = await call('shell::workspace::roots', {})
+        if (got.home) break
+        await page.waitForTimeout(1_000)
+      }
+      await alert.getByRole('button', { name: 'Retry' }).click()
+      await expect(page.getByText('plums are at home').first()).toBeVisible({ timeout: 30_000 })
+      await expect(alert).toHaveCount(0)
     })
     expect(failed).toEqual([])
   } finally {
