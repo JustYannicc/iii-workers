@@ -135,7 +135,8 @@ const needs = (row: ForecastProviderView, prefix = ""): ForecastCell => {
   if (row.quality !== "ready" || row.required === null) {
     return { text: "Not sized yet" };
   }
-  const extra = row.additional ?? 0;
+  // `additional` of a larger team leaves out what today's team already lacks.
+  const extra = Math.max(0, row.required - row.paid);
   const total = `${prefix}${plural(row.required, "account", "accounts")}`;
   return { text: extra > 0 ? `${total} (${prefix}${extra} more)` : total };
 };

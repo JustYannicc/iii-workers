@@ -78,7 +78,8 @@ const view: ForecastView = {
       annualUsd: 3600,
       providers: [
         provider("codex", "ready", 6, 3),
-        provider("claude", "ready", 9, 6),
+        // As Watch counts it: from the 5 that today's team needs.
+        provider("claude", "ready", 9, 4),
         provider("xai", "learning", null, null),
       ],
     },
@@ -276,6 +277,45 @@ test("ChatGPT with a weekly limit only keeps its exact number and cost for more 
   assert.deepEqual(model.rows[0]?.added, { text: "6 accounts (3 more)" });
   assert.equal(model.rows[0].note, null);
   assert.equal(model.monthAdded, "$300 a month");
+});
+
+const cells = (
+  name: string,
+  paid: number,
+  today: number,
+  later: number
+): readonly unknown[] => {
+  // `additional` as Watch sends it: each stage counts from the one before.
+  const [row] = pair(
+    { ...provider(name, "ready", today, today - paid), paid },
+    { ...provider(name, "ready", later, later - today), paid }
+  ).rows;
+  return [row?.now, row?.added];
+};
+
+test("the accounts to buy for more people count from the paid ones", () => {
+  assert.deepEqual(cells("codex", 3, 5, 9), [
+    { text: "5 accounts (2 more)" },
+    { text: "9 accounts (6 more)" },
+  ]);
+  // The larger team fits into what today's already needs, and that isn't paid for yet.
+  assert.deepEqual(cells("claude", 3, 5, 5), [
+    { text: "5 accounts (2 more)" },
+    { text: "about 5 accounts (about 2 more)" },
+  ]);
+  // The paid accounts are enough for both teams.
+  assert.deepEqual(cells("claude", 9, 9, 9), [
+    { text: "9 accounts" },
+    { text: "about 9 accounts" },
+  ]);
+  assert.deepEqual(cells("codex", 1, 1, 1), [
+    { text: "1 account" },
+    { text: "1 account" },
+  ]);
+  assert.deepEqual(cells("codex", 1, 1, 2), [
+    { text: "1 account" },
+    { text: "2 accounts (1 more)" },
+  ]);
 });
 
 test("a minimum or a missing number for more people is never about", () => {
