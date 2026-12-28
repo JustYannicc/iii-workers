@@ -23,7 +23,7 @@ for (const [name, q, w] of [['dark', '', 640], ['light', 'theme=light', 640], ['
     await p.getByRole('button', { name: /undo/i }).first().click(); await p.waitForTimeout(300)
     check(`${name}: undone`, (await ids()).includes('node'), await ids())
     await p.locator('[data-conversation-id="sync"]').hover(); await p.getByLabel('settle Sync offline edits').click(); await p.waitForTimeout(300)
-    const next = await p.locator('[data-open]').getAttribute('data-open')
+    const next = await p.locator('[data-open-chat]').getAttribute('data-open-chat')
     check(`${name}: the open one goes on to the next`, next === 'compare', next)
   }
   await (phone ? header.tap() : header.click()); await p.waitForTimeout(400); await p.locator('[data-conversation-id="dark"]').scrollIntoViewIfNeeded(); await shot('open')
