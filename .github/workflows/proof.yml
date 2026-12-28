@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 822cc4f247849b62acb75546ecbfe414843b27d0
+  COMMIT: 77e66749408cd5c323006bb4d696d44fc77724a6
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -54,7 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         console:
-          - { name: new, commit: 822cc4f247849b62acb75546ecbfe414843b27d0 }
+          - { name: new, commit: 77e66749408cd5c323006bb4d696d44fc77724a6 }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.console.commit }} && git checkout -q FETCH_HEAD
       - run: |
