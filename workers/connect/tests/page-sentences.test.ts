@@ -131,6 +131,8 @@ const KEY: DeclaredRow = {
 /** A declared row in each state it says something different in. */
 const DECLARED_ROWS: readonly SuiteRow[] = [
   row(KEY, [ACCOUNT]),
+  row(KEY, [{ ...ACCOUNT, notUsedBy: "slack" }]),
+  row(KEY, [{ ...ACCOUNT, notUsedBy: "slack", proof: "unreachable" }]),
   row({ ...KEY, held: true }),
   row({ ...KEY, keptUnreadable: true }),
   row({ ...KEY, owner: "not_running" }, [ACCOUNT]),

@@ -56,6 +56,8 @@ export interface Provider {
   /** A spent refresh token came back after its minute of grace: the service revoked everything. */
   replays: number;
   apiCalls: string[];
+  /** What the API answers in place of who a request is from: 503 while it is away, 429 at a limit. */
+  meStatus: number | undefined;
   /** The access token the API accepts right now. */
   accessToken: string | undefined;
   /** Makes the API refuse one access token. */
@@ -157,7 +159,8 @@ export const startProvider = async (): Promise<Provider> => {
     { person: Provider["person"]; scope: string }
   >();
   const tokens = new Map<string, Provider["person"]>();
-  const hooks: Pick<Provider, "onRefusal" | "onUnanswered"> = {
+  const hooks: Pick<Provider, "meStatus" | "onRefusal" | "onUnanswered"> = {
+    meStatus: undefined,
     onRefusal: undefined,
     onUnanswered: undefined,
   };
@@ -717,6 +720,10 @@ export const startProvider = async (): Promise<Provider> => {
       return;
     }
     if (url.pathname === "/api/me") {
+      if (state.meStatus !== undefined) {
+        json(response, state.meStatus, { error: "not_now" });
+        return;
+      }
       json(response, 200, person);
       return;
     }

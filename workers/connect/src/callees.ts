@@ -32,6 +32,19 @@ export const notifyPerson = defineFunction({
   output: Schema.Unknown,
 });
 
+/**
+ * The function a declared entry names to say who its worker acts as (`acts_as.read`). Its answer is
+ * looked into for ids alone, and of a failure nothing is read. Whatever it says of itself, connect
+ * takes it for a read: whoever runs the engine named it as one.
+ */
+export const whoActs = (id: string) =>
+  defineFunction({
+    description: "Says who its worker acts as.",
+    id,
+    input: Schema.Struct({}),
+    output: Schema.Json,
+  });
+
 /** The same worker: takes back a notice of connect's own once what it was about is over. */
 export const withdrawNotice = defineFunction({
   description: "Takes back one of the calling worker's own notices.",
