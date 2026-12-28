@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: d755521885a7f325c078b1b04b495e84e6a8dafe, scenarios: "INT-087", more: "" }
+          - { commit: 2abc093a4ce4404afb6df285c331621ee0c84ef7, scenarios: "INT-087", more: "" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
@@ -82,7 +82,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: d755521885a7f325c078b1b04b495e84e6a8dafe
+      COMMIT: 2abc093a4ce4404afb6df285c331621ee0c84ef7
       SKIP_UI_BUILD: "1"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -104,3 +104,31 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 2abc093a4ce4404afb6df285c331621ee0c84ef7
+      III_ENGINE_URL: ws://127.0.0.1:9
+      III_CONSOLE_URL: http://127.0.0.1:9
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types, page tests, formatting
+        working-directory: ade/web
+        run: pnpm run typecheck && pnpm exec vitest run src/components/chat src/components/sidebar src/hooks src/lib && pnpm exec biome check src/components/chat/Message.tsx src/components/chat/go-back.tsx src/components/chat/conversation-design.css
+      - name: The buttons in a browser, with a mouse and with a finger
+        if: always()
+        working-directory: ade/web
+        run: |
+          base64 -d <<'B' | tar xzf -
+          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
+          B
+          sed 's#/src/demo/main.tsx#/src/n10-pic.tsx#' demo.html > n10-pic.html
+          sed "s#base: '/console-demo/'#base: '/'#; s#dist-demo#pic-dist#; s#./demo.html#./n10-pic.html#" vite.demo.config.ts > n10-pic.config.ts
+          pnpm exec playwright install --with-deps chromium
+          pnpm exec vite build -c n10-pic.config.ts > /dev/null && node shoot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pics, path: ade/web/pics }
