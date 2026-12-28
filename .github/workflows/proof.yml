@@ -1,40 +1,26 @@
-name: Settling on iii's main, with Home
+name: Chats that wait for their limit, while the harness is away
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  rust:
+  web:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { pr: settling, at: e30774a844b3033b8b744ac23cfbee38924344cb, crate: session-manager, what: clippy }
-          - { pr: settling, at: e30774a844b3033b8b744ac23cfbee38924344cb, crate: session-manager, what: tests }
-          - { pr: settling, at: e30774a844b3033b8b744ac23cfbee38924344cb, crate: home, what: tests }
-    name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
+          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+    name: "2984: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    timeout-minutes: 30
     steps:
-      - name: Get the commit, and an engine some tests start
+      - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3a2b4724412de762db629e69bfb144839e764891 && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-          pnpm --dir harness/ui build | tail -3
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - name: Run it
-        working-directory: ${{ matrix.crate }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
-      - name: Keep the schema files it wrote
-        if: always() && matrix.pr == 'settle' && matrix.what == 'tests'
-        uses: actions/upload-artifact@v4
-        with: { name: goldens, path: /tmp/goldens.patch }
+        working-directory: ade/web
+        run: ${{ matrix.run }}
