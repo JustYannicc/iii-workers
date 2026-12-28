@@ -231,6 +231,7 @@ test.each(NEEDS_ATTENTION)(
 test.each([
   "rate_limited",
   "unreachable",
+  "not_understood",
   "connect_server_unreachable",
 ] as const)(
   "1Password answering %s can't be checked, with that reason",

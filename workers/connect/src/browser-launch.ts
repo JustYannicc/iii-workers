@@ -16,8 +16,8 @@ import { keyName, TokenStore } from "./token-store.ts";
 /** The browser runs the program with --version for its answer, which takes a moment. */
 const BROWSER_ANSWERS_WITHIN_MS = 8000;
 
-/** Why a launch went without the program that says nothing of how the program does. */
-const PASSING = new Set(["install_pending", "settings_changed"]);
+/** Why a launch went without the program when its build was still being downloaded. */
+const DOWNLOADING = "install_pending";
 
 /** A fingerprint of the key the account has now, unless the store does not answer. */
 const keyNow = Effect.fnUntraced(function* keyNow(record: AccountRecord) {
@@ -42,7 +42,9 @@ const copyFor = Effect.fnUntraced(function* copyFor(
 ) {
   const copy = Option.getOrUndefined(yield* copies.get(service.id));
   if (copy === undefined) {
-    return Option.getOrUndefined(yield* deliveries.get(service.id));
+    const delivery = Option.getOrUndefined(yield* deliveries.get(service.id));
+    // An Allow that is still being carried out may not have reached the store.
+    return delivery?.unfinished === true ? undefined : delivery;
   }
   return copy.writing === undefined &&
     copy.holder?.account_id === record.account_id &&
@@ -70,8 +72,9 @@ const givenSince = Effect.fnUntraced(function* givenSince(
 
 /**
  * What the latest launch says of an account's key: when the program ran with it, that it refused it,
- * that it did not start for another reason, or nothing, as when the browser has not started with this
- * key yet or does not answer.
+ * that it did not start for another reason, a build still being downloaded told apart, or nothing, as
+ * when the browser has not started with this key yet or does not answer. Or that the browser does not
+ * ask for this program at all now, so what was said of an earlier launch is over.
  */
 export const latestLaunch = Effect.fn("connect.latestLaunch")(
   function* latestLaunch(service: Service, record: AccountRecord) {
@@ -91,9 +94,17 @@ export const latestLaunch = Effect.fn("connect.latestLaunch")(
       ),
       Effect.option
     );
-    const launch = Option.getOrUndefined(answer)?.provider ?? undefined;
-    if (launch === undefined || launch.worker !== check.provider) {
+    if (Option.isNone(answer)) {
       return;
+    }
+    const { engine = "chromium", provider } = answer.value;
+    const launch = provider ?? undefined;
+    if (
+      launch === undefined ||
+      launch.worker !== check.provider ||
+      engine !== "chromium"
+    ) {
+      return { said: "not_asked" as const };
     }
     const since = yield* givenSince(service, record);
     if (since === undefined || launch.timestamp < since) {
@@ -103,9 +114,13 @@ export const latestLaunch = Effect.fn("connect.latestLaunch")(
     if (launch.state === "launched") {
       return { at, said: "took" as const };
     }
-    // Still on its way, or not used only this once: the next launch says.
-    if (launch.state !== "failed" || PASSING.has(launch.code ?? "")) {
+    // Being asked for or installed now: this very launch says in a moment.
+    if (launch.state !== "failed") {
       return;
+    }
+    // Nothing is wrong with it, and it does not run all the same, until a launch after that.
+    if (launch.code === DOWNLOADING) {
+      return { at, said: "downloading" as const };
     }
     const exit = launch.exit_code ?? undefined;
     return launch.code === "launch_failed" &&

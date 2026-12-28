@@ -108,6 +108,7 @@ const fixOf = (suite: SuiteRow, row: AccountRow): Fix | undefined => {
   if (
     row.proof === "unpaid" ||
     row.trouble === "saved_unreadable" ||
+    row.trouble === "launch_downloading" ||
     row.trouble === "launch_failed"
   ) {
     return;

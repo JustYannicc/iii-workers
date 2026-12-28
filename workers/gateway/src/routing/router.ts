@@ -49,6 +49,7 @@ import type {
   Outcome,
   Principal,
   Rejection,
+  Refused,
   Renewing,
   Request,
   RouterOptions,
@@ -852,7 +853,7 @@ export const routerWithStore = (
     ) => finish(ticket, outcome, onFinish, persistence),
     retry: (
       ticket: Ticket,
-      rejection: Rejection | Renewing,
+      rejection: Rejection | Renewing | Refused,
       request: Request,
       onDispatch: Dispatch,
       onFinish: Hook,

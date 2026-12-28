@@ -8,11 +8,13 @@ import type { Cookie, Tab } from "./browser.ts";
 import type { Site } from "./contracts.ts";
 import { familyOf } from "./origin.ts";
 import { hostsOf } from "./rules.ts";
-import { bareDomain, visibleOn } from "./saved.ts";
+import { bareDomain, cookieKey, visibleOn } from "./saved.ts";
 import type { Saved } from "./store.ts";
 
 /** What reading a sign-in's other places gave. */
 export interface Visited {
+  /** The session a check began with, to say which login cookies were renewed since. */
+  readonly before?: Saved | undefined;
   readonly counts: readonly { readonly host: string; readonly count: number }[];
   /** Whether every login page asked says a login is held; undefined when none could tell. */
   readonly held?: boolean | undefined;
@@ -85,30 +87,38 @@ const endOf = ({ expires }: Cookie) =>
     : new Date(expires * 1000).toISOString();
 
 /** The cookies a session holds for the login hosts, never a value. */
-const loginCookies = (site: Site, { cookies }: Saved) => {
+const loginCookies = (site: Site, { cookies }: Saved, before?: Saved) => {
+  const had = new Map(before?.cookies.map((c) => [cookieKey(c), c.value]));
   const hosts = cookiePages(site).map(({ url }) => visibleOn(url.hostname));
   const said = knownWords(site);
   return cookies
     .filter((cookie) => hosts.some((visible) => visible(cookie)))
-    .map((cookie) => ({
-      ends: endOf(cookie),
-      host: bareDomain(cookie.domain),
-      name: said(cookie.name),
-      path: said(cookie.path ?? "/"),
-    }));
+    .map((cookie) => {
+      const key = cookieKey(cookie);
+      const named = {
+        ends: endOf(cookie),
+        host: bareDomain(cookie.domain),
+        name: said(cookie.name),
+        path: said(cookie.path ?? "/"),
+      };
+      // Only that it is another one, where there was one to compare: neither is said.
+      return had.has(key)
+        ? { ...named, renewed: had.get(key) !== cookie.value }
+        : named;
+    });
 };
 
 /** Which places could not be read, and what the login hosts gave: hosts, names, counts and ends. */
 export const noteCapture = (
   site: Site,
-  { counts, held, next, unread }: Visited
+  { before, counts, held, next, unread }: Visited
 ) =>
   Effect.gen(function* report() {
     const log = yield* Effect.serviceOption(EvlogLogger);
     if (Option.isNone(log)) {
       return;
     }
-    const cookies = loginCookies(site, next);
+    const cookies = loginCookies(site, next, before);
     if (counts.length > 0) {
       log.value.set({ web: { cookie_counts: counts } });
     }

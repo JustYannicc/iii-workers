@@ -168,7 +168,10 @@ test("a check stops at a page of the same sign-in that asks to sign in", async (
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.state, "connected");
   assert.deepEqual(cookies(kit), { session: "personal", turn: "2" });
-  assert.ok(kit.seen.every(({ path }) => path !== "/robots.txt"));
+  // The login's cookies are read before it, and not again after it.
+  const opens = kit.seen.map(({ origin, path }) => `${origin}${path}`);
+  assert.deepEqual(opens.slice(-2), [`${LOGIN}/robots.txt`, `${other}/`]);
+  assert.equal(opens.indexOf(`${LOGIN}/robots.txt`), opens.length - 2);
 });
 
 /** A sign-in on two more hosts: one whose home asks to sign in, and one with a cookie page. */
@@ -493,8 +496,11 @@ for (const [when, before] of [
     assert.deepEqual(cookies(kit), { session: "personal" });
     const said = kit.events.find((event) => event.action === check.id);
     const web = JSON.stringify(said?.web);
-    assert.equal(web.match(/"count":0/gu)?.length, 2, web);
-    assert.match(web, /unread_origins/u);
+    // Both cookie pages were read before it, and are left out after it.
+    assert.equal(web.match(/"count":1/gu)?.length, 2, web);
+    const unread = /"unread_origins":\[(?<origins>[^\]]*)\]/u.exec(web);
+    // The account's host, the two whose cookie pages it leaves out then, and the shop's token page.
+    assert.equal(unread?.groups?.origins?.split(",").length, 4, web);
   });
 }
 
@@ -520,9 +526,10 @@ for (const [what, nth] of [
     const result = await kit.run(aCheck);
     assert.ok(result._tag === "Success", JSON.stringify(result));
     assert.ok(looks > nth);
+    // Both cookie pages, before the other hosts' homes and after them.
     assert.equal(
       kit.seen.filter(({ path }) => path === "/robots.txt").length,
-      2
+      4
     );
   });
 }
@@ -614,7 +621,7 @@ test("a check whose first look at its own page is cut off once goes on", async (
   );
   await kit.run(aCheck);
   assert.ok(looks > 2);
-  assert.equal(kit.seen.filter(({ path }) => path === "/robots.txt").length, 2);
+  assert.equal(kit.seen.filter(({ path }) => path === "/robots.txt").length, 4);
 });
 
 const notSaved = (events: readonly WideEvent[]) => {

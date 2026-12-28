@@ -51,8 +51,8 @@ Changed in iii while the worker runs: `iii call configuration::set id=default-tw
 
 Twitch lets no app register itself, so whoever runs the engine registers one once; after that a person connects with one click.
 
-1. At https://dev.twitch.tv/console/apps, register an application: category _Other_, client type _Confidential_, OAuth redirect URL `<public_url>/connect/callback` (`connect::clients::list` shows the exact address). Twitch takes HTTPS, or `http://localhost`.
-2. On the Connections page in iii's console, **Set up the app**, give the app's client ID and paste its secret: the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
+1. At https://dev.twitch.tv/console/apps, register an application: category _Other_, client type _Public_, OAuth redirect URL `<public_url>/connect/callback` (`connect::clients::list` shows the exact address). Twitch takes HTTPS, or `http://localhost`.
+2. On the Connections page in iii's console, **Set up the app** and give the app's client ID. A public app has no secret: connect signs in with PKCE. Twitch ends its refresh token after 30 days; connect renews long before that while iii runs, but after a month switched off the person signs in again. An app of type _Confidential_ given with its secret before keeps working.
 
 3. The person opens the Connections page in iii's console and presses **Connect Twitch**.
 

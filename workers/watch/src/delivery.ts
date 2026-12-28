@@ -152,6 +152,12 @@ const paidSummary = (
     : `${who} is left out on purpose. ${why}. ${act}. Then it is used again without a new sign-in.${slot === undefined ? ' "leftOut" in the operator report says which one.' : ""}`;
 };
 
+// Without a name the message says where one is found.
+const whichOne = (slot: string | undefined) =>
+  slot === undefined
+    ? ' See "accountsOut" in the operator report for which one.'
+    : "";
+
 const summary = (
   notice: typeof Notice.Type,
   config: Target,
@@ -173,9 +179,9 @@ const summary = (
       }
       const who = slot === undefined ? "Slot" : `Slot ${slot}`;
       if (notice.guidance === "reconcile_first") {
-        return `${who} disconnected. Credential renewal was interrupted. Disconnect it with pools admin disconnect, then sign in again at ${config.signInUrl}`;
+        return `${who} disconnected. Credential renewal was interrupted.${whichOne(slot)} Disconnect it with pools admin disconnect, then sign in again at ${config.signInUrl}`;
       }
-      return `${who} disconnected. Sign in: ${config.signInUrl}`;
+      return `${who} disconnected.${whichOne(slot)} Sign in: ${config.signInUrl}`;
     }
     case "heartbeat": {
       return action === "recovered"
@@ -185,7 +191,7 @@ const summary = (
     case "readings": {
       return action === "recovered"
         ? "Readings current again."
-        : "Readings stale or unavailable.";
+        : 'Readings stale or unavailable. Look first at "accountsOut" in the operator report: an account may need a new sign-in.';
     }
     case "capacity": {
       if (action === "recovered") {

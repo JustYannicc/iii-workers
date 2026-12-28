@@ -212,6 +212,7 @@ print(Path(sys.modules[launch.Serving.__module__].__file__).resolve())
 
         with patch.object(sys, "argv", args), patch.object(installed, "HERE", root / "managed"), \
                 patch.object(installed.launch, "main", launch), patch.dict(UID, engine=os.geteuid()), \
+                patch.object(installed.office_lock, "version", return_value=4), \
                 patch.dict(os.environ, POOLS_IMAGE="wrong"), \
                 patch.object(subprocess, "check_output", return_value=b"v26.15.0"):
             for flags in ([], ["--snapshot-only"], ["--sampling-inputs"]):

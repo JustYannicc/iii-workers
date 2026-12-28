@@ -28,6 +28,7 @@ worker.registerFunction(
     proxy: `socks5h://127.0.0.1:${port}`,
     reason: null,
     daemon: true,
+    locked: true,
     up: input.route === route,
   }),
   {

@@ -25,7 +25,14 @@ export const signInTabLive = implement(signInTab, (input) =>
       return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
     }
     const account = yield* accountFor(suiteOf(service), input.account);
-    (yield* EvlogLogger).set({ connect: { account, service: service.id } });
+    // The open dialog asks for the review by itself: only a confirmed call is a press.
+    (yield* EvlogLogger).set({
+      connect: {
+        account,
+        confirmed: input.confirm !== undefined,
+        service: service.id,
+      },
+    });
     const base = yield* publicUrl;
     if (input.confirm === undefined) {
       const plan = yield* signInPlan(

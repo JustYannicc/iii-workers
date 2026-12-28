@@ -321,10 +321,16 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	if errors.Is(err, unsure) || errors.Is(err, unanswered) {
 		return "", credential{}, err
 	}
-	if err == nil && vacant(raw) {
-		return raw, credential{}, unavailable
+	if err == nil && (c.Access == "" || c.Refresh == "") {
+		err = unusable{a.useless.why}
 	}
-	if err != nil || c.Access == "" || c.Refresh == "" {
+	if _, answered := errors.AsType[unusable](err); answered {
+		if !vacant(raw) {
+			raw = ""
+		}
+		return raw, credential{}, err
+	}
+	if err != nil {
 		return "", credential{}, unavailable
 	}
 	usable := func() bool { return time.Until(c.Expires) > expiryFloor }
@@ -336,7 +342,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	keep := func() (string, credential, error) {
 		if !usable() {
-			return "", credential{}, unavailable
+			return "", credential{}, unusable{accessEnded}
 		}
 		return raw, c, nil
 	}
@@ -344,7 +350,10 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		return keep()
 	}
 	if !a.renewals.begin(a.tries, c.Expires, now) {
-		a.trouble.CompareAndSwap(nil, &trouble{othersFirst, c.Expires})
+		// Its record was read just now, so a sign-in in doubt until then serves.
+		if t := a.trouble.Load(); t == nil || t.gone() {
+			a.trouble.Store(&trouble{othersFirst, c.Expires})
+		}
 		return keep()
 	}
 	defer a.renewals.done()
@@ -362,6 +371,9 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	blank := a.failed == raw || !usable()
 	if blank {
 		a.reading = reading{Windows: []window{}}
+		if !usable() {
+			a.reading.why = accessEnded
+		}
 	} else {
 		order := a.beginObservation()
 		next := a.observeActive(detached, raw, c, a.refused == raw, order)
@@ -402,7 +414,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 			a.look(detached, raw, c)
 			return raw, c, nil
 		}
-		return "", credential{}, unavailable
+		return "", credential{}, unusable{accessEnded}
 	}
 	if err != nil {
 		a.trouble.Store(&trouble{unconfirmedSignIn, time.Now()})

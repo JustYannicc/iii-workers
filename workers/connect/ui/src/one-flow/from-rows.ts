@@ -402,7 +402,9 @@ const appFrom = (suite: SuiteRow, client: OAuthApp): App => {
   if (client.accounts.length > 0) {
     app.inUse = true;
   }
-  if (!client.secretSet) {
+  if (client.needsNoSecret === true) {
+    app.needsNoSecret = true;
+  } else if (!client.secretSet) {
     app.noSecret = true;
   }
   if (client.knowsAddress === true) {

@@ -18,9 +18,9 @@ Run `pnpm exec node workers/gateway/tests/acceptance/personal-sockets.ts` from t
 
 ## Egress and lease replacement
 
-Run as an unprivileged user on macOS or Linux with the workspace installed. Put PostgreSQL 18's `initdb`, `postgres` and `pg_ctl`, Python 3.8 or newer, Rust with Cargo, `ps`, `lsof` and pnpm on `PATH`. If the pinned engine is not cached yet, its installer also needs `tar` on `PATH`.
+Run as an unprivileged user on Linux 6.7 or newer with Landlock, with the workspace installed. The pool uses no route without its lock, which other systems don't have. Put PostgreSQL 18's `initdb`, `postgres` and `pg_ctl`, Python 3.8 or newer, Rust with Cargo, `ps`, `lsof` and pnpm on `PATH`. If the pinned engine is not cached yet, its installer also needs `tar` on `PATH`.
 
-Check out the full [Tailscale worker repository](https://github.com/JustYannicc/workers/tree/58f3f927cee404ce6abc36ef250590e8e5818b99) at the linked commit. Cargo references sibling sources, and the runner uses the worker's test fixtures. Set `TAILSCALE_ROOT` to the absolute path of the checkout's `tailscale` directory and `TAILSCALE_BINARY_SHA256` to the expected 64-digit hexadecimal SHA-256 of `target/debug/tailscale` from a trusted build for your platform. The runner checks the binary before starting anything and again immediately before launching the worker. From the root of this repository, run
+Check out the full [Tailscale worker repository](https://github.com/JustYannicc/workers/tree/24de0cd9c6e7009fe26e231137e98700c88358b7) at the linked commit. Cargo references sibling sources, and the runner uses the worker's test fixtures. Set `TAILSCALE_ROOT` to the absolute path of the checkout's `tailscale` directory and `TAILSCALE_BINARY_SHA256` to the expected 64-digit hexadecimal SHA-256 of `target/debug/tailscale` from a trusted build for your platform. The runner checks the binary before starting anything and again immediately before launching the worker. From the root of this repository, run
 
 ```sh
 cargo build --locked --manifest-path "$TAILSCALE_ROOT/Cargo.toml"
@@ -28,11 +28,11 @@ TAILSCALE_ROOT="$TAILSCALE_ROOT" TAILSCALE_BINARY_SHA256="$TAILSCALE_BINARY_SHA2
   pnpm exec node workers/gateway/tests/acceptance/egress.ts
 ```
 
-An earlier worker commit, `716691d8f`, left its daemon running after SIGTERM. Runs on it ended with `The test daemon outlived the worker`. The pinned commit `58f3f927c` is intended to stop its daemon on shutdown. This acceptance run checks that behavior.
+An earlier worker commit, `716691d8f`, left its daemon running after SIGTERM. Runs on it ended with `The test daemon outlived the worker`. The pinned commit `24de0cd9c` is intended to stop its daemon on shutdown. This acceptance run checks that behavior.
 
 Preflight checks that `lsof` sees a listener held open by the runner and that both startup and shutdown checks handle a timeout. It then runs the generated Python watchdog alone. A Python audit hook checks the order of lease reads, temporary writes, renames and socket binds and rejects direct writes on the normal path. The test compares both listener receipts with the bound sockets. It also checks renewal, expiry, revocation between intent publication and binding, blocked writes, direct-write fallbacks and heartbeat failures. Run just this preflight with `pnpm exec node workers/gateway/tests/acceptance/watchdog-check.ts`.
 
-After the preflight the test starts a new password-protected loopback database, a scratch engine and the Tailscale worker. It checks the hashes of the worker's test CLI and daemon and confines the test daemon's connections to local listeners. No tailnet or existing database is needed.
+After the preflight the test starts a new password-protected loopback database, a scratch engine and the Tailscale worker. It checks the hashes of the worker's test CLI and daemon. The route is locked, so the test daemon can open no connection itself. It hands each one to an exit in the runner's own process, which leads to local listeners only. No tailnet or existing database is needed.
 
 The test daemon waits to bind its SOCKS listener until the fixture CLI has written the `Starting` status to stdout. The worker must leave the exit unchanged before a failure and issue `tailscale set` with the exact backup address before the fixture reports the switch. The synthetic provider must see four connections. The gate relays once with the primary selected and twice with the backup selected, including once just before the lease is released. The fourth connection uses a new gate with the replacement lease. The test checks refusal for an unexpected host, port or exit address, loss of both peers and a stale lease held by the same owner. These are checks of the worker and Unix socket gate on loopback. They cannot establish how a deployed network routes traffic.
 

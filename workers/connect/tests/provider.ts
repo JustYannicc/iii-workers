@@ -43,6 +43,14 @@ export interface Provider {
   /** Runs when a renewal is refused, before the answer goes out. */
   onRefusal: (() => void) | undefined;
   registrations: number;
+  /**
+   * How the next requests for its addresses and for an app of connect's own go wrong, one each, before
+   * the provider answers as ever: the connection is dropped, or it answers with that status.
+   */
+  readonly startsWrong: Record<
+    "addresses" | "registration",
+    ("dropped" | number)[]
+  >;
   readonly registeredNames: unknown[];
   /** The scopes it gives an app that registers itself, said in its answer; it says nothing of them while empty. */
   gives: string[];
@@ -97,6 +105,8 @@ export interface Provider {
   asked: string[];
   /** The client secret each token request came with, or "" without one. */
   readonly clientSecrets: string[];
+  /** How many token requests named no client secret at all, not even an empty one. */
+  withoutSecret: number;
   /** The client id each token request came with, or "" without one, in the same order. */
   readonly clientIds: string[];
   /** API keys the API accepts in x-api-key, and whose each is. */
@@ -146,6 +156,17 @@ export const FILE = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
 ]);
 
+/** What goes wrong next for a request at `path`, when it is one of a sign-in's start. */
+const startsWrongAt = (
+  { startsWrong }: Pick<Provider, "startsWrong">,
+  path: string
+): ("dropped" | number)[] => {
+  if (path === "/.well-known/oauth-authorization-server") {
+    return startsWrong.addresses;
+  }
+  return path === "/register" ? startsWrong.registration : [];
+};
+
 export const startProvider = async (): Promise<Provider> => {
   let issued = 0;
   const codes = new Map<
@@ -167,6 +188,7 @@ export const startProvider = async (): Promise<Provider> => {
     apiCalls: [] as string[],
     asked: [] as string[],
     clientSecrets: [] as string[],
+    withoutSecret: 0,
     clientIds: Array.of<string>(),
     headers: [] as Record<string, string | string[] | undefined>[],
     keys: new Map<string, { id: string; email: string }>(),
@@ -201,6 +223,7 @@ export const startProvider = async (): Promise<Provider> => {
     refreshes: 0,
     gives: Array.of<string>(),
     registrations: 0,
+    startsWrong: { addresses: [], registration: [] },
     registeredNames: Array.of<unknown>(),
     registeredRedirects: Array.of<unknown>(),
     replays: 0,
@@ -291,6 +314,7 @@ export const startProvider = async (): Promise<Provider> => {
 
   const recordClient = (form: URLSearchParams) => {
     state.clientSecrets.push(form.get("client_secret") ?? "");
+    state.withoutSecret += form.has("client_secret") ? 0 : 1;
     state.clientIds.push(form.get("client_id") ?? "");
   };
 
@@ -739,7 +763,12 @@ export const startProvider = async (): Promise<Provider> => {
       // Each host it is reached at is a site of its own, with its own issuer.
       const origin = `http://${request.headers.host ?? `127.0.0.1:${portOf(server)}`}`;
       const url = new URL(request.url ?? "/", origin);
-      if (url.pathname === "/.well-known/oauth-authorization-server") {
+      const wrong = startsWrongAt(state, url.pathname).shift();
+      if (wrong === "dropped") {
+        request.socket.destroy();
+      } else if (wrong !== undefined) {
+        json(response, wrong, { error: "invalid_client_metadata" });
+      } else if (url.pathname === "/.well-known/oauth-authorization-server") {
         json(response, 200, {
           authorization_endpoint: `${origin}/authorize`,
           code_challenge_methods_supported: ["S256"],

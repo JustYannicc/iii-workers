@@ -88,10 +88,12 @@ The first three are the `secrets` worker's backend contract (see its README, "Wo
 | `REFERENCE_INVALID` | `reference` is not one this worker gave out |
 | `VALUE_MISSING` | The item has no `password` field |
 | `VAULT_NOT_SET`, `VAULT_NOT_FOUND`, `VAULT_AMBIGUOUS` | The `vault` setting is empty, names no vault the service account sees, or names more than one (set its id) |
-| `PERMISSION_DENIED`, `RATE_LIMITED`, `ONEPASSWORD_UNAVAILABLE` | The service account may not do this, has hit 1Password's rate limit, or 1Password failed otherwise. Through a Connect server `ONEPASSWORD_UNAVAILABLE` means that server did not answer, answered with an error, or has an address that may not be used, and the message says which |
+| `PERMISSION_DENIED`, `RATE_LIMITED`, `ONEPASSWORD_UNAVAILABLE` | The service account may not do this, has hit 1Password's rate limit, or 1Password failed otherwise. The message tells an answer this worker does not know from no answer. Through a Connect server `ONEPASSWORD_UNAVAILABLE` means that server did not answer, answered with an error, or has an address that may not be used, and the message says which |
 | `ONEPASSWORD_NOT_SYNCED`, `ONEPASSWORD_CREATE_UNCONFIRMED` | Only through a Connect server, for a new item: it did not read back in time and is being removed, or the server gave no clear answer and it may exist |
 
-`status` gives the same causes as `reason`: `ok`, `token_missing`, `token_file_exposed`, `vault_not_set`, `auth_failed`, `vault_not_found`, `vault_ambiguous`, `permission_denied`, `rate_limited` or `unreachable`, and through a Connect server also `connect_server_address_invalid` or `connect_server_unreachable`. It names no item and no value, and anyone may call it.
+`status` gives the same causes as `reason`: `ok`, `token_missing`, `token_file_exposed`, `vault_not_set`, `auth_failed`, `vault_not_found`, `vault_ambiguous`, `permission_denied`, `rate_limited`, `unreachable` or `not_understood`, and through a Connect server also `connect_server_address_invalid` or `connect_server_unreachable`. It names no item and no value, and anyone may call it.
+
+`not_understood` means that 1Password answered and this worker does not know the words. It is most likely a refusal, so check the token and its access to the vault at 1Password. `unreachable` is left for what is no answer: no connection, no reply in time, or an error of 1Password's own servers. The worker tells the two apart by the texts that 1Password's client 0.5.0 gave for made-up answers, and by those found in the client itself. The text is never passed on or logged. As with `unreachable`, a vault that was found less than 10 minutes ago still counts: a `fresh` look can say `not_understood` while a plain one says `ok` until then.
 
 ## Writes and limits
 

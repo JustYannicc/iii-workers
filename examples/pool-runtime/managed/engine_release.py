@@ -164,6 +164,8 @@ def _compose(backend: str, vault: str | None) -> str:
         "      run: ./tailscale --config /private/tailscale.yaml\n"
         "    environment:\n"
         "      III_TAILSCALE_NODE_GUARD: required\n"
+        # The kernel keeps the office route's program from connecting past the office (office_lock.py).
+        '      III_TAILSCALE_LOCK_ROUTES: "443"\n'
         "    restart: always\n"
         "  events:\n"
         "    worker: path://./workers/events\n"

@@ -4,7 +4,7 @@ import { coversMetered } from "./metered-coverage.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
 import type { RouteReading } from "./readings.ts";
 import type { Status } from "./report.ts";
-import { forecast } from "./runway.ts";
+import { forecast, staysShort } from "./runway.ts";
 import { inventoryAt } from "./scheduled-inventory.ts";
 import type {
   MonitorInventory,
@@ -117,6 +117,7 @@ export const monitorReadings = (
       : samples.filter((sample) => sample.regular === undefined);
   const latest = history.at(-1);
   const providers = new Set(latest?.routes.map((route) => route.provider));
+  const short = new Set<string>();
   const state: Status = {
     asOf: latest?.at ?? null,
     incidents,
@@ -128,6 +129,9 @@ export const monitorReadings = (
         expected?.has(provider) === true
           ? forecast(provider, scheduled, checkedAt, declaration)
           : forecast(provider, history, now);
+      if (staysShort(provider, history, now)) {
+        short.add(provider);
+      }
       const {
         deficit,
         exhaustionAt,
@@ -157,6 +161,7 @@ export const monitorReadings = (
   const { unconfirmed, writerSilent } = excuses(latest, now);
   const warning = planningWarning(latest);
   return {
+    short,
     unconfirmed,
     writerSilent,
     planningWarning: warning,

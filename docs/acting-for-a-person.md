@@ -94,4 +94,6 @@ Pull-request CI runs it with `--since` against the merge base: it fails on an en
 
 `callers: "app"` and `approvedBy` say it by themselves.
 
+While the engine does not say who called, such a call fails before its handler starts. `answersUnnamed: true` beside the mark starts the handler after the same wait instead, for a caller that takes every failure for a call that may have done something. The handler then reads `knownCaller`, never `callerName` or `callerIs`, and does nothing for `unanswered`. It goes with `callerBound: true` alone, not with `callers: "app"`, and behind `guard()` the call still fails.
+
 A handler that reads the caller (`callerName`, `callerIs`, `callerConnection`, `CurrentInvocation`'s `caller` or `observer`, `_caller_worker_id`, `fromHub`, `fromLayer`, `fromConnect`) without being bound to it says `callerBound: { no: "<why>" }`, and is listed with that reason in `scripts/caller-bound-no.json`, where a reviewer reads it. `requirePersonApproval` is no such read: it takes the gate's own call by its receipt. The package README's [Who may call it](../packages/iii-effect/README.md#who-may-call-it) has the details.

@@ -430,6 +430,10 @@ export const updateClientLive = implement(updateClient, (input) =>
       if (input.client_id !== undefined) {
         if (input.client_id !== client.client_id) {
           changed.registered_redirect_uri = active;
+          // Another app, where apps have no secret: the old one's would go along with its id.
+          if (service.connecting?.app_from?.no_secret === true) {
+            delete changed.client_secret;
+          }
         }
         changed.client_id = input.client_id;
       }

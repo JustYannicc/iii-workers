@@ -28,11 +28,23 @@ SENTENCES = {
                      "running: a new start needs the store too. See \"secretStore\" in the operator report for what is "
                      "wrong. Check the store's own status and its request limit, then the pool's token and its access "
                      "to the vault. " + WAIT),
+    "secret_store_unclear": (
+        "The pool waits for its secret store and refuses requests. The store answered in a way that this release "
+        "does not understand, most likely a refusal. A proxy or a portal on the way can answer like that too. Leave "
+        "the pool running: it serves again by itself once the store lets it in. Check the pool's token and its access "
+        "to the vault, then ask whoever looks after this release. " + WAIT),
+    "secret_store_unclear_limited": (
+        "The pool waits for its secret store and refuses requests. The store first answered in a way that this release "
+        "does not understand, most likely a refusal, and is over its request limit now. Until the limit ends nobody can "
+        "tell whether the pool still has access, so it can take that long: with 1Password up to an hour, or up to 24 "
+        "hours for the daily limit. Leave the pool running: it asks again by itself then. If you can, check the pool's "
+        "token and its access to the vault at the store meanwhile. " + WAIT),
     # A serving pool that needs attention.
     "losing": ("The pool keeps losing one of its own workers. It refuses requests for seconds each time and serves "
                "again by itself. The host history names the worker."),
     "watch_silent": "Watch has not reported for 120 seconds. Capacity alarms may be missing.",
-    "unhealthy": "Watch reports that the pool needs attention. Check capacity and quota readings.",
+    "unhealthy": ("Watch reports that the pool needs attention. See \"accountsOut\" in the operator report first, "
+                  "then capacity and quota readings."),
     "undelivered": "Watch could not deliver a notice. Check its destination.",
     "writer_silent": "The pool's writer has not updated its health files for 90 seconds.",
     "audit": "Delivery of administrative records is delayed or cannot be confirmed.",
@@ -107,6 +119,9 @@ class View:
     service: str | None = None
     hold: int | None = None
     since: str | None = None
+    # What the secret store it waits for did: "_unclear" when its worker did not understand the answer,
+    # "_unclear_limited" when it is over its request limit since.
+    store: str = ""
     ready: int | None = None
     # False while Watch's first readings after a start cannot show a problem yet.
     judged: bool = False
@@ -206,6 +221,8 @@ class Rules:
         # What was said of accounts out because of paid use. No restart ends it.
         self.out = out or []
         self.answered = None
+        # Whether the limit in the present wait was said. A new reader says it once more.
+        self.limited = False
         self.looked = self.began = self.up = None
         self.awake = 0
         self.seen = {}
@@ -241,7 +258,8 @@ class Rules:
         state, said = self.state, []
 
         def say(name):
-            text = SENTENCES[name]
+            self.limited = self.limited or name == "secret_store" and view.store == "_unclear_limited"
+            text = SENTENCES[name + view.store if name == "secret_store" else name]
             if view.service and name in ("blocked", "exhausted"):
                 text += f" First fault: {view.service}."
             if view.since:
@@ -277,6 +295,7 @@ class Rules:
             state["down"] = []
         if not any(name in AWAY for name, _ in state["down"]):
             state["remind"] = None
+            self.limited = False
         if down is not None:
             self.absent.clear()
             outage = [down, state["boot"] if down == "rebooted" else view.run]
@@ -288,7 +307,11 @@ class Rules:
             if held and known and down in AWAY and now >= (state["remind"] or now):
                 say(down)
                 state["remind"] = now + REMIND_MS
+            elif held and known and view.store == "_unclear_limited" and not self.limited:
+                # The same outage, but now nobody can do anything until the limit ends.
+                say(down)
             elif held and not known:
+                self.limited = False
                 say(down)
                 state["remind"] = now + REMIND_FIRST_MS if down in AWAY else None
                 # "waiting" says that the supervisor is back, so it can be lost again.

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Option, Redacted } from "effect";
+import type { Types } from "effect";
 import { implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
@@ -13,10 +14,13 @@ import {
   services,
   storedAccount,
 } from "../src/accounts.ts";
+import { latestLaunch } from "../src/browser-launch.ts";
 import { browserChromium, workersList } from "../src/callees.ts";
+import { checkAccount } from "../src/check.ts";
 import type { Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { copies } from "../src/declared-copy-records.ts";
+import { claimKept } from "../src/declared-copy-writes.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
 import { takeOverKept } from "../src/declared-takeover.ts";
@@ -73,8 +77,22 @@ type Entry = Omit<typeof ENTRY, "takes_kept"> & {
 type Launch = NonNullable<(typeof browserChromium.output.Type)["provider"]>;
 
 interface Browser {
+  engine?: string;
+  /** It does not answer. */
+  isSilent?: boolean;
   launch: Launch | undefined;
 }
+
+const answerOf = ({ engine, launch }: Browser) => {
+  const answer: Types.Mutable<typeof browserChromium.output.Type> = {};
+  if (engine !== undefined) {
+    answer.engine = engine;
+  }
+  if (launch !== undefined) {
+    answer.provider = launch;
+  }
+  return answer;
+};
 
 const declarationsOf = (...entries: readonly unknown[]): Declarations => ({
   entries: judge(entries, true),
@@ -99,8 +117,10 @@ const world = (entry: Entry = ENTRY) => {
       })
     ),
     implement(browserChromium, () =>
-      Effect.sync(() =>
-        browser.launch === undefined ? {} : { provider: browser.launch }
+      Effect.suspend(() =>
+        browser.isSilent === true
+          ? Effect.die(new Error("the browser is away"))
+          : Effect.succeed(answerOf(browser))
       )
     )
   );
@@ -248,10 +268,27 @@ test("a launch the program ended because of the key asks for another; one that f
     return status?.state;
   };
   assert.equal(await says(launched(at)), "connected");
+  // The next ones are of launches that ended: one under way says nothing yet.
+  assert.equal(
+    await says(launched(at + 200, { state: "installing" })),
+    "connected"
+  );
   assert.equal(
     await says({ ...refusedAt(at + 500), code: "install_pending" }),
-    "connected",
-    "its build is still on its way"
+    "error",
+    "its new version was still on its way, so it did not run"
+  );
+  const downloading = await row();
+  assert.match(
+    downloading.status?.said ?? "",
+    /Stealth was still downloading .* so it didn't run/u
+  );
+  assert.deepEqual(downloading.status?.fix, { does: "check" });
+  assert.equal(await says(launched(at + 700)), "connected");
+  assert.equal(
+    await says({ ...refusedAt(at + 800), code: "settings_changed" }),
+    "error",
+    "the browser launched something else, whatever the reason"
   );
   assert.equal(
     await says({ ...refusedAt(at + 1000), exit_code: 78 }),
@@ -273,6 +310,70 @@ test("a launch the program ended because of the key asks for another; one that f
     "needs_sign_in"
   );
   assert.equal(await says(launched(at + 4000)), "connected");
+});
+
+test("what a launch without the program came to stays until one works, and goes once the browser asks for the program no more", async () => {
+  const { browser, made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const at = Date.now() + 1000;
+  const says = async (launch: Launch | undefined) => {
+    browser.launch = launch;
+    succeeded(await run(within(round)));
+    const { status } = await row();
+    return { said: status?.said ?? "", state: status?.state };
+  };
+  const without = { ...refusedAt(at), code: "install_pending" };
+  const underWay = launched(at + 200, { state: "installing" });
+  // A key that never ran: the start under way takes nothing back.
+  const first = await says(without);
+  assert.equal(first.state, "error");
+  assert.deepEqual(await says(underWay), first);
+  assert.deepEqual(await says(launched(at + 300, { state: "unasked" })), first);
+  // The browser is set to another program, or to none: nobody waits for this one's next start.
+  const away = await says(undefined);
+  assert.equal(away.state, undefined);
+  assert.match(away.said, /next time iii's browser starts with it/u);
+
+  const works = await says(launched(at + 1000));
+  assert.equal(works.state, "connected");
+  const again = { ...refusedAt(at + 2000), code: "settings_changed" };
+  const failed = await says(again);
+  assert.equal(failed.state, "error");
+  assert.deepEqual(
+    await says(launched(at + 2500, { state: "installing" })),
+    failed
+  );
+  // A browser that does not answer says nothing, so nothing is taken back.
+  browser.isSilent = true;
+  assert.deepEqual(await says(again), failed);
+  browser.isSilent = false;
+  const other = await says(launched(at + 3000, { worker: "another" }));
+  assert.equal(other.state, "connected", "its key worked, and is not doubted");
+
+  assert.deepEqual(await says(again), failed);
+  browser.engine = "lightpanda";
+  const engine = await says(launched(at + 3500, { state: "unasked" }));
+  assert.equal(engine.state, "connected", "no program is asked for there");
+});
+
+test("a check that began before another one wrote what a launch came to leaves that standing", async () => {
+  const { browser, made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const at = Date.now() + 1000;
+  browser.launch = launched(at);
+  succeeded(await run(within(round)));
+  const [before] = succeeded(await run(within(accountsOf("stealth"))));
+  assert.ok(before);
+  browser.launch = { ...refusedAt(at + 1000), code: "install_pending" };
+  succeeded(await run(within(round)));
+  const failed = await row();
+  assert.equal(failed.status?.state, "error");
+  browser.launch = launched(at + 2000, { state: "installing" });
+  succeeded(await run(within(checkAccount(licence, before))));
+  const after = await row();
+  assert.deepEqual(after.status, failed.status);
 });
 
 /** What a sign-in elsewhere says of an account whose own key is not in the store any more. */
@@ -321,6 +422,79 @@ test("a key given once on the page, before its entry kept accounts, is taken ove
   succeeded(await once.run(once.engine(round.pipe(now))));
   assert.equal(once.made.secrets.get(LICENCE), KEY);
   assert.equal(once.made.records("connect.accounts").length, 1);
+});
+
+/** Connect started again with another declaration. */
+const under = (entry: Entry) =>
+  Effect.provideService(Declared, declarationsOf(entry));
+
+test("what a key given once left under an earlier name is deleted once it can be, also after the key is taken over", async () => {
+  const { takes_kept: _taken, ...rest } = ENTRY;
+  const once = { ...rest, kind: "one_time" };
+  const { engine, made, run, within } = world({
+    ...once,
+    store_as: { readers: ["stealth"], secret: "EARLIER_KEY" },
+  });
+  succeeded(
+    await run(within(registerDeclared.pipe(Effect.andThen(paste(KEY)))))
+  );
+  made.refuseRemoves.add("EARLIER_KEY");
+  succeeded(
+    await run(
+      engine(registerDeclared.pipe(Effect.andThen(paste(KEY)), under(once)))
+    )
+  );
+  succeeded(await run(engine(started.pipe(under(ENTRY)))));
+  assert.equal(made.records("connect.accounts").length, 1);
+  assert.equal(made.secrets.get("EARLIER_KEY"), KEY, "not deleted yet");
+  made.refuseRemoves.clear();
+  succeeded(await run(engine(round.pipe(under(ENTRY)))));
+  assert.equal(made.secrets.has("EARLIER_KEY"), false);
+  assert.equal(made.secrets.get(LICENCE), KEY);
+});
+
+test("a key taken over gives back the readers of somebody else's secret connect closed under an earlier name", async () => {
+  const { made, run, within } = world();
+  made.secrets.set("OWN", KEY);
+  made.secrets.set(LICENCE, KEY);
+  made.secrets.set("EARLIER_KEY", "by-hand");
+  made.readersOf.set("EARLIER_KEY", []);
+  const at = new Date().toISOString();
+  const value = {
+    account: "",
+    at,
+    readers: ["stealth"],
+    secret: "EARLIER_KEY",
+    written: "never-landed",
+  };
+  const record = {
+    account: "main",
+    account_id: "a1",
+    connected_at: at,
+    identity: { id: "someone", name: "someone" },
+    scopes: [],
+    secret: "secret://OWN",
+    service: "stealth",
+    status: "connected" as const,
+  };
+  succeeded(
+    await run(
+      within(
+        Effect.gen(function* claims() {
+          yield* copies.set("stealth", {
+            ...value,
+            key: "stealth",
+            service: "stealth",
+            writing: { ...value, readers_before: ["a-script"] },
+          });
+          yield* claimKept(licence, ENTRY.store_as, record, Redacted.make(KEY));
+        })
+      )
+    )
+  );
+  assert.equal(made.secrets.get("EARLIER_KEY"), "by-hand");
+  assert.deepEqual(made.readersOf.get("EARLIER_KEY"), ["a-script"]);
+  assert.deepEqual(made.readersOf.get(LICENCE), ["stealth"]);
 });
 
 test("a launch with the key before says nothing of a new one whose copy is not written yet", async () => {
@@ -730,6 +904,47 @@ test("a key handed over on the Allow page before connect kept when it wrote it i
   );
   const [listed] = succeeded(read).accounts;
   assert.equal(listed?.proof, "proved");
+});
+
+test("a launch says nothing of a key whose Allow never came to its end", async () => {
+  const { browser, engine, made, run } = world();
+  made.secrets.set("OWN", KEY);
+  const at = new Date().toISOString();
+  const account = {
+    account: "main",
+    account_id: "a1",
+    connected_at: at,
+    identity: { id: "someone", name: "someone" },
+    scopes: [],
+    secret: "secret://OWN",
+    service: "stealth",
+    status: "connected" as const,
+  };
+  browser.launch = launched(Date.now() + 1000);
+  const said = await run(
+    engine(
+      Effect.gen(function* handed() {
+        const allowed = {
+          account: "main",
+          account_id: "a1",
+          bindings: [],
+          confirmed_at: at,
+          key: "stealth",
+          secret: "HANDED",
+          service: "stealth",
+          suite: "stealth",
+          worker: "stealth",
+          written: yield* fingerprintOf(Redacted.make(KEY)),
+          written_at: at,
+        };
+        yield* deliveries.set("stealth", { ...allowed, unfinished: true });
+        const cutOff = yield* latestLaunch(licence, account);
+        yield* deliveries.set("stealth", allowed);
+        return [cutOff, (yield* latestLaunch(licence, account))?.said];
+      })
+    )
+  );
+  assert.deepEqual(succeeded(said), [undefined, "took"]);
 });
 
 test("a kept key that is not this service's is left alone, and so is one whose entry does not say so", async () => {

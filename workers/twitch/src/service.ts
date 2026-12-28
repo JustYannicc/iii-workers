@@ -61,7 +61,12 @@ export const twitch = {
   // Where whoever runs the engine registers the app, for connect's Connections page.
   connecting: {
     app_from: {
-      how: "Register Your Application: OAuth Redirect URLs the address shown here, Client Type Confidential. Then Manage, New Secret.",
+      how: "Register Your Application: OAuth Redirect URLs the address shown here, Client Type Public. Then Manage, and its Client ID.",
+      // A public app signs in with PKCE and has no secret.
+      // https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/
+      // Its refresh tokens end after 30 days; each renewal hands out the next.
+      // https://dev.twitch.tv/docs/authentication/refresh-tokens/
+      no_secret: true,
       redirect_in: "Applications, then Manage, then its redirect URLs",
       url: "https://dev.twitch.tv/console/apps",
     },

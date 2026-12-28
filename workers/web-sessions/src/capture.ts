@@ -106,6 +106,36 @@ const placesFor = (site: Site, here: string): readonly Place[] => {
   ];
 };
 
+/**
+ * The places in the order a tab opens them. A check stops at the first that turns the account away, as
+ * another origin's home can that sends on to a form. The login's cookies are what the next renewal
+ * needs, so a check reads them first, and once more after those homes, which may have changed them. It
+ * leaves the home of such a login host out, which could change what was just read there.
+ */
+const inOrder = (
+  places: readonly Place[],
+  mode: "check" | "sign-in"
+): readonly Place[] => {
+  if (mode === "sign-in") {
+    return places;
+  }
+  const logins = places.filter(({ cookiesOnly }) => cookiesOnly);
+  const hosts = new Set(logins.map(({ url }) => url.origin));
+  const tokens = places.filter(({ token }) => token === true);
+  const homes = places.filter(
+    (place) =>
+      !logins.includes(place) &&
+      !tokens.includes(place) &&
+      !hosts.has(place.url.origin)
+  );
+  return [
+    ...logins,
+    ...homes,
+    ...(homes.length === 0 ? [] : logins),
+    ...tokens,
+  ];
+};
+
 /** Whether the app's own page holds all of a sign-in: no other page is read for its cookies. */
 export const isAllHere = (site: Site) =>
   placesFor(site, site.origins[0] ?? "").length === 0;
@@ -268,16 +298,20 @@ export const visitOthers = (
   take: Effect.Effect<void, TooFast, Pace>
 ): Effect.Effect<Visited, TooFast, Pace> =>
   Effect.gen(function* others() {
-    const unread = new Set<string>();
-    const counts: { host: string; count: number }[] = [];
+    // By address: a check opens a cookie page twice, and what the last visit gave counts.
+    const unread = new Map<string, string>();
+    const counts = new Map<string, { host: string; count: number }>();
     const logins: (boolean | undefined)[] = [];
     let next = saved;
     // Once a page turned the account away, the tab holds a visitor's cookies: it opens no other.
     let away = false;
-    for (const place of placesFor(site, here)) {
+    let hasRead = false;
+    for (const place of inOrder(placesFor(site, here), mode)) {
       const { cookiesOnly, loginField, url } = place;
       const visit = visitPage(tab, site, next, place, mode);
       const retry = cookiesOnly && mode === "sign-in";
+      // What a check has read is kept when a later page finds no turn.
+      const keeps = mode === "check" && hasRead;
       const visited: Effect.Success<typeof visit> = away
         ? undefined
         : yield* take.pipe(
@@ -286,17 +320,22 @@ export const visitOthers = (
               first === undefined && retry
                 ? take.pipe(Effect.andThen(visit))
                 : Effect.succeed(first)
+            ),
+            Effect.catchTag("TooFast", (tooFast) =>
+              keeps ? Effect.succeed("refused" as const) : Effect.fail(tooFast)
             )
           );
       away ||= visited === "refused";
       const snapshot = visited === "refused" ? undefined : visited;
       if (snapshot === undefined) {
-        unread.add(url.origin);
+        unread.set(url.href, url.origin);
       } else {
         ({ next } = snapshot);
+        hasRead = true;
+        unread.delete(url.href);
       }
-      if (cookiesOnly) {
-        counts.push({ count: snapshot?.count ?? 0, host: url.host });
+      if (cookiesOnly && (snapshot !== undefined || !counts.has(url.href))) {
+        counts.set(url.href, { count: snapshot?.count ?? 0, host: url.host });
       }
       // Asked only of a new sign-in, whose cookies are here already: no answer never fails it.
       if (loginField !== undefined && mode === "sign-in") {
@@ -314,13 +353,19 @@ export const visitOthers = (
     }
     const known = logins.filter((login) => login !== undefined);
     const held = known.length === 0 ? undefined : known.every(Boolean);
-    return { counts, held, next, unread };
+    return {
+      counts: [...counts.values()],
+      held,
+      next,
+      unread: new Set(unread.values()),
+    };
   });
 
 /** The event of a check that read nothing: its own page, seen on `here` if at all, and every other. */
 const noteUnread = (site: Site, saved: Saved, here?: string) => {
   const left = placesFor(site, here ?? "");
   return noteCapture(site, {
+    before: saved,
     counts: left.flatMap(({ cookiesOnly, url }) =>
       cookiesOnly ? [{ count: 0, host: url.host }] : []
     ),
@@ -390,7 +435,10 @@ export const captureLogin = (
     if (mode !== "run") {
       const others = yield* visitOthers(tab, site, next, here, mode, take);
       ({ held, next } = others);
-      yield* noteCapture(site, others);
+      yield* noteCapture(site, {
+        ...others,
+        before: mode === "check" ? saved : undefined,
+      });
     }
     // A session already bound keeps its hosts, whatever the description says later.
     return {

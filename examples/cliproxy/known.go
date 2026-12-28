@@ -79,7 +79,7 @@ type finding struct {
 // A record no request can use, whatever the time: vacant, without a grant, or
 // one that does not decode.
 // Only a vacant record's own text is kept, since it holds no credential.
-type useless struct{ mark, vacant string }
+type useless struct{ mark, vacant, why string }
 
 // readMarked reads the record unless the one marked is still the slot's.
 // Every vault reader can be the first to confirm a disconnect. Order the read
@@ -144,6 +144,9 @@ func (a *slot) decodeHeld(raw string) (string, credential, error) {
 	a.confirmed = time.Now()
 	version, c, err := a.decodeRecord(raw)
 	a.noteUseless(raw, c, err)
+	if err != nil {
+		err = unusable{a.useless.why}
+	}
 	return version, c, err
 }
 
@@ -160,10 +163,13 @@ func (a *slot) keeping(err error) string {
 func (a *slot) noteUseless(raw string, c credential, err error) {
 	a.useless = useless{}
 	if err != nil {
-		a.useless.mark = a.vault.mark(raw)
+		a.useless = useless{mark: a.vault.mark(raw), why: unreadableRecord}
 	} else if vacant(raw) {
-		a.useless = useless{mark: a.vault.mark(raw), vacant: raw}
+		a.useless = useless{mark: a.vault.mark(raw), vacant: raw, why: neverSignedIn}
+		if retired(raw) {
+			a.useless.why = signedOut
+		}
 	} else if a.meter == nil && (c.Access == "" || c.Refresh == "") {
-		a.useless.mark = a.vault.mark(raw)
+		a.useless = useless{mark: a.vault.mark(raw), why: unconfirmedSignIn}
 	}
 }

@@ -20,6 +20,8 @@ export const checkPhrases = {
     "The key is saved. Whether it works shows the next time iii's browser starts with it.",
   "check.launch-refused":
     "{{service}} didn't take the key when iii's browser started it.",
+  "check.launch-downloading":
+    "{{service}} was still downloading the last time iii's browser started, so it didn't run.",
   "check.launch-failed":
     "{{service}} didn't start the last time iii's browser launched it.",
   "check.unpaid":

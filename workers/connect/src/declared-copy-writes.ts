@@ -18,6 +18,7 @@ import {
   sameHolder,
   sameName,
   sameReaders,
+  valuesOf,
 } from "./declared-copy-records.ts";
 import type {
   Copy,
@@ -39,12 +40,13 @@ import { readBy, TokenStore } from "./token-store.ts";
  */
 export const oneChange = Semaphore.withPermits(Semaphore.makeUnsafe(1), 1);
 
-/** Every value of connect's a copy's record names, wherever each was written. */
-const valuesOf = (copy: Copy) => [
-  copy,
-  ...(copy.writing === undefined ? [] : [copy.writing]),
-  ...leftOf(copy),
-];
+const sameValue = (
+  a: Option.Option<Redacted.Redacted>,
+  b: Option.Option<Redacted.Redacted>
+) =>
+  Option.isSome(a) &&
+  Option.isSome(b) &&
+  Redacted.value(a.value) === Redacted.value(b.value);
 
 /** The value of connect's the store has under `name`, when one of these is it. */
 const oursAt = Effect.fnUntraced(function* oursAt(
@@ -69,12 +71,62 @@ export const holdsCopy = Effect.fn("connect.declared.holdsCopy")(
   }
 );
 
+/** Those of a secret's readers who may read what is written over it. */
+const staying = (had: readonly string[], next: Pick<Written, "readers">) =>
+  had.filter((reader) => next.readers.includes(reader));
+
+/**
+ * Gives a secret connect took readers off and did not write them back, while it still has just those
+ * who stayed: one somebody made anew meanwhile has its own. Once only: whoever closes it after keeps
+ * it closed.
+ */
+const reopened = Effect.fnUntraced(function* reopened(
+  name: string,
+  readers: readonly string[],
+  stay: readonly string[]
+) {
+  const store = yield* TokenStore;
+  if (
+    Option.exists(yield* store.readersOf(name), (there) =>
+      sameReaders(there, stay)
+    )
+  ) {
+    yield* store.setReaders(name, readers);
+  }
+});
+
+/**
+ * A copy's record once a write that was cut off is looked at for whom it closed the secret to: what
+ * is somebody else's still is read again by whoever read it before. Connect's own stays closed until
+ * it is written again.
+ */
+export const givenBack = Effect.fn("connect.declared.givenBack")(
+  function* givenBack(copy: Copy) {
+    if (copy.writing?.readers_before === undefined) {
+      return copy;
+    }
+    const { readers_before: readers, ...writing } = copy.writing;
+    if (!(yield* holdsCopy(copy, writing.secret))) {
+      yield* reopened(writing.secret, readers, staying(readers, writing));
+    }
+    const looked: Copy = { ...copy, writing };
+    yield* copies.set(copy.key, looked);
+    return looked;
+  }
+);
+
+/** The copy kept under a key, a write that was cut off looked at first. */
+const lookedAt = Effect.fnUntraced(function* lookedAt(key: string) {
+  const kept = yield* copies.get(key);
+  return Option.isSome(kept) ? yield* givenBack(kept.value) : undefined;
+});
+
 /** Delete the copy connect wrote, if it still holds what connect wrote, and forget it. */
 export const takeBack = Effect.fn("connect.declared.takeBack")(
   function* takeBack(copy: Copy) {
     // Revocation stands even if the store is down. Keep the fingerprint to retry deletion.
-    if (copy.reviewed !== undefined) {
-      const { reviewed: _reviewed, ...revoked } = copy;
+    const { reviewed, ...revoked } = copy;
+    if (reviewed !== undefined) {
       yield* copies.set(copy.key, revoked);
     }
     for (const value of valuesOf(copy)) {
@@ -82,6 +134,7 @@ export const takeBack = Effect.fn("connect.declared.takeBack")(
         yield* (yield* TokenStore).remove(value.secret);
       }
     }
+    yield* givenBack(revoked);
     yield* copies.remove(copy.key);
     yield* Effect.logInfo(`declared copy taken back: ${copy.service}`);
   }
@@ -145,10 +198,11 @@ const sameAccount = (a: Written, b: Written) =>
 export const settled = Effect.fn("connect.declared.settled")(function* settled(
   copy: Copy
 ) {
-  const { writing, ...before } = copy;
-  if (writing === undefined || Option.isNone(yield* holdsOurs(writing))) {
+  const { writing: cutOff, ...before } = copy;
+  if (cutOff === undefined || Option.isNone(yield* holdsOurs(cutOff))) {
     return before;
   }
+  const { readers_before: _closed, ...writing } = cutOff;
   // What a person decided was for the account before: it stays only when that is the same one.
   const { allowed: _allowed, reviewed: _reviewed, ...undecided } = before;
   const taken: Copy = {
@@ -183,49 +237,85 @@ const valueFor = Effect.fnUntraced(function* valueFor(
   return record === undefined ? next : { ...next, holder: holderOf(record) };
 });
 
-/**
- * Takes the readers `next` does not name off a secret that is there, before it holds the new value:
- * one of them never reads what is another worker's. Those it had.
- */
-const narrowed = Effect.fnUntraced(function* narrowed(next: Written) {
-  const had = Option.getOrElse(
-    yield* (yield* TokenStore).readersOf(next.secret),
-    (): readonly string[] => []
-  );
-  const stay = had.filter((reader) => next.readers.includes(reader));
-  if (stay.length < had.length) {
-    yield* readBy(next.secret, stay);
-  }
-  return had;
-});
+/** What is under a copy's name before it is written, and whether connect wrote it. */
+interface There {
+  readonly held: Option.Option<Redacted.Redacted>;
+  readonly isOurs: boolean;
+}
 
 /**
- * Writes `next` over exactly `expected`, reads it back and lets its readers read it. Its record
- * names it first, and says it is being written until all of that is done, so nothing is let go of
- * before and the next round does what was left.
+ * Writes `next` over exactly what is there, reads it back and lets its readers read it. Its record names
+ * it first, and says it is being written until all of that is done, so nothing is let go of before
+ * and the next round does what was left.
+ *
+ * The store names readers when a secret is made and keeps them when its value is swapped. So those
+ * `next` does not name are taken off before it is written, and those it is for are let in after:
+ * whoever is let go of never reads the new value, nor whoever is new the old one, and who may read
+ * both reads on. For somebody else's secret the record says who read it before, until the new value
+ * is seen there: they have it back when it is not written. Whoever is let go of a copy of connect's
+ * own never does.
  */
 const writeOver = Effect.fn("connect.declared.writeOver")(function* writeOver(
   copy: { readonly key: string; readonly service: string },
   before: Copy | undefined,
   next: Written,
   value: Redacted.Redacted,
-  expected: Option.Option<Redacted.Redacted>
+  { held: expected, isOurs }: There
 ) {
   const store = yield* TokenStore;
-  yield* copies.set(copy.key, {
-    ...(before ?? { ...next, ...copy }),
-    writing: next,
-  });
   const isThere = Option.isSome(expected);
-  const had = isThere ? yield* narrowed(next) : [];
-  if (!(yield* store.write(next.secret, value, expected, next.readers))) {
-    // Someone else's write came first, so nothing of this one is there, its readers included.
-    if (isThere) {
-      yield* readBy(next.secret, had);
+  const had = isThere
+    ? Option.getOrElse(
+        yield* store.readersOf(next.secret),
+        (): readonly string[] => []
+      )
+    : [];
+  const stay = staying(had, next);
+  const isNarrower = stay.length < had.length;
+  const isLent = isNarrower && !isOurs;
+  const recorded = (writing: NonNullable<Copy["writing"]>) =>
+    copies.set(copy.key, { ...(before ?? { ...next, ...copy }), writing });
+  yield* recorded(isLent ? { ...next, readers_before: had } : next);
+  // Whether it is read again by whoever read it. Narrowed, it is read by nobody it should not, and
+  // the record goes on saying who did.
+  const reopen = isLent
+    ? reopened(next.secret, had, stay).pipe(
+        Effect.as(true),
+        Effect.catchTag("TokenStoreFailed", (failure) =>
+          Effect.logWarning(
+            "a secret connect did not write over is given its readers back at the next check",
+            failure
+          ).pipe(Effect.as(false))
+        )
+      )
+    : Effect.succeed(true);
+  const isMade = yield* (
+    isNarrower ? store.setReaders(next.secret, stay) : Effect.void
+  ).pipe(
+    Effect.andThen(store.write(next.secret, value, expected, next.readers)),
+    Effect.tapError(() =>
+      Effect.gen(function* notWritten() {
+        // It may have been written all the same: only what is still the old value is given back.
+        const there = yield* store.read(next.secret);
+        if (sameValue(there, expected) && (yield* reopen)) {
+          yield* recorded(next);
+        }
+      }).pipe(
+        Effect.catchTag("TokenStoreFailed", () =>
+          Effect.logWarning(
+            "a secret connect could not write is not read by whoever read it until it is looked at again"
+          )
+        )
+      )
+    )
+  );
+  if (!isMade) {
+    // Someone else's write came first, so nothing of this one is there.
+    if (yield* reopen) {
+      yield* before === undefined
+        ? copies.remove(copy.key)
+        : copies.set(copy.key, before);
     }
-    yield* before === undefined
-      ? copies.remove(copy.key)
-      : copies.set(copy.key, before);
     return "kept_elsewhere";
   }
   const back = yield* store.read(next.secret);
@@ -235,25 +325,14 @@ const writeOver = Effect.fn("connect.declared.writeOver")(function* writeOver(
   ) {
     return "unconfirmed";
   }
+  if (isLent) {
+    // Connect's own by now: whoever read it before has no claim to what is written there later.
+    yield* recorded(next);
+  }
   if (isThere) {
     yield* readBy(next.secret, next.readers);
   }
   return "written";
-});
-
-/**
- * A copy an earlier connect wrote over a secret that was there kept the readers of before, and the
- * worker it is for could not read it. One it can read is left alone, with whoever else was let in.
- */
-const repairReaders = Effect.fnUntraced(function* repairReaders(next: Written) {
-  const allowed = yield* (yield* TokenStore).readersOf(next.secret);
-  if (
-    Option.exists(allowed, (each) =>
-      next.readers.some((reader) => !each.includes(reader))
-    )
-  ) {
-    yield* readBy(next.secret, next.readers);
-  }
 });
 
 /**
@@ -272,7 +351,7 @@ export const put = Effect.fn("connect.declared.put")(function* put(
 ) {
   const account = record?.account ?? "";
   const key = deliveryKey(service.id, account, perAccountCopy(handover));
-  const stored = Option.getOrUndefined(yield* copies.get(key));
+  const stored = yield* lookedAt(key);
   const before = stored === undefined ? undefined : yield* settled(stored);
   const declaredName = nameFor(handover, account);
   const known = before === undefined ? [] : [before, ...leftOf(before)];
@@ -303,20 +382,24 @@ export const put = Effect.fn("connect.declared.put")(function* put(
     Option.isSome(ours) &&
     unchanged(stored, next, decision)
   ) {
-    yield* repairReaders(next);
+    // Written before connect set the readers itself, or cut off before it did: put right.
+    yield* readBy(secret, next.readers);
     return "same";
   }
   // Someone else's, whatever it holds: only connect's own record of what it wrote makes a
   // secret connect's. Without the person's replace it is neither written, given other readers,
   // recorded as connect's, nor ever deleted.
-  const kept = Option.isSome(ours)
+  const there = Option.isSome(ours)
     ? ours
     : yield* (yield* TokenStore).read(secret);
-  if (Option.isNone(ours) && Option.isSome(kept) && !replace) {
+  if (Option.isNone(ours) && Option.isSome(there) && !replace) {
     return "kept_elsewhere";
   }
   const copy = { key, service: service.id };
-  const result = yield* writeOver(copy, before, next, value, kept);
+  const result = yield* writeOver(copy, before, next, value, {
+    held: there,
+    isOurs: Option.isSome(ours),
+  });
   if (result === "written") {
     yield* keep(
       { ...next, ...decision, ...copy },
@@ -354,7 +437,12 @@ export const claimKept = Effect.fn("connect.declared.claimKept")(
           return "kept_elsewhere";
         }
         const readers = yield* store.readersOf(handover.secret);
-        yield* copies.set(service.id, {
+        // What the copy before has under other names is still connect's to delete.
+        const stored = yield* lookedAt(service.id);
+        const leaving = (stored === undefined ? [] : valuesOf(stored))
+          .filter((each) => !sameName(each.secret, handover.secret))
+          .map(({ secret, written }) => ({ secret, written }));
+        const claims: Copy = {
           ...(yield* valueFor(
             record,
             handover.secret,
@@ -363,7 +451,11 @@ export const claimKept = Effect.fn("connect.declared.claimKept")(
           )),
           key: service.id,
           service: service.id,
-        });
+        };
+        yield* copies.set(
+          service.id,
+          leaving.length === 0 ? claims : { ...claims, leaving }
+        );
         return yield* put(service, handover, record, value, false);
       })
     );

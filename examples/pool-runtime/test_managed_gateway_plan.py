@@ -148,6 +148,7 @@ class ManagedGatewayPlanTests(unittest.TestCase):
             with self.subTest(action=action), patch.object(installed, "read_json", side_effect=read), \
                     patch.object(installed.subprocess, "check_output", return_value=b"v26.15.0"), \
                     patch.object(installed, "base", return_value={"services": {}}) as base, \
+                    patch.object(installed.office_lock, "refusal", return_value=None), \
                     patch.object(installed.launch, "main", return_value=0) as launch, \
                     patch.dict(os.environ, {"POOLS_IMAGE": PIN}), \
                     patch.object(sys, "argv", ["installed.py", *argv]):
@@ -159,6 +160,7 @@ class ManagedGatewayPlanTests(unittest.TestCase):
         with patch.object(installed, "read_json", side_effect=read), \
                 patch.object(installed.subprocess, "check_output", return_value=b"v26.15.0"), \
                 patch.object(installed, "base") as base, \
+                patch.object(installed.office_lock, "refusal", return_value=None), \
                 patch.object(installed.launch, "main") as launch, \
                 patch.object(sys, "argv", ["installed.py", "start", *common]):
             with self.assertRaisesRegex(installed.InvalidStart, "supervised-front requires managedGateway=true"):
@@ -178,6 +180,7 @@ class ManagedGatewayPlanTests(unittest.TestCase):
         with patch.object(installed, "read_json", side_effect=read), \
                 patch.object(installed.subprocess, "check_output", return_value=b"v26.15.0"), \
                 patch.object(installed, "base", return_value={"services": {}}) as base, \
+                patch.object(installed.office_lock, "refusal", return_value=None), \
                 patch.object(installed.launch, "main", return_value=0) as launch, \
                 patch.dict(os.environ, {"POOLS_IMAGE": PIN}), \
                 patch.object(sys, "argv", ["installed.py", *argv]):

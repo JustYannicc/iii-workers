@@ -320,6 +320,8 @@ export const browserChromium = defineFunction({
   id: "browser::chromium::status",
   input: Schema.Struct({}),
   output: Schema.Struct({
+    /** What the browser runs its tabs in. Only Chromium has a program another worker supplies. */
+    engine: Schema.optionalKey(Schema.String),
     provider: Schema.optionalKey(
       Schema.NullOr(
         Schema.Struct({

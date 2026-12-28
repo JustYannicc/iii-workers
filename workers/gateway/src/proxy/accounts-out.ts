@@ -1,14 +1,27 @@
-// Accounts that are out although nothing is wrong with their reading, and why,
-// as the proxy names them beside its inventory. Kept with that exact array, as
-// usage-shape.ts does, and passed on by position, never by name.
+// Accounts that are out, and why, as the proxy names them beside its inventory:
+// they have no working sign-in, or wait for a limit nobody names. Kept with
+// that exact array, as usage-shape.ts does, and passed on by position, never by
+// name.
 import type { Route } from "pool-routing";
 
 import type { ExpectedSlot } from "./client.ts";
 import { readNamed } from "./named-accounts.ts";
+import type { RenewalTrouble } from "./renewal-trouble.ts";
 
 export const accountsOutHeader = "x-pool-accounts-out";
 /** Mirrored in the Python reader. */
-const outReasons = ["empty_limit"] as const;
+const outReasons = [
+  "lost",
+  "unconfirmed",
+  "no_sign_in",
+  "signed_out",
+  "refused",
+  "denied",
+  "unreadable",
+  "expired",
+  "not_read",
+  "empty_limit",
+] as const;
 
 export interface AccountOut {
   /** The account's place in the deployment's accounts file, from one. */
@@ -47,3 +60,23 @@ export const rememberAccountsOut = (
 };
 /** Undefined if the proxy said nothing that could be understood. */
 export const accountsOut = (routes: readonly Route[]) => kept.get(routes);
+
+/** The proxy's list, completed with the accounts whose renewal took them out.
+ * Null while nobody can say how the renewals are, since an account could be
+ * missing then. A lost renewal comes before any other reason, since it needs a
+ * sign-out before a new sign-in. A late one alone proves nothing here. */
+export const withRenewals = (
+  out: readonly AccountOut[] | undefined,
+  renewals: readonly RenewalTrouble[] | null | undefined
+): readonly AccountOut[] | null | undefined => {
+  if (out === undefined || !renewals) {
+    return out && null;
+  }
+  const rows = new Map(out.map((row) => [row.position, row]));
+  for (const { position, provider, reason } of renewals) {
+    if (reason === "lost" || reason === "unconfirmed") {
+      rows.set(position, { position, provider, reason });
+    }
+  }
+  return [...rows.values()];
+};

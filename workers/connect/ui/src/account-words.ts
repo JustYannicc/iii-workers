@@ -134,6 +134,8 @@ const TROUBLES: Record<
     ),
   key_replacing: ({ given, name }) =>
     `iii is replacing this ${given.what} at ${name} and doesn't know yet whether it worked. It checks by itself.`,
+  launch_downloading: ({ name }) =>
+    `${name} was still downloading the last time iii's browser started, so it didn't run. Once the download is done, it runs from the browser's next start.`,
   launch_failed: ({ name }) =>
     `${name} didn't start the last time iii's browser launched it. The browser tries again at its next start.`,
   renewal_refused: (told) => {

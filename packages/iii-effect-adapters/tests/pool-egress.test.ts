@@ -75,6 +75,7 @@ test("the private socket admits only an exact domain through the verified gate",
       Effect.sync(() => ({
         route,
         up: state.up,
+        locked: true,
         proxy: `socks5h://127.0.0.1:${port}`,
         listening: { socks: true, http: null },
         since: 1,

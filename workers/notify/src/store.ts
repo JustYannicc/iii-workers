@@ -118,6 +118,10 @@ const rowSchema = Schema.Struct({
   payload: Schema.optionalKey(payloadSchema),
   /** Until it is over or old. Never one of Inbox's, which lists what it tells of itself. */
   notice: Schema.optionalKey(noticeSchema),
+  /** Of a notice about a chat: the harness's own id of it, and which revision this is. */
+  chat: Schema.optionalKey(
+    Schema.Struct({ id: Schema.String, revision: Schema.Int })
+  ),
   /** When it was taken back, for one that is or may be on the device (Unix milliseconds). */
   over: Schema.optionalKey(Schema.Int),
 });
@@ -129,16 +133,17 @@ export const lookup = (key: string) =>
     Effect.mapError(unavailable)
   );
 export const rows = claimed(call(scan, { scope: DELIVERY })).pipe(
-  Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(rowSchema))),
+  Effect.flatMap(
+    Schema.decodeUnknownEffect(Schema.Array(Schema.NullOr(rowSchema)))
+  ),
+  Effect.map((found) => found.filter((row) => row !== null)),
   Effect.mapError(unavailable)
 );
-export const replace = (value: Row, expected?: Row) =>
+const swapRow = (key: string, value: Row | null, expected?: Row) =>
   claimed(
-    call(swap, {
-      scope: DELIVERY,
-      key: value.key,
-      durable: true,
-      value,
-      expected,
-    })
+    call(swap, { scope: DELIVERY, key, durable: true, value, expected })
   ).pipe(Effect.map((result) => result.swapped));
+export const replace = (value: Row, expected?: Row) =>
+  swapRow(value.key, value, expected);
+/** A private scope has no delete: a swap to `null` removes the key, from state 0.24.0 on. Before, it stays as `null`. */
+export const forget = (row: Row) => swapRow(row.key, null, row);

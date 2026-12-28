@@ -35,6 +35,9 @@ import {
 import type { WebState } from "../src/callees.ts";
 import { checksFinished, webSignInFn } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
+import { Declared, judge } from "../src/declared-entries.ts";
+import type { Declarations } from "../src/declared-entries.ts";
+import { registerDeclared } from "../src/declared.ts";
 import {
   checkAccountsLive,
   getAccountLive,
@@ -43,6 +46,7 @@ import {
   renameAccountLive,
   requestLive,
 } from "../src/functions.ts";
+import { linkNewKeyLive } from "../src/keys.ts";
 import { startPageLive } from "../src/routes.ts";
 import {
   listServicesLive,
@@ -1316,6 +1320,88 @@ test("every check gives each web session exactly connect and the keepers named n
   for (const name of ["connect.network.main", "connect.web.main"]) {
     assert.deepEqual(world.readersOf.get(name), ["todo-worker"], name);
   }
+});
+
+test("web-sessions stays a reader of every website sign-in while connect takes a key over, replaces it and removes it", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const names = ["home", "work", "spare"].map(
+    (account) => `connect.web.network.${account}`
+  );
+  const kept = () =>
+    names.map((name) => ({
+      name,
+      readers: world.readersOf.get(name),
+      value: world.secrets.get(name),
+    }));
+  const signedIn = names.map((name) => ({
+    name,
+    readers: ["web-sessions"],
+    value: `{"cookies":["${name}"]}`,
+  }));
+  const LICENCE = "STEALTH_LICENCE_KEY";
+  const declared: Declarations = {
+    entries: judge(
+      [
+        {
+          description: {
+            api: { base_url: "https://api.stealth.example.com" },
+            auth: { in: "header", name: "authorization", type: "api_key" },
+            id: "stealth",
+            name: "Stealth",
+          },
+          owner: "stealth",
+          store_as: { readers: ["stealth"], secret: LICENCE },
+          takes_kept: true,
+          value: { prefix: "st_" },
+        },
+      ],
+      true
+    ),
+    file: "read",
+    loopback: false,
+    outcomes: new Map(),
+    suiteRefused: new Map(),
+    workerRefused: new Set(),
+  };
+  const exit = await run(
+    Effect.gen(function* beside() {
+      yield* services.set(network.id, network);
+      for (const account of ["home", "work", "spare"]) {
+        yield* keepWaiting(account);
+        yield* sessionOf(account);
+      }
+      for (const { name, value } of signedIn) {
+        world.secrets.set(name, value);
+      }
+      assert.deepEqual(kept(), signedIn, "as web-sessions left them");
+
+      // A key somebody kept, for another worker: taken over, replaced and removed.
+      world.secrets.set(LICENCE, "st_kept-1");
+      world.readersOf.set(LICENCE, ["a-script"]);
+      yield* registerDeclared;
+      yield* checkAccountsLive.handler({});
+      assert.deepEqual(world.readersOf.get(LICENCE), ["stealth"]);
+      assert.deepEqual(kept(), signedIn, "after the take-over");
+      const [taken] = yield* accountsOf("stealth");
+      const named = { account: taken?.account ?? "", service: "stealth" };
+      yield* linkNewKeyLive.handler({ ...named, key: "st_second-2" });
+      assert.equal(world.secrets.get(LICENCE), "st_second-2");
+      assert.deepEqual(kept(), signedIn, "after the key was replaced");
+      yield* removeAccountLive.handler(named);
+      yield* checkAccountsLive.handler({ force: true });
+      assert.deepEqual(kept(), signedIn, "after it was removed");
+
+      // web-sessions asks for each again, as it does before it writes a renewed session.
+      for (const account of ["home", "work", "spare"]) {
+        const session = yield* sessionOf(account);
+        assert.deepEqual(session.consumers, ["connect", "web-sessions"]);
+      }
+      assert.deepEqual(kept(), signedIn, "after it asked again");
+    }).pipe(Effect.provideService(Declared, declared))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
 test("a web session's name has a site and an account after its prefix; a suite named web's sign-in is none", () => {

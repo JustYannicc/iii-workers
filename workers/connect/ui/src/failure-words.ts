@@ -470,6 +470,11 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       `The ${name} sign-in is no longer available here. Start again from the Connections page.`,
   ],
   [
+    "sign-in.refused-at-start",
+    (name) =>
+      `${name} answered, but refused to start the sign-in. Trying again right away won't change that.`,
+  ],
+  [
     "sign-in.not-reached",
     (name) =>
       `${name} could not be reached to start the sign-in. Try again in a moment.`,
@@ -1041,6 +1046,10 @@ export const saysRanOut = (problem: string, name: string) =>
 /** Whether a sentence says that the sign-in's OAuth app may lack rights. */
 export const saysAppLacksRights = (problem: string, name: string) =>
   problem.endsWith(sentenceOf(APP_LACKS_RIGHTS, name));
+
+/** Whether a sentence says that the service refused to finish a sign-in it had agreed to. */
+export const saysNotCompleted = (problem: string, name: string) =>
+  problem.endsWith(sentenceOf("sign-in.not-completed", name));
 
 export const attemptWords = (
   key: string,

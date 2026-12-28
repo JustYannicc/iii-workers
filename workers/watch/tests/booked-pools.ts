@@ -39,7 +39,8 @@ export interface BookedPool {
   readonly untilLearned?: number;
   /** How many models share the limits of an account. */
   readonly models?: number;
-  /** Requests that still run at each capture of the working day. */
+  /** Requests that still run at each capture of the working day, or while `load`
+   * is at least half of `busy`. */
   readonly running?: number;
   readonly seed?: number;
   /** How old an answer is in its capture, at least and at most. */
@@ -50,6 +51,16 @@ export interface BookedPool {
   readonly weekEnds?: number;
   /** How long after a full hour the five hours of Codex end. */
   readonly sessionEnds?: number;
+  /** Requests that end on an account in the minute from this time, at most four
+   * times `busy`. Without it, the working day decides. */
+  readonly load?: (at: number, account: number) => number;
+  /** What an account had used of its week before the first minute. */
+  readonly weekUsed?: (account: number) => number;
+  /** The same of the week that only Fable has. Its accounts offer Fable too.
+   * Only for `capturedPool`. */
+  readonly fableUsed?: (account: number) => number;
+  /** Whether an account is signed out at this time. */
+  readonly signedOut?: (at: number, account: number) => boolean;
 }
 
 const random = (from: number) => {
@@ -73,15 +84,16 @@ interface Turn {
 }
 
 const turnsOf = (
-  { accounts, booked, busy, seed = 1, untilLearned = booked }: BookedPool,
+  { accounts, booked, busy, load, seed = 1, untilLearned = booked }: BookedPool,
   count: number
 ) => {
   const draw = random(seed * 7919);
   const turns: Omit<Turn, "booked">[] = [];
   for (let i = 0; i < count; i += 1) {
     const from = start + i * minute;
-    const mean = byDay(from) ? busy : busy / 20;
+    const usual = byDay(from) ? busy : busy / 20;
     for (let account = 0; account < accounts; account += 1) {
+      const mean = load?.(from, account) ?? usual;
       // As many as this many equal chances give.
       for (let n = 0; n < 4 * Math.ceil(busy); n += 1) {
         const [chance, second] = [draw(), draw()];
@@ -117,7 +129,8 @@ const makeAccount = (pool: BookedPool, index: number) => {
   let opened = provider === "codex" ? start - session + sessionEnds : undefined;
   let spent = 0;
   let weekly = 0;
-  let period = -2;
+  let period: number | undefined;
+  const fable = pool.fableUsed?.(index);
   const pass = (at: number) => {
     if (opened !== undefined && at >= opened + session) {
       opened =
@@ -128,8 +141,8 @@ const makeAccount = (pool: BookedPool, index: number) => {
     }
     const current = Math.floor((at - start - weekEnds) / week);
     if (current !== period) {
+      weekly = period === undefined ? (pool.weekUsed?.(index) ?? 0) : 0;
       period = current;
-      weekly = 0;
     }
   };
   return {
@@ -137,6 +150,7 @@ const makeAccount = (pool: BookedPool, index: number) => {
     buckets: [
       ...(pool.weekOnly ? [] : [`${name}-${short}`]),
       `${name}-${long}`,
+      ...(fable === undefined ? [] : [`${name}-seven_day_fable`]),
     ],
     spend(at: number) {
       pass(at);
@@ -159,10 +173,21 @@ const makeAccount = (pool: BookedPool, index: number) => {
         bucket: `${name}-${long}`,
         periodMs: week,
         remaining: left(weekly),
-        resetAt: start + weekEnds + (period + 1) * week,
+        resetAt: start + weekEnds + ((period ?? 0) + 1) * week,
       };
+      const weeks =
+        fable === undefined
+          ? [own]
+          : [
+              own,
+              {
+                ...own,
+                bucket: `${name}-seven_day_fable`,
+                remaining: left(fable),
+              },
+            ];
       return pool.weekOnly
-        ? [own]
+        ? weeks
         : [
             {
               ...common,
@@ -171,17 +196,19 @@ const makeAccount = (pool: BookedPool, index: number) => {
               remaining: left(spent),
               resetAt: opened === undefined ? null : opened + session,
             },
-            own,
+            ...weeks,
           ];
     },
   };
 };
 
-const modelsOf = ({ models = 1, provider }: BookedPool) =>
-  (provider === "claude"
+const modelsOf = ({ fableUsed, models = 1, provider }: BookedPool) => [
+  ...(fableUsed ? ["claude-fable-5-2"] : []),
+  ...(provider === "claude"
     ? ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
     : ["gpt-5", "gpt-5-codex", "gpt-5-mini"]
-  ).slice(0, models);
+  ).slice(0, models),
+];
 
 const chargesFor = (
   { provider }: BookedPool,
@@ -201,7 +228,14 @@ const chargesFor = (
 
 /** What the gateway hands to each capture, to be asked for in their order. */
 const minutesOf = (pool: BookedPool) => {
-  const { ages = [26_000, 58_000], booked, provider, running = 0 } = pool;
+  const {
+    ages = [26_000, 58_000],
+    booked,
+    busy,
+    load,
+    provider,
+    running = 0,
+  } = pool;
   const [least, most] = ages;
   const draw = random(4711 + (pool.seed ?? 1));
   const count = (pool.weeks * week) / minute + 31;
@@ -220,7 +254,11 @@ const minutesOf = (pool: BookedPool) => {
     const ended = turns
       .slice(covered, covered + 2000)
       .filter((turn) => turn.at <= at);
-    const streams = booked > 0 && byDay(at) ? running : 0;
+    const works =
+      load === undefined
+        ? byDay(at)
+        : accounts.some((_, account) => load(at, account) >= busy / 2);
+    const streams = booked > 0 && works ? running : 0;
     const charges = [
       ...ended.flatMap((turn) =>
         chargesFor(
@@ -295,11 +333,14 @@ export const capturedPool = async (pool: BookedPool, first = Infinity) => {
                 retryAt: 0,
               })),
             },
-            accounts.map(({ account, provider }) => ({
+            accounts.map(({ account, provider }, index) => ({
               account,
               observedAt: seen,
               provider,
-              status: "connected",
+              status:
+                pool.signedOut?.(at, index) === true
+                  ? "disconnected"
+                  : "connected",
             })),
             "regular",
             undefined,

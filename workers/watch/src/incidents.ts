@@ -252,10 +252,9 @@ const shouldNotify = (row: IncidentRecord, signal: Signal, at: number) =>
       return prior.length === 0;
     }
     const due = at - row.last_notified_at >= REPEAT_AFTER_MS;
-    if (
-      row.severity === signal.severity &&
-      (!due || (yield* waitingForReceipt(row.incident_id)))
-    ) {
+    // Only what got worse is said at once. The next reminder says the rest.
+    const worse = row.severity === "warning" && signal.severity === "critical";
+    if (!worse && (!due || (yield* waitingForReceipt(row.incident_id)))) {
       return false;
     }
     // A reconciled but still empty slot must not resume ordinary reminders.
@@ -268,7 +267,9 @@ const updateIncident = (row: IncidentRecord, signal: Signal, at: number) =>
     const details = boundedText(signal.details);
     const notify = yield* shouldNotify(row, signal, at);
     const revision = row.revision + (notify ? 1 : 0);
-    yield* sql`UPDATE watch_incidents SET severity = ${signal.severity}, details = ${details},
+    const severity =
+      notify || signal.severity === "critical" ? signal.severity : row.severity;
+    yield* sql`UPDATE watch_incidents SET severity = ${severity}, details = ${details},
       updated_at = ${at}, healthy_samples = 0, revision = ${revision},
       last_notified_at = ${notify ? at : row.last_notified_at}
       WHERE incident_id = ${row.incident_id} AND state = 'open'`;
@@ -433,7 +434,8 @@ const recordHealthyMinute = (
   paused: ReadonlySet<string>,
   connected: ReadonlySet<string> | undefined,
   withdrawn: ReadonlySet<string>,
-  present: ReadonlySet<string> | undefined
+  present: ReadonlySet<string> | undefined,
+  short: boolean
 ) =>
   Effect.gen(function* recordKnownHealth() {
     const sql = yield* SqlClient.SqlClient;
@@ -485,6 +487,11 @@ const recordHealthyMinute = (
       ) {
         continue;
       }
+      if (short && incident.kind === "capacity") {
+        yield* sql`UPDATE watch_incidents SET healthy_samples = 0, updated_at = ${at}
+          WHERE incident_id = ${incident.incident_id} AND state = 'open'`;
+        continue;
+      }
       const healthy = incident.healthy_samples + 1;
       const closes = healthy >= HEALTHY_OBSERVATIONS;
       const revision = incident.revision + (closes ? 1 : 0);
@@ -523,7 +530,8 @@ const processProvider = (
   connected: ReadonlySet<string> | undefined,
   withdrawn: ReadonlySet<string>,
   present: ReadonlySet<string> | undefined,
-  failureCapture: number | undefined
+  failureCapture: number | undefined,
+  short = false
 ) =>
   Effect.gen(function* processProviderSample() {
     const sql = yield* SqlClient.SqlClient;
@@ -552,7 +560,8 @@ const processProvider = (
       paused,
       connected,
       withdrawn,
-      present
+      present,
+      short
     );
   });
 
@@ -604,6 +613,8 @@ export const evaluate = (input: {
   /** Every account in the inventory, read or not. */
   readonly present?: ReadonlySet<string>;
   readonly paused?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Providers whose capacity has not come back yet, though nothing runs out soon. */
+  readonly short?: ReadonlySet<string>;
 }) =>
   Effect.gen(function* evaluateSignals() {
     const unique = new Map<string, Signal>();
@@ -644,7 +655,8 @@ export const evaluate = (input: {
         input.connected,
         input.withdrawn ?? new Set<string>(),
         input.present,
-        input.failureCaptures?.get(provider)
+        input.failureCaptures?.get(provider),
+        input.short?.has(provider)
       );
     }
     if (input.connected && input.observedProviders.length > 0) {

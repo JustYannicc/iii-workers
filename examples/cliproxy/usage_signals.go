@@ -109,10 +109,18 @@ func nameAccountsOut(header http.Header, rows []route) {
 }
 
 // Why a row is out although no code says so. The first reason that applies
-// counts. Paid use has a list of its own.
+// counts. Paid use has a list of its own. What became of a renewal is in
+// troubles, which the writer joins with this.
 func (r route) whyOut() (string, heldLimit) {
 	if r.Inactive || r.paid() != 0 {
 		return "", heldLimit{}
+	}
+	if r.why != "" {
+		return r.why, heldLimit{}
+	}
+	// Left out without a word, an account that is out would pass for a good one.
+	if !r.Connected && (r.Billing == "metered" || r.Provider == "codex" || r.Provider == "claude") {
+		return notRead, heldLimit{}
 	}
 	if held := r.blocked.heldFor(r.Model); held.until > 0 {
 		return "empty_limit", held

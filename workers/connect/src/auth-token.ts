@@ -12,7 +12,6 @@ import { Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { chosenDefault, services, storedAccount, suiteOf } from "./accounts.ts";
-import type { AccountRecord } from "./accounts.ts";
 import { CallingWorker } from "./calling-worker.ts";
 import { authGetToken } from "./contracts.ts";
 import type { IssuedCredential, Service } from "./contracts.ts";
@@ -128,10 +127,9 @@ export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
       });
       return owned.value;
     }
-    // Not behind what is being written (listDeliveries): a secret store that hangs would keep every
-    // worker waiting. What is picked is looked at again below, and so is the account.
+    // What is picked is looked at again below, and so is the account.
     const allowed = (yield* deliveries.list).filter(
-      (each) => each.worker === caller
+      (each) => each.worker === caller && each.unfinished !== true
     );
     const pick = yield* chosen(allowed, provider, known);
     if (Option.isNone(pick)) {
@@ -161,13 +159,16 @@ export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
     // The name and the end are the account's the token is of, as it stood when it was read.
     const own = yield* ownToken(service.value, record.value).pipe(
       Effect.catchTag("SignInRequired", () =>
-        Effect.succeed(
-          Option.none<{ record: AccountRecord; token: Redacted.Redacted }>()
-        )
+        Effect.succeed("sign_in" as const)
       )
     );
-    if (Option.isNone(own)) {
+    if (own === "sign_in") {
       log.set({ connect: { auth: { account, answered: "needs a sign-in" } } });
+      return null;
+    }
+    // Removed, or another stored under its name, as its token was read.
+    if (Option.isNone(own)) {
+      log.set({ connect: { auth: { answered: "account gone" } } });
       return null;
     }
     log.set({ connect: { auth: { account, answered: "token" } } });

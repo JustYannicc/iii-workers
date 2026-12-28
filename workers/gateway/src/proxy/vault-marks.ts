@@ -29,6 +29,13 @@ const patienceMs = 2000;
 // 1Password's worker says so for ten minutes from the vault it remembers.
 const returnNanos = 11n * minute;
 const longestLookNanos = 5n * minute;
+/** How long the store's worker has to go on not understanding its refusal until
+ * that counts as one. It may repeat an answer for five minutes, so by then the
+ * store has said it twice. A read that works counts for as long against it. */
+export const doubtNanos = 10n * minute;
+// Meanwhile one read of each record is tried, a minute apart. Then, and once
+// closed for it, one read this often.
+const trialNanos = 5n * minute;
 const steadyNanos = 10n * minute;
 const firstWaitNanos = 5n * second;
 const longestWaitNanos = 15n * minute;
@@ -50,10 +57,14 @@ export class RecordUnread extends Schema.TaggedError<RecordUnread>()(
 ) {}
 
 /** limited: over its request limit. refused: it answered, and said no.
+ * not_understood: it answered, and its worker does not know what that means.
+ * not_understood_limited: that closed the pool, and now it is over its limit.
  * read_only: it answers reads and refused the last write. */
 export type StoreState =
   | "ok"
   | "limited"
+  | "not_understood"
+  | "not_understood_limited"
   | "read_only"
   | "refused"
   | "unreachable";
@@ -66,12 +77,13 @@ const backendStatus = (backend: string) =>
     output: Schema.Struct({ reason: Schema.String }),
   });
 
-type Word = Exclude<StoreState, "read_only">;
+type Word = Exclude<StoreState, "not_understood_limited" | "read_only">;
 /** What the store's worker says when the store is away or turns the pool down.
  * Its other words mean that the worker itself is not set up. */
 const outages = new Set([
   "auth_failed",
   "connect_server_unreachable",
+  "not_understood",
   "permission_denied",
   "rate_limited",
   "unreachable",
@@ -84,6 +96,9 @@ const wordOf = (reason: string): Word => {
     }
     case "rate_limited": {
       return "limited";
+    }
+    case "not_understood": {
+      return "not_understood";
     }
     case "unreachable":
     case "connect_server_unreachable": {
@@ -147,6 +162,7 @@ const valueOf = (stamp: string) => stamp.split(" ", 1)[0];
 export type StoreCase =
   | "fine"
   | "limited"
+  | "not_understood"
   | "refused"
   | "silent"
   | "unknown"
@@ -170,6 +186,8 @@ const answers: Record<
   unknown: { vouches: heldNanos, reads: true, changes: true },
   silent: { vouches: heldNanos, reads: true, changes: true },
   unreachable: { vouches: heldNanos, reads: false, changes: false },
+  // For ten minutes. Then it counts as refused.
+  not_understood: { vouches: heldNanos, reads: false, changes: false },
   limited: { vouches: limitedNanos, reads: false, changes: false },
   refused: { vouches: 0n, reads: false, changes: false },
 };
@@ -236,8 +254,23 @@ export const recordMarks = (
   let writesRefused: bigint | undefined;
   // When the store last said that the pool has no access. Silence or another
   // trouble since then does not give it back: only its own ok, or a read begun
-  // later that it answered, does.
-  let revoked: bigint | undefined;
+  // later that it answered, does. `word`: what an operator reads of it.
+  let revoked:
+    | { readonly at: bigint; readonly word: "not_understood" | "refused" }
+    | undefined;
+  // Since when its worker does not understand its answers, which reads were tried
+  // because of that and when, the latest last, and whether one failed. The
+  // store's own ok or a read that works ends it, and so does a refusal in plain
+  // words. A limit does as long as the pool is open.
+  let doubt:
+    | {
+        readonly since: bigint;
+        readonly tried: Map<string, { readonly at: bigint; asked: bigint }>;
+        failed?: boolean;
+      }
+    | undefined;
+  // When a read last worked although the worker understood nothing.
+  let outweighed: bigint | undefined;
 
   const caseNow = (): StoreCase => {
     if (revoked !== undefined) {
@@ -254,12 +287,40 @@ export const recordMarks = (
   // What an operator reads of it.
   const tell = () => {
     const known = caseNow();
-    if (known === "silent") {
+    if (revoked !== undefined) {
+      const { word } = revoked;
+      onState?.(
+        word === "not_understood" && store?.word === "limited"
+          ? "not_understood_limited"
+          : word
+      );
+    } else if (known === "silent") {
       onState?.("unreachable");
     } else if (known === "fine" || known === "unknown") {
       onState?.(writesRefused === undefined ? "ok" : "read_only");
     } else {
       onState?.(known);
+    }
+  };
+  /** Whether the pool still has access, by the store's word. */
+  const judge = (word: Word, sure: boolean, at: bigint) => {
+    if (word === "refused") {
+      revoked = { at, word };
+      doubt = undefined;
+    } else if (word === "ok" && sure) {
+      revoked = undefined;
+      doubt = undefined;
+    } else if (word === "limited") {
+      // The ten minutes start again after it. It opens nothing that is closed:
+      // 1Password counts a day's requests for all service accounts together, so
+      // a limit does not show that it still knows this pool's token.
+      doubt = revoked === undefined ? undefined : doubt;
+    } else if (
+      word === "not_understood" &&
+      doubt?.failed === true &&
+      at - doubt.since >= doubtNanos
+    ) {
+      revoked ??= { at, word };
     }
   };
   const settle = (word: Word, sure: boolean, at: bigint) => {
@@ -275,7 +336,9 @@ export const recordMarks = (
     const wait =
       word === "ok" ? last : shorter(last * 2n || lookNanos, longestLookNanos);
     // One look without an answer at a limit is most often just that.
-    const soon = before?.word === "limited" && word === "unreachable";
+    const soon =
+      before?.word === "limited" &&
+      (word === "unreachable" || word === "not_understood");
     store = {
       word,
       sure,
@@ -284,11 +347,7 @@ export const recordMarks = (
       next: at + (soon ? lookNanos : wait),
       okSince: before?.word === "ok" ? before.okSince : at,
     };
-    if (word === "refused") {
-      revoked = at;
-    } else if (word === "ok" && sure) {
-      revoked = undefined;
-    }
+    judge(word, sure, at);
     if (recovered) {
       // It is back: nobody has to sit out a pause. Each still pays for its
       // retry, so a store that only looks better is not asked without end.
@@ -308,10 +367,56 @@ export const recordMarks = (
     Math.max(2, records / 4);
 
   const rules = () => answers[caseNow()];
+  /** What an answer means that the store's worker did not understand. */
+  const doubted = (at: bigint): Word => {
+    if (outweighed !== undefined && at - outweighed < doubtNanos) {
+      return "ok";
+    }
+    doubt ??= { since: at, tried: new Map() };
+    return "not_understood";
+  };
+  // Each record gets its turn before one is tried again: some can have a trouble
+  // of their own. One that nobody asks for any more holds up no other.
+  const trialDue = (name: string, now: bigint) => {
+    if (doubt === undefined || store?.word !== "not_understood") {
+      return false;
+    }
+    const { tried } = doubt;
+    const own = tried.get(name);
+    if (own !== undefined) {
+      own.asked = now;
+    }
+    const last = [...tried.values()].at(-1);
+    if (last === undefined || own === undefined) {
+      return last === undefined || now - last.at >= minute;
+    }
+    const next = [...tried.values()].find(
+      ({ asked: wanted }) => now - wanted < trialNanos
+    );
+    return next === own && now - last.at >= trialNanos;
+  };
   // Once its worker has gone silent, a read is the only way to learn that a
   // store which took the access away gave it back.
   const mayRead = () =>
     rules().reads || (revoked !== undefined && store?.sure !== true);
+
+  /** What the word of the store's worker says of an outage. `well`: it is taken
+   * for ok, which can be so although the worker understood nothing. */
+  const noteOutage = (reason: string, well: boolean, at: bigint) => {
+    if (outages.has(reason)) {
+      // A read worked lately. If they fail again, it is still the store.
+      outage = {
+        at,
+        missed: false,
+        ...(well && { back: outage?.back ?? at }),
+      };
+    } else {
+      outage =
+        well && outage
+          ? { at: outage.at, missed: false, back: outage.back ?? at }
+          : undefined;
+    }
+  };
 
   /** The store's state as its own worker tells it, learned after `since`.
    * While it is not ok it is asked ever less often, up to five minutes. */
@@ -335,16 +440,10 @@ export const recordMarks = (
         )
       );
       if (reason !== undefined) {
-        const word = wordOf(reason);
-        if (outages.has(reason)) {
-          outage = { at, missed: false };
-        } else {
-          outage =
-            word === "ok" && outage
-              ? { at: outage.at, missed: false, back: outage.back ?? at }
-              : undefined;
-        }
-        settle(word, true, at);
+        const said = wordOf(reason);
+        const word = said === "not_understood" ? doubted(at) : said;
+        noteOutage(reason, word === "ok", at);
+        settle(word, word === said, at);
         return word;
       }
       outage =
@@ -378,21 +477,35 @@ export const recordMarks = (
   /** Leave to ask the store for one thing, `subject`, as `stamp` shows it now.
    * None while the store says no, or while the last try's pause runs. The
    * answer must be told how the try ended, whatever ended it. `forced` is for
-   * a step already under way, or one a person waits for. */
-  const begin = (subject: string, stamp: string | undefined, forced = false) =>
+   * a step already under way, or one a person waits for. `trial`: one that may
+   * show that the store is well although its worker understands nothing. */
+  const begin = (
+    subject: string,
+    stamp: string | undefined,
+    forced = false,
+    trial = false
+  ) =>
     Effect.gen(function* takeLeave() {
       const now = yield* Clock.monotonicTimeNanos;
+      const trying = trial && trialDue(subject, now) ? doubt : undefined;
       const last = pauses.get(subject);
       const again = last !== undefined && last.stamp === stamp;
       const free = forced || !again;
       if (
-        (!forced && !mayRead()) ||
+        !(forced || trying !== undefined || mayRead()) ||
         (!free && (now < last.until || !retries.take(now)))
       ) {
         return;
       }
+      if (trying !== undefined) {
+        trying.tried.delete(subject);
+        trying.tried.set(subject, { at: now, asked: now });
+      }
       return (good: boolean) =>
         Effect.gen(function* ended() {
+          if (trying !== undefined && !good) {
+            trying.failed = true;
+          }
           if (good) {
             pauses.delete(subject);
             if (!free) {
@@ -401,8 +514,13 @@ export const recordMarks = (
             return;
           }
           const end = yield* Clock.monotonicTimeNanos;
-          const longest =
-            outage?.back === undefined ? longestWaitNanos : returnWaitNanos;
+          // Not while its worker still understands nothing: that is no return.
+          const returning =
+            outage?.back !== undefined &&
+            (store?.sure === true ||
+              outweighed === undefined ||
+              end - outweighed >= doubtNanos);
+          const longest = returning ? returnWaitNanos : longestWaitNanos;
           const wait = again
             ? shorter(last.wait * 2n, longest)
             : firstWaitNanos;
@@ -433,6 +551,9 @@ export const recordMarks = (
   return {
     digest,
     begin,
+    /** The same for reading a record. */
+    beginRead: (name: string, stamp: string | undefined) =>
+      begin(name, stamp, false, true),
     lookFor,
     /** Whether the store is well after `since`, as far as anybody can say. */
     wellSince: (since: bigint) =>
@@ -488,9 +609,17 @@ export const recordMarks = (
           last.stamp !== (yield* stampNow)
         );
       }),
-    /** The mark of a read young enough, while `secrets` shows no change. */
+    /** The mark of a read young enough, while `secrets` shows no change. None
+     * is while a read has to be tried. */
     fresh: (name: string, stamp: string | undefined) =>
-      youngerThan(name, stamp, () => shorter(roundNanos, rules().vouches)),
+      Effect.gen(function* freshMark() {
+        if (trialDue(name, yield* Clock.monotonicTimeNanos)) {
+          return;
+        }
+        return yield* youngerThan(name, stamp, () =>
+          shorter(roundNanos, rules().vouches)
+        );
+      }),
     /** The same for a record that is due: while it is read beside, and after a
      * read that did not succeed. */
     held: (name: string, stamp: string | undefined) =>
@@ -540,7 +669,7 @@ export const recordMarks = (
       wall: number
     ) {
       // A read that began before the store took the access away proves nothing.
-      if (revoked !== undefined && revoked >= at) {
+      if (revoked !== undefined && revoked.at >= at) {
         return;
       }
       revoked = undefined;
@@ -554,10 +683,24 @@ export const recordMarks = (
       }
     },
     /** A read begun at `at` brought something, whatever it holds: the store is
-     * back, and what is wrong now is not its outage. */
+     * back, and what is wrong now is not its outage. Not so while such a read
+     * outweighs what its worker does not understand: that can return. */
     answered(at: bigint) {
-      if (outage !== undefined && outage.at <= at) {
+      const outweighs =
+        outweighed !== undefined && at - outweighed < doubtNanos;
+      if (outage !== undefined && outage.at <= at && !outweighs) {
         outage = undefined;
+      }
+      // Whatever its worker did not understand, the pool still has access. What
+      // that was may come back, so the store stays a cause for a while.
+      if (doubt !== undefined && (revoked?.at ?? doubt.since) < at) {
+        doubt = undefined;
+        revoked = undefined;
+        outweighed = at;
+        outage = { at, missed: false, back: at };
+        if (store?.word === "not_understood" && store.at < at) {
+          settle("ok", false, at);
+        }
       }
     },
     /** Before a write is sent, and whenever a read proves nothing. The answer

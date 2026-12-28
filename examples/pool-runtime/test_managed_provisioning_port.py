@@ -72,6 +72,7 @@ class Options(unittest.TestCase):
         with patch.object(installed, "read_json", side_effect=read), \
                 patch.object(installed.subprocess, "check_output", return_value=b"v26.15.0"), \
                 patch.object(installed, "base", return_value={"services": {}}) as base, \
+                patch.object(installed.office_lock, "refusal", return_value=None), \
                 patch.object(installed.launch, "main", return_value=0) as main, \
                 patch.dict(os.environ, {"POOLS_IMAGE": "unused"}), \
                 patch.object(sys, "argv", ["installed.py", *argv]):
@@ -133,6 +134,7 @@ class EveryOption(Fixture):
                 patch.object(installed, "engine_mounts", return_value=[]), \
                 patch.object(installed, "InstalledPolicy", side_effect=policy), \
                 patch.object(installed, "base", wraps=installed.base) as base, \
+                patch.object(installed.office_lock, "refusal", return_value=None), \
                 patch.object(installed.launch, "main", side_effect=main), \
                 patch.dict(os.environ, {"POOLS_IMAGE": "unused"}), \
                 patch.dict(task_files.UID, engine=os.geteuid()), redirect_stderr(StringIO()), \

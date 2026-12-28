@@ -19,6 +19,8 @@ export const signInPhrases = {
     "The OAuth client asked for is not set for {{suite}} here, so no sign-in starts. Pick one of the clients set on the Connections page.",
   "sign-in.bound-client-gone":
     "The OAuth client this account signed in with is no longer set for {{suite}}. Sign it in again with a client picked on the Connections page.",
+  "sign-in.refused-at-start":
+    "{{suite}} answered, but refused to start the sign-in. Trying again right away won't change that.",
   "sign-in.not-reached":
     "{{suite}} could not be reached to start the sign-in. Try again in a moment.",
   "sign-in.renew-widens":

@@ -21,7 +21,7 @@ import { callbackUri } from "./callback.ts";
 import { isOAuth } from "./contracts.ts";
 import type { OAuthService } from "./contracts.ts";
 import { BegunOnPage, closedSuite } from "./declared-gate.ts";
-import { signInFailed } from "./failures.ts";
+import { notBegun, signInFailed } from "./failures.ts";
 import { askedScopes } from "./grant.ts";
 import { boundClient, clientServes, clientsOf } from "./oauth-clients.ts";
 import type { Client } from "./oauth-clients.ts";
@@ -285,12 +285,7 @@ export const reviewTab = Effect.fnUntraced(function* reviewTab(
   const endpoint = yield* oauth
     .authorizationEndpoint(service)
     .pipe(
-      Effect.mapError(() =>
-        signInFailed(
-          "service",
-          say("sign-in.not-reached", { suite: suiteNameOf(service) })
-        )
-      )
+      Effect.mapError((failure) => notBegun(suiteNameOf(service), failure))
     );
   const address = endpoint === undefined ? null : URL.parse(endpoint);
   if (

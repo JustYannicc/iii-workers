@@ -159,6 +159,7 @@ const INCONCLUSIVE: ReadonlySet<FailureKind> = new Set([
   "connect_server_address_invalid",
   "connect_server_unreachable",
   "create_unconfirmed",
+  "not_understood",
   "other",
   "token_changed",
   "token_file_exposed",
@@ -189,7 +190,8 @@ const failureOf = async (work: Promise<void> | undefined) => {
 
 /**
  * The store over a port. `connect` makes the client (and signs in). It is asked again after a
- * failed sign-in, after 1Password refuses the token (revoked or expired), and when `stale` says
+ * failed sign-in, after 1Password refuses the token (revoked or expired) or answers in words this
+ * worker does not know, and when `stale` says
  * the token changed since the client signed in, so a token that appears, is replaced or comes
  * back is used on the next call without a restart. Undefined: no token can ever come. `state`
  * says whether a usable token is there now.
@@ -271,7 +273,10 @@ export const storeOver = (
           ? error_
           : new Error(Predicate.isString(error_) ? error_ : "");
       const failure = classify(error);
-      if (client === used && (signingIn || failure.kind === "auth")) {
+      // An answer nobody understands may be about the session, so sign in again after it too.
+      const refused =
+        failure.kind === "auth" || failure.kind === "not_understood";
+      if (client === used && (signingIn || refused)) {
         client = undefined;
       }
       probe.finish(quotaOutcome(failure, error, signingIn));

@@ -84,6 +84,14 @@ func (e *exchange) settle() verdict {
 	return e.worst
 }
 
+// reporting returns the request with word of whether a connection was ready
+// for it, which comes before its first byte is written.
+func reporting(r *http.Request) (*http.Request, *atomic.Bool) {
+	connected := new(atomic.Bool)
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+	return r.WithContext(httptrace.WithClientTrace(r.Context(), trace)), connected
+}
+
 const answerLimit = 1 << 20
 
 func (e *exchange) send(next http.RoundTripper, r *http.Request) (*http.Response, error) {
@@ -99,9 +107,8 @@ func (e *exchange) send(next http.RoundTripper, r *http.Request) (*http.Response
 		e.running--
 		e.mu.Unlock()
 	}()
-	var connected atomic.Bool
-	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
-	res, err := next.RoundTrip(r.WithContext(httptrace.WithClientTrace(r.Context(), trace)))
+	r, connected := reporting(r)
+	res, err := next.RoundTrip(r)
 	if err != nil {
 		if connected.Load() {
 			e.note(unknown, answerLost, 0)
@@ -287,7 +294,7 @@ func (a *slot) unrenewed(ctx context.Context, claim string, c credential, e *exc
 	}
 	a.refused, a.failed = version, ""
 	if time.Until(c.Expires) <= expiryFloor {
-		return "", credential{}, unavailable
+		return "", credential{}, unusable{accessEnded}
 	}
 	a.look(ctx, version, c)
 	return version, c, nil

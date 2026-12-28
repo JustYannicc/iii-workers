@@ -113,6 +113,7 @@ export const withOffice = async (
       route,
       up: true,
       daemon: true,
+      locked: true,
       proxy: `socks5h://127.0.0.1:${port}`,
       listening: { socks: true, http: null },
       since: 1,

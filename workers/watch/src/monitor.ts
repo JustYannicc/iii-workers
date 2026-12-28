@@ -145,6 +145,7 @@ const evaluateMinute = (
       status,
       planningWarning,
       planningInventory,
+      short,
       unconfirmed,
       writerSilent,
       routes,
@@ -258,6 +259,7 @@ const evaluateMinute = (
         return yield* evaluate({
           connected,
           withdrawn,
+          short,
           present: new Set(
             inventory.map((r) => names.incident(r.provider, r.account))
           ),

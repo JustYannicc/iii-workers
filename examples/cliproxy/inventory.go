@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -118,6 +119,9 @@ type reading struct {
 	denied  bool
 	empty   bool
 	retired bool
+	// Why the account has no working sign-in, in one of the fixed words of
+	// trouble.go. Empty if it has one, or if this look brought no record.
+	why string
 	// The credential serves, but its refresh claim was refused a drain.
 	notRotated bool
 	// When a complete answer said that use beyond the plan is paid. Such an
@@ -162,6 +166,12 @@ func (a *slot) probe(ctx context.Context) reading {
 	version, c, err := a.current(ctx, true)
 	if err != nil {
 		a.reading = reading{version: a.keeping(err), empty: vacant(version), retired: retired(version), Windows: []window{}}
+		if record, ok := errors.AsType[unusable](err); ok {
+			a.reading.why = record.why
+		} else if a.reading.empty {
+			// A service slot awaits its activation.
+			a.reading.why = neverSignedIn
+		}
 		if ctx.Err() == nil || a.reading.empty {
 			a.remember(a.reading)
 		}
@@ -245,6 +255,10 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 	r.denied = res.StatusCode == 403
 	if res.StatusCode == 401 || res.StatusCode == 403 {
 		r.Connected = false
+		r.why = refusedSignIn
+		if r.denied {
+			r.why = deniedSignIn
+		}
 	}
 	if res.StatusCode != 200 || res.Header.Get("Age") != "" && res.Header.Get("Age") != "0" {
 		return r

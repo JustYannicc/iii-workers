@@ -210,14 +210,9 @@ test("what the proxy says of its accounts ends up in the operator report's files
   const report = json(await readFile(file, "utf-8"));
   assert.equal(out.sequence, report.sequence);
   const waiting = json(await readFile(`${file}.accounts-out`, "utf-8"));
+  // Its lost sign-in comes before the limit it waits for.
   assert.deepEqual(waiting.accounts, [
-    {
-      position: 2,
-      provider: "codex",
-      reason: "empty_limit",
-      until: 9,
-      estimated: true,
-    },
+    { position: 2, provider: "codex", reason: "lost" },
   ]);
   assert.equal(waiting.sequence, report.sequence);
 });

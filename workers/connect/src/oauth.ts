@@ -25,6 +25,7 @@ import {
   fromSaid,
   oauthRejected,
   oauthUnavailable,
+  refusedAtStart,
   renewalRefused,
 } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
@@ -50,6 +51,8 @@ import {
   statusSaid,
   suiteNameOf,
 } from "./said.ts";
+import { noAnswer, saidNo, startRequest } from "./start-requests.ts";
+import type { StartFailure, StartStep } from "./start-requests.ts";
 import { deniedRead, keyName, TokenStore } from "./token-store.ts";
 import { withingsTransport } from "./withings-oauth.ts";
 
@@ -594,6 +597,32 @@ const ask = <A>(run: (signal: AbortSignal) => Promise<A>) =>
       await run(AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])),
   });
 
+/** A request of a sign-in's start (start-requests.ts). */
+const askAtStart = <A>(
+  step: StartStep,
+  run: (signal: AbortSignal) => Promise<A>
+) =>
+  startRequest(
+    step,
+    Effect.tryPromise({
+      catch: (error): StartFailure => {
+        const status = refusedWith(error)?.status;
+        const failure = classify(error);
+        return {
+          code: failure._tag === "OAuthRejected" ? failure.code : undefined,
+          failure: saidNo({ failure }) ? refusedAtStart(failure) : failure,
+          status,
+          unanswered:
+            status === undefined && error instanceof Error
+              ? noAnswer(error)
+              : undefined,
+        };
+      },
+      try: async (signal) =>
+        await run(AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])),
+    })
+  );
+
 /** The two names services give the refresh token's life in seconds; no standard names it. */
 const refreshLife = (response: oauth.TokenEndpointResponse) =>
   [response.refresh_token_expires_in, response.refresh_expires_in].find(
@@ -660,7 +689,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         return known;
       }
       const issuer = new URL(auth.issuer);
-      const found = yield* ask(async (signal) => {
+      const found = yield* askAtStart("addresses", async (signal) => {
         const response = await oauth.discoveryRequest(issuer, {
           algorithm: "oauth2",
           ...transport(auth.issuer, signal),
@@ -668,7 +697,11 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         return await oauth.processDiscoveryResponse(issuer, response);
       }).pipe(
         // Where a server's addresses are kept is no word on a sign-in, however often it refuses.
-        Effect.mapError((failure) => oauthUnavailable(fromSaid(failure)))
+        Effect.mapError((failure) =>
+          failure._tag === "OAuthRejected" || failure.at_start === true
+            ? refusedAtStart(failure)
+            : oauthUnavailable(fromSaid(failure))
+        )
       );
       servers.set(auth.issuer, found);
       return found;
@@ -760,7 +793,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       ) {
         return saved.value;
       }
-      const registered = yield* ask(async (signal) => {
+      const registered = yield* askAtStart("registration", async (signal) => {
         const response = await oauth.dynamicClientRegistrationRequest(
           as,
           {

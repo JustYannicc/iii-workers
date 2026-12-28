@@ -128,6 +128,82 @@ const legacyApp = {
   signs_in_at: AT,
 };
 
+test("an app without a secret signs in and renews by its id alone", async () => {
+  provider.person = ADA;
+  const { run } = worldOf();
+  const exit = await run(
+    Effect.gen(function* publicApp() {
+      yield* services.set(desk.id, desk);
+      const from = provider.clientIds.length;
+      const bare = provider.withoutSecret;
+      const added = yield* addClientLive.handler({
+        client_id: "public-app",
+        name: "Public",
+        suite: "desk",
+      });
+      yield* signInWith("main", added.client_ref);
+      const signedIn = askedSince(from);
+      const { refreshes } = provider;
+      const { answer, asked } = yield* renewed("main");
+      return {
+        asked,
+        bare: provider.withoutSecret - bare,
+        refreshes: provider.refreshes - refreshes,
+        signedIn,
+        status: answer.status,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), JSON.stringify(exit));
+  assert.deepEqual(exit.value, {
+    asked: ["public-app:"],
+    // Not even an empty one.
+    bare: 2,
+    refreshes: 1,
+    signedIn: ["public-app:"],
+    status: 200,
+  });
+});
+
+test.each([
+  ["without a secret", { no_secret: true }, {}, ""],
+  [
+    "without a secret, given one",
+    { no_secret: true },
+    { secret: { pasted: "new-secret" } },
+    "new-secret",
+  ],
+  ["with one", {}, {}, "old-secret"],
+] as const)(
+  "an app changed to another where apps are made %s leaves the right secret",
+  async (_what, from, given, secret) => {
+    provider.person = ADA;
+    const { run } = worldOf();
+    const exit = await run(
+      Effect.gen(function* swapped() {
+        yield* services.set(desk.id, {
+          ...desk,
+          connecting: {
+            app_from: { url: "https://example.com/apps", ...from },
+          },
+        });
+        const added = yield* add("Work", "first-app", "old-secret");
+        yield* updateClientLive.handler({
+          client_id: "second-app",
+          client_ref: added.client_ref,
+          suite: "desk",
+          ...given,
+        });
+        const at = provider.clientIds.length;
+        yield* signInWith("main", added.client_ref);
+        return askedSince(at);
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), JSON.stringify(exit));
+    assert.deepEqual(exit.value, [`second-app:${secret}`]);
+  }
+);
+
 test("the client kept before names is read as Default, renews as before, and reading it writes nothing", async () => {
   provider.person = ADA;
   const { run, world } = worldOf();

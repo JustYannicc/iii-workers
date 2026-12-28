@@ -396,3 +396,72 @@ test("unobserved alarms and repeated evaluations cannot establish recovery", asy
     })
   );
 });
+
+const critical = { ...warning, severity: "critical" as const };
+type Check = "low" | "out" | "short" | "well";
+// One check a minute, and what was told after them.
+const told = async (checks: readonly Check[], gap = 60_000) => {
+  const { run } = harness();
+  return await run(
+    Effect.gen(function* watch() {
+      yield* initialize;
+      for (const [i, check] of checks.entries()) {
+        const signals = {
+          low: [warning],
+          out: [critical],
+          short: [],
+          well: [],
+        };
+        yield* inTransaction(
+          evaluate({
+            at: at + i * gap,
+            observedProviders,
+            short: new Set(check === "short" ? observedProviders : []),
+            signals: signals[check],
+          })
+        );
+      }
+      const sql = yield* SqlClient.SqlClient;
+      const sent = yield* sql<{
+        payload: string;
+      }>`SELECT payload FROM watch_outbox ORDER BY created_at`;
+      const read = Schema.decodeUnknownSync(
+        Schema.fromJsonString(
+          Schema.Struct({ action: Schema.String, severity: Schema.String })
+        )
+      );
+      return sent.map(({ payload }) => {
+        const { action, severity } = read(payload);
+        return `${severity} ${action}`;
+      });
+    })
+  );
+};
+
+test("a pool that is still short neither warns sooner nor recovers", async () => {
+  // Two warnings have to follow each other.
+  assert.deepEqual(await told(["low", "short", "low"]), []);
+  assert.deepEqual(await told(["low", "low"]), ["warning opened"]);
+  // So do three good checks.
+  assert.deepEqual(
+    await told(["low", "low", "well", "well", "short", "well", "well"]),
+    ["warning opened"]
+  );
+  assert.deepEqual(
+    await told(["low", "low", "short", "well", "well", "well"]),
+    ["warning opened", "warning recovered"]
+  );
+});
+
+test("only what gets worse is said at once, and a reminder says what is true then", async () => {
+  assert.deepEqual(await told(["low", "low", "out", "low", "out", "low"]), [
+    "warning opened",
+    "critical updated",
+  ]);
+  const sixHours = 6 * 60 * 60_000;
+  assert.deepEqual(await told(["out", "low", "out"], sixHours), [
+    "critical opened",
+    "warning updated",
+    "critical updated",
+  ]);
+});

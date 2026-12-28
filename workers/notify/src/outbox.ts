@@ -17,7 +17,7 @@ import type { notify } from "./contracts.ts";
 import { noticeFor, prepare, publish } from "./ntfy.ts";
 import { generation, receiptKey, retract, route } from "./receipts.ts";
 import { refreshStatus } from "./status-change.ts";
-import { lookup, replace, rows } from "./store.ts";
+import { forget, lookup, replace, rows } from "./store.ts";
 import type { Payload, Row } from "./store.ts";
 
 const day = 86_400_000;
@@ -26,7 +26,18 @@ export const SHOWN_MS = 14 * day;
 /** How long the device is asked to dismiss one that is over, once a minute. */
 const RETRACT_MS = 3_600_000;
 /** What stays with a notice through every state of its delivery. */
-const kept = ({ notice }: Row) => (notice === undefined ? {} : { notice });
+const kept = ({ chat, notice }: Row) => ({
+  ...(chat !== undefined && { chat }),
+  ...(notice !== undefined && { notice }),
+});
+/**
+ * Chats end many times a day. One that is off the device, or never reached it, needs its receipt no longer
+ * than its sender may ask again.
+ */
+const isPastChat = ({ chat, created, state }: Row, now: number) =>
+  chat !== undefined &&
+  created <=
+    now - (state === "withdrawn" || state === "pending" ? 2 * day : SHOWN_MS);
 let storageFailure = false;
 let failures = 0;
 const failed = () =>
@@ -57,7 +68,7 @@ const settleOver = (sent: Row, send: typeof publish) =>
     }
   });
 
-const attempt = (
+export const attempt = (
   row: Row,
   payload: Payload,
   now: number,
@@ -222,7 +233,9 @@ export const drain = (send = publish) =>
     const before = failures;
     const entries = yield* rows;
     for (const row of entries) {
-      if (row.state === "pending" && row.retry <= now) {
+      if (isPastChat(row, now)) {
+        yield* forget(row);
+      } else if (row.state === "pending" && row.retry <= now) {
         yield* resume(row, yield* Clock.currentTimeMillis, send).pipe(
           // Swallowed on purpose: the winning reservation owns the outcome shown by status.
           Effect.catchTag("DeliveryUnknown", () => Effect.void)
@@ -261,6 +274,10 @@ export const report = Effect.gen(function* summary() {
   // display without changing its receipt or deciding whether it still waits.
   const unresolved = (yield* rows).filter((row) => {
     if (row.state === "pending") {
+      // The harness shows a chat's in the console meanwhile, and does not say when it stops asking.
+      if (row.chat !== undefined) {
+        return false;
+      }
       return row.payload !== undefined || row.retry > now - day;
     }
     if (row.state === "unknown") {

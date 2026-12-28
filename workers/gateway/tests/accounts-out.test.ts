@@ -11,6 +11,7 @@ import {
   accountsOut,
   accountsOutHeader,
   rememberAccountsOut,
+  withRenewals,
 } from "../src/proxy/accounts-out.ts";
 import { proxyClient } from "../src/proxy/client.ts";
 
@@ -73,6 +74,82 @@ test("no account out is an answer, and no list is none", () => {
     "v1;one=empty_limit;one=empty_limit",
   ]) {
     assert.equal(read(raw), undefined, String(raw));
+  }
+});
+
+const late = (position: number, reason: "lost" | "provider_busy") => ({
+  position,
+  provider: "claude",
+  reason,
+  until: 7,
+});
+const told = (
+  position: number,
+  reason: "empty_limit" | "not_read" | "refused"
+) => ({
+  position,
+  provider: "claude",
+  reason,
+});
+
+test.each([
+  ["one that was lost", [], [late(2, "lost")], [[2, "lost"]]],
+  ["a late one still serves", [], [late(2, "provider_busy")], []],
+  [
+    "a lost one before what its last look found",
+    [told(2, "refused")],
+    [late(2, "lost")],
+    [[2, "lost"]],
+  ],
+  // The pool may have stopped trying: an old trouble proves nothing.
+  [
+    "a look without a record, whatever the renewal said before",
+    [told(2, "not_read")],
+    [late(2, "provider_busy")],
+    [[2, "not_read"]],
+  ],
+  [
+    "each account by itself",
+    [told(3, "empty_limit")],
+    [late(2, "lost")],
+    [
+      [3, "empty_limit"],
+      [2, "lost"],
+    ],
+  ],
+] as const)("one reason for each account: %s", (_name, out, renewals, want) => {
+  const rows = withRenewals(out, renewals);
+  assert.deepEqual(
+    rows?.map(({ position, reason }) => [position, reason]),
+    want
+  );
+  // A renewal's time says when the account was lost, not when that ends.
+  assert.ok(rows?.every(({ until }) => until === undefined));
+});
+
+test("without the renewals nobody can say who is out", () => {
+  for (const renewals of [null, undefined]) {
+    assert.equal(withRenewals([told(2, "refused")], renewals), null);
+    assert.equal(withRenewals([], renewals), null);
+  }
+  assert.equal(withRenewals(undefined, [late(2, "lost")]), undefined);
+});
+
+test("each word of the proxy for a lost sign-in is known here", () => {
+  const source = readFileSync(
+    new URL("../../../examples/cliproxy/trouble.go", import.meta.url),
+    "utf-8"
+  );
+  const words = source
+    .split("// Why an account has no working sign-in")[1]
+    ?.split(")")[0]
+    ?.matchAll(/[=] "(?<word>\w+)"/gu);
+  const all = [...(words ?? [])].map(({ groups }) => groups?.word);
+  assert.equal(all.length, 7);
+  for (const word of all) {
+    assert.deepEqual(read(`v1;one=${word}`), [
+      { position: 1, provider: "codex", reason: word },
+    ]);
   }
 });
 

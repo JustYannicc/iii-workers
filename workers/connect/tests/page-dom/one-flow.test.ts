@@ -182,6 +182,24 @@ test("a sign-in refused for a right leads to the app, and its sentence is not sa
   }
 });
 
+test("a sign-in the service did not complete says that the app has to be public, only where apps have no secret", () => {
+  const problem = attemptWords("sign-in.not-completed", "Google");
+  const hint = /has to be a public one at Google\./u;
+  const google = suite("google");
+  const from = { ...APP_PAGE.from, noSecret: true } as const;
+  const shown = endedWith(
+    { ...google, newApp: { ...APP_PAGE, from } },
+    problem
+  );
+  assert.match(shown.textContent, hint);
+  assert.deepEqual(linksOf(shown), [["Where to get the app", APPS]]);
+  press(shown, "Cancel");
+  assert.doesNotMatch(
+    endedWith(withAppPage("google"), problem).textContent,
+    hint
+  );
+});
+
 test("an app the page can't name is hinted at only where the service makes none by itself, and led to once refused", async () => {
   const todoist = withAppPage("todoist");
   const [ada] = todoist.accounts;

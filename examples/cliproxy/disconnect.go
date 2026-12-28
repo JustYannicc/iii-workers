@@ -25,6 +25,12 @@ var tag = regexp.MustCompile(`^pool-v[1-9][0-9]{0,3}\.[a-z][a-z0-9-]{0,31}\.[0-9
 
 var foreign = fmt.Errorf("%w: record of another format", unavailable)
 
+// A record the store did answer with, but that holds no sign-in to use.
+type unusable struct{ why string }
+
+func (unusable) Error() string   { return "record without a usable sign-in" }
+func (unusable) Is(e error) bool { return e == unavailable }
+
 // Called under the gate lock. A read can outlive the rotation that
 // started it. Keep it reachable until its transport has returned.
 func (g *activity) trackRead(parent context.Context) (context.Context, func()) {
