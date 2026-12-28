@@ -43,12 +43,20 @@ export interface AccountUse {
   /** A look found that the worker does not act as it, and no answer since had it. */
   found: boolean;
   handedAt: number;
+  /** What was found of it went, and the open pages were not told yet. */
+  hasGone: boolean;
   /** The worker's last answer lacked it. */
   isMissing: boolean;
   lookedAt: number;
   /** When an answer last had it. */
   usedAt: number;
 }
+
+/** Lets go of what was found of an account. The next round tells the pages that are open. */
+export const letGo = (use: AccountUse): void => {
+  use.hasGone ||= use.found;
+  use.found = false;
+};
 
 /** An account whose copy the worker should act with. */
 export interface Expected {
@@ -172,7 +180,9 @@ const take = Effect.fnUntraced(function* take(
     if (each.use.found) {
       // Without its copy the worker can't act as it, whatever its settings: the finding goes. While
       // the store can't say, it stands.
-      each.use.found = copy !== "gone";
+      if (copy === "gone") {
+        letGo(each.use);
+      }
     } else if (copy === "held") {
       suspects.push(each);
     }
@@ -259,11 +269,13 @@ export const askedAgain = Effect.fnUntraced(function* askedAgain(
   const { actsAs, taken } = asked;
   const { looks } = yield* InUse;
   const now = yield* Clock.currentTimeMillis;
-  if (!looks.has(taken.id) && missing.some(({ use }) => isDue(use, now))) {
-    for (const { use } of missing) {
+  // Only those that are due: one looked at every minute has no other's service asked as often.
+  const due = missing.filter(({ use }) => isDue(use, now));
+  if (!looks.has(taken.id) && due.length > 0) {
+    for (const { use } of due) {
       use.lookedAt = now;
     }
-    yield* begin(asked, missing);
+    yield* begin(asked, due);
   }
   const look = looks.get(taken.id);
   if (look === undefined || (yield* Deferred.isDone(look.answer))) {

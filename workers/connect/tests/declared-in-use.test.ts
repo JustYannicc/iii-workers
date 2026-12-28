@@ -1163,6 +1163,33 @@ test("an open page learns within a minute that an account is used again, and its
   );
 });
 
+test("an open page learns it too when another page saw first that an account is used again", async () => {
+  const { called, exercise, state } = slackWorld();
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* twoPages() {
+      yield* connects("ada");
+      yield* told;
+      yield* lookEnds;
+      assert.deepEqual(yield* told, UNUSED);
+      yield* Effect.forkChild(retryMissedChecks);
+      state.workspaces = { main: ADA };
+      yield* TestClock.adjust("3 seconds");
+      called.length = 0;
+      // The other page's list.
+      assert.deepEqual(yield* told, NOTHING);
+      yield* TestClock.adjust("1 minute");
+      yield* waitFor("the open page to be told", () =>
+        called.includes(checksFinished.id)
+      );
+      // Once is enough.
+      called.length = 0;
+      yield* TestClock.adjust("3 minutes");
+      assert.equal(called.includes(checksFinished.id), false);
+    })
+  );
+});
+
 test("a check the person asks for begins a second look, however short a while ago the last one was", async () => {
   const { exercise, state } = slackWorld();
   state.workspaces = {};
