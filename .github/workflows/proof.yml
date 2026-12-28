@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 7ce4524c8b522ce2d4d204287e1190311079f410
+  COMMIT: 0e23f2dd882a35a22dd291493bd26e65a19f2085
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -201,6 +201,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { worker: harness, what: with titles by writing, commit: 5bc9f0cf4640a9b32474a65d315bdae9e6252a34 }
           - { worker: harness, what: with /clear and /goal, commit: 93911d8cdfdc730e9d05d4e4028749dd7abd7dae }
           - { worker: provider-claude-code, what: with /clear and /goal, commit: 93911d8cdfdc730e9d05d4e4028749dd7abd7dae }
           - { worker: acp-client, what: with the switches, commit: 886f9cd56623418830c66bd93a0ca300c7665cbe }
