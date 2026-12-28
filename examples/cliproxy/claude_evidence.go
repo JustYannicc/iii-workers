@@ -46,7 +46,9 @@ type claudeState struct {
 // happened here goes by a clock that nobody can set back.
 type moment struct{ wall, run int64 }
 
-var clockStart = time.Now().Add(-24 * time.Hour)
+// Zero stands for never, so it lies before every time that anybody can meet,
+// also before the year 2000, in which the clock of a synctest bubble starts.
+var clockStart = time.Now().Add(-100 * 365 * 24 * time.Hour)
 
 func momentOf(at time.Time) moment {
 	return moment{at.UnixMilli(), at.Sub(clockStart).Milliseconds()}

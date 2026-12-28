@@ -80,6 +80,8 @@ func TestAFigureNeverFallsThroughAnAnswer(t *testing.T) {
 		}
 		check := func(what string, want int) {
 			t.Helper()
+			// A row is used for 45 seconds.
+			time.Sleep(46 * time.Second)
 			if got := left(f.row(t, sonnetModel).reading, "five_hour"); got != want {
 				t.Errorf("%s: %d left, want %d", what, got, want)
 			}
