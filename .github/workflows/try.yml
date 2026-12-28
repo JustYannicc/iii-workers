@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { part: ["1/3", "2/3", "3/3"], commit: [43d24fb1e7ada78e711e17be1c647c8c928d472d, e2d6242d9367a9b2f1bd06bb669f8906edebd139] }
+      matrix: { part: ["1/3", "2/3", "3/3"], commit: [43d24fb1e7ada78e711e17be1c647c8c928d472d, e2d6242d9367a9b2f1bd06bb669f8906edebd139, 60666d6b2ac87fddc774eea2ecf81f9fcf639ca6] }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { commit: [43d24fb1e7ada78e711e17be1c647c8c928d472d, e2d6242d9367a9b2f1bd06bb669f8906edebd139] }
+      matrix: { commit: [43d24fb1e7ada78e711e17be1c647c8c928d472d, e2d6242d9367a9b2f1bd06bb669f8906edebd139, 60666d6b2ac87fddc774eea2ecf81f9fcf639ca6] }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       # Engine and workers from an earlier public run; the pages are built here from the commit above.
@@ -51,7 +51,13 @@ jobs:
           timeout 300 pnpm exec playwright install chromium
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database III_TELEMETRY_ENABLED=false CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
-          pnpm exec playwright test e2e/workspace-tabs.spec.ts e2e/keyboard-first.spec.ts --reporter=line --workers=1
+          pnpm exec playwright test e2e/workspace-tabs.spec.ts e2e/keyboard-first.spec.ts $(ls e2e/covered-page.spec.ts 2>/dev/null) --reporter=line --workers=1
+          [ -f e2e/covered-page.spec.ts ] || exit 0
+          # Without the fix the new test must fail, and at the comparison of the two pictures.
+          git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD~1 -- src/App.tsx
+          pnpm exec vite build > /tmp/vite2.log 2>&1 || { tail -40 /tmp/vite2.log; exit 1; }
+          if FORCE_COLOR=0 pnpm exec playwright test e2e/covered-page.spec.ts --reporter=line --workers=1 --retries=0 > /tmp/red.log 2>&1; then echo "::error::green without the fix"; exit 1; fi
+          tail -40 /tmp/red.log; grep -q "asItIs.equals(without)" /tmp/red.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
         with: { name: "browser-${{ matrix.commit }}", path: target/console-e2e/, retention-days: 5, if-no-files-found: ignore }
@@ -90,9 +96,12 @@ jobs:
   next-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { commit: [cd42e21601d3243726fba26dd7dbe05472223185, ecd74014f7cbe7d8b4552a8ddbb00f9fcd16434d] }
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cd42e21601d3243726fba26dd7dbe05472223185 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52051151288, github-token: "${{ github.token }}", path: got }
@@ -109,7 +118,17 @@ jobs:
           timeout 300 pnpm exec playwright install chromium
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database III_TELEMETRY_ENABLED=false CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
-          pnpm exec playwright test e2e/workspace-tabs.spec.ts e2e/keyboard-first.spec.ts --reporter=line --workers=1
+          pnpm exec playwright test e2e/workspace-tabs.spec.ts e2e/keyboard-first.spec.ts $(ls e2e/covered-page.spec.ts 2>/dev/null) --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
-        with: { name: browser-next, path: target/console-e2e/, retention-days: 5, if-no-files-found: ignore }
+        with: { name: "browser-next-${{ matrix.commit }}", path: target/console-e2e/, retention-days: 5, if-no-files-found: ignore }
+  next-covered:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ecd74014f7cbe7d8b4552a8ddbb00f9fcd16434d && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm typecheck && pnpm exec biome check src/App.tsx e2e/covered-page.spec.ts && pnpm lint:design && pnpm exec vitest run src/App src/components/workspace src/lib/pane src/lib/workspace
