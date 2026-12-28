@@ -1,6 +1,7 @@
 // The account functions: list, sign in (from the vault, else by the person in a tab), check,
 // forget, and the job that keeps every connected session alive.
 import { Clock, Deferred, Effect, Exit, Option } from "effect";
+import { constUndefined } from "effect/Function";
 import {
   asUnit,
   callerName,
@@ -75,6 +76,7 @@ import { retireWait, openTabOf } from "./sign-in-ready.ts";
 import { SignInResults } from "./sign-in-results.ts";
 import { sweepSignedOut } from "./signed-out-tries.ts";
 import { Sessions } from "./store.ts";
+import type { Saved } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 import { sweepUnconfirmed } from "./unconfirmed-functions.ts";
 import { hasExpired, saysKept, usableSignIn } from "./unconfirmed.ts";
@@ -479,39 +481,40 @@ const isCheckDue = (
   kept: Missed | undefined,
   s: Settings,
   nowMs: number,
-  ending: boolean
+  endsAtMs: number | undefined
 ) => {
   if (rec.state !== "connected" || activeSignIn(rec)) {
     return false;
   }
   const missed = sinceCheck(kept, rec);
   if (missed !== undefined) {
-    return isDue(missed, missedPause(missed.count, s), nowMs);
+    // Several misses make a pause that would outlast the time left. Once it is over, nothing hurries.
+    const hurries = endsAtMs !== undefined && endsAtMs > nowMs;
+    return isDue(missed, missedPause(hurries ? 1 : missed.count, s), nowMs);
   }
   return (
-    ending ||
+    endsAtMs !== undefined ||
     rec.checked_at === undefined ||
     nowMs - Date.parse(rec.checked_at) > s.keep_alive_hours * 3_600_000
   );
 };
 
-/** Whether a connected account's credential is about to run out on a site that renews it before. */
-const isEnding = (rec: Account, nowMs: number) =>
+/** When a connected account's credential runs out, if that is soon and the site renews it before. */
+const endingAt = (rec: Account, nowMs: number) =>
   Effect.gen(function* ending() {
-    if (rec.state !== "connected") {
-      return false;
-    }
     const site = yield* siteOf(rec.site);
-    if (apiSignIn(site)?.renew_before_end_minutes === undefined) {
-      return false;
-    }
-    const saved = yield* (yield* Sessions).read(rec.site, rec.account);
-    return Option.match(saved, {
-      onNone: () => false,
-      onSome: (session) => endsSoon(site, freshUntil(site, session), nowMs),
-    });
+    // Only such a site's sessions are read for it.
+    const renews = apiSignIn(site)?.renew_before_end_minutes !== undefined;
+    const saved =
+      renews && rec.state === "connected"
+        ? yield* (yield* Sessions).read(rec.site, rec.account)
+        : Option.none<Saved>();
+    const until = Option.isSome(saved)
+      ? freshUntil(site, saved.value)
+      : undefined;
+    return endsSoon(site, until, nowMs) ? until : undefined;
     // Swallowed on purpose: a session that cannot be read is checked at its usual time, which says why.
-  }).pipe(Effect.orElseSucceed(() => false));
+  }).pipe(Effect.orElseSucceed(constUndefined));
 
 /**
  * Each connected account whose last check is older than keep_alive_hours, opened and checked, and
@@ -528,7 +531,7 @@ export const sweepDue = Effect.gen(function* sweep() {
   const due: Account[] = [];
   for (const rec of yield* allAccounts()) {
     const kept = missed.get(accountKey(rec.site, rec.account));
-    if (isCheckDue(rec, kept, s, nowMs, yield* isEnding(rec, nowMs))) {
+    if (isCheckDue(rec, kept, s, nowMs, yield* endingAt(rec, nowMs))) {
       due.push(rec);
     }
   }

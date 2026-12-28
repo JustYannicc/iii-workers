@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { check, CONTRACT, listAccounts, register } from "../src/contracts.ts";
@@ -57,21 +58,29 @@ type Provider =
   | "puzzle"
   /** The app comes back and never writes a token. */
   | "silent"
+  /** The app writes back the very token it lost. */
+  | "same"
   /** The app writes a token its own API refuses. */
   | "refused";
 
 interface Scenario {
   /** Whether the provider's login goes on when the app gets a new token. */
   readonly extends?: boolean;
+  /** The account was said to end with its token. */
+  readonly endsSaid?: boolean;
   readonly hoursLeft: number;
+  /** Four checks in a row could not finish, the last of them just now. */
+  readonly missed?: boolean;
   readonly operation?: "check" | "sweep";
   readonly provider?: Provider;
   readonly site?: typeof register.input.Type;
 }
 
 const run = async ({
+  endsSaid = false,
   extends: goesOn = false,
   hoursLeft,
+  missed = false,
   operation = "check",
   provider = "held",
   site = description,
@@ -92,8 +101,9 @@ const run = async ({
         return;
       }
       asked += 1;
-      if (provider === "held" || provider === "refused") {
-        await Effect.runPromise(tab.setStorage("local", { token: fresh }, app));
+      if (["held", "refused", "same"].includes(provider)) {
+        const token = provider === "same" ? old : fresh;
+        await Effect.runPromise(tab.setStorage("local", { token }, app));
       }
       return provider === "over" || provider === "puzzle"
         ? `${login}/${provider}`
@@ -111,7 +121,7 @@ const run = async ({
         const later = new Date(freshUntil).toUTCString();
         return Response.json(
           { held: true },
-          goesOn && asked > 0
+          goesOn && (asked > 0 || endsSaid)
             ? { headers: { "set-cookie": `login=2; Path=/; Expires=${later}` } }
             : {}
         );
@@ -151,12 +161,32 @@ const run = async ({
         saved_at: "",
         storage: { [app]: { theme: "dark", token: old } },
       });
-      yield* saveAccount({
+      // Just looked at: only the token's end can make the hourly job look again.
+      const checkedAt = new Date(now).toISOString();
+      const works = {
         ...who,
-        // Just looked at: only the token's end can make the hourly job look again.
-        checked_at: new Date(now).toISOString(),
-        state: "connected",
-      });
+        checked_at: checkedAt,
+        state: "connected" as const,
+      };
+      yield* saveAccount(
+        endsSaid
+          ? { ...works, ends_at: new Date(oldUntil).toISOString() }
+          : works
+      );
+      if (missed) {
+        yield* call(stateSet, {
+          key,
+          scope: "web-sessions.missed",
+          value: {
+            ...who,
+            at: checkedAt,
+            count: 4,
+            next_at: new Date(now + 6 * HOUR).toISOString(),
+            of: checkedAt,
+            since: checkedAt,
+          },
+        });
+      }
       const action =
         operation === "sweep"
           ? call(sweepNow, {}).pipe(Effect.asVoid)
@@ -243,7 +273,13 @@ test("a site that does not ask for it keeps its token to the end", async () => {
   });
 });
 
-for (const provider of ["over", "puzzle", "silent", "refused"] as const) {
+for (const provider of [
+  "over",
+  "puzzle",
+  "refused",
+  "same",
+  "silent",
+] as const) {
   test(`a renewal that fails (${provider}) leaves the account connected on the token that still works`, async () => {
     const r = await run({ hoursLeft: 1, provider });
     assert.ok(r.asked > 0);
@@ -260,4 +296,19 @@ test("a login that goes on with the new token has no end to tell", async () => {
     { ends: r.ends, said: r.said, token: r.token },
     { ends: "open", said: [true], token: "new" }
   );
+});
+
+test("a pause after missed checks does not outlast the time left, and one past the end is kept", async () => {
+  const sweep = { missed: true, operation: "sweep" } as const;
+  const r = await run({ ...sweep, hoursLeft: 1 });
+  assert.deepEqual([r.said, r.token], [[true], "new"]);
+  const past = await run({ ...sweep, hoursLeft: -1 });
+  assert.deepEqual(past.checks, []);
+});
+
+test("an end once said stays until the login is seen to go on", async () => {
+  const said = { endsSaid: true, hoursLeft: 3 };
+  const stays = await run(said);
+  const goesOn = await run({ ...said, extends: true });
+  assert.deepEqual([stays.ends, goesOn.ends], [-9 * HOUR, "open"]);
 });

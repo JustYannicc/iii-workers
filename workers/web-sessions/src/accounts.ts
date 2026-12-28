@@ -16,7 +16,7 @@ import { freshUntil, storageKeys } from "./auth.ts";
 import type { Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
-import { endsSoon } from "./expiry.ts";
+import { endsSoon, noteRenewedEarly } from "./expiry.ts";
 import { openTab } from "./gate.ts";
 import { noteKept } from "./kept.ts";
 import { loginAllowed } from "./logins.ts";
@@ -109,6 +109,21 @@ const toSave = <A, E>(
     : saves.pipe(Effect.map((may) => (may ? left : Option.none<Saved>())));
 };
 
+/** Says what came of a renewal before the end, where the check tried one. */
+const noteTried = (
+  site: Site,
+  saved: Saved,
+  renewal: RenewalWindow,
+  after: Option.Option<Saved>
+) => {
+  if (renewal?.early.tried !== true) {
+    return Effect.void;
+  }
+  // An app can write the very token back that was taken out: that one is no newer.
+  const until = Option.isSome(after) ? freshUntil(site, after.value) : 0;
+  return noteRenewedEarly((until ?? 0) > (freshUntil(site, saved) ?? 0));
+};
+
 /**
  * Runs `use` in a private tab signed in as the account, and saves the session the tab ends with
  * when the work succeeded and the session changed, unless the site turned the account away. The
@@ -133,12 +148,10 @@ const inTab = <A, E, R>(
       const take = pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs);
       yield* boundTo(site, rec.account, saved);
       yield* restore(tab, saved, take, site);
-      const soon = endsSoon(
-        site,
-        freshUntil(site, saved),
-        yield* Clock.currentTimeMillis
-      );
-      const renewal = checking ? renewalWindow(site, soon) : undefined;
+      const nowMs = yield* Clock.currentTimeMillis;
+      const renewal = checking
+        ? renewalWindow(site, endsSoon(site, freshUntil(site, saved), nowMs))
+        : undefined;
       const result = yield* Effect.exit(use(tab, renewal));
       // Saved whether the work succeeded or not (a site that rotated its token during the run has
       // spent the old one), except when it ended needing a person, after a write's commit too:
@@ -171,8 +184,15 @@ const inTab = <A, E, R>(
           Effect.option
         );
         after =
-          renewal === undefined ? yield* optional : Option.some(yield* read);
+          renewal === undefined
+            ? yield* optional
+            : Option.some(
+                yield* read.pipe(
+                  Effect.tapError(() => noteTried(site, saved, renewal, after))
+                )
+              );
       }
+      yield* noteTried(site, saved, renewal, after);
       held?.push(saved, ...Option.toArray(after));
       const next = checking
         ? after
