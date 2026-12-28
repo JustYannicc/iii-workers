@@ -50,7 +50,7 @@ import { credentialsLive } from "./credentials.ts";
 import { declaredAttemptsLive } from "./declared-attempts.ts";
 import { declaredChanged } from "./declared-copies.ts";
 import { Declared, loadDeclarations } from "./declared-entries.ts";
-import { inUseLayer } from "./declared-in-use.ts";
+import { inUseLayer } from "./declared-use-look.ts";
 import {
   declaredStatusLive,
   registerDeclared,

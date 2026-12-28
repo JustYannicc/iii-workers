@@ -41,12 +41,12 @@ const accountOf = (name: string, change: Partial<Account> = {}): Account => ({
 });
 
 /** The page with these accounts, which a test changes as connect would. */
-const mount = async (accounts: Account[]) => {
+const mount = async (accounts: Account[], slack = SLACK) => {
   const reply = answers([]);
   const client = fakeConsole((id, payload) => {
     switch (id) {
       case "connect::services::list": {
-        return { services: [SLACK] };
+        return { services: [slack] };
       }
       case "connect::accounts::list": {
         return { accounts };
@@ -136,6 +136,50 @@ test("asking again is the one thing its row offers and its sign-in counts as tak
     saved: true,
     state: "error",
   });
+});
+
+test("while connect still finds out whether it is used, Check now does not say that it works", async () => {
+  const accounts = [accountOf("main")];
+  const { press, said } = await mount(accounts);
+  accounts[0] = accountOf("main", { use_checking: true });
+  await press("Check now: main");
+  await vi.waitFor(() => {
+    assert.match([...said.values()].join(" "), /was checked/u);
+  });
+  assert.doesNotMatch([...said.values()].join(" "), /works/u);
+  accounts[0] = accountOf("main");
+  await press("Check now: main");
+  await vi.waitFor(() => {
+    assert.match([...said.values()].join(" "), /Slack: main works\./u);
+  });
+});
+
+test("a part of the server that isn't running is not blamed on its setup", async () => {
+  const { container, line } = await mount(
+    [accountOf("main", { not_used_by: "slack" })],
+    {
+      ...SLACK,
+      declared: { kind: "key", owner: "not_running", readers: "owner" },
+    }
+  );
+  assert.doesNotMatch(line("main").textContent, /Error|setup/u);
+  assert.match(container.textContent, /isn't running right now/u);
+  assert.doesNotMatch(container.textContent, /needs attention/u);
+});
+
+test("while its service can't be checked, it says only what was found before", async () => {
+  const { line } = await mount([
+    accountOf("main", { not_used_by: "slack", proof: "unreachable" }),
+  ]);
+  const { textContent } = line("main");
+  assert.match(textContent, /Error/u);
+  assert.ok(
+    textContent.includes(
+      "iii's Slack didn't use this sign-in when it was last checked, and Slack couldn't be checked just now."
+    ),
+    textContent
+  );
+  assert.doesNotMatch(textContent, /accepts/u);
 });
 
 test("beside an account that is used, only its own line says so", async () => {

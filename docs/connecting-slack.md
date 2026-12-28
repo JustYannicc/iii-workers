@@ -203,7 +203,9 @@ The app asks for nearly everything a person can do in their workspace, so the wo
 2. In the new tab, choose the workspace and consent at Slack. If Slack asks you to request admin approval, wait for approval and connect again.
 3. Return to **Connections**. The account shows **Connected**, and `slack` has its token.
 
-If the account shows **Error** and says that iii's Slack doesn't use it, the sign-in is fine and signing in again changes nothing. Usually the `slack` settings don't name this account's secret. Compare them with [Before anyone signs in](#before-anyone-signs-in): the secret follows the name Connect gave the account, not the workspace's name or the title you gave it with **Rename**. Then choose **Check now**. Connect finds this out with `acts_as`, which asks `slack` whom it acts as and compares the Slack user ids. An older Connect ignores the field and shows **Connected**.
+If the account shows **Error** and says that iii's Slack doesn't use it, the sign-in is fine and signing in again changes nothing. Usually the `slack` settings don't name this account's secret. Compare them with [Before anyone signs in](#before-anyone-signs-in): the secret follows the name Connect gave the account, not the workspace's name or the title you gave it with **Rename**. Once they are right, the row changes by itself within about a minute, or at once with **Check now**. Connect finds this out with `acts_as`, which asks `slack` whom it acts as and compares the Slack user ids. It can take some twelve seconds after a sign-in until it is sure. An older Connect ignores the field and shows **Connected**.
+
+If `slack` also has a bot token and its bridge is on: `slack::config-status` checks that token too, and when Slack doesn't confirm it, `slack` forgets who its bot is until a later check succeeds.
 
 For another workspace, choose **Add account** again and give that workspace's own app. With another workspace's app, Slack refuses the sign-in.
 

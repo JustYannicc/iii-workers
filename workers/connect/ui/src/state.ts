@@ -243,8 +243,8 @@ export const CHANGES = [
   inputChanged,
 ] as const;
 
-// The list reads ask the engine which workers run and read state; none waits on anything outside
-// the engine.
+// The list reads ask the engine which workers run and read state. The accounts also wait up to four
+// seconds for a declared service's worker, which may ask its service who it acts as.
 const READ_TIMEOUT = "20 seconds";
 
 const READ: CallOptions = { timeout: READ_TIMEOUT };
@@ -2962,7 +2962,7 @@ const sound = ({
 
 /** What a check says out loud once it is done; the row says the rest. */
 const checkedNow =
-  (suite: SuiteRow, account: string, who: string) =>
+  (suite: SuiteRow, who: string, isInUse: boolean) =>
   (answer: typeof checkAccount.output.Type): string => {
     const { status } = answer;
     // A connect from before proofs says only what did not work.
@@ -2972,15 +2972,38 @@ const checkedNow =
       return `${called}${NEEDS[suite.takes === "key" ? "key" : "sign_in"]}`;
     }
     if (proof === "proved") {
-      // The answer is its service's: whether iii uses it is in the list, read after this.
-      return rowOf(suite, account)?.notUsedBy === undefined
+      return isInUse
         ? `${called} works.`
-        : `${called} was checked. Its row says whether it is used now.`;
+        : `${called} was checked. Its row says whether it is used.`;
     }
     return proof === "refused" || proof === "unpaid"
       ? `${called} needs attention.`
       : `${suite.name} couldn't be checked just now.`;
   };
+
+/**
+ * Whether nothing in the list, read anew, speaks against an account being used: a declared service's
+ * answer says nothing of that. One the list does not come back with is not said to work.
+ */
+const isUsedNow = (suite: SuiteRow, account: string) =>
+  Effect.gen(function* readUse() {
+    if (suite.declared === undefined) {
+      return true;
+    }
+    const registry = yield* AtomRegistry;
+    registry.refresh(snapshot);
+    const lists = yield* getResult(registry, snapshot, {
+      suspendOnWaiting: true,
+    }).pipe(Effect.option);
+    const row = Option.getOrUndefined(lists)?.accounts.find(
+      (each) => each.service === suite.id && each.account === account
+    );
+    return (
+      row !== undefined &&
+      row.not_used_by === undefined &&
+      row.use_checking === undefined
+    );
+  });
 
 /** Forgets what an earlier check said of an account's sign-in: it is asked about anew. */
 const forgetHeard = (suite: SuiteRow, account: string) =>
@@ -3016,8 +3039,16 @@ export const checkNow = Atom.family(
                     checkAccount,
                     { account, service: suite.id },
                     { timeout: CHECK_TIMEOUT }
+                  ).pipe(
+                    Effect.flatMap((answer) =>
+                      isUsedNow(suite, account).pipe(
+                        Effect.map((isInUse) =>
+                          checkedNow(suite, who, isInUse)(answer)
+                        )
+                      )
+                    )
                   ),
-                  checkedNow(suite, account, who)
+                  (said) => said
                 )
           )
         )

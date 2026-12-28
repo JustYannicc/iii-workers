@@ -73,6 +73,7 @@ const accountForNextVisit = (account: Account, isUnsaid: boolean): Account => {
     inputs_ahead: _ahead,
     kept_sign_in: _kept,
     sign_in_url: _address,
+    use_checking: _checking,
     ...kept
   } = account;
   if (

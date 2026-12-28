@@ -8,6 +8,7 @@ import { askApisOf, askDueApis } from "./api-states.ts";
 import type { Wake } from "./check-retry.ts";
 import { checkFirst, retryChecks } from "./check.ts";
 import { checksFinished } from "./contracts.ts";
+import { usedAgain } from "./declared-in-use.ts";
 import { nextFirstCheck } from "./first-checks.ts";
 import { TokenStore } from "./token-store.ts";
 
@@ -19,8 +20,10 @@ const retryRound = (wake: Wake) =>
   Effect.gen(function* checkMissed() {
     const { checked, needs_sign_in, unreachable } = yield* retryChecks(wake);
     const switched = yield* askDueApis;
+    const isUsedAgain = yield* usedAgain;
     if (
       switched ||
+      isUsedAgain ||
       checked.length + needs_sign_in.length + unreachable.length > 0
     ) {
       yield* raise(checksFinished, {});

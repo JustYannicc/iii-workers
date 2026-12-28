@@ -70,13 +70,14 @@ import {
   setDefaultAccount,
   signIn,
 } from "./contracts.ts";
-import type { Discovered, Service } from "./contracts.ts";
+import type { Discovered, Service, ServiceAccountRow } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { defaultCopies, withDelivery } from "./declared-active.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { reconcileReviews, syncDeclared } from "./declared-copies.ts";
 import { startsOnPageOnly } from "./declared-gate.ts";
 import { askUseAnew, usesOf } from "./declared-in-use.ts";
+import type { UseSaid } from "./declared-in-use.ts";
 import { takeOverKept } from "./declared-takeover.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
@@ -158,6 +159,17 @@ export const resolveAccount = Effect.fnUntraced(
 
 const NO_USES: Effect.Success<ReturnType<typeof usesOf>> = new Map();
 
+/** A row with what its page is told of the worker the account's copy is for. */
+const withUse = (
+  row: ServiceAccountRow,
+  use: UseSaid | undefined
+): ServiceAccountRow => {
+  if (use?.use === "unused") {
+    return { ...row, not_used_by: use.by };
+  }
+  return use?.isChecking === true ? { ...row, use_checking: true } : row;
+};
+
 export const listAccountsLive = implement(listAccounts, (input) =>
   Effect.gen(function* listAccountsHandler() {
     const log = yield* EvlogLogger;
@@ -201,8 +213,7 @@ export const listAccountsLive = implement(listAccounts, (input) =>
         const asked =
           ahead.length === 0 ? linked : { ...linked, inputs_ahead: ahead };
         const use = uses.get(keyOf(row.service, row.account));
-        const used =
-          use?.use === "unused" ? { ...asked, not_used_by: use.by } : asked;
+        const used = withUse(asked, use);
         const waits =
           signingIn === undefined ? used : { ...used, signing_in: signingIn };
         return keptSignIn === undefined

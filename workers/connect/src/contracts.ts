@@ -3099,6 +3099,12 @@ const ServiceAccountRow = Schema.Struct({
         "For connect's own page: the worker this account's copy is for, which does not act as the account though its service takes the sign-in (a declared entry's acts_as). Left out while the worker acts as it, and while connect cannot tell.",
     })
   ),
+  use_checking: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "For connect's own page: that worker does not act as the account just now, and connect is finding out whether that lasts. The list is read again if it does.",
+    })
+  ),
 });
 export type ServiceAccountRow = typeof ServiceAccountRow.Type;
 
