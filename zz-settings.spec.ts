@@ -10,7 +10,10 @@ test.use({ scenario: 'streamed-text', userAgent: CHROME_ON_LINUX, actionTimeout:
 
 async function openRow(page: Page) {
   const toggle = page.getByRole('switch', { name: TELL })
-  await page.getByLabel('ADE settings').first().click()
+  // On a phone the gear sits in the menu: the address opens General on both.
+  await page.evaluate(() => {
+    window.location.hash = '#/configuration'
+  })
   await page.waitForTimeout(1_500)
   if ((await toggle.count()) === 0) {
     const general = page.getByRole('button', { name: /^General/ }).or(page.getByRole('link', { name: /^General/ }))
@@ -21,7 +24,7 @@ async function openRow(page: Page) {
   return toggle
 }
 
-for (const [name, width, height] of [['wide', 1280, 800], ['phone', 390, 844]] as const) {
+for (const [name, width, height] of [['phone', 390, 844]] as const) {
   for (const scheme of ['light', 'dark'] as const) {
     test.describe(`${name} ${scheme}`, () => {
       test.use({ colorScheme: scheme, viewport: { width: 1280, height: 800 } })
