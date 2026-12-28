@@ -16,9 +16,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "card harness tests", commit: a951bd6cd453cf2ab414bb62676f4d7d2017e9dd, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "card harness clippy", commit: a951bd6cd453cf2ab414bb62676f4d7d2017e9dd, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "scenario crate", commit: a951bd6cd453cf2ab414bb62676f4d7d2017e9dd, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "harness tests", commit: 5257877a8137065734a2b07e31245cdfddfdc196, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 5257877a8137065734a2b07e31245cdfddfdc196, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "Claude Code tests", commit: 5257877a8137065734a2b07e31245cdfddfdc196, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - name: "Claude Code clippy, and its new test fails without the files"
+            commit: 5257877a8137065734a2b07e31245cdfddfdc196
+            folder: provider-claude-code
+            run: |
+              cargo clippy --locked --all-targets --all-features -- -D warnings
+              cargo test --locked --all-features the_files_of_an_answer_are_saved_and_named 2>&1 | tee green.txt; grep -q "the_files_of_an_answer_are_saved_and_named ... ok" green.txt
+              sed -i '/self.save_answer_files(id, &mut answer.answers).await;/d' src/cli/cards.rs; git diff --stat; ! git diff --quiet
+              cargo test --locked --all-features the_files_of_an_answer_are_saved_and_named 2>&1 | tee red.txt || true; grep -q "the_files_of_an_answer_are_saved_and_named ... FAILED" red.txt
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -52,4 +60,14 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-
+  pages:
+    name: pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Types, format, tests
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 5257877a8137065734a2b07e31245cdfddfdc196 && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          (cd harness/ui && pnpm exec tsc --noEmit && pnpm exec vitest run)
+          cd ade/web && pnpm exec biome ci src/lib/pasted-keys && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib/pasted-keys src/components/chat/Composer.pasted-keys.test.tsx src/components/chat/pasted-keys src/components/chat/add-secret
