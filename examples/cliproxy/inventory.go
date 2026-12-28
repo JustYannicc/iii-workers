@@ -113,6 +113,10 @@ func (w window) MarshalJSON() ([]byte, error) {
 }
 
 type reading struct {
+	// Set on what is known of a Claude account between two answers of its page
+	// (claude_evidence.go): when it was put together, and from which state.
+	madeAt  int64
+	turn    uint64
 	blocked usageBlocks
 	version string
 	paused  bool
@@ -192,7 +196,7 @@ func (a *slot) probe(ctx context.Context) reading {
 func (a *slot) look(ctx context.Context, version string, c credential) reading {
 	held := a.refused != "" && a.refused == version
 	now := time.Now().UnixMilli()
-	if version == a.reading.version && a.reading.reusable(now) {
+	if version == a.reading.version && a.reading.reusable(now) && !a.quota.outrun(a.reading) {
 		a.reading.notRotated = held
 		return a.reading
 	}
@@ -225,11 +229,30 @@ func (a *slot) observeActive(ctx context.Context, version string, c credential, 
 // observe never writes admission state. A probe may call it while a
 // refresh holds the gate (pending.go). Provider pauses cover every usage GET.
 func (a *slot) observe(ctx context.Context, version string, c credential, held bool, order uint64) reading {
-	r := reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
-	if a.usagePaused() {
-		r.paused = true
-		return r
+	if e := a.quota.evidence(); e != nil {
+		return a.observeClaude(ctx, e, version, c, held, order)
 	}
+	if a.usagePaused() {
+		return reading{version: version, Connected: true, paused: true, notRotated: held, Windows: []window{}}
+	}
+	r, said := a.askUsage(ctx, version, c, held, order)
+	if said.status != 0 && said.status != http.StatusOK || said.retryAfter != "" {
+		a.deferObservation(said.retryAfter, said.status)
+	}
+	return r
+}
+
+// How the provider answered a question about usage. No status means that no
+// answer came, and unread that it was not one to go by.
+type usageAnswer struct {
+	status     int
+	retryAfter string
+	unread     bool
+}
+
+func (a *slot) askUsage(ctx context.Context, version string, c credential, held bool, order uint64) (reading, usageAnswer) {
+	r := reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
+	said := usageAnswer{unread: true}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	endpoint := "https://chatgpt.com/backend-api/wham/usage"
@@ -246,12 +269,10 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 	}
 	res, err := a.transport.RoundTrip(req)
 	if err != nil {
-		return r
+		return r, said
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK || res.Header.Get("Retry-After") != "" {
-		a.deferObservation(res.Header.Get("Retry-After"), res.StatusCode)
-	}
+	said.status, said.retryAfter = res.StatusCode, res.Header.Get("Retry-After")
 	r.denied = res.StatusCode == 403
 	if res.StatusCode == 401 || res.StatusCode == 403 {
 		r.Connected = false
@@ -261,19 +282,20 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 		}
 	}
 	if res.StatusCode != 200 || res.Header.Get("Age") != "" && res.Header.Get("Age") != "0" {
-		return r
+		return r, said
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
-		return r
+		return r, said
 	}
 	now := time.Now().UnixMilli()
 	if date := res.Header.Get("Date"); date != "" {
 		at, err := http.ParseTime(date)
 		if err != nil || now-at.UnixMilli() > 15000 || at.UnixMilli() > now+5000 {
-			return r
+			return r, said
 		}
 	}
+	said.unread = false
 	windows, blocked := a.windowsSince(data, now, order)
 	r.blocked = blocked
 	if blocked.flags&paidUsage != 0 {
@@ -293,7 +315,7 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 	if blocked.flags&(noLimits|weekUnclear) != 0 || blocked.all && blocked.noWeek {
 		r.closedAt = now
 	}
-	return r
+	return r, said
 }
 
 // What the answer named, if use beyond the plan is paid. A form nobody knows
@@ -323,7 +345,7 @@ func (r reading) fresh(now int64) bool {
 // Whether a probe answers with this reading instead of asking the provider.
 func (r reading) reusable(now int64) bool {
 	left := max(r.paidAt, r.closedAt)
-	return now-r.ObservedAt < reuseMs && r.fresh(now) || left != 0 && left <= now && now-left < reuseMs
+	return (now-r.ObservedAt < reuseMs || now >= r.madeAt && now-r.madeAt < standingReuseMs) && r.fresh(now) || left != 0 && left <= now && now-left < reuseMs
 }
 
 type readingClock struct {
