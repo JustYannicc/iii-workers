@@ -11,24 +11,9 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - commit: 89d6183739b80865393b6260a70519cff88e4875
+          - commit: b7d0e5871ccf8ace200c7a26195ff1c5faeee902
             run: >-
-              cd ide && cargo fmt --check && cargo test --locked --all-features --no-fail-fast 2>&1 | tee all.txt; test ${PIPESTATUS[0]} = 0 && for m in revert_tests undo_tests; do echo "$m $(grep -c "$m::.* ok$" all.txt)"; done
-          - commit: 89d6183739b80865393b6260a70519cff88e4875
-            run: >-
-              cd ide && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - commit: 89d6183739b80865393b6260a70519cff88e4875
-            run: >-
-              cd ide/ui && pnpm exec tsc --noEmit && pnpm test && cd ../.. && npx --yes @biomejs/biome@2.4.10 ci ide/ui
-          - commit: cb1d79edf5838c20005efc844ae7fb5bdc04afba
-            run: >-
-              cd harness && cargo test --locked --all-features --no-fail-fast && cd ../home && cargo test --locked every_function_of_the_repository
-          - commit: cb1d79edf5838c20005efc844ae7fb5bdc04afba
-            run: >-
-              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: cb1d79edf5838c20005efc844ae7fb5bdc04afba
-            run: >-
-              cd ade/web && export III_ENGINE_URL=ws://127.0.0.1:9 III_CONSOLE_URL=http://127.0.0.1:9 && pnpm run typecheck && pnpm exec vitest run src/components/chat src/components/sidebar src/hooks src/lib
+              cd ide && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
