@@ -72,6 +72,8 @@ export interface BookedPool {
   /** Whether an account waits after a refusal. The next one that doesn't serves
    * its requests, and if all of them wait nobody does. */
   readonly waits?: (at: number, account: number) => boolean;
+  /** Whether an account gets requests at all. Without it, unless it waits. */
+  readonly serves?: (at: number, account: number) => boolean;
 }
 
 const random = (from: number) => {
@@ -110,12 +112,15 @@ const nearRefill = (
   });
 
 const servedBy = (
-  { accounts, waits }: BookedPool,
+  { accounts, serves, waits }: BookedPool,
   turn: Omit<Turn, "booked">
 ) => {
   for (let i = 0; i < accounts; i += 1) {
     const account = (turn.account + i) % accounts;
-    if (waits?.(turn.at, account) !== true) {
+    if (
+      waits?.(turn.at, account) !== true &&
+      serves?.(turn.at, account) !== false
+    ) {
       return [{ ...turn, account }];
     }
   }

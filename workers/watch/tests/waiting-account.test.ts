@@ -304,70 +304,150 @@ test.each([
   }
 );
 
-test("a provider whose limits are not counted one by one keeps its own rule", () => {
-  const rows = bookedPool({ ...pools.Claude, waits: lasting(noon, hour, 1) });
-  const other = rows.map((row) => ({
-    at: row.at,
-    regular: true,
-    routes: row.routes.map((r) => ({ ...r, provider: "other" })),
-  }));
-  const { rows: read } = planReadings(other);
-  const stored = other.flatMap((row) => row.routes.filter((r) => !r.healthy));
-  assert.ok(stored.length > 0);
-  assert.equal(
-    read.flatMap((row) => row.routes.filter((r) => !r.healthy)).length,
-    stored.length
-  );
-});
+const waitingRoutes = (rows: readonly Reading[]) =>
+  rows.flatMap((row) =>
+    row.routes.filter((r) => !r.healthy && r.windows.length > 0)
+  ).length;
 
-const waitingSince = (name: Name, length: number) => {
-  const last = start + 2 * week + 30 * minute;
-  return { ...pools[name], waits: lasting(last - length, week, 1) };
-};
-const forecastOf = (history: readonly Reading[], own: BookedPool) => {
-  const evidence = evidenceFor(history, own.accounts, own.provider, "slot-0");
-  const { request, verify } = prepareCapacity(evidence, [], false, true);
-  const [stage] = projectCapacity(request, verify, "exhausted").stages;
-  return stage?.providers[0];
-};
-
-test.each(names)(
-  "%s: an account that has taken nothing for a day although it had room is no supply",
-  (name) => {
-    const hours = waitingSince(name, 20 * hour);
-    figuresOf(bookedPool(hours), hours);
-    const days = waitingSince(name, 26 * hour);
-    const row = forecastOf(bookedPool(days), days);
-    assert.equal(
-      row?.reason,
-      "Restore disconnected accounts before sizing more capacity"
-    );
-  }
-);
-
-test("an account with an empty limit counts however long it waits", () => {
-  const own = waitingSince("Claude", 26 * hour);
+// One Codex account also has a limit of 30 days.
+test("Codex accounts with other limits keep their own rule", () => {
+  const own = {
+    ...pools["Codex with a week alone"],
+    waits: lasting(noon, hour, 1),
+  };
   const cache: LayoutCache = new Map();
-  // Its week is used up in all that time.
-  const history = bookedPool(own).map((row) =>
+  const stored = bookedPool(own).map((row) =>
     recapture(
       row,
-      row.routes.map((r) =>
-        r.healthy || r.windows.length === 0
-          ? r
-          : {
-              ...r,
-              windows: r.windows.map((w) =>
-                w.periodMs === week ? { ...w, remaining: 0, reserved: 0 } : w
-              ),
-            }
-      ),
+      row.routes.map((r) => ({
+        ...r,
+        windows: r.windows.flatMap((w) =>
+          r.account === "slot-0"
+            ? [
+                w,
+                {
+                  ...w,
+                  bucket: `${w.bucket}00`,
+                  periodMs: 30 * day,
+                  resetAt: start + 30 * day,
+                },
+              ]
+            : [w]
+        ),
+      })),
       cache
     )
   );
-  const [row] = [forecastOf(history, own)];
-  assert.notEqual(
-    row?.reason,
-    "Restore disconnected accounts before sizing more capacity"
+  const { countsCodex, rows } = planReadings(stored);
+  assert.equal(countsCodex, false);
+  assert.ok(waitingRoutes(stored) > 0);
+  assert.equal(waitingRoutes(rows), waitingRoutes(stored));
+});
+
+const reasonOf = (own: BookedPool, history = bookedPool(own)) => {
+  const evidence = evidenceFor(history, own.accounts, own.provider, "slot-0");
+  const { request, verify } = prepareCapacity(evidence, [], false, true);
+  const [stage] = projectCapacity(request, verify, "exhausted").stages;
+  return stage?.providers[0]?.reason;
+};
+const restore = "Restore disconnected accounts before sizing more capacity";
+const end = start + 2 * week + 30 * minute;
+// The others serve all its requests, also in the ready minutes between.
+const refusedFor = (
+  length: number,
+  waitsAt: (at: number) => boolean = () => true
+) => ({
+  serves: (at: number, account: number) => account !== 1 || at < end - length,
+  waits: (at: number, account: number) =>
+    account === 1 && at >= end - length && waitsAt(at),
+});
+// Held for a minute after each refusal, and tried again in the next one.
+const everyOther = (at: number) => Math.floor((at - start) / minute) % 2 === 0;
+
+test.each(names)("%s: an account refused for days is no supply", (name) => {
+  const pooled = pools[name];
+  const hours = { ...pooled, ...refusedFor(20 * hour) };
+  figuresOf(bookedPool(hours), hours);
+  assert.equal(reasonOf({ ...pooled, ...refusedFor(26 * hour) }), restore);
+  assert.equal(
+    reasonOf({ ...pooled, ...refusedFor(26 * hour, everyOther) }),
+    restore
   );
+});
+
+test("an account that serves between its waits counts", () => {
+  const own = {
+    ...pools.Claude,
+    // From the morning of the last day on it serves as usual.
+    waits: (at: number, account: number) =>
+      account === 1 &&
+      at >= end - 40 * hour &&
+      at < end - 10 * hour &&
+      everyOther(at),
+  };
+  figuresOf(bookedPool(own), own);
+});
+
+test("a wait right after days without a reading costs no figures", () => {
+  // It ends on the third day of the open week, two days of which lack it.
+  const now = start + 2 * week + 3 * day;
+  const own: BookedPool = {
+    ...pools.Claude,
+    waits: (at, account) => account === 1 && at >= now - 2 * minute,
+    weeks: 3,
+  };
+  const cache: LayoutCache = new Map();
+  const history = bookedPool(own)
+    .filter((row) => row.at < now)
+    .map((row) =>
+      row.at >= now - 50 * hour && row.at < now - 2 * minute
+        ? recapture(
+            row,
+            row.routes.map((r) =>
+              r.account === "slot-1"
+                ? { ...r, connected: false, healthy: false, windows: [] }
+                : r
+            ),
+            cache
+          )
+        : row
+    );
+  assert.equal(waitingRoutes(history.slice(-1)), 1);
+  figuresOf(history, own);
+});
+
+test("an empty limit explains a wait of any length", () => {
+  const own = { ...pools.Claude, ...refusedFor(26 * hour) };
+  const cache: LayoutCache = new Map();
+  const history = bookedPool(own).map((row) =>
+    own.waits(row.at, 1)
+      ? recapture(
+          row,
+          row.routes.map((r) => ({
+            ...r,
+            windows: r.windows.map((w) =>
+              r.account === "slot-1" && w.periodMs === week
+                ? { ...w, remaining: 0, reserved: 0 }
+                : w
+            ),
+          })),
+          cache
+        )
+      : row
+  );
+  assert.notEqual(reasonOf(own, history), restore);
+});
+
+test("an account that waits and is tried again gets no work in between", () => {
+  const rows = bookedPool({
+    ...pools.Claude,
+    ...refusedFor(week, everyOther),
+  });
+  const { rows: read } = planReadings(rows);
+  const [from, to] = [end - 30 * hour, end - 29 * hour];
+  const own = read
+    .filter((row) => row.at >= from && row.at < to)
+    .flatMap((row) => row.routes.filter((r) => r.account === "slot-1"));
+  assert.ok(own.length > 50);
+  assert.ok(own.every((r) => r.waits === true));
 });
