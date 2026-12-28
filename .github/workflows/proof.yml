@@ -13,7 +13,7 @@ jobs:
     steps:
       - name: Get the commit and the engine
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4d2d87cd855fb3370ebb0e1b0664a6aa64bc220a && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f5d5d07946f5c1e0a710506ecdc71f72e074ebc0 && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
           for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
