@@ -1,0 +1,85 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "#2774 on main b2d5318e09 or newer: harness tests, Clippy, format", folder: harness, commit: 9aa5ae7380ab0c875b00b3fee548bcf4d1b90447, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "#3016 on main b2d5318e09 or newer: harness tests, Clippy, format", folder: harness, commit: 79363fc067bc90e3189929023b6c7f41dc72060e, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "#3365 on main b2d5318e09 or newer: harness tests, Clippy, format", folder: harness, commit: 4163fd9cb658ac52a3d43c87c1a938e81fa095cc, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "#3365: llm-router tests, Clippy, format", folder: llm-router, commit: 4163fd9cb658ac52a3d43c87c1a938e81fa095cc, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "#3404 on main b2d5318e09 or newer: harness tests, Clippy, format", folder: harness, commit: 8572dd981061b08db2ed449751e41cd4b08ca7f1, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "#2759 on main b2d5318e09 or newer: session-manager tests, Clippy, format", folder: session-manager, commit: 4f82fea01550479c30a8fb36817ae231e42a6ad5, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "#2777 on main b2d5318e09 or newer: session-manager tests, Clippy, format", folder: session-manager, commit: 6bc97945d89ba57eba2085bd32b582d841ed7239, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "#2787 on main b2d5318e09 or newer: session-manager tests, Clippy, format", folder: session-manager, commit: 5e2a6c291c0143cc1937c3860d9d22bf58a37e47, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "#2743 on main b2d5318e09 or newer: context-manager tests, Clippy, format", folder: context-manager, commit: 30f033a3f90e0b1e1e6cc51bb47ea169ec1dd3cb, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "#2743: the engine test is red without the fix", folder: context-manager, commit: 30f033a3f90e0b1e1e6cc51bb47ea169ec1dd3cb, run: "bash $RUNNER_TEMP/without.sh" }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: ${{ matrix.folder }}
+      ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Write the check without the fix
+        run: |
+          cat > "$RUNNER_TEMP/without.sh" <<'WITHOUT'
+          set -e
+          t=the_router_adapter_forwards_the_account_and_reports_a_usage_limit
+          python3 - <<'PY'
+          p='src/adapters/cache.rs'; s=open(p).read()
+          a='        Ok(budget.or_else(|| self.last_known_missing(&key)))'; b='return match self.last_known(&key, &error) {'
+          assert s.count(a)==1 and s.count(b)==1
+          open(p,'w').write(s.replace(a,'        Ok(budget)').replace(b,'return match None::<ModelBudget> {'))
+          PY
+          if cargo test --locked --all-features --test router_stub > /tmp/o 2>&1; then cat /tmp/o; echo "GREEN without the fix"; exit 1; fi
+          grep -E "^test $t \.\.\. FAILED" /tmp/o && grep -A3 panicked /tmp/o | cut -c1-300 | head -8
+          WITHOUT
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
