@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: c12e988f774b95019bbda8606dc907230f90795e
+  COMMIT: 0195c8af852b992857b92a85cb193216b44006e7
 jobs:
   check:
     strategy:
@@ -18,14 +18,14 @@ jobs:
           - { name: "window, console tests 2 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
           - { name: "window, console tests 3 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
           - { name: "window, IDE types and tests", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
-          - { name: "home, types", commit: 01362934258cd53ac9949afcff8408571c952925, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
-          - { name: "home, design lint", commit: 01362934258cd53ac9949afcff8408571c952925, folder: ade/web, run: "pnpm lint:design" }
-          - { name: "home, console tests 1 of 3", commit: 01362934258cd53ac9949afcff8408571c952925, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
-          - { name: "home, console tests 2 of 3", commit: 01362934258cd53ac9949afcff8408571c952925, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
-          - { name: "home, console tests 3 of 3", commit: 01362934258cd53ac9949afcff8408571c952925, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
-          - { name: "home, IDE types and tests", commit: 01362934258cd53ac9949afcff8408571c952925, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
-          - { name: "home, IDE worker tests", commit: 01362934258cd53ac9949afcff8408571c952925, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo test --locked --lib" }
-          - { name: "home, IDE worker lint", commit: 01362934258cd53ac9949afcff8408571c952925, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "home, types", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "home, design lint", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "pnpm lint:design" }
+          - { name: "home, console tests 1 of 3", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "home, console tests 2 of 3", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "home, console tests 3 of 3", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+          - { name: "home, IDE types and tests", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
+          - { name: "home, IDE worker tests", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo test --locked --lib" }
+          - { name: "home, IDE worker lint", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
