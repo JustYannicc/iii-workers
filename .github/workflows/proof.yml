@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Get the commit
         working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8dd132a254e813cb17e825bd9a8df703a9ee21ca && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4894b849dfbb4c6f3fcd47c28a2cec493605709a && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Does it compile
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -33,6 +33,10 @@ jobs:
           "$I" --config "$E/engine.yaml" --no-update-check > "$E/log" 2>&1 &
           for _ in $(seq 60); do "$I" call --engine ws://127.0.0.1:49555 engine::workers::list --json '{}' >/dev/null 2>&1 && break; sleep 1; done
           III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast || { tail -n 60 "$E/log"; exit 1; }
+      - name: Home knows every function
+        if: success() || failure()
+        working-directory: home
+        run: cargo test --locked --lib lines
       - name: Clippy
         if: success() || failure()
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
