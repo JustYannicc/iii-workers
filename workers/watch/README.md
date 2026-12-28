@@ -164,6 +164,8 @@ Optionally set `POOL_WATCH_ROSTER_FILE` to an absolute path to a separate privat
 
 #### Capacity notices
 
+Use the accounts of a pool only through the pool. If an owner uses one beside it, up to 35 minutes of that use can show in one step, and a small pool then gets a `WARNING` that is gone within the hour.
+
 These are for people who can slow down or switch, not for buying accounts in time. The [forecast](#capacity-forecast) and its reserve warning do that, and the reserve warning stays private.
 
 | Notice | When it comes | What ends it |

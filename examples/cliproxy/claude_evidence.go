@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"strings"
@@ -55,6 +56,9 @@ type claudeLimit struct {
 	unnamed int
 	// It ended empty, and this long nobody relies on the end.
 	restUntil int64
+	// Nearly empty and without a date: the end of a full period since then.
+	// Its real end is no later. Never shown as its date.
+	overBy int64
 }
 
 // A request was refused because its sign-in is over. If the page is silent
@@ -131,13 +135,17 @@ func (e *claudeEvidence) forgetLocked() {
 func (e *claudeEvidence) roll(now int64) {
 	for i := range e.limits {
 		l := &e.limits[i]
-		if l.ResetAt == 0 || l.ResetAt > now {
+		if l.ResetAt == 0 && l.overBy == 0 && l.left() <= unwordedRest {
+			l.overBy = now + l.PeriodMs
+		}
+		end := cmp.Or(l.ResetAt, l.overBy)
+		if end == 0 || end > now {
 			continue
 		}
 		if l.left() == 0 {
-			l.restUntil = l.ResetAt + endSlackMs
+			l.restUntil = end + endSlackMs
 		}
-		l.Remaining, l.ResetAt, l.unnamed = l.Limit, 0, 0
+		l.Remaining, l.ResetAt, l.unnamed, l.overBy = l.Limit, 0, 0, 0
 		e.turns++
 	}
 	for name, until := range e.held {
@@ -315,6 +323,8 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 		e.page.sooner(at)
 		return true
 	}
+	// What just became empty without a date ends a full period from now.
+	e.roll(now)
 	after := e.closed(now)
 	if slices.Equal(before, after) {
 		return false
@@ -350,7 +360,7 @@ func (e *claudeEvidence) take(name string, word limitWord, now int64) {
 	case samePeriod(l.ResetAt, word.resetAt):
 		l.Remaining = min(l.Remaining, word.remaining)
 		if l.ResetAt == 0 && word.resetAt != 0 {
-			l.ResetAt = word.resetAt
+			l.ResetAt, l.overBy = word.resetAt, 0
 			e.turns++
 		}
 	case word.resetAt > l.ResetAt:
