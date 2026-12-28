@@ -14,7 +14,6 @@ jobs:
       max-parallel: 3
       matrix:
         part:
-          - { name: background-picture, commit: 66b129428c75c86fbe7aedb64e38d063858b5a3c, spec: chat-picture.spec.ts }
           - { name: maths, commit: 5b3fb459e8ad1795cacccfb067abc49712149e12 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -63,12 +62,7 @@ jobs:
       max-parallel: 3
       matrix:
         shot:
-          - { part: background-picture, commit: 66b129428c75c86fbe7aedb64e38d063858b5a3c }
           - { part: maths, commit: 5b3fb459e8ad1795cacccfb067abc49712149e12 }
-          - { part: effort-as-bars, commit: 1931acd4a0114ea3dd58d1fc991258b194a52709 }
-          - { part: own-css, commit: 77c5f33c2dd99839d9ddceda8f1ddf0fa56b50e3 }
-          - { part: text-direction, commit: efa2486471803c3c12ef36e6efcce0476efc4291, before: ea21885890c1b3df562394b620a72c7cf10d399a }
-          - { part: new-chat, commit: 66b129428c75c86fbe7aedb64e38d063858b5a3c, before: bfa48f9f8b86eed3fca9bc55d07f9ffcb6007a10 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

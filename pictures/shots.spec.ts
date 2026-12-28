@@ -54,7 +54,7 @@ test('pictures', async ({ page }) => {
   for (const scene of scenes) {
     for (const theme of ['light', 'dark']) {
       for (const width of [860, 360]) {
-        await page.setViewportSize({ width, height: 700 })
+        await page.setViewportSize({ width, height: /outside|tall/.test(scene) ? 1700 : 700 })
         await page.evaluate((one) => (window as unknown as W).mode(one), theme)
         asked.length = 0
         await page.evaluate((one) => (window as unknown as W).show(one), scene)
