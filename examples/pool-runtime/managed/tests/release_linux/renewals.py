@@ -59,15 +59,20 @@ def first_inventory(inventories):
 missed = set()
 
 
-def excuse(slot, word, reading):
-    """Accept one missed inventory in a rehearsal, if the proxy's own reader stood in for it."""
-    if slot in missed:
-        return
+def count_missed(slot, word):
+    """Name a missed inventory and count it. One passes in a rehearsal."""
     missed.add(slot)
     at = time.strftime("%H:%M:35 UTC", time.gmtime(slot * 60))
     # It is rare. A fixed line, so that it can be counted.
     print(f"::warning title=Scheduled inventory missed::The scheduled inventory of {at} gave nothing ({word}).", flush=True)
     assert len(missed) == 1, "A second scheduled inventory was missed in this rehearsal"
+
+
+def excuse(slot, word, reading):
+    """Accept one missed inventory in a rehearsal, if the proxy's own reader stood in for it."""
+    if slot in missed:
+        return
+    count_missed(slot, word)
     # It reads an account once its last reading is 75 seconds old. That is about 15 seconds after the slot,
     # or later in the first minute of a pool, whose last reading is the one at its start.
     reading(since=slot * 60_000 + 35_000, aged=True)

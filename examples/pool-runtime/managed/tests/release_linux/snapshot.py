@@ -10,6 +10,10 @@ import time
 
 # The proxy's own reader reads an account again after 75 seconds and looks once a second.
 OLDEST_MS = 80_000
+# After an unhealthy answer that reader pauses for two minutes on purpose, longer than the ordinary limit.
+# Normally the writer's scheduled inventory at second 35 asks sooner, but one that gives nothing leaves only the pause.
+WAIT_S = 95
+WAIT_AFTER_PARTIAL_S = 150
 
 
 def fetch():
@@ -65,8 +69,8 @@ def published(expected, since=0, until=0):
 
 
 def main():
-    deadline = time.monotonic() + 95
     expected, since, until, mode = sys.argv[1:]
+    deadline = time.monotonic() + (WAIT_AFTER_PARTIAL_S if mode == "after-partial" else WAIT_S)
     while not published(expected, int(since), int(until)):
         assert mode != "once"
         assert mode != "aged" or current(expected)
