@@ -130,7 +130,12 @@ export const prepareCapacity = (
   gauge: boolean,
   minima = false
 ) => {
-  const { clocks, countsCodex, rows: captured } = planReadings(recorded);
+  const {
+    clocks,
+    countsCodex,
+    newest,
+    rows: captured,
+  } = planReadings(recorded);
   const { others, rows: readings, seats } = keepApart(captured);
   const apart = seats.size;
   // Both the plan and the share of the seats rest on settled balances. The
@@ -535,6 +540,16 @@ export const prepareCapacity = (
       (aggregate.currentEnrolled ?? 0) > (1 + growth) * Math.max(...teams)
     );
   };
+  // The plan counts an account that waits after a refusal. A person is told how
+  // many take a request now.
+  const takeOne =
+    newest &&
+    inventoryOf(withoutAccounts("claude", others ? seats : new Set())(newest))
+      .providers;
+  const servingOf = ({ healthy, provider: name }: ProjectionProvider) => {
+    const serving = takeOne?.find((p) => p.provider === name)?.healthy;
+    return serving !== undefined && serving < healthy ? { serving } : {};
+  };
   // The planner has one reason for every missing week. Tell what is behind it.
   const causeOf = ({ provider: name, stale }: ProjectionProvider) => {
     const accounts = Map.groupBy(
@@ -585,6 +600,7 @@ export const prepareCapacity = (
   };
   const providers = planned.map((row) => ({
     ...row,
+    ...servingOf(row),
     ...causeOf(row),
     ...(row.provider === "claude" &&
       apart > 0 && {

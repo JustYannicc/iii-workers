@@ -156,6 +156,30 @@ for (const name of names) {
   });
 }
 
+test.each(names)(
+  "%s: the forecast says how many accounts take a request now",
+  (name) => {
+    const { accounts, provider } = pools[name];
+    const rowOf = (...waiting: readonly number[]) => {
+      const last = start + 2 * week + 28 * minute;
+      const own = { ...pools[name], waits: lasting(last, hour, ...waiting) };
+      const { request, verify } = prepareCapacity(
+        evidenceFor(bookedPool(own), accounts, provider, "slot-0"),
+        [],
+        false,
+        true
+      );
+      return projectCapacity(request, verify, "exhausted").stages[0]
+        ?.providers[0];
+    };
+    for (const waiting of [[], [1], [0, 2]]) {
+      const row = rowOf(...waiting);
+      assert.equal(row?.healthy, accounts - waiting.length);
+      assert.equal(row.paid, accounts);
+    }
+  }
+);
+
 test("a pool that runs short still warns while an account waits now and then", () => {
   const short: BookedPool = { ...pools.Claude, accounts: 2, busy: 1.1 };
   const before = figuresOf(bookedPool(short), short);
@@ -530,15 +554,25 @@ test.each(names)(
         "slot-0"
       );
       const { request, verify } = prepareCapacity(evidence, [], false, true);
-      return [
-        projectCapacity(request, verify, "exhausted").stages,
-        gaugeView(prepareCapacity(evidence, [], true)).providers,
-      ];
+      const { stages } = projectCapacity(request, verify, "exhausted");
+      return {
+        healthy: stages.flatMap((s) => s.providers.map((p) => p.healthy)),
+        rest: [
+          stages.map((stage) => ({
+            ...stage,
+            providers: stage.providers.map(({ healthy: _now, ...row }) => row),
+          })),
+          gaugeView(prepareCapacity(evidence, [], true)).providers,
+        ],
+      };
     };
     const waiting = emptied(false);
     assert.equal(waitingRoutes(waiting.slice(-1)), 1);
     figuresOf(waiting, own);
-    // Every number and every word.
-    assert.deepEqual(shownBy(waiting), shownBy(emptied(true)));
+    const [now, ready] = [shownBy(waiting), shownBy(emptied(true))];
+    // Every number and every word, but how many take a request now.
+    assert.deepEqual(now.rest, ready.rest);
+    assert.deepEqual(now.healthy, [own.accounts - 1]);
+    assert.deepEqual(ready.healthy, [own.accounts]);
   }
 );
