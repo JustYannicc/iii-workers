@@ -1,10 +1,31 @@
-name: A swapped link on Windows
+name: Reviews of the project icons
 on:
   push:
     branches: ["proof/icons-review"]
 permissions:
   contents: read
 jobs:
+  console:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: icons, commit: 935f6b314c667968e7a9392bdce7746b71fc138d }
+          - { name: found, commit: 988e963b83cceaeadb6b84eb14e0685893bc4c94 }
+          - { name: wider, commit: f5268f9e07c22cf749cd39c31a53d4e2891cc6f4 }
+          - { name: file, commit: 4d8dd31c6e047d6f48f904b304f492564ad41440 }
+    name: "${{ matrix.name }}: console"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit
+          pnpm exec vitest run src/components/projects src/components/sidebar src/lib
   windows:
     name: "found: a swapped link on Windows"
     runs-on: windows-2025
