@@ -125,8 +125,8 @@ func TestSnapshotIsPassive(t *testing.T) {
 
 func TestSnapshotEvidence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f, a := quotaSlot(t, "claude", func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, quotaBody("claude", 25))
+		f, a := quotaSlot(t, "codex", func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, quotaBody("codex", 25))
 		})
 		a.Shared = true
 		a.Models = append(a.Models, model{Model: "restricted", Aliases: []string{"alias"}, Restriction: json.RawMessage(`{"group":"ops"}`)})

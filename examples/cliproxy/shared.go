@@ -17,6 +17,8 @@ type quotaGroup struct {
 	view atomic.Pointer[quotaView]
 	// Under mu, by member and by the models covered: weeks seen empty.
 	weeks map[int]map[string]emptyWeek
+	// What is known of a Claude subscription between two answers of its page.
+	claude *claudeEvidence
 }
 
 type quotaMember struct {
@@ -87,6 +89,9 @@ func (p *pool) linkQuotas() {
 	}
 	for _, members := range groups {
 		g := new(quotaGroup)
+		if members[0].Provider == "claude" {
+			g.claude = &claudeEvidence{claudeState: claudeState{page: pageClock{pace: claudePace}}}
+		}
 		initial := make(quotaView, len(members))
 		g.view.Store(&initial)
 		for i, a := range members {
@@ -113,6 +118,19 @@ func (m *quotaMember) forget() {
 	m.fenced = m.begin()
 	m.signedIn = m.fenced
 	delete(m.group.weeks, m.index)
+	m.withdrawEvidence()
+}
+
+// A new or missing sign-in may be another account, so nothing known counts for
+// it. While another key of the subscription still has a reading, what is known
+// is that key's as well. Call it with group.mu held.
+func (m *quotaMember) withdrawEvidence() {
+	for i, c := range *m.group.view.Load() {
+		if i != m.index && slices.ContainsFunc(c.active, func(s quotaSample) bool { return !s.veto }) {
+			return
+		}
+	}
+	m.group.claude.clear()
 }
 
 // A refresh keeps the subscription. A confirmed vacancy or sign-in
@@ -129,11 +147,13 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 	m.replaced = order
 	m.fenced = max(m.fenced, order)
 	if !withdraw {
+		m.group.claude.renewed(time.Now())
 		return
 	}
 	m.signedIn = max(m.signedIn, order)
 	delete(m.group.weeks, m.index)
 	prior := (*m.group.view.Load())[m.index]
+	m.withdrawEvidence()
 	if len(prior.active) == 0 {
 		return
 	}
@@ -237,7 +257,7 @@ func bounds(r reading) exhaustion {
 		}
 	}
 	zero := exhaustion{at: r.ObservedAt, until: until, commonUntil: until, blocked: r.blocked}
-	if r.blocked.all || len(r.blocked.models) > 0 {
+	if r.blocked.all || r.blocked.shutAll || len(r.blocked.models)+len(r.blocked.single) > 0 {
 		zero.until = r.ObservedAt + quotaAgeMs + 1
 	}
 	return zero
