@@ -9,29 +9,37 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
         include:
-          - name: "the pull request below profiles (2531): how often the login test passes (only counts, never red)"
+          - name: "2531, overloaded (only counts, never red)"
             commit: 0667727755719e355892c5a2897b93e858addfc7
             run: |
               cargo test --locked --test integration --no-run
-              ok=0; for i in $(seq 8); do if cargo test --locked --test integration a_login_outlives_sleep_and_a_stop_of_the_whole_group > out 2>&1; then ok=$((ok+1)); else echo "alone, try $i:"; grep -E -A4 "panicked at tests/integration" out; fi; done; echo "COUNT alone $ok of 8"
-              ok=0; for i in $(seq 7); do cargo test --locked --no-fail-fast --test integration > out 2>&1 || true; if grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... ok" out && ! grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... FAILED" out; then ok=$((ok+1)); else echo "whole suite, try $i:"; grep -E -A4 "^thread 'a_login_outlives_sleep_and_a_stop_of_the_whole_group'.*panicked at tests/integration" out; fi; done; echo "COUNT whole suite $ok of 7"
-          - name: "profiles without the download listener: how often the login test passes (only counts, never red)"
-            commit: 2804c78352629927af394b822b016a87f9427bba
-            run: |
-              cargo test --locked --test integration --no-run
-              ok=0; for i in $(seq 8); do if cargo test --locked --test integration a_login_outlives_sleep_and_a_stop_of_the_whole_group > out 2>&1; then ok=$((ok+1)); else echo "alone, try $i:"; grep -E -A4 "panicked at tests/integration" out; fi; done; echo "COUNT alone $ok of 8"
-              ok=0; for i in $(seq 7); do cargo test --locked --no-fail-fast --test integration > out 2>&1 || true; if grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... ok" out && ! grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... FAILED" out; then ok=$((ok+1)); else echo "whole suite, try $i:"; grep -E -A4 "^thread 'a_login_outlives_sleep_and_a_stop_of_the_whole_group'.*panicked at tests/integration" out; fi; done; echo "COUNT whole suite $ok of 7"
-          - name: "profiles with it: how often the login test passes (only counts, never red)"
+              for n in $(seq $(( $(nproc) * 3 ))); do (while :; do :; done) & done
+              ok=0; for i in $(seq 60); do if timeout 150 cargo test --locked --test integration a_login_outlives_sleep_and_a_stop_of_the_whole_group > out 2>&1; then ok=$((ok+1)); else echo "TRY $i:"; grep -E -A4 "^thread 'a_login_outlives_sleep_and_a_stop_of_the_whole_group'.*panicked at tests/integration" out || tail -5 out; fi; done; echo "COUNT overloaded $ok of 60"
+              kill $(jobs -p) || true
+          - name: "profiles, overloaded (only counts, never red)"
             commit: 2f7acbb66b12376a92e564a92c599f2d8cd56a14
             run: |
               cargo test --locked --test integration --no-run
-              ok=0; for i in $(seq 8); do if cargo test --locked --test integration a_login_outlives_sleep_and_a_stop_of_the_whole_group > out 2>&1; then ok=$((ok+1)); else echo "alone, try $i:"; grep -E -A4 "panicked at tests/integration" out; fi; done; echo "COUNT alone $ok of 8"
-              ok=0; for i in $(seq 7); do cargo test --locked --no-fail-fast --test integration > out 2>&1 || true; if grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... ok" out && ! grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... FAILED" out; then ok=$((ok+1)); else echo "whole suite, try $i:"; grep -E -A4 "^thread 'a_login_outlives_sleep_and_a_stop_of_the_whole_group'.*panicked at tests/integration" out; fi; done; echo "COUNT whole suite $ok of 7"
+              for n in $(seq $(( $(nproc) * 3 ))); do (while :; do :; done) & done
+              ok=0; for i in $(seq 60); do if timeout 150 cargo test --locked --test integration a_login_outlives_sleep_and_a_stop_of_the_whole_group > out 2>&1; then ok=$((ok+1)); else echo "TRY $i:"; grep -E -A4 "^thread 'a_login_outlives_sleep_and_a_stop_of_the_whole_group'.*panicked at tests/integration" out || tail -5 out; fi; done; echo "COUNT overloaded $ok of 60"
+              kill $(jobs -p) || true
+          - name: "2531, whole suite (only counts, never red)"
+            commit: 0667727755719e355892c5a2897b93e858addfc7
+            run: |
+              git fetch -q --depth 1 "https://github.com/${{ github.repository }}.git" "${{ github.sha }}" && git show FETCH_HEAD:frames.patch | (cd "$(git rev-parse --show-toplevel)" && git apply)
+              cargo test --locked --test integration --no-run
+              ok=0; for i in $(seq 18); do cargo test --locked --no-fail-fast --test integration > out 2>&1 || true; if grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... ok" out && ! grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... FAILED" out; then ok=$((ok+1)); else echo "TRY $i:"; grep -E -A4 "^thread 'a_login_outlives_sleep_and_a_stop_of_the_whole_group'.*panicked at tests/integration" out || tail -5 out; fi; done; echo "COUNT whole suite $ok of 18"
+          - name: "profiles, whole suite (only counts, never red)"
+            commit: 2f7acbb66b12376a92e564a92c599f2d8cd56a14
+            run: |
+              git fetch -q --depth 1 "https://github.com/${{ github.repository }}.git" "${{ github.sha }}" && git show FETCH_HEAD:frames.patch | (cd "$(git rev-parse --show-toplevel)" && git apply)
+              cargo test --locked --test integration --no-run
+              ok=0; for i in $(seq 18); do cargo test --locked --no-fail-fast --test integration > out 2>&1 || true; if grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... ok" out && ! grep -q "^test a_login_outlives_sleep_and_a_stop_of_the_whole_group ... FAILED" out; then ok=$((ok+1)); else echo "TRY $i:"; grep -E -A4 "^thread 'a_login_outlives_sleep_and_a_stop_of_the_whole_group'.*panicked at tests/integration" out || tail -5 out; fi; done; echo "COUNT whole suite $ok of 18"
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: ${{ matrix.commit }}
