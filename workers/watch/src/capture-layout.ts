@@ -45,7 +45,8 @@ export const modelLimit = (
   return null;
 };
 
-const accountKey = (row: Pick<Route, "provider" | "account">) =>
+/** Names an account across providers. */
+export const accountKey = (row: Pick<Route, "provider" | "account">) =>
   JSON.stringify([row.provider, row.account]);
 
 // Every capture is self-contained. Repeated layout text can be decoded
@@ -350,5 +351,34 @@ export const omitAccounts = (
     length: pattern.length,
     privateCounters: privateCounters(entries, links),
   };
+};
+/** The layout with some accounts healthy that waited, by their key. Each has the
+ * models that stay out, because its provider refuses them anyway. The values of a
+ * capture keep their places. */
+export const readyAccounts = (
+  pattern: ReturnType<typeof compile>,
+  ready: ReadonlyMap<string, ReadonlySet<string>>
+): ReturnType<typeof compile> => {
+  const entries = pattern.entries.map((entry): Entry =>
+    ready.has(accountKey(entry.s))
+      ? { ...entry, s: { ...entry.s, healthy: true } }
+      : entry
+  );
+  // A refused model gets a state of its own, as in a minute without a wait. The
+  // first entry of the account still owns the limits.
+  const apart = new Map<number, number>();
+  const links = pattern.links.map((link) => {
+    const entry = pattern.entries[link.at];
+    if (!entry || ready.get(accountKey(link))?.has(link.model) !== true) {
+      return link;
+    }
+    const { offset, s } = entry;
+    const at =
+      apart.get(link.at) ??
+      entries.push({ offset, s: { ...s, windows: [] } }) - 1;
+    apart.set(link.at, at);
+    return { ...link, at };
+  });
+  return { ...pattern, entries, links };
 };
 export type LayoutCache = Map<string, ReturnType<typeof compile>>;
