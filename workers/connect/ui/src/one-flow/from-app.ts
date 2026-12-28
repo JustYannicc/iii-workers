@@ -20,6 +20,17 @@ const onServer = (need: Need): boolean => {
   return key !== undefined && "env" in key;
 };
 
+/** Whether the form its settings open takes the key itself, and not only names where it is kept. */
+const givenInSettings = ({ needs, settings }: Installation): boolean =>
+  needs.some((need) => {
+    const key = keyOf(need);
+    return (
+      key !== undefined &&
+      "setting" in key &&
+      (settings?.field === undefined || settings.field === key.setting)
+    );
+  });
+
 const needLine = (need: Need, name: string): string => {
   if (need === "sign_in_by_hand") {
     return `Sign in by hand on the ${name} page.`;
@@ -47,6 +58,9 @@ const needsLine = ({ needs }: Installation, name: string): string => {
 const setUpLine = (app: Installation, name: string): string => {
   if (settingsOf(app) === undefined) {
     return needsLine(app, name) || `${name} is set up on the server.`;
+  }
+  if (app.needs.some(inSettings) && !givenInSettings(app)) {
+    return `${name}'s key is kept on the server. Whoever runs the server can put a new one there.`;
   }
   return app.needs.some(onServer) && !app.needs.some(inSettings)
     ? `Set ${name} up in its settings. Its key is on the server, where this page can't see it.`
@@ -81,7 +95,7 @@ const whyNotOf = (
   name: string
 ): NonNullable<Account["whyNot"]> => {
   const why =
-    settingsOf(app) === undefined
+    settingsOf(app) === undefined || !givenInSettings(app)
       ? `${name} is set up on the server.`
       : `This is up to ${name}'s settings.`;
   return Object.fromEntries(CANNOT.map((entry) => [entry, why]));

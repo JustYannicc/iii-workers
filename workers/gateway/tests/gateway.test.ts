@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -23,7 +23,7 @@ import {
   claudeActive,
   versionHeaders,
 } from "./fixtures.ts";
-import { assertNothingPrivate, harness } from "./harness.ts";
+import { assertNothingPrivate, harness, instance } from "./harness.ts";
 
 test("reports the instance: version, statistics, routing, accounts by vendor", async () => {
   const { run, seen } = harness({
@@ -242,38 +242,120 @@ test("a key the proxy stops accepting is refused once by a status read, not once
   assert.equal(seen.length, 1);
 });
 
+/** The most refusals CLIProxyAPI ever has counted: on until two hours without one, looked at hourly. */
+const mostCounted = (minutes: readonly number[]) => {
+  let counted = 0;
+  let most = 0;
+  let last = 0;
+  for (const each of minutes) {
+    counted = each - last >= 180 ? 1 : counted + 1;
+    most = Math.max(most, counted);
+    last = each;
+  }
+  return most;
+};
+
+/** The minutes a wrong key was refused at, asked about every five for a day, `reads` at a time. */
+const refusedAt = async (
+  reads: number,
+  answered: (minute: number) => number | undefined,
+  instances = [instance]
+) => {
+  const at: number[] = [];
+  let minute = 0;
+  const options: Parameters<typeof harness>[1] = {
+    respond: () => {
+      const other = answered(minute);
+      if (other !== undefined) {
+        return { body: { error: "not from the key's check" }, status: other };
+      }
+      at.push(minute);
+      return refusedKey;
+    },
+  };
+  const { run } = harness({}, { ...options, instances });
+  const names = instances.map(({ name }) => name);
+  const result = await run(
+    Effect.gen(function* allDay() {
+      for (minute = 0; minute < 24 * 60; minute += 5) {
+        yield* Effect.all(
+          Array.from({ length: reads }, () => names)
+            .flat()
+            .map((name) => Effect.flip(call(status, { instance: name }))),
+          { concurrency: "unbounded" }
+        );
+        yield* TestClock.adjust("5 minutes");
+      }
+    })
+  );
+  assert.ok(result._tag === "Success");
+  return at;
+};
+
 test("a wrong key asked about all day never reaches the five refusals that ban the address", async () => {
+  const at = await refusedAt(1, () => {});
+  assert.deepEqual(at.slice(0, 5), [0, 30, 60, 260, 290]);
+  assert.equal(mostCounted(at), 3);
+});
+
+test.each([502, 504, 404, 500, 302])(
+  "an answer of %i, which says nothing of the key, neither forgets its refusals nor lets it out in parallel",
+  async (code) => {
+    const between = await refusedAt(1, (at) => (at === 60 ? code : undefined));
+    assert.equal(mostCounted(between), 3);
+    const first = await refusedAt(6, (at) => (at === 0 ? code : undefined));
+    assert.equal(mostCounted(first), 3);
+  }
+);
+
+test("two instances at one proxy count together, whatever they are called", async () => {
+  const at = await refusedAt(1, () => {}, [
+    instance,
+    { ...instance, name: "second", url: `${instance.url}/v0/management` },
+  ]);
+  assert.equal(mostCounted(at), 3);
+});
+
+test("a success that was on its way when the key was refused does not open the way for it", async () => {
+  let refuses = false;
   const at: number[] = [];
   let minute = 0;
   const { run } = harness(
-    {},
+    { "auth-files": { body: { files: [] } } },
     {
       respond: () => {
+        if (!refuses) {
+          // Accepted once; the next success comes only after the refusal.
+          return minute === 0
+            ? undefined
+            : { after: 4, body: { files: [] }, status: 200 };
+        }
         at.push(minute);
         return refusedKey;
       },
     }
   );
   const result = await run(
-    Effect.gen(function* allDay() {
-      for (minute = 0; minute < 24 * 60; minute += 5) {
-        yield* Effect.flip(call(status, {}));
-        yield* TestClock.adjust("5 minutes");
+    Effect.gen(function* crossing() {
+      yield* call(accountsList, {});
+      minute = 1;
+      const late = yield* Effect.forkChild(call(accountsList, {}));
+      yield* TestClock.adjust("1 second");
+      refuses = true;
+      yield* Effect.flip(call(accountsList, {}));
+      yield* TestClock.adjust("10 seconds");
+      yield* Fiber.join(late);
+      for (minute = 35; minute < 24 * 60; minute += 35) {
+        yield* TestClock.adjust("35 minutes");
+        yield* Effect.all(
+          Array.from({ length: 6 }, () => Effect.flip(call(accountsList, {}))),
+          { concurrency: "unbounded" }
+        );
       }
     })
   );
-  assert.ok(result._tag === "Success");
-  // CLIProxyAPI counts on until two hours passed without one, looked at once an hour.
-  let counted = 0;
-  let most = 0;
-  let last = 0;
-  for (const each of at) {
-    counted = each - last >= 180 ? 1 : counted + 1;
-    most = Math.max(most, counted);
-    last = each;
-  }
-  assert.deepEqual(at.slice(0, 5), [0, 30, 60, 260, 290]);
-  assert.equal(most, 3);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.ok(mostCounted(at) <= 3, at.slice(0, 8).join(", "));
 });
 
 const refusedForTwoHours = Effect.gen(function* asking() {

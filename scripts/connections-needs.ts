@@ -57,6 +57,14 @@ const secretSetting = (sources: readonly SourceFile[], setting: string) => {
   );
 };
 
+/** What JSON Schema says of a failure's `_tag`: the one value it can have. */
+const decodeTag = Schema.decodeUnknownOption(
+  Schema.Struct({
+    const: Schema.optionalKey(Schema.String),
+    enum: Schema.optionalKey(Schema.Array(Schema.String)),
+  })
+);
+
 /** The variable read in src/: `process.env.NAME`, `process.env["NAME"]` or its name as a string. */
 const readsEnv = (sources: readonly SourceFile[], env: string) => {
   const read = new RegExp(
@@ -66,10 +74,25 @@ const readsEnv = (sources: readonly SourceFile[], env: string) => {
   return sources.some((file) => read.test(file.text));
 };
 
-/** Whether a tagged failure of that name is in the contract's error schema. */
-const failsWith = (spec: AnySpec, tag: string) =>
-  spec.error !== undefined &&
-  JSON.stringify(jsonFormat(spec.error)).includes(JSON.stringify(tag));
+/** The tags of the failures a contract declares. */
+const failuresOf = (spec: AnySpec): ReadonlySet<string> => {
+  const tags = new Set<string>();
+  if (spec.error === undefined) {
+    return tags;
+  }
+  JSON.stringify(jsonFormat(spec.error), (key, value: Schema.Json) => {
+    if (key === "_tag") {
+      const tag = Option.getOrUndefined(decodeTag(value));
+      for (const each of [...(tag?.enum ?? []), tag?.const]) {
+        if (each !== undefined) {
+          tags.add(each);
+        }
+      }
+    }
+    return value;
+  });
+  return tags;
+};
 
 /** Why `connections.works` names a function connect cannot ask, or failures it never has. */
 const worksProblems = (
@@ -116,8 +139,20 @@ const worksProblems = (
       `its connections.works.read is ${works.read}, which refuses {}, all connect sends. Fix: name a function that needs no input`
     );
   }
-  for (const tag of [...works.not_set, ...works.refused]) {
-    if (!failsWith(spec, tag)) {
+  if (spec.returnsCredential !== undefined) {
+    problems.push(
+      `its connections.works.read is ${works.read}, which hands out a credential. Fix: name a function that does not`
+    );
+  }
+  const named = [...works.not_set, ...works.refused];
+  if (named.length === 0 || new Set(named).size !== named.length) {
+    problems.push(
+      "its connections.works names no failure, or one twice. Fix: put each tag that is about the key in not_set or in refused, once"
+    );
+  }
+  const failures = failuresOf(spec);
+  for (const tag of named) {
+    if (!failures.has(tag)) {
       problems.push(
         `its connections.works names the failure ${tag}, which ${works.read} does not declare. Fix: name the tag of one in its error schema`
       );

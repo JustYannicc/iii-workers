@@ -29,7 +29,7 @@ import { readError } from "./fields.ts";
 import { settings } from "./settings.ts";
 
 const REFUSED_MINUTES = 30;
-/** Refusals by one proxy after which no refused key is sent again: two are left for new keys. */
+/** Refusals by one proxy after which no refused key is sent again: a new one may be wrong once. */
 const MOST_REFUSALS = 3;
 /** CLIProxyAPI forgets an address's refusals two hours after the last, looking once an hour. */
 const FORGOTTEN_MINUTES = 200;
@@ -64,7 +64,7 @@ interface Raw {
 }
 
 /**
- * The guard on management keys, by instance and a hash of the key, for the life of the process.
+ * The guard on management keys, by the proxy's address and a hash of the key, for the life of the process.
  *
  * CLIProxyAPI bans an address for 30 minutes after 5 refused management keys (v8.1.14 to
  * v8.1.17, `authenticateManagementKey`). So a key the proxy has not accepted yet goes out on one
@@ -73,14 +73,16 @@ interface Raw {
  * reads run in parallel; if the proxy then starts refusing it, the requests already on their way
  * are the most that can be refused before the guard closes again.
  *
- * The proxy adds up refusals of any key until two quiet hours have passed. So once an instance
- * refused three, a refused key waits until those are forgotten, however often it is asked about.
+ * The proxy adds up refusals of any key until two quiet hours have passed. So once one refused
+ * three, a refused key waits until those are forgotten, however often it is asked about, and
+ * whichever instance names it. Only a success shows that a key was accepted: a 404 or a 502 can
+ * come before anybody looked at it.
  */
 export class ManagementKeys extends Context.Service<
   ManagementKeys,
   {
     readonly guard: <E, R>(
-      instance: string,
+      at: { readonly instance: string; readonly url: string },
       key: string,
       send: Effect.Effect<Raw, E, R>
     ) => Effect.Effect<Raw, E | ManagementRefused, R>;
@@ -95,11 +97,12 @@ export class ManagementKeys extends Context.Service<
         readonly gate: Semaphore.Semaphore;
       }
     >();
-    /** What each instance refused since it last accepted a key or forgot, and when last. */
+    /** What each proxy refused since it last accepted a key or forgot, and when last. */
     const refusals = new Map<string, { count: number; last: number }>();
     return {
-      guard: (instance, key, send) => {
-        const id = `${instance}\u0000${createHash("sha256").update(key).digest("hex")}`;
+      guard: ({ instance, url }, key, send) => {
+        const proxy = URL.canParse(url) ? new URL(url).origin : url;
+        const id = `${proxy}\u0000${createHash("sha256").update(key).digest("hex")}`;
         const state = keys.get(id) ?? {
           accepted: false,
           gate: Semaphore.makeUnsafe(1),
@@ -108,7 +111,7 @@ export class ManagementKeys extends Context.Service<
         keys.set(id, state);
         const once = Effect.gen(function* guarded() {
           const now = yield* Clock.currentTimeMillis;
-          const before = refusals.get(instance);
+          const before = refusals.get(proxy);
           if (
             state.refusedAt !== undefined &&
             (now < state.refusedAt + minutesMs(REFUSED_MINUTES) ||
@@ -129,20 +132,23 @@ export class ManagementKeys extends Context.Service<
           if (raw.status === 401) {
             state.accepted = false;
             const at = yield* Clock.currentTimeMillis;
-            const known = refusals.get(instance);
+            const known = refusals.get(proxy);
             const counted =
               known !== undefined &&
               at < known.last + minutesMs(FORGOTTEN_MINUTES)
                 ? known.count
                 : 0;
-            refusals.set(instance, { count: counted + 1, last: at });
+            refusals.set(proxy, { count: counted + 1, last: at });
             state.refusedAt = at;
-          } else if (raw.status !== 403) {
+          } else if (
+            raw.status >= 200 &&
+            raw.status < 300 &&
+            // One refused while this was on its way is the newer word.
+            refusals.get(proxy) === before
+          ) {
             state.accepted = true;
-            // The proxy starts its count again, unless one was refused while this was on its way.
-            if (refusals.get(instance) === before) {
-              refusals.delete(instance);
-            }
+            // The proxy starts its count again.
+            refusals.delete(proxy);
           }
           return raw;
         });
@@ -272,13 +278,13 @@ export const connect = (name: string | undefined) =>
     ) =>
       Effect.gen(function* requestManagement() {
         const { headers, status, text } = yield* keys.guard(
-          instance.name,
+          { instance: instance.name, url: instance.url },
           value,
           send(method, path, options)
         );
         const reason = readError(text) ?? "no reason given";
         if (status === 403) {
-          // It refuses management from here (remote management off, no key set) or has banned this
+          // It refuses management from here (remote management off) or has banned this
           // address; its reason says which.
           return yield* new ManagementClosed({
             instance: instance.name,

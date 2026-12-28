@@ -183,6 +183,19 @@ const declaring = (works: typeof WORKS) => ({
   },
 });
 
+test("the failures it names are ones its read has, each once, and at least one", () => {
+  const said = (works: Partial<typeof WORKS>) =>
+    connectionsProblems(worker(declaring({ ...WORKS, ...works }))).join("\n");
+  // Words of the schema itself are no failures.
+  for (const word of ["_tag", "object", "string", "properties"]) {
+    assert.match(said({ refused: [word] }), /does not declare/u, word);
+  }
+  assert.match(said({ not_set: [], refused: [] }), /names no failure/u);
+  const [first] = [...WORKS.not_set, ...WORKS.refused];
+  assert.ok(first !== undefined);
+  assert.match(said({ not_set: [first], refused: [first] }), /one twice/u);
+});
+
 test("how to tell whether its key works names a read of its own that connect can call", () => {
   assert.deepEqual(connectionsProblems(worker(declaring(WORKS))), []);
   const said = (overrides: Partial<ConnectionsInput>) =>
@@ -200,6 +213,10 @@ test("how to tell whether its key works names a read of its own that connect can
       defineFunction({ ...read, onBehalf: "nobody_else", readOnly: false }),
     ]),
     /is not readOnly/u
+  );
+  assert.match(
+    served([defineFunction({ ...read, returnsCredential: "a key" })]),
+    /hands out a credential/u
   );
   assert.match(
     served([defineFunction({ ...read, callers: "app" })]),

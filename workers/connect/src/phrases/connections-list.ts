@@ -10,8 +10,7 @@ export const connectionsListPhrases = {
   "connections-list.key.not_set": "It has no usable key yet.",
   "connections-list.key.refused":
     "Its key was not accepted. It needs a new one.",
-  "connections-list.key.cant_check":
-    "Could not check just now whether it works. Try again later.",
+  "connections-list.key.cant_check": "Could not check whether its key works.",
   "connections-list.ok": "Your 1Password vault is available.",
   "connections-list.auth_failed":
     "Access to 1Password was refused. Check how it is set up on the server.",
