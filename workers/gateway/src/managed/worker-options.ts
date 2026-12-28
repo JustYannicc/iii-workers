@@ -1,3 +1,6 @@
+import { Struct } from "effect";
+
+import manifest from "../../package.json" with { type: "json" };
 import { CONSOLE_NAMESPACE } from "./namespaces.ts";
 import type { startup } from "./transport.ts";
 
@@ -9,12 +12,17 @@ type Startup =
     >;
 
 interface ManagedOptions {
+  readonly connections?: Omit<typeof manifest.connections, "works">;
   readonly pagesFrom?: string;
   readonly shutdownGrace?: number;
 }
 
-// Dashboard reads can be interrupted immediately. HTTP has its own grace.
-const managed = { shutdownGrace: 0 };
+const managed = {
+  // gateway::status, which says whether the key works, is not served in this mode.
+  connections: Struct.omit(manifest.connections, ["works"]),
+  // Dashboard reads can be interrupted immediately. HTTP has its own grace.
+  shutdownGrace: 0,
+};
 
 /** What this mode's connection to the engine has beside every gateway's. */
 export const workerOptions = (config: Startup): ManagedOptions => {

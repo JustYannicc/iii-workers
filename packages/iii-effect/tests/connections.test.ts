@@ -56,6 +56,25 @@ test("what a worker needs is served as it declares it, and nothing is []", async
   assert.deepEqual(none.value, { needs: [] });
 });
 
+test("how to tell whether its key works is served as declared, and half of it stops the worker", async () => {
+  const given = {
+    needs: [{ key: { setting: "api_key" } }],
+    works: {
+      not_set: ["KeyMissing"],
+      read: "test::status",
+      refused: ["KeyRefused"],
+    },
+  };
+  const exit = await asked(given);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, given);
+  const half = await asked({
+    ...given,
+    works: { ...given.works, read: "" },
+  });
+  assert.ok(Exit.isFailure(half));
+});
+
 test("a declaration that is not one stops the worker", async () => {
   const exit = await asked({ needs: ["everything"] });
   assert.ok(Exit.isFailure(exit));

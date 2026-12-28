@@ -65,6 +65,8 @@ interface EngineState {
   available: boolean;
   connection: string;
   ready: boolean;
+  /** Whether the reader's own key works; it never answers when undefined. */
+  keyWorks: boolean | undefined;
   /** Sites web-sessions never answers for. */
   silent?: ReadonlySet<string>;
 }
@@ -83,12 +85,22 @@ const functionsListed = defineFunction({
   output: functionsList.output,
 });
 
+const readerStatus = defineFunction({
+  description: "Reads what the reader's key opens.",
+  error: StepUnavailable,
+  id: "reader::status",
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+  readOnly: true,
+});
+
 /** The workers the engine lists, and what each was asked, by function id. */
 const makeEngine = () => {
   const asked: string[] = [];
   const state: EngineState = {
     available: true,
     connection: "first",
+    keyWorks: true,
     ready: true,
   };
   const note = <A>(id: string, answer: () => A) =>
@@ -157,6 +169,19 @@ const makeEngine = () => {
         )
       )
     ),
+    implement(readerStatus, () => {
+      const { keyWorks } = state;
+      return keyWorks === undefined
+        ? Effect.sync(() => {
+            asked.push(readerStatus.id);
+          }).pipe(Effect.andThen(Effect.never))
+        : note(readerStatus.id, () => ({})).pipe(
+            Effect.filterOrFail(
+              () => keyWorks,
+              () => new StepUnavailable({ reason: "Not now." })
+            )
+          );
+    }),
     implement(connectionsContract("reader"), () =>
       note("reader::connections", () => ({ needs: ["account" as const] }))
     )
@@ -355,6 +380,66 @@ test("no answer from a worker is no yes: it is asked again after a few seconds, 
       state.answers = true;
       assert.ok(Option.isSome(yield* ask));
       assert.deepEqual(times(row), [1]);
+    })
+  );
+});
+
+test("pages share what a worker's own read says: a yes for a minute, a no for seconds", async () => {
+  await exercise(({ state, times }) =>
+    Effect.gen(function* ownReads() {
+      const { forgetRefusals, works } = yield* SharedAnswers;
+      const ask = works("reader", readerStatus.id);
+      const held = yield* Deferred.make<undefined>();
+      state.answer = held;
+      const pages = yield* Effect.forkChild(
+        Effect.all([ask, ask, ask], { concurrency: "unbounded" })
+      );
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(held, undefined);
+      state.answer = undefined;
+      for (const answer of yield* Fiber.join(pages)) {
+        assert.deepEqual(answer, Option.some({ works: true }));
+      }
+      yield* TestClock.adjust("59 seconds");
+      yield* ask;
+      assert.deepEqual(times(readerStatus.id), [1]);
+      state.keyWorks = false;
+      yield* TestClock.adjust("1 second");
+      const no = Option.some({
+        tag: Option.some("StepUnavailable"),
+        works: false,
+      });
+      assert.deepEqual(yield* ask, no);
+      yield* ask;
+      assert.deepEqual(times(readerStatus.id), [1]);
+      yield* TestClock.adjust("3 seconds");
+      yield* ask;
+      assert.deepEqual(times(readerStatus.id), [1]);
+      // A worker came: what was missing may be there now.
+      yield* forgetRefusals;
+      state.keyWorks = true;
+      assert.deepEqual(yield* ask, Option.some({ works: true }));
+      assert.deepEqual(times(readerStatus.id), [1]);
+    })
+  );
+});
+
+test("a worker's own read that never answers is given up after four seconds, and another's is never asked", async () => {
+  await exercise(({ asked, state, times }) =>
+    Effect.gen(function* slowRead() {
+      const { works } = yield* SharedAnswers;
+      assert.ok(Option.isNone(yield* works("other", readerStatus.id)));
+      assert.deepEqual(times(readerStatus.id), [0]);
+      state.keyWorks = undefined;
+      const slow = yield* Effect.forkChild(works("reader", readerStatus.id));
+      yield* waitFor("the read to start", () =>
+        asked.includes(readerStatus.id)
+      );
+      yield* TestClock.adjust("4 seconds");
+      assert.deepEqual(
+        yield* Fiber.join(slow),
+        Option.some({ tag: Option.none(), works: false })
+      );
     })
   );
 });

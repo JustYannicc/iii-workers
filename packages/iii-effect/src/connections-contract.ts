@@ -37,6 +37,20 @@ export const Need = Schema.Union([
   }),
 ]);
 
+/** How connect finds out whether the worker's own key works. */
+export const Works = Schema.Struct({
+  not_set: Schema.Array(Schema.NonEmptyString).annotate({
+    description: "The tags of its failures that mean it has no usable key.",
+  }),
+  read: Schema.NonEmptyString.annotate({
+    description:
+      "A read-only function of the worker's own that takes no input and succeeds only while its key works.",
+  }),
+  refused: Schema.Array(Schema.NonEmptyString).annotate({
+    description: "The tags of its failures that mean the key was refused.",
+  }),
+});
+
 const settingsField = Schema.optionalKey(Schema.NonEmptyString);
 
 /** What a worker declares in its manifest, with [] for no needs. */
@@ -44,6 +58,7 @@ export const Connections = Schema.Struct({
   name: Schema.optionalKey(Schema.NonEmptyString),
   needs: Schema.Array(Need),
   settings: Schema.optionalKey(Schema.Struct({ field: settingsField })),
+  works: Schema.optionalKey(Works),
 });
 
 /** The running worker adds the actual configuration entry to its settings link. */

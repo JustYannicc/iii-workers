@@ -3,12 +3,11 @@
 // every worker: callers at the same moment share one call, and a yes holds for a minute.
 // What a worker needs to be connected is fixed when it starts, so it is asked once per connection.
 import { Cache, Clock, Context, Effect, Exit, Layer, Option } from "effect";
-import { call, connectionsContract, saidOnce } from "iii-effect";
+import { call, CallFailed, connectionsContract, saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import type { CallFailed } from "iii-effect/contract";
 
 import type { webAccountsList } from "./callees.ts";
-import { webCanSignIn } from "./callees.ts";
+import { ownRead, webCanSignIn } from "./callees.ts";
 import type { Tool } from "./tool-shapes.ts";
 import { askListing } from "./web-homes.ts";
 import { workerSteps } from "./worker-steps.ts";
@@ -31,13 +30,22 @@ const SETTLED_MS = 60_000;
 const SITE_WITHIN = "4 seconds";
 /** How long a worker has to say which command-line tools use an account. */
 const TOOLS_WITHIN = "3 seconds";
+/** How long a worker's own read has to say whether its key works. */
+const WORKS_WITHIN = "4 seconds";
 /** More rows, sites or workers than one engine has. */
 const CAPACITY = 500;
 
 type Available = ReturnType<typeof workerSteps>["available"]["output"]["Type"];
 type Site = typeof webCanSignIn.output.Type;
 type Listing = typeof webAccountsList.output.Type;
-type Declaration = ReturnType<typeof connectionsContract>["output"]["Type"];
+export type Declaration = ReturnType<
+  typeof connectionsContract
+>["output"]["Type"];
+
+/** Whether a worker's own read succeeded and, if not, the tag of its failure where it named one. */
+export type Worked =
+  | { readonly works: true }
+  | { readonly tag: Option.Option<string>; readonly works: false };
 
 /** A worker as the engine lists it. */
 export interface Connected {
@@ -72,6 +80,11 @@ interface Answers {
   readonly declared: (
     worker: Connected
   ) => Effect.Effect<Option.Option<Declaration>, never, IIIWorker>;
+  /** Whether a worker's own read succeeds; none, and nothing asked, for a read of another's. */
+  readonly works: (
+    worker: string,
+    read: string
+  ) => Effect.Effect<Option.Option<Worked>, never, IIIWorker>;
   /** The command-line tools a running worker says use an account; none when it did not say. */
   readonly tools: (
     worker: string
@@ -100,6 +113,23 @@ const askTools = (worker: string) =>
     saidOnce(`Asking ${worker} which command-line tools use an account`, {
       say: "kind",
     })
+  );
+
+/** Asks a worker's own read. Its answer and its failure's words end here: only the tag goes on. */
+const askWorks = (read: string) =>
+  call(ownRead(read), {}, { timeout: WORKS_WITHIN }).pipe(
+    Effect.match({
+      onFailure: (failure): Worked => ({
+        // A CallFailed is the engine's or the call's own word, not one the worker declared.
+        tag:
+          failure instanceof CallFailed
+            ? Option.none()
+            : Option.some(failure._tag),
+        works: false,
+      }),
+      onSuccess: (): Worked => ({ works: true }),
+    }),
+    Effect.map(Option.some)
   );
 
 /** Answers to one question by what it is asked about, each a yes, a no or none at all. */
@@ -170,6 +200,10 @@ export const sharedAnswersLayer = Layer.effect(
     // Shared by the pages that ask together, and never older than a no may be: a tool that just
     // worked shows at the next read.
     const tools = yield* kept(askTools, () => true);
+    const reads = yield* kept(
+      askWorks,
+      (answer) => Option.isNone(answer) || !answer.value.works
+    );
     const said = new Map<
       string,
       { readonly id: string; readonly declared: Option.Option<Declaration> }
@@ -209,12 +243,21 @@ export const sharedAnswersLayer = Layer.effect(
       forgetAvailable: (worker, service) =>
         rows.forget(rowKey(worker, service)),
       forgetRefusals: Effect.all(
-        [rows.forgetRefusals, sites.forgetRefusals, tools.forgetRefusals],
+        [
+          rows.forgetRefusals,
+          sites.forgetRefusals,
+          tools.forgetRefusals,
+          reads.forgetRefusals,
+        ],
         { discard: true }
       ),
       listing: listings.of,
       site: sites.of,
       tools: tools.of,
+      works: (worker, read) =>
+        read.startsWith(`${worker}::`)
+          ? reads.of(read)
+          : Effect.succeed(Option.none()),
     });
   })
 );

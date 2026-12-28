@@ -52,6 +52,19 @@
     "typescript": "7.1.2"
   },
   "connections": {
+    "settings": {
+      "field": "instances"
+    },
+    "works": {
+      "read": "gateway::status",
+      "not_set": [
+        "KeyUnavailable",
+        "UnknownInstance"
+      ],
+      "refused": [
+        "ManagementRefused"
+      ]
+    },
     "needs": [
       {
         "key": {

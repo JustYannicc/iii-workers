@@ -2,7 +2,7 @@
 // the console's tabs, which are in a namespace of their own, and nobody else there.
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Struct } from "effect";
 import { layer, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -144,7 +144,9 @@ test("without the console the same tab is refused", async () => {
 
 test("only a managed gateway started for a console takes its pages", () => {
   assert.equal(withConsole.pagesFrom, "console");
-  assert.deepEqual(withoutConsole, { shutdownGrace: 0 });
+  assert.deepEqual(Struct.omit(withoutConsole, ["connections"]), {
+    shutdownGrace: 0,
+  });
   for (const env of [{}, { GATEWAY_MODE: "personal" }]) {
     assert.deepEqual(optionsFor(env), {});
   }

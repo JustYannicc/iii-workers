@@ -32,6 +32,20 @@ export const notifyPerson = defineFunction({
   output: Schema.Unknown,
 });
 
+/**
+ * The function a worker names to tell whether its own key works (`connections.works.read`). Of its
+ * failure only the tag is read, and its answer is never looked at.
+ */
+export const ownRead = (id: string) =>
+  defineFunction({
+    description: "Succeeds only while its worker's own key works.",
+    error: Schema.Struct({ _tag: Schema.String }),
+    id,
+    input: Schema.Struct({}),
+    output: Schema.Unknown,
+    readOnly: true,
+  });
+
 /** The same worker: takes back a notice of connect's own once what it was about is over. */
 export const withdrawNotice = defineFunction({
   description: "Takes back one of the calling worker's own notices.",

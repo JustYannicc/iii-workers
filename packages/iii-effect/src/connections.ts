@@ -23,6 +23,11 @@ export interface ConnectionsGiven {
   readonly name?: string;
   readonly settings?: { readonly field?: string };
   readonly needs: readonly (string | KeyGiven)[];
+  readonly works?: {
+    readonly not_set: readonly string[];
+    readonly read: string;
+    readonly refused: readonly string[];
+  };
 }
 
 /**
