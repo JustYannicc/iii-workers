@@ -10,14 +10,30 @@ jobs:
       fail-fast: false
       max-parallel: 7
       matrix:
-        run:
-          - >-
-            cd acp-client && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+        include:
+          - commit: daa686d3e402a2ade0c87365ae659b0eda3bee67
+            run: >-
+              cd acp-client && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - commit: daa686d3e402a2ade0c87365ae659b0eda3bee67
+            run: >-
+              cd harness && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
+          - commit: daa686d3e402a2ade0c87365ae659b0eda3bee67
+            run: >-
+              cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked -p harness-integration
+          - commit: dc5e01ea0a9cf1c01060a4330b645f8597736b24
+            run: >-
+              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
+          - commit: 1e04beaa49fbca3493c8f14b03863e9b9b8ba6a9
+            run: >-
+              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
+          - commit: 63e469fb24cb9d684f829b7119d436cc8ade8916
+            run: >-
+              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 88b6f3e2bd87fbedb9f98c3cb5ccdbb20891ef94 # the full hash, pushed to the fork
+      COMMIT: ${{ matrix.commit }}
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
