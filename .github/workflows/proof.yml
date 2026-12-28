@@ -12,17 +12,19 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "own folder: harness", folder: harness, commit: 61b70fd82c76d9c0bb69b60325df1eaf75fd5820, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "own folder: console", folder: ade/web, commit: 61b70fd82c76d9c0bb69b60325df1eaf75fd5820, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/hooks src/lib" }
-          - { name: "found: ide", folder: ide, commit: 3f8ec245783f335ad52644de3b70817b3cbadd9b, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "found: harness", folder: harness, commit: 3f8ec245783f335ad52644de3b70817b3cbadd9b, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "found: gate and eval locks", folder: approval-gate, commit: 3f8ec245783f335ad52644de3b70817b3cbadd9b, run: "cargo metadata --locked --format-version 1 > /dev/null && cd ../eval && cargo metadata --locked --format-version 1 > /dev/null" }
-          - { name: "found: ade", folder: ade, commit: 3f8ec245783f335ad52644de3b70817b3cbadd9b, run: "cargo test --locked notice" }
-          - { name: "found: console", folder: ade/web, commit: 3f8ec245783f335ad52644de3b70817b3cbadd9b, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components src/lib" }
-          - { name: "wider: ide", folder: ide, commit: 6928b55914ea6f0ae4ebcd929025ab69516d7e30, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "wider: console", folder: ade/web, commit: 6928b55914ea6f0ae4ebcd929025ab69516d7e30, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/projects src/components/sidebar src/lib" }
-          - { name: "file: ide", folder: ide, commit: cd506034e93e9be5601372c28a124372c94047d7, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "file: console", folder: ade/web, commit: cd506034e93e9be5601372c28a124372c94047d7, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/projects src/components/sidebar src/lib" }
+          - { name: "own folder: harness", folder: harness, commit: 59ba91870d61fea6785004db281b9520023436c5, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "own folder: session-manager", folder: session-manager, commit: 59ba91870d61fea6785004db281b9520023436c5, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "own folder: memory", folder: memory, commit: 59ba91870d61fea6785004db281b9520023436c5, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "own folder: console", folder: ade/web, commit: 59ba91870d61fea6785004db281b9520023436c5, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/hooks src/lib" }
+          - { name: "found: ide", folder: ide, commit: 715c71304f863c7c56074465d72d9a1730fe5a6d, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "found: harness", folder: harness, commit: 715c71304f863c7c56074465d72d9a1730fe5a6d, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "found: gate and eval locks", folder: approval-gate, commit: 715c71304f863c7c56074465d72d9a1730fe5a6d, run: "cargo metadata --locked --format-version 1 > /dev/null && cd ../eval && cargo metadata --locked --format-version 1 > /dev/null" }
+          - { name: "found: ade", folder: ade, commit: 715c71304f863c7c56074465d72d9a1730fe5a6d, run: "cargo test --locked notice" }
+          - { name: "found: console", folder: ade/web, commit: 715c71304f863c7c56074465d72d9a1730fe5a6d, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components src/lib" }
+          - { name: "wider: ide", folder: ide, commit: 839545051b2f62aa3249ff983c7612023068b2cb, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "wider: console", folder: ade/web, commit: 839545051b2f62aa3249ff983c7612023068b2cb, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/projects src/components/sidebar src/lib" }
+          - { name: "file: ide", folder: ide, commit: 98b61a8f696620837e2f0e3f93a778419ed14ad5, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "file: console", folder: ade/web, commit: 98b61a8f696620837e2f0e3f93a778419ed14ad5, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/projects src/components/sidebar src/lib" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -81,7 +83,7 @@ jobs:
     steps:
       - run: |
           git config --global core.longpaths true
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cd506034e93e9be5601372c28a124372c94047d7 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 98b61a8f696620837e2f0e3f93a778419ed14ad5 && git checkout -q FETCH_HEAD
           mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           rustup show active-toolchain || rustup toolchain install
           cd ide && cargo check --locked
