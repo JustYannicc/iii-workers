@@ -160,7 +160,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      COMMIT: 7cd7d235e2f9188a45de3b3e4bd69c336c455918
+      COMMIT: 5847f557197c9154bb7a274f7ff5f65cf690270b
       SKIP_UI_BUILD: "1"
       STORYBOOK_DISABLE_TELEMETRY: "1"
     steps:
@@ -183,7 +183,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      COMMIT: 7cd7d235e2f9188a45de3b3e4bd69c336c455918
+      COMMIT: 5847f557197c9154bb7a274f7ff5f65cf690270b
       SKIP_UI_BUILD: "1"
       STORYBOOK_DISABLE_TELEMETRY: "1"
     steps:
