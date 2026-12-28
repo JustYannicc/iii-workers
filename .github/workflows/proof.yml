@@ -82,7 +82,7 @@ jobs:
       matrix:
         include:
           - { what: /clear and /goal, commit: c2e6e72d0cdc4d97d86f239328b469dcbc9972b2 }
-          - { what: the switches, commit: 82e0f55111c03fe5d75ad4bc8fcbfb8626a5ed95 }
+          - { what: the switches, commit: 1b46cb605d1e16557296da14cf69ccbde36b63f0 }
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
