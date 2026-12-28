@@ -812,6 +812,8 @@ const weekShort = (
   reserve: number
 ) =>
   provider.largeRequests === true &&
+  // One week says as little here as in the forecast.
+  completedPeriods(provider).length > 1 &&
   (leastOf(provider, headcount, reserve) ?? 0) > provider.paid;
 
 const learningReason = (
@@ -1252,13 +1254,25 @@ const leastPlan = (
     () => ({ bindingAt: null, feasible: false, peakGap: 0, weeklyGap: 0 }),
     true
   );
-  if (plan.quality !== "review" || plan.reason !== null) {
+  const refused = plan.reason === refusedWork;
+  const counted = plan.quality === "review" && plan.reason === null;
+  // The use of one or two people stays with them. Refused work can only have
+  // needed more.
+  const minimumAccounts =
+    (counted || refused) && enrolled >= 3
+      ? leastOf(provider, headcount, reserve)
+      : undefined;
+  if (refused && named && minimumAccounts !== undefined) {
+    return {
+      ...plan,
+      quality: "review",
+      minimum: { exactNotComputed: true, minimumAccounts },
+    };
+  }
+  if (!counted) {
     // Without a count the monitor can still warn about the week.
     return named ? plan : { ...plan, monitor: { shortLimit: "week" } };
   }
-  // The use of one or two people stays with them.
-  const minimumAccounts =
-    enrolled >= 3 ? leastOf(provider, headcount, reserve) : undefined;
   return {
     ...plan,
     reason: largeRequests,

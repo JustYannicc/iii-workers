@@ -24,7 +24,11 @@ import { evaluate, initialize, openIncidents } from "../src/incidents.ts";
 import { admittedPlan } from "../src/monitor-plan.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
-import { growthBreach, projectCapacity } from "../src/projection.ts";
+import {
+  growthBreach,
+  projectCapacity,
+  refusedWork,
+} from "../src/projection.ts";
 import { ranks } from "../src/reading-order.ts";
 import type { Reading } from "../src/readings.ts";
 import { weekAlone } from "../src/week-alone.ts";
@@ -282,17 +286,79 @@ test("only what the next answer confirms counts for the week alone", () => {
     [9000, first + week],
     [9000, first + week],
   ].map(([left = 0, ends = 0], i) =>
-    sample(start + i * hour, [
-      codex(start + i * hour, "a", [0, limit - left], [null, ends]),
+    sample(start + i * minute, [
+      codex(start + i * minute, "a", [0, limit - left], [null, ends]),
     ])
   );
   const spans = [
-    { from: start, to: start + 7 * hour },
-    { from: start + 7 * hour, to: start + day },
+    { from: start, to: start + 7 * minute },
+    { from: start + 7 * minute, to: start + day },
   ];
-  // 500 of each period in the first span, 500 in the second, less one percent
-  // that rounding can have added.
-  assert.deepEqual(weekAlone(rows, spans), [900, 400]);
+  // 500 of each period in the first span, 500 in the second. Rounding can have
+  // added one percent to each of the three.
+  assert.deepEqual(weekAlone(rows, spans), [800, 400]);
+});
+
+// One answer a minute, or at the minutes given: the whole percents of a week.
+const weekOf = (answers: readonly (readonly [number, number, number?])[]) =>
+  weekAlone(
+    answers.map(([percent, ends, at = 0], i) => {
+      const time = start + (i + at) * minute;
+      return sample(time, [codex(time, "a", [0, percent * 100], [null, ends])]);
+    }),
+    [{ from: start, to: start + week }]
+  )[0];
+
+test("a week with a reset inside never counts more than was used", () => {
+  const ends = start + 3 * day;
+  // 10.49 to 40.5 percent, and 49.5 after the reset, rounded to the nearest.
+  const used = 3001 + 4950;
+  const counted = weekOf([
+    [10, ends],
+    [41, ends],
+    [41, ends],
+    [50, ends + week],
+    [50, ends + week],
+    [50, ends + week],
+  ]);
+  assert.ok(counted !== undefined && counted <= used, `${counted}`);
+  assert.ok(counted > used - 200, `${counted}`);
+});
+
+test("what an account lost while nobody read it is not the pool's use", () => {
+  const ends = start + 6 * day;
+  const away = 5 * hour;
+  const back = away / minute;
+  for (const next of [ends, ends + day]) {
+    assert.equal(
+      weekOf([
+        [10, ends],
+        [10, ends],
+        [90, next, back],
+        [90, next, back],
+        [92, next, back],
+        [92, next, back],
+      ]),
+      100
+    );
+  }
+});
+
+test("a refused request leaves the least the week needs", () => {
+  const evidence = evidenceFor(bookedPool(pool), people, "codex", "slot-0");
+  const counters = evidence.counters.map((row, i) =>
+    i === 0 ? { ...row, blocked: 1, provider: "codex" } : row
+  );
+  const own = read({ ...evidence, counters }).row("codex");
+  assert.equal(own?.reason, refusedWork);
+  assert.equal(own.minimumAccounts, 2);
+});
+
+test("one week is not enough to warn by", () => {
+  const recorded = { ...pool, accounts: 1, busy: 0.9, weeks: 1 };
+  const evidence = evidenceFor(bookedPool(recorded), people, "codex", "slot-0");
+  assert.equal(read(evidence).row("codex")?.quality, "learning");
+  assert.equal(warningOf(evidence).details, undefined);
 });
 
 test("an unused limit that a booking lowers begins its period whole", () => {
