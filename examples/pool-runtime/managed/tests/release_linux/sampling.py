@@ -1,5 +1,6 @@
 """Exercise the archive's sampling commands as the host administrator."""
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -7,6 +8,8 @@ import stat
 import subprocess
 import sys
 import time
+
+import observe
 
 
 def private_file(path, owner):
@@ -21,12 +24,14 @@ def status(release, task):
     return reply.stdout.decode().strip()
 
 
-def observations(container, expected, *, since=0, until=0, once=False, aged=False):
+def observations(container, expected, *, since=0, until=0, once=False, aged=False, after_partial=False):
+    mode = "after-partial" if after_partial else "aged" if aged else "once" if once else "wait"
     result = subprocess.run(
         ["docker", "exec", "-i", container, "python3", "-IBS", "-", expected,
-         str(since), str(until), "aged" if aged else "once" if once else "wait"],
+         str(since), str(until), mode],
         input=Path(__file__).with_name("snapshot.py").read_bytes(),
-        capture_output=True, check=True, timeout=105)
+        # Ten seconds more than snapshot.py gives itself.
+        capture_output=True, check=True, timeout=160 if after_partial else 105)
     assert result.stdout.strip() == b"Snapshot verified"
 
 
@@ -61,6 +66,38 @@ def check_draft(release, command):
     assert not checked.stderr
 
 
+def name_missed(start, end, inventories):
+    """Say so if a scheduled inventory between these two times, in seconds, gave nothing."""
+    # That module imports this one.
+    import renewals
+
+    # The first and last second 35 inside the wait. One that had already begun could still get the partial answer.
+    first, last = math.ceil((start - 35) / 60), math.floor((end - 35) / 60)
+    if first > last:
+        return
+    # The complete reading can come before the writer's word for that inventory, which has 21 seconds.
+    while (found := inventories()).last < last:
+        assert time.time() < last * 60 + 65, "The writer made no inventory during the wait"
+        time.sleep(0.5)
+    if found.missed is None or not first <= found.missed <= last:
+        return
+    # Every one since the last good one gave nothing, but the writer keeps the reason of the last alone.
+    before = max(first, (found.good or 0) + 1)
+    if before < found.missed:
+        renewals.count_missed(before, "reason no longer known")
+    renewals.count_missed(found.missed, found.word)
+
+
+def complete_after_partial(container, inventories):
+    start = time.time()
+    try:
+        observations(container, "complete", after_partial=True)
+        print("Both windows published after seconds", round(time.time() - start, 1))
+    finally:
+        # A wait that fails needs the writer's word even more.
+        name_missed(start, time.time(), inventories)
+
+
 def bootstrap(host, release, project, task, container):
     inputs = host / "inputs"
     assert status(release, task) == "Sampling off: snapshot-only mode."
@@ -87,7 +124,8 @@ def bootstrap(host, release, project, task, container):
 
     # Change only the synthetic response. Wait for the next passive publication.
     (state / "publish-both").touch(exist_ok=False)
-    observations(container, "complete")
+    token = int((task / "ready").read_text())
+    complete_after_partial(container, lambda: observe.inventories(task, release, token))
     check_draft(release, command)
     assert not os.path.lexists(draft)
     print("Packaged check passed on the same task without creating a file")

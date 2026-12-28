@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from managed.tests.release_linux import check, snapshot
 
-observe, renewals = check.observe, check.renewals
+observe, renewals, sampling = check.observe, check.renewals, check.sampling
 MINUTE = 60
 
 
@@ -228,6 +228,108 @@ class ReleaseRenewals(unittest.TestCase):
             command = ["-", "held" if held else "complete", str(slot), "0", "aged"]
             with self.subTest(last=last, reads=reads, held=held), patch.object(snapshot, "time", clock), \
                     patch.object(snapshot, "fetch", reply), patch.object(snapshot.sys, "argv", command), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.nullcontext() if passes else self.assertRaises(AssertionError):
+                snapshot.main()
+
+    def after_partial(self, second, takes, ends, missed=(), fails=False):
+        """Wait from this second for a complete reading that takes so long. `ends` are the inventories, as in `begin`,
+        with the writer's reason for the last one missed."""
+        clock = Clock(second)
+
+        def report(*_):
+            rows, reason = {}, None
+            for end, word, why in ends:
+                if clock.now >= 1_000 * MINUTE + end:
+                    rows[word] = {"code": "scheduled_inventory_" + word, "count": 1,
+                                  "observedAt": (1_000 * MINUTE + end) * 1_000}
+                    reason = {"reason": why} if why else reason
+            return {"rows": list(rows.values()), "missedInventory": reason}
+
+        def wait(container, expected, *, after_partial):
+            self.assertEqual((container, expected, after_partial), ("pools", "complete", True))
+            clock.sleep(takes)
+            if fails:
+                raise RuntimeError("no complete reading")
+
+        counted = {1_000 + slot for slot in missed}
+        with patch.object(sampling, "time", clock), patch.object(renewals, "time", clock), \
+                patch.object(sampling, "observations", wait), patch.object(observe, "writer_snapshot", report), \
+                patch.object(renewals, "missed", counted), contextlib.redirect_stdout(io.StringIO()) as said:
+            try:
+                sampling.complete_after_partial("pools", lambda: observe.inventories(None, None, 1))
+            finally:
+                self.said = said.getvalue()
+        return counted
+
+    def test_a_good_inventory_ends_the_wait_after_a_partial_reading(self):
+        # Its word can come a moment after the reading itself.
+        for word_at in (35.2, 37, 55):
+            with self.subTest(word_at=word_at):
+                self.assertEqual(self.after_partial(10, 25.5, [(1, "available", None), (word_at, "available", None)]), set())
+                self.assertNotIn("::warning", self.said)
+
+    def test_the_wait_may_begin_before_the_writer_has_finished_any_inventory(self):
+        self.assertEqual(self.after_partial(10, 25.1, [(36, "available", None)]), set())
+        self.assertNotIn("::warning", self.said)
+
+    def test_a_wait_that_begins_or_ends_at_second_35_includes_that_inventory(self):
+        ends = [(1, "available", None), (35.1, "skipped", "lease")]
+        for second, takes in ((35, 50), (10, 25)):
+            with self.subTest(second=second):
+                self.assertEqual(self.after_partial(second, takes, ends), {1_000})
+
+    def test_an_inventory_missed_during_that_wait_is_named_with_its_reason(self):
+        for word, why, named in (("skipped", "lease", "skipped, lease"), ("unavailable", None, "unavailable")):
+            # The next one brings the reading, or the proxy's own reader after its pause.
+            for ends, takes in (([(95.2, "available", None)], 85.5), ([], 55)):
+                with self.subTest(word=word, takes=takes):
+                    ends = [(1, "available", None), (35.1, word, why), *ends]
+                    self.assertEqual(self.after_partial(10, takes, ends), {1_000})
+                    self.assertIn(f"The scheduled inventory of 16:40:35 UTC gave nothing ({named}).", self.said)
+        # Also when the reading never comes.
+        with self.assertRaisesRegex(RuntimeError, "no complete reading"):
+            self.after_partial(37, 60, [(1, "available", None), (95.1, "skipped", "lease")], fails=True)
+        self.assertIn("16:41:35 UTC gave nothing (skipped, lease)", self.said)
+
+    def test_an_inventory_outside_that_wait_is_not_counted(self):
+        ends = [(1, "available", None), (35.1, "skipped", "lease")]
+        # The wait began just after second 35, or ended just before it.
+        self.assertEqual(self.after_partial(36, 50, ends), set())
+        self.assertNotIn("::warning", self.said)
+        self.assertEqual(self.after_partial(10, 24, ends), set())
+        self.assertNotIn("::warning", self.said)
+        self.assertEqual(self.after_partial(36, 59.5, [*ends, (95.2, "available", None)]), set())
+        self.assertNotIn("::warning", self.said)
+
+    def test_a_second_inventory_missed_around_that_wait_fails(self):
+        both = [(1, "available", None), (35.1, "skipped", "lease"), (95.1, "skipped", "lease")]
+        with self.assertRaisesRegex(AssertionError, "A second"):
+            self.after_partial(10, 110, both)
+        self.assertIn("16:40:35 UTC gave nothing (reason no longer known)", self.said)
+        self.assertIn("16:41:35 UTC gave nothing (skipped, lease)", self.said)
+        # Three fit into the wait. The first was good, but had asked before the answer was complete.
+        with self.assertRaisesRegex(AssertionError, "A second"):
+            self.after_partial(30, 130, [(35.1, "available", None), (95.1, "skipped", None), (155.1, "skipped", None)])
+        # Or one from another part of the rehearsal.
+        with self.assertRaisesRegex(AssertionError, "A second"):
+            self.after_partial(10, 55, both[:2], missed=[-9])
+        with self.assertRaisesRegex(AssertionError, "made no inventory"):
+            self.after_partial(10, 55, both[:1])
+
+    def test_only_the_wait_after_a_partial_reading_outlasts_the_pause(self):
+        for options, mode, limit in (({}, "wait", 105), ({"once": True}, "once", 105), ({"aged": True}, "aged", 105),
+                                     ({"after_partial": True}, "after-partial", 160)):
+            with self.subTest(mode=mode), patch.object(sampling.subprocess, "run") as run:
+                run.return_value.stdout = b"Snapshot verified\n"
+                sampling.observations("pools", "complete", **options)
+                self.assertEqual((run.call_args.args[0][-1], run.call_args.kwargs["timeout"]), (mode, limit))
+        for mode, comes, passes in (("after-partial", 121, True), ("after-partial", 151, False),
+                                    ("wait", 94, True), ("wait", 96, False)):
+            clock = Clock(0)
+            with self.subTest(mode=mode, comes=comes), patch.object(snapshot, "time", clock), \
+                    patch.object(snapshot, "published", lambda *_: clock.now >= 1_000 * MINUTE + comes), \
+                    patch.object(snapshot.sys, "argv", ["-", "complete", "0", "0", mode]), \
                     contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.nullcontext() if passes else self.assertRaises(AssertionError):
                 snapshot.main()

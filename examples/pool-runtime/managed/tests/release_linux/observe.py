@@ -258,7 +258,7 @@ class Inventories(NamedTuple):
 
     @property
     def last(self):
-        return max(slot for slot in (self.good, self.missed) if slot is not None)
+        return max((slot for slot in (self.good, self.missed) if slot is not None), default=0)
 
 
 def inventories(task, release, token):
