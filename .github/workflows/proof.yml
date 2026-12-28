@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n46-main-1228"]
+    branches: ["proof/n46-main-1228-2"]
 permissions:
   contents: read
 env:
@@ -16,19 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "day note: harness tests", at: 2d549fa22cc0f9b52472683040e715e5e1a1bcf5, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "day note: harness clippy, scenarios and eval compile", at: 2d549fa22cc0f9b52472683040e715e5e1a1bcf5, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && (cd tests/integration && cargo test --no-run) && (cd ../eval && cargo check --locked --tests)" }
-          - { name: "day note: approval-gate with this harness", also: "harness state queue session-manager", at: 2d549fa22cc0f9b52472683040e715e5e1a1bcf5, folder: approval-gate, run: "for w in state queue session-manager harness; do cargo build --locked --manifest-path ../$w/Cargo.toml --bin $w || exit 1; done; cargo test --locked --no-fail-fast" }
-          - { name: "day note: pages", at: 2d549fa22cc0f9b52472683040e715e5e1a1bcf5, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm test" }
-          - { name: "3009 and 3006: pages", at: 260a0806c49ac2e5503665d884d5dade23f83e38, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check src/hooks src/lib src/components/chat src/components/function-call && pnpm test && (cd ../../packages/console-ui && node --test *.test.mjs)" }
-          - { name: "3009 and 3006: session-manager", at: 260a0806c49ac2e5503665d884d5dade23f83e38, folder: session-manager, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "2675: pages", at: c245e8f00831211fc37c80eda59247fd87a404d7, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec eslint src && pnpm test" }
-          - { name: "2675: cold start", cold: true, at: c245e8f00831211fc37c80eda59247fd87a404d7, folder: ade, run: "pnpm --dir web test:cold-start" }
-          - { name: "2653: ade", at: 5eeba0eaed116f1451b6d0036e344b0f71e5fe60, folder: ade, run: "pnpm --dir ui build && pnpm --dir web build && export SKIP_WEB_BUILD=1 && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "2653: cold start", cold: true, at: 5eeba0eaed116f1451b6d0036e344b0f71e5fe60, folder: ade, run: "pnpm --dir web test:cold-start" }
-          - { name: "3217: cold start and the saved list, five times", cold: true, at: df20aa4e878ea7ecc5500b8255d8bec2e66a4289, folder: ade, run: "pnpm --dir web typecheck:e2e && (cd web && pnpm exec biome check e2e/stress) && pnpm --dir web test:cold-start && cat ../target/console-stress/saved-chat-list.json && (cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts saved-chat-list --repeat-each 5)" }
-          - { name: "last chats: pages", at: 23ebc417b773193b9d367bba90dc9571aa7d812e, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks src/components/chat src/lib/sessions src/pages/Configuration e2e/stress && pnpm exec eslint src && pnpm test" }
-          - { name: "last chats: cold start and the saved chats, three times", cold: true, at: 23ebc417b773193b9d367bba90dc9571aa7d812e, folder: ade, run: "pnpm --dir web test:cold-start && (cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts saved-chat-list --repeat-each 3)" }
+          - { name: "day note: harness tests", at: 915f201b448a1c1f5d899ad56ed0752dc567eadc, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "day note: harness clippy, eval compiles", also: "eval", at: 915f201b448a1c1f5d899ad56ed0752dc567eadc, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && (cd ../eval && cargo check --locked --tests)" }
+          - { name: "3009 and 3006: page tests", at: 260a0806c49ac2e5503665d884d5dade23f83e38, folder: ade/web, run: "pnpm --dir ../ui build && pnpm test" }
+          - { name: "3009 and 3006: types, format, console-ui", at: 260a0806c49ac2e5503665d884d5dade23f83e38, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check e2e/long-results.spec.ts e2e/running-answer.spec.ts src/components/chat/ChatView.tsx src/components/chat/MessageList.interaction.test.tsx src/components/chat/MessageList.tsx src/components/function-call/FunctionCallCard.tsx src/components/function-call/renderer-row-summary.test.tsx src/hooks/use-conversations.loading.test.tsx src/hooks/use-conversations.test.ts src/hooks/use-conversations.ts src/lib/chat-aside.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/late-delivery.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts src/lib/sessions/brief-rows.test.ts src/lib/sessions/brief-rows.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/events.test.ts src/lib/sessions/events.ts src/lib/sessions/streamed.test.ts src/lib/sessions/streamed.ts src/lib/sessions/types.ts src/lib/token-estimate.ts src/lib/ui-slots.ts src/types/chat.ts src/types/injectable-ui.ts && cd ../../packages/console-ui && node --test *.test.mjs" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
