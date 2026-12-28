@@ -1,0 +1,35 @@
+name: Secrets behind the dollar sign in the rich composer
+on:
+  push:
+    branches: ["proof/dollar-secrets-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: b67c262416631934a3dc3551e6292f58971e77f7
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  III_CONSOLE_URL: http://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design && pnpm exec biome check --diagnostic-level=error src/components/chat/composer src/components/chat/lexical src/lib/mentions src/lib/slash-search.ts src/lib/pull-request-search.ts src/lib/saved-secrets.ts src/lib/pasted-keys src/components/chat/pasted-keys e2e/composer-menus.spec.ts" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/5" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/5" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/5" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/5" }
+          - { name: tests 5, run: "pnpm exec vitest run --shard=5/5" }
+          - { name: "built", run: "node scripts/generate-vendor-shims.mjs && VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -2 && test -f dist/index.html" }
+          - { name: browser, run: "( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1" }
+    name: ${{ matrix.part.name }}
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
