@@ -142,11 +142,11 @@ export const AddressQuestion = () => {
           <Button
             disabled={busy}
             focusableWhenDisabled
-            onClick={(event) => {
+            onClick={() => {
               isAnswered.current = true;
               void (about === "close"
                 ? shut(feed)
-                : copy(feed, about === "replace", event.currentTarget));
+                : copy(feed, about === "replace"));
             }}
             variant={about === "first" ? "default" : "destructive"}
           >

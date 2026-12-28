@@ -72,11 +72,11 @@ export const BookRow = ({
               data-main-button
               disabled={busy || !canOpen}
               focusableWhenDisabled
-              onClick={(event) => {
+              onClick={() => {
                 if (hasAddress) {
                   ask("replace", feed);
                 } else {
-                  void copy(feed, false, event.currentTarget);
+                  void copy(feed, false);
                 }
               }}
               size="sm"

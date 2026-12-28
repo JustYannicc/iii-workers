@@ -70,14 +70,13 @@ export const useAddresses = () => {
     });
   };
 
-  /** Makes the feed's address and copies it, in the click on `beside`. */
-  const copy = async (feed: Feed, replace: boolean, beside: HTMLElement) => {
+  /** Makes the feed's address and copies it, in a click. */
+  const copy = async (feed: Feed, replace: boolean) => {
     setBusy(true);
     setProblem(undefined);
     const made = make({ feed, replace });
     const answer = await copyWhenMade(
-      made.then((exit) => (Exit.isSuccess(exit) ? exit.value : undefined)),
-      beside
+      made.then((exit) => (Exit.isSuccess(exit) ? exit.value : undefined))
     );
     // The address is in `given` alone from here, until the person puts it away.
     forgetMade(Atom.Reset);
