@@ -18,9 +18,11 @@ CASES = [
  ('stays open for an agent that cannot ask', K, 'adding === sessionId && enabled !== false ?', 'adding === sessionId ?', ADE, 'if (adding !== null && enabled === false) setAdding(null)', ''),
  ('leaves the value in the field', D, "      input.value = ''\n", '', ADE),
  ('cuts the spaces at its ends', D, "const typed = field.current?.value ?? ''", "const typed = field.current?.value.trim() ?? ''", ADE),
- ('takes a dropped text of several lines', D, 'onDrop={(event) => refuseLines(event, event.dataTransfer)}', '', ADE),
+ ('takes a dropped text of several lines', D, 'onDrop={(event) => takeText(event, event.dataTransfer)}', '', ADE),
  ('comes back by itself', K, 'if (adding !== null && enabled === false) setAdding(null)', '', ADE),
  ('leaves part of a password as the name', D, 'if (!nameEdited) setName(secret.name)', 'if (!nameEdited && secret.name) setName(secret.name)', ADE),
+ ('keeps all of the next one too', D, '    setWhole(false)\n', '', ADE),
+ ('drops a comment without a word', D, "secret.comment ? ', without the comment behind it' : ''", "''", ADE),
  ('replaces without a word', D, '{replaces ? (', '{false ? (', ADE),
 ]
 MCP_CASES = [

@@ -15,7 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "each guard broken once", commit: 2fd78af13ce8aede386979c4ccb88cbd78dfb644, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
+          - { name: "console types, design and tests 1 of 2", commit: da7a01bf69b6573aa21329c526665691f90cf9e2, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm lint:design && pnpm exec biome ci src/lib/pasted-keys src/components/chat/pasted-keys src/components/chat/Composer.pasted-keys.test.tsx && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
+          - { name: "console tests 2 of 2", commit: da7a01bf69b6573aa21329c526665691f90cf9e2, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
+          - { name: "each guard broken once", commit: da7a01bf69b6573aa21329c526665691f90cf9e2, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
