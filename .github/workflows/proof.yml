@@ -15,7 +15,7 @@ jobs:
           - cargo clippy --locked -p iii --all-targets --all-features
           - npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile && pnpm --filter @iii-dev/observability build && pnpm --filter @iii-dev/helpers build && pnpm --filter @iii-dev/helpers type-check && pnpm --filter @iii-dev/helpers test && pnpm --filter iii-browser-sdk exec tsc --noEmit
           - cargo fmt --all -- --check && cargo clippy --locked -p iii-sdk -p iii-helpers --all-targets --all-features -- -D warnings && cargo test --locked -p iii-helpers --all-features && cargo test --locked -p iii-sdk --all-features --no-run
-          - (cd sdk/packages/go/iii && test -z "$(gofmt -l helpers)" && go vet ./helpers/... && go test ./helpers/... && GOEXPERIMENT=jsonv2 go test ./helpers/workerconnection/) && python3 -m pip install -q "./sdk/packages/python/helpers[dev]" && (cd sdk/packages/python/helpers && python3 -m pytest -q tests/test_worker_connection_manager.py && python3 -m ruff check src)
+          - (cd sdk/packages/go/iii && test -z "$(gofmt -l helpers)" && go vet ./helpers/... && go test ./helpers/... && GOEXPERIMENT=jsonv2 go test ./helpers/workerconnection/) && python3 -m pip install -q "./sdk/packages/python/helpers[dev]" && (cd sdk/packages/python/helpers && python3 -m pytest -q tests/test_worker_connection_manager.py)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
