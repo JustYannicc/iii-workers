@@ -90,9 +90,6 @@ jobs:
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
-      - name: The CI scripts' own tests
-        if: ${{ !cancelled() && matrix.part == 1 }}
-        run: cd .. && python3 -m pip install --quiet --break-system-packages pytest pyyaml && python3 -m pytest -q .github/scripts/tests
       - name: Say what failed
         if: ${{ failure() }}
         run: |
@@ -100,3 +97,15 @@ jobs:
           for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
             echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
           done
+  scripts:
+    name: CI scripts and kits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: |
+          pip install --quiet pytest pytest-xdist pyyaml; bad=0
+          for x in 2689:b4e6d86cd7a666df619668d8ab8636bc350a6951 2690:dd5b820f17375bc369be276c05b94710031e60dc 2724:e2a5336006df42ee001c1a2d17b12c4f4f035b1e 2725:c957324d86def2c69ed35b7bfd73fdfb1c700a47 2755:21eec19379712626495f51b66e7971985746e2c9 2978:d3ff5b5714a436364d3ba89a0a6544e1f5710401 3063:b1e336bab75caa7509d25bfca07c1131540f7827 3313:4e747bae82ac1f0505d80d6822d5e960e0771e40; do
+            n=${x%%:*}; c=${x#*:}; rm -rf w; mkdir w; cd w; git init -q .; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $c; git checkout -q FETCH_HEAD
+            pytest -q -n auto .github/scripts/tests/ kits/app-skills/tests/ kits/base/tests/ > /tmp/o 2>&1 || { bad=1; grep -E "^(FAILED|ERROR|E  )" /tmp/o | head -20; }
+            echo "#$n: $(tail -1 /tmp/o)"; cd ..
+          done; exit $bad
