@@ -12,8 +12,8 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { name: "Claude Code tests", commit: a95002a5dc59b45452f9ced60b9f69469d372db0, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "Claude Code clippy", commit: a95002a5dc59b45452f9ced60b9f69469d372db0, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "Claude Code tests", commit: 9388f474d597c4901f9e828023e4b537dc569931, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "Claude Code clippy", commit: 9388f474d597c4901f9e828023e4b537dc569931, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
