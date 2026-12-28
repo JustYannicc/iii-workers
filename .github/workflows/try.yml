@@ -1,66 +1,72 @@
-name: Our changes with the newest main
+name: Try and test public commits
 on:
   push:
-    branches: ["proof/n14-main-**"]
+    branches: ["proof/n14-owner-**"]
 permissions:
   contents: read
+  actions: read
 jobs:
-  ade:
-    name: "ADE worker with main: Clippy and tests"
+  database:
+    name: "Database: the page's tests and types, and the worker"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ce70fba9c606cd8bdf5969e3345208e7569cc572 && git checkout -q ce70fba9c606cd8bdf5969e3345208e7569cc572 && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts; rustup show active-toolchain || rustup toolchain install
-      - run: (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) && pnpm --dir ade/ui build
-      - run: cargo clippy --locked --all-targets --all-features --manifest-path ade/Cargo.toml -- -D warnings
-      - run: cargo test --locked --manifest-path ade/Cargo.toml
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 612f5003f93f4b14408cd8a8371462093a11c2ed && git checkout -q 612f5003f93f4b14408cd8a8371462093a11c2ed && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir database/ui build && pnpm --dir database/ui test
+      - run: rustup show active-toolchain || rustup toolchain install; cargo build --locked --manifest-path database/Cargo.toml
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: database, path: database/target/debug/database, retention-days: 3 }
   browser:
-    name: "Browser worker with main: Clippy, library tests, its page"
+    name: "Browser worker with main: Clippy and library tests, default features"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ce70fba9c606cd8bdf5969e3345208e7569cc572 && git checkout -q ce70fba9c606cd8bdf5969e3345208e7569cc572 && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts; rustup show active-toolchain || rustup toolchain install
-      - run: pnpm --dir browser/ui build && pnpm --dir browser/ui test
-      - run: '[ ! -d browser/native-ui ] || pnpm --dir browser/native-ui build'
-      - run: cargo clippy --locked --all-targets --all-features --manifest-path browser/Cargo.toml -- -D warnings
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 255e7c5be0becb975c4f6c77c41486e712a98c3c && git checkout -q 255e7c5be0becb975c4f6c77c41486e712a98c3c && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir browser/ui build && { [ ! -d browser/native-ui ] || pnpm --dir browser/native-ui build; }
+      - run: rustup show active-toolchain || rustup toolchain install; cargo clippy --locked --all-targets --manifest-path browser/Cargo.toml -- -D warnings
       - run: cargo test --locked --lib --manifest-path browser/Cargo.toml
-  ide:
-    name: "IDE worker with main: Clippy, library tests, its page"
+  try:
+    needs: database
+    name: try ${{ matrix.part }}
+    strategy: { fail-fast: false, matrix: { part: [database] } }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6df77c44ce4ee6e6a0eb71567178c286c48bb6a5 && git checkout -q 6df77c44ce4ee6e6a0eb71567178c286c48bb6a5 && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts; rustup show active-toolchain || rustup toolchain install
-      - run: pnpm --dir ide/ui build && pnpm --dir ide/ui test
-      - run: '[ ! -d ide/native-ui ] || pnpm --dir ide/native-ui build'
-      - run: cargo clippy --locked --all-targets --all-features --manifest-path ide/Cargo.toml -- -D warnings
-      - run: cargo test --locked --lib --manifest-path ide/Cargo.toml
-  web:
-    name: "Console with main: types and tests"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ce70fba9c606cd8bdf5969e3345208e7569cc572 && git checkout -q ce70fba9c606cd8bdf5969e3345208e7569cc572 && git log --oneline -1
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d80580af2c09a54585799034b073f279c9037347 && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: ade, run-id: 52280331101, github-token: "${{ github.token }}", path: new }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: database, path: new }
+      - run: tar --zstd -xf got/bin.tar.zst && cp new/ade new/database bin/ && chmod +x bin/* && ls bin
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web test
-  traces:
-    name: "Traces per chat with main: types and tests"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 98b8f340407ad50bd79b47e4eef2a3d3f6fd3d73 && git checkout -q 98b8f340407ad50bd79b47e4eef2a3d3f6fd3d73 && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web test
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir packages/traces-ui typecheck && pnpm --dir packages/traces-ui test
+      # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
+      # They are only fetched when the browser doesn't start without them.
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      # A debug build of the console reads its pages from this folder, they aren't in the binary.
+      - name: The console's pages
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1 --grep "^.*${{ matrix.part }}:"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics-${{ matrix.part }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }

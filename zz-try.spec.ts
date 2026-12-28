@@ -293,7 +293,7 @@ test('database: it comes back as it was left', async ({ page, stack }) => {
     await page.waitForTimeout(2_000)
     if (!(await page.locator(`[data-chat-session-id="${root}"]`).first().isVisible())) await pick(page, stack.ready.session.title, root)
     await expect(db).toBeVisible({ timeout: 30_000 })
-    await expect(db.locator('button[title="customers"]').first()).toBeVisible({ timeout: 20_000 })
+    await expect(db.getByText('customers', { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 20_000 })
     await expect(chip).toHaveCount(0)
     await expect(db.getByText(/no such table/i)).toHaveCount(0)
     await shot('5-table-gone')
