@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { largeRequests, notVerified } from "health-contract/forecast-view";
 import { forGaugeReader } from "health-contract/gauges";
 import { testLayer } from "iii-effect";
@@ -18,6 +19,7 @@ import { limit, session, week } from "../src/claude-inventory.ts";
 import { undatedCodex } from "../src/codex-limits.ts";
 import { gaugeView, reserveByDial } from "../src/gauge-projection.ts";
 import { evaluate, initialize, openIncidents } from "../src/incidents.ts";
+import { admittedPlan } from "../src/monitor-plan.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "../src/projection.ts";
@@ -421,4 +423,28 @@ test("only a pool that shows how its periods begin warns by its dial", () => {
   );
   const calm = sourceOf(mornings(3000));
   assert.deepEqual([calm.below, calm.near], [false, false]);
+});
+
+test("a plan that names only the least is still a measured plan", async () => {
+  // Otherwise nobody would hear that planning takes too long for such a pool.
+  const evidence = evidenceFor(bookedPool(pool), people, "codex", "slot-0");
+  const { request, verify } = prepareCapacity(evidence, [], false);
+  const projection = projectCapacity(request, verify);
+  const { asOf } = projection;
+  assert.ok(asOf !== null);
+  const measured: boolean[] = [];
+  await Effect.runPromise(
+    Effect.gen(function* measure() {
+      yield* TestClock.setTime(asOf);
+      yield* admittedPlan(
+        Effect.succeed({ breaches: new Set(), overBudget: false, projection }),
+        { capture: asOf, through: asOf },
+        "5 seconds",
+        ({ ready }) => {
+          measured.push(ready);
+        }
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.deepEqual(measured, [true]);
 });
