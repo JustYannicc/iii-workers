@@ -1,0 +1,88 @@
+name: Merged with iii's main, do they compile
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
+jobs:
+  merged:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "page 1", kind: "page", commits: "2640:a7bcdb41bc0422c76877cbc0550cca369b3dca87 2835:86b89111c969505383828754ad9f4710b2f3de61 2864:4fc3975adf280ed6e36fab71c6c0a64fa7b91301 2870:36d647b8ea09ccb920378aea992eec95bdec502a 2880:c1a037e9bf0e4f3e73906fb7ab1cc779c3944103 2883:2f4f379932a85f69f2c74908769107a80d13ca87 2907:a869311a0b7ccfc0fbdd1675aae5ebdc9ffc3042 2911:b441077ba5add5b2d751e64d2aa367d339d22d65 2912:0822c35c7ad4eb830d6784cda6c540dd49ca3364" }
+          - { name: "page 2", kind: "page", commits: "2914:f4cbb77d2d5da8c9b5b3ae7488c47075af353475 2928:f41d680aa3ab5a81e648d46c0d13e6c8997c945d 2984:ead458b2c4247b4a8d75a2b500e27f7c2d6eedb0 3027:51af45e65f16dc3fb8faab4062a620bebe710c61 3029:920051c8bc55c9057018731b1350be4060b4d811 3062:57aa3a17348c1367faa1f72e8245ce37d7af6608 3070:4b6e3fe01b2e06f0e3e5d5148726688f3a8f88d5 3096:835dd0230bf3f1e69de0b52066a582bd8bfba453 3118:80a51fc43ffc009d0a132a5bde0ca538db526f7d" }
+          - { name: "page 3", kind: "page", commits: "3132:b7fa3dfad0aaddfbd559f71f602d847b2a026c38 3144:3d961223e33756c0f2c0faf1e3a5cc49539705ce 3167:fbfe52ac8f1d35ed25ee6e5503c2cc310d1a2c93 3181:7b1caa3c45f7218cd8402d44084ba6fe4fea49fd 3183:1cc6a0d325633f8bf6f7651cf6c718593d9ac479 3184:04b4be0a070d68a44af66a559177a455f4600bb6 3191:1db669c1a3ac665724f3dce1fa13e97d20651927 3199:f84bb64f0d2440eb04ad49fc7e354c2a1d65a311 3202:3e548cb8bbe89b8aa9e731bc47e3390cd9caa225" }
+          - { name: "page 4", kind: "page", commits: "3203:c34fbfa504dba4619901934b0e428d1b652608ec 3204:22dc6fb2570a884bfde96b05d46c0453f9459c9d 3218:caa45f3a8f78cdd610cf3aca75c6be79246f3e66 3259:0b23ad2fd5c11f5d91722605e23df1b44128a19f 3275:e0041abd049b333066e010cbfef7e3029306e3ff 3279:8c668407f0ff45fa7237d77dc5983aac4b75ef19 3303:48b0b4ac070c4399395906a027dc171709e222f7 3305:dc90e978e985f2d8238b2799d2187a1e215e748b 3338:2485133b1ce61b4782a372b5c5c044dff2f09814" }
+          - { name: "page 5", kind: "page", commits: "3348:a6125482d5edae1ac9b3fe6c3355a13309edb539 3359:1d05fa380095b217dae2b9c2addc85069fe0671b 3366:8053840f9594913e8fec25412acc88a64e05c4ba 3367:3acbd969eae37657803e5076492e5b6f02319da2 3382:9671654a98cf3b1450d0d4b8b600fbedc791d415 3398:1518d2e4f3a716f49217ca82710c333f46f7805e 3405:1614a5d6ea1f379ca3ddc790696629e373418ccf 3425:c36d561b63a8c1d806d281a1c7d76f850b3ba479" }
+          - { name: "harness 1", kind: "harness", commits: "2664:1b2238be6f0e1a696e2eb2fe5beb9a91d98abfbe 2794:3769969fb9e8e35edafe6cc485b0e9bcdf1ca3aa 2797:3b87990dcacc016826b0c6885236452c522d1d10 2803:0e3da38d03a68d9de48ce698b922c3be8033f34a 2835:86b89111c969505383828754ad9f4710b2f3de61" }
+          - { name: "harness 2", kind: "harness", commits: "2934:6bf0517684b0dd1a40d3bb22d51538a763fb592b 2943:1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0 3011:82ee90c162296a727acf4eedb5036df3fe386883 3012:1b0eeeb754b557eff492c9a0fb7e6ae995b44221 3062:57aa3a17348c1367faa1f72e8245ce37d7af6608" }
+          - { name: "harness 3", kind: "harness", commits: "3070:4b6e3fe01b2e06f0e3e5d5148726688f3a8f88d5 3144:3d961223e33756c0f2c0faf1e3a5cc49539705ce 3201:b13a792baa54138e5053ccaa1b8cf7a70463571e 3214:3f4854d00eda534b02c7e18db2de254600ee8f71 3251:0e88f95cc045fec46aace206de00cef24a5e2e58" }
+          - { name: "harness 4", kind: "harness", commits: "3252:d00becb72a21a5cbc783778d8ef76f7ff19d668e 3275:e0041abd049b333066e010cbfef7e3029306e3ff 3278:cce883cde3471f9585e9e8fc5aa5bdb81d132bb1 3293:fba27014775382e4372d0cbfbc7188508a52d353 3307:f4de6e4c6c7e0cf89f547d8fea2dcb026e8b857d" }
+          - { name: "harness 5", kind: "harness", commits: "3322:10b8d6757f35e83916c14956b8f0d0e51ebea17a 3338:2485133b1ce61b4782a372b5c5c044dff2f09814 3381:957ecc2e8886d923eb7e519c20a44ee3591adc2a 3387:98ee75ff23e033559ce36165fe4c57fb0d5cc172 3405:1614a5d6ea1f379ca3ddc790696629e373418ccf" }
+          - { name: "harness 6", kind: "harness", commits: "3425:c36d561b63a8c1d806d281a1c7d76f850b3ba479" }
+          - { name: "rules 1", kind: "rules", commits: "2664:1b2238be6f0e1a696e2eb2fe5beb9a91d98abfbe 2794:3769969fb9e8e35edafe6cc485b0e9bcdf1ca3aa 2797:3b87990dcacc016826b0c6885236452c522d1d10 2803:0e3da38d03a68d9de48ce698b922c3be8033f34a 2820:632088a6b7fa32f577319ca5bcd89ab4a895fc1e 2895:103be32a1f4a443585cfea6537a7731573f68b22 2943:1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0 3010:1cd93a6f330e8b45bdcf31c2065427f4034df003 3040:e680de531e3cc91408b711e16b7d9addc0e8aab8 3055:1fd44dc1518e7f1afbe47a8c7c7e731f77187d14 3058:607423fb95b259edd162cc9e1075d78e6ee4390d 3061:79281d318f36540cdecd760a4629bed931682d91 3068:4fd88d65a759d8f0abda44fd7152b1f5bedb3ce9" }
+          - { name: "rules 2", kind: "rules", commits: "3139:bb8a916c925a850b1dde500503797704d0e3273e 3190:4016e4eec8bc5b4dd9aa2210953f0c5d4d2f5748 3224:9797deabb0cd0b76fe8a185ab0a406d8123cc6d3 3238:7dfcc99113ed987e778d5850baf018bff8f49cec 3239:81b04d188be474364c50d4f317eb40854389b1ee 3240:59c360074428a8d24f6f9ceb02457a7a9414feae 3241:ae56c913acd6c4781e4b1220c5f007a2c699542a 3275:e0041abd049b333066e010cbfef7e3029306e3ff 3282:b1bb59e40dc8d814359fdfdc86e1f16c98673cdb 3305:dc90e978e985f2d8238b2799d2187a1e215e748b 3322:10b8d6757f35e83916c14956b8f0d0e51ebea17a" }
+          - { name: "cloud 1", kind: "cloud", commits: "2869:2248d03507f50460a2dbfc8a7a68d46d84351dda 2873:a4115bcd07ef84edb65a1280e6b4baa13a66f4d5 3107:da911e286751aef22c19d7a1ab50249d5e90df4d" }
+          - { name: "tmux 1", kind: "tmux", commits: "2943:1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0 3002:6ace1eb5e5ccbdfc3c0a0d9ce97048ae973985db 3322:10b8d6757f35e83916c14956b8f0d0e51ebea17a" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - if: matrix.kind == 'page'
+        run: |
+          npm install -g pnpm@11.13.1 >/dev/null
+          do_one() { pnpm install --frozen-lockfile --ignore-scripts > "$L" 2>&1 && cd ade/web && node scripts/generate-vendor-shims.mjs >> "$L" 2>&1 && pnpm exec tsc -b --noEmit >> "$L" 2>&1 && pnpm exec vitest run src/lib/backend >> "$L" 2>&1; }
+          all() { bad=0; for x in ${{ matrix.commits }}; do n=${x%%:*}; c=${x#*:}; L="$RUNNER_TEMP/$n.log"
+            git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$c" && git checkout -q -f FETCH_HEAD && git clean -fdq -e node_modules || { echo "BAD $n (not fetched)"; bad=1; continue; }
+            for p in */ui */native-ui */web; do [ -d "$p" ] && mkdir -p "$p/dist" && touch "$p/dist/page.js" "$p/dist/styles.css" "$p/dist/index.html" "$p/dist/xterm.js"; done
+            if ( do_one ); then echo "GOOD $n $c"; else echo "BAD $n $c"; grep -nE -A5 '^error|error TS|FAIL|FAILED|panicked|not ok|AssertionError' "$L" | head -30; tail -5 "$L"; bad=1; fi
+          done; return $bad; }
+          rustup show active-toolchain >/dev/null 2>&1 || true; git init -q .; all
+      - if: matrix.kind == 'harness'
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          do_one() { cd harness && cargo check --locked --workspace --tests --all-features > "$L" 2>&1 && cargo test --locked --lib -- bindings observer_deliver delegation >> "$L" 2>&1 && cd ../harness-tui && cargo check --locked --tests >> "$L" 2>&1; }
+          all() { bad=0; for x in ${{ matrix.commits }}; do n=${x%%:*}; c=${x#*:}; L="$RUNNER_TEMP/$n.log"
+            git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$c" && git checkout -q -f FETCH_HEAD && git clean -fdq -e node_modules || { echo "BAD $n (not fetched)"; bad=1; continue; }
+            for p in */ui */native-ui */web; do [ -d "$p" ] && mkdir -p "$p/dist" && touch "$p/dist/page.js" "$p/dist/styles.css" "$p/dist/index.html" "$p/dist/xterm.js"; done
+            if ( do_one ); then echo "GOOD $n $c"; else echo "BAD $n $c"; grep -nE -A5 '^error|error TS|FAIL|FAILED|panicked|not ok|AssertionError' "$L" | head -30; tail -5 "$L"; bad=1; fi
+          done; return $bad; }
+          rustup show active-toolchain >/dev/null 2>&1 || true; git init -q .; all
+      - if: matrix.kind == 'rules'
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"; python3 -m pip install -q pytest pyyaml ruamel.yaml
+          do_one() { python3 -m pytest -q .github/scripts/tests > "$L" 2>&1 && (cd approval-gate && cargo test --locked --test repository_permissions >> "$L" 2>&1) && (cd fp && cargo test --locked --lib >> "$L" 2>&1); }
+          all() { bad=0; for x in ${{ matrix.commits }}; do n=${x%%:*}; c=${x#*:}; L="$RUNNER_TEMP/$n.log"
+            git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$c" && git checkout -q -f FETCH_HEAD && git clean -fdq -e node_modules || { echo "BAD $n (not fetched)"; bad=1; continue; }
+            for p in */ui */native-ui */web; do [ -d "$p" ] && mkdir -p "$p/dist" && touch "$p/dist/page.js" "$p/dist/styles.css" "$p/dist/index.html" "$p/dist/xterm.js"; done
+            if ( do_one ); then echo "GOOD $n $c"; else echo "BAD $n $c"; grep -nE -A5 '^error|error TS|FAIL|FAILED|panicked|not ok|AssertionError' "$L" | head -30; tail -5 "$L"; bad=1; fi
+          done; return $bad; }
+          rustup show active-toolchain >/dev/null 2>&1 || true; git init -q .; all
+      - if: matrix.kind == 'cloud'
+        run: |
+          npm install -g pnpm@11.13.1 >/dev/null
+          do_one() { pnpm install --frozen-lockfile --ignore-scripts > "$L" 2>&1 && pnpm --dir iii-cloud/ui exec vitest run >> "$L" 2>&1; }
+          all() { bad=0; for x in ${{ matrix.commits }}; do n=${x%%:*}; c=${x#*:}; L="$RUNNER_TEMP/$n.log"
+            git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$c" && git checkout -q -f FETCH_HEAD && git clean -fdq -e node_modules || { echo "BAD $n (not fetched)"; bad=1; continue; }
+            for p in */ui */native-ui */web; do [ -d "$p" ] && mkdir -p "$p/dist" && touch "$p/dist/page.js" "$p/dist/styles.css" "$p/dist/index.html" "$p/dist/xterm.js"; done
+            if ( do_one ); then echo "GOOD $n $c"; else echo "BAD $n $c"; grep -nE -A5 '^error|error TS|FAIL|FAILED|panicked|not ok|AssertionError' "$L" | head -30; tail -5 "$L"; bad=1; fi
+          done; return $bad; }
+          rustup show active-toolchain >/dev/null 2>&1 || true; git init -q .; all
+      - if: matrix.kind == 'tmux'
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          do_one() { cd tmux && cargo check --locked --tests > "$L" 2>&1 && cargo test --locked --lib >> "$L" 2>&1; }
+          all() { bad=0; for x in ${{ matrix.commits }}; do n=${x%%:*}; c=${x#*:}; L="$RUNNER_TEMP/$n.log"
+            git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$c" && git checkout -q -f FETCH_HEAD && git clean -fdq -e node_modules || { echo "BAD $n (not fetched)"; bad=1; continue; }
+            for p in */ui */native-ui */web; do [ -d "$p" ] && mkdir -p "$p/dist" && touch "$p/dist/page.js" "$p/dist/styles.css" "$p/dist/index.html" "$p/dist/xterm.js"; done
+            if ( do_one ); then echo "GOOD $n $c"; else echo "BAD $n $c"; grep -nE -A5 '^error|error TS|FAIL|FAILED|panicked|not ok|AssertionError' "$L" | head -30; tail -5 "$L"; bad=1; fi
+          done; return $bad; }
+          rustup show active-toolchain >/dev/null 2>&1 || true; git init -q .; all
