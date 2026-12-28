@@ -1,23 +1,30 @@
-name: Pictures over the chat, and filed changes with the new main
+name: Links into the home folder, after the review
 on:
   push:
-    branches: ["proof/pictures-2"]
+    branches: ["proof/home-review-1"]
 permissions:
   contents: read
 env:
-  COMMIT: 243d32732b47efa62af8bf115844fe4fe116ed28
+  COMMIT: e51bfe3c3835674e1ed982b18bbfb373f80461fd
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "pictures, types", commit: 0395a06c0de1350d6f16033e05d4cae8c17ad397, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
-          - { name: "pictures, design lint", commit: 0395a06c0de1350d6f16033e05d4cae8c17ad397, folder: ade/web, run: "pnpm lint:design" }
-          - { name: "pictures, console tests 1 of 3", commit: 0395a06c0de1350d6f16033e05d4cae8c17ad397, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
-          - { name: "pictures, console tests 2 of 3", commit: 0395a06c0de1350d6f16033e05d4cae8c17ad397, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
-          - { name: "pictures, console tests 3 of 3", commit: 0395a06c0de1350d6f16033e05d4cae8c17ad397, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
-          - { name: "filed rest, harness scenarios compile", commit: f832d1e2e4dcaa3f2d9bb6c63c09bed113e845d7, folder: harness/tests/integration, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ../../ui build && cargo check --locked --tests" }
+          - { name: "home, types", commit: 91d89fef3d557afa83f4061e96d30ed9cae21eb3, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "home, design lint", commit: 91d89fef3d557afa83f4061e96d30ed9cae21eb3, folder: ade/web, run: "pnpm lint:design" }
+          - { name: "home, console tests 1 of 3", commit: 91d89fef3d557afa83f4061e96d30ed9cae21eb3, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "home, console tests 2 of 3", commit: 91d89fef3d557afa83f4061e96d30ed9cae21eb3, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "home, console tests 3 of 3", commit: 91d89fef3d557afa83f4061e96d30ed9cae21eb3, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+          - { name: "menu and viewer on it, types", commit: 1d6aa57ee071c949f61130697a6a7469e9eac62e, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "menu and viewer on it, design lint", commit: 1d6aa57ee071c949f61130697a6a7469e9eac62e, folder: ade/web, run: "pnpm lint:design" }
+          - { name: "menu and viewer on it, console tests 1 of 3", commit: 1d6aa57ee071c949f61130697a6a7469e9eac62e, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "menu and viewer on it, console tests 2 of 3", commit: 1d6aa57ee071c949f61130697a6a7469e9eac62e, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "menu and viewer on it, console tests 3 of 3", commit: 1d6aa57ee071c949f61130697a6a7469e9eac62e, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+          - { name: "home, IDE types and tests", commit: 91d89fef3d557afa83f4061e96d30ed9cae21eb3, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
+          - { name: "home, IDE worker tests", commit: 91d89fef3d557afa83f4061e96d30ed9cae21eb3, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo test --locked --lib" }
+          - { name: "home, IDE worker lint", commit: 91d89fef3d557afa83f4061e96d30ed9cae21eb3, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
