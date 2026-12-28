@@ -1,0 +1,28 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n37-undo-4"]
+permissions:
+  contents: read
+jobs:
+  ide:
+    name: "${{ matrix.os }}: ${{ matrix.part }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, part: tests, old: refs/tags/ide/v0.13.20 }
+          - { os: ubuntu-24.04, part: clippy }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 44235224c0b379fa04ad87b2ad76616b4f584452 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+      - name: All tests of the program
+        if: matrix.part == 'tests'
+        run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
+      - name: Clippy and format
+        if: matrix.part == 'clippy'
+        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
