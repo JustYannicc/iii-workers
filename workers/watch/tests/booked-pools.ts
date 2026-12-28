@@ -70,6 +70,13 @@ export interface BookedPool {
   /** The same of the week that only Fable has. Its accounts offer Fable too.
    * Only for `capturedPool`. */
   readonly fableUsed?: (account: number) => number;
+  /** Use of an account outside the pool, in basis points of its five hours. It
+   * shows at once, since only the provider's next answer about it says so. */
+  readonly outside?: readonly {
+    readonly at: number;
+    readonly account: number;
+    readonly points: number;
+  }[];
   /** Whether an account is signed out at this time. */
   readonly signedOut?: (at: number, account: number) => boolean;
   /** Whether the provider gives no usable answer for an account at this time.
@@ -220,13 +227,13 @@ const makeAccount = (pool: BookedPool, index: number) => {
       `${name}-${long}`,
       ...(fable === undefined ? [] : [`${name}-seven_day_fable`]),
     ],
-    spend(at: number) {
+    spend(at: number, points = real) {
       pass(at);
       const from = moves ? second(at) : at;
       five.use(from);
       seven.use(from);
-      spent += real;
-      weekly += real / 8;
+      spent += points;
+      weekly += points / 8;
     },
     read(at: number): readonly Window[] {
       pass(at);
@@ -296,6 +303,23 @@ const chargesFor = (
     unit: "basis_points",
   }));
 
+/** Lets the use outside the pool show up to a time. */
+const outsideOf = (
+  { outside = [] }: BookedPool,
+  accounts: readonly ReturnType<typeof makeAccount>[]
+) => {
+  const uses = outside.toSorted((a, b) => a.at - b.at);
+  let shown = 0;
+  return (through: number) => {
+    for (; (uses[shown]?.at ?? Infinity) < through; shown += 1) {
+      const use = uses[shown];
+      if (use) {
+        accounts[use.account]?.spend(use.at, use.points);
+      }
+    }
+  };
+};
+
 /** What the gateway hands to each capture, to be asked for in their order. */
 const minutesOf = (pool: BookedPool) => {
   const {
@@ -315,6 +339,7 @@ const minutesOf = (pool: BookedPool) => {
   );
   let covered = 0;
   let last = 0;
+  const showOutside = outsideOf(pool, accounts);
   const minuteAt = (index: number) => {
     const at = start + (index - 1) * minute + 1000;
     // A later capture never holds an older answer.
@@ -329,6 +354,7 @@ const minutesOf = (pool: BookedPool) => {
       accounts[turn.account]?.spend(turn.at);
     }
     covered = next;
+    showOutside(seen);
     const ended = turns
       .slice(next, next + 2000)
       .filter((turn) => turn.at <= at);
