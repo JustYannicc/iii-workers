@@ -1,0 +1,35 @@
+name: Do merged branches compile
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
+jobs:
+  compile:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "one", commits: "2835:cdc963746192e3b05803b8c0a8b379e37c03a3d0 3338:8c0425cd64924ea4a1303551802c1f1800944c6e 3026:5e91719d8fe4b1ca42f324e80f8660f513c3c265 2850:949948745568f4c909adb74c58cca628314495ff" }
+          - { name: "two", commits: "3019:2fc1901664ec646ce236c86eab4ab4d37f030437 3253:03ead17f60e7b03b592e51a0248bbe41a07ccb7c 3289:408e1c81d2a370f9e573453bc7a53feeaa288499" }
+          - { name: "three", commits: "3243:dcf31c9efcae9dbf3672386cde68ac0204ab924e 2983:095f79f6b068133e95d35360c34face64f659cf9 3194:acea1e8d8272b54380a6e433e06e96d695bb474b 3111:d9d57c6939f725a0af06cb381c255f1bf6ef90b2" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Compile each, with its tests, and count its scenarios
+        run: |
+          git init -q . && export CARGO_TARGET_DIR="$RUNNER_TEMP/target"; bad=0
+          for x in ${{ matrix.commits }}; do
+            n=${x%%:*}; c=${x#*:}
+            git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$c" && git checkout -q -f FETCH_HEAD && git clean -fdq
+            for p in harness/ui harness/native-ui harness/web; do [ -d $p ] && mkdir -p $p/dist; done
+            rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install
+            if (cd harness && cargo check --locked --workspace --tests --all-features > "$RUNNER_TEMP/$n.log" 2>&1); then echo "compiles  #$n"; else echo "BROKEN    #$n"; grep -E -A6 '^error' "$RUNNER_TEMP/$n.log" | head -40; bad=1; continue; fi
+            if (cd harness && cargo test --locked -p harness-integration --lib > "$RUNNER_TEMP/$n.t" 2>&1); then echo "scenarios #$n right"; else echo "SCENARIOS #$n"; grep -E 'FAILED|left:|right:|panicked|^error' "$RUNNER_TEMP/$n.t" | head -8; bad=1; fi
+          done; exit $bad
