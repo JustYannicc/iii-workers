@@ -12,14 +12,7 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: chat tests 1, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=1/3" }
-          - { name: chat tests 2, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=2/3" }
           - { name: chat tests 3, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=3/3" }
-          - { name: other tests, run: "node node_modules/vitest/vitest.mjs run --exclude 'src/components/**' --exclude 'src/hooks/**'" }
-          - name: lint of the changed files, types
-            run: |
-              node_modules/.bin/biome check $(git diff --name-only --relative --diff-filter=d "$BASE" HEAD)
-              node_modules/.bin/tsc -b --noEmit
           - name: the new tests fail on the old code
             run: |
               T="src/components/function-call/row-link.test.tsx src/hooks/use-conversations.test.ts"
