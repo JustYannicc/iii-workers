@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: pool worker
-            commit: 24de0cd9c6e7009fe26e231137e98700c88358b7
+          - name: locked routes on their new base
+            commit: bdb0b274fe8b76904fedeb0673e7b2838dba69a1
             run: |
               cargo fmt --check
               cargo test --locked --all-features --no-fail-fast
@@ -20,28 +20,6 @@ jobs:
               # Nothing about the lock may have been skipped here.
               cargo test --locked --all-features lock -- --nocapture > lock.txt 2>&1; tail -n 40 lock.txt
               ! grep -n 'skipped:' lock.txt || exit 1
-          - name: program
-            commit: 24de0cd9c6e7009fe26e231137e98700c88358b7
-            run: |
-              cargo build --release --locked --bin tailscale
-              sha256sum target/release/tailscale
-          - name: port, on its own
-            commit: 7991f48e18e036f14ac6683755d6e6976d9cdf9c
-            run: |
-              cargo fmt --check
-              cargo test --locked --all-features --no-fail-fast
-              cargo clippy --locked --all-targets --all-features -- -D warnings
-              # The new test has to fail once 0 counts as a port again.
-              sed -i 's/\.or((config.default_https_port != 0).then_some(config.default_https_port))/.or(Some(config.default_https_port))/' src/functions/share.rs
-              test "$(git diff --name-only -- src | wc -l)" = 1
-              cargo test --locked --lib without_a_default_port > a.txt 2>&1 || true; tail -n 15 a.txt
-              grep -q 'without_a_default_port_a_request_must_name_one ... FAILED' a.txt
-          - name: unknown settings
-            commit: 51399232735d003456e6f838ec6853f418b507c2
-            run: |
-              cargo fmt --check
-              cargo test --locked --all-features --no-fail-fast
-              cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
