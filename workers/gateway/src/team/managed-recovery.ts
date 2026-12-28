@@ -31,6 +31,7 @@ import {
 import { leftOut } from "../proxy/left-out.ts";
 import { refreshCommits } from "../proxy/refresh-recovery.ts";
 import { renewalTroubles } from "../proxy/renewal-trouble.ts";
+import { usagePages } from "../proxy/usage-pages.ts";
 import { usageCheck } from "../proxy/usage-shape.ts";
 import { StoreAway } from "../proxy/vault-probes.ts";
 import { serveVault } from "../proxy/vault.ts";
@@ -519,6 +520,7 @@ export const recover = (
         usageCheck,
         accountsOut,
         leftOut,
+        usagePages,
         renewals: (routes: readonly Route[]) =>
           reportedRenewals(
             { token, slots: config.slots },
