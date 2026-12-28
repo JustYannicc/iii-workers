@@ -306,6 +306,11 @@ export interface AccountRow {
    */
   readonly review?: { readonly url?: string };
   readonly reviewUnknown?: true;
+  /**
+   * For a declared service: the part of iii its sign-in is for, which doesn't use it though the
+   * service takes it.
+   */
+  readonly notUsedBy?: string;
   /** What becomes of the copies kept for another account once this one is made the default. */
   readonly switchStops?: SwitchStops;
 }
@@ -840,6 +845,7 @@ const withoutState = (row: AccountRow): AccountRow => {
   const {
     checkEnded: _ended,
     deliveryPending: _pending,
+    notUsedBy: _unused,
     proof: _proof,
     provedAt: _proved,
     seenAt: _seen,
@@ -948,6 +954,9 @@ const accountRow = (
   }
   if (account.app_account !== undefined) {
     row.appAccount = account.app_account;
+  }
+  if (account.not_used_by !== undefined) {
+    row.notUsedBy = account.not_used_by;
   }
   notConfirmed(row, account, on[0]);
   if (waiting !== undefined) {

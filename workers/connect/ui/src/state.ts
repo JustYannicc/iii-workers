@@ -2962,20 +2962,23 @@ const sound = ({
 
 /** What a check says out loud once it is done; the row says the rest. */
 const checkedNow =
-  (suite: SuiteRow, who: string) =>
+  (suite: SuiteRow, account: string, who: string) =>
   (answer: typeof checkAccount.output.Type): string => {
     const { status } = answer;
     // A connect from before proofs says only what did not work.
     const { proof = sound(answer) ? "proved" : "unreachable" } = answer;
-    const account = serviceAnd(suite, who);
+    const called = serviceAnd(suite, who);
     if (status !== "connected") {
-      return `${account}${NEEDS[suite.takes === "key" ? "key" : "sign_in"]}`;
+      return `${called}${NEEDS[suite.takes === "key" ? "key" : "sign_in"]}`;
     }
     if (proof === "proved") {
-      return `${account} works.`;
+      // The answer is its service's: whether iii uses it is in the list, read after this.
+      return rowOf(suite, account)?.notUsedBy === undefined
+        ? `${called} works.`
+        : `${called} was checked. Its row says whether it is used now.`;
     }
     return proof === "refused" || proof === "unpaid"
-      ? `${account} needs attention.`
+      ? `${called} needs attention.`
       : `${suite.name} couldn't be checked just now.`;
   };
 
@@ -3014,7 +3017,7 @@ export const checkNow = Atom.family(
                     { account, service: suite.id },
                     { timeout: CHECK_TIMEOUT }
                   ),
-                  checkedNow(suite, who)
+                  checkedNow(suite, account, who)
                 )
           )
         )

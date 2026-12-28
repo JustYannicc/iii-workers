@@ -1,0 +1,161 @@
+// @vitest-environment happy-dom
+// An account its service takes while iii's own part for it doesn't use it, on the whole page: an
+// error with one sentence and a button that asks again, counted as needing attention.
+import assert from "node:assert/strict";
+
+import { fakeConsole } from "iii-effect-ui/testing";
+import { act } from "react";
+import { test, vi } from "vitest";
+
+import { statusFrom } from "../../ui/src/one-flow/account-status.ts";
+import { suitesOf } from "../../ui/src/suites.ts";
+import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
+import { answers, service } from "../service-answers.ts";
+import { mountConnections } from "./connections-page.ts";
+import { lineOf } from "./flow-dom.ts";
+
+const SLACK: ServiceEntry = {
+  ...service("slack", "Slack", "sign_in"),
+  declared: { kind: "key", owner: "running", readers: "owner" },
+};
+const SAID =
+  "Slack accepts this sign-in, but iii's Slack doesn't use it. Signing in again won't change that: whoever runs this server needs to correct its setup.";
+
+const accountOf = (name: string, change: Partial<Account> = {}): Account => ({
+  account: name,
+  connected_at: "2026-01-01T00:00:00Z",
+  default: name === "main",
+  display_name: name,
+  identity: { id: `U-${name}`, name },
+  labels: [],
+  named: true,
+  proof: "proved",
+  proved_at: "2026-01-02T00:00:00Z",
+  scopes: [],
+  service: "slack",
+  services: ["slack"],
+  sign_in_url: "https://engine.example.com/connect/slack",
+  status: "connected",
+  title: name,
+  ...change,
+});
+
+/** The page with these accounts, which a test changes as connect would. */
+const mount = async (accounts: Account[]) => {
+  const reply = answers([]);
+  const client = fakeConsole((id, payload) => {
+    switch (id) {
+      case "connect::services::list": {
+        return { services: [SLACK] };
+      }
+      case "connect::accounts::list": {
+        return { accounts };
+      }
+      case "connect::accounts::check": {
+        return accountOf("main");
+      }
+      case "connect::mcp-accounts::list":
+      case "connect::steps::list": {
+        return { services: [] };
+      }
+      default: {
+        return reply(id, payload);
+      }
+    }
+  });
+  const page = await mountConnections(client);
+  const line = (name: string) => lineOf(page.container, name);
+  const tabs = () =>
+    [...page.container.querySelectorAll('[role="tab"]')].map(
+      ({ textContent }) => textContent
+    );
+  return { ...page, line, tabs };
+};
+
+test("it is an error with why, counts as needing attention, and Check now reads whether that changed", async () => {
+  const accounts = [accountOf("main", { not_used_by: "slack" })];
+  const { button, calls, container, line, press, said, tabs } =
+    await mount(accounts);
+  const text = () => line("main").textContent;
+  assert.match(text(), /Error/u);
+  assert.ok(text().includes(SAID), text());
+  assert.doesNotMatch(text(), /Connected|Needs sign-in/u);
+  assert.match(container.textContent, /1 of 2 connected, 1 needs attention\./u);
+  // The other row is iii's own 1Password, which works.
+  assert.deepEqual(tabs(), [
+    "All",
+    "Needs attention1",
+    "Connected1",
+    "Available",
+  ]);
+  // One thing to press: signing in again is in the menu, and helps nothing here.
+  assert.deepEqual(
+    [...line("main").querySelectorAll("button")].map((each) =>
+      each.getAttribute("aria-label")
+    ),
+    ["Check now: main", "More for main"]
+  );
+  await act(async () => {
+    button("More for main").click();
+    await Promise.resolve();
+  });
+  await vi.waitFor(() => {
+    assert.match(document.body.textContent, /Sign in again/u);
+  });
+  // Still not used: it says no more than that it was checked.
+  await press("Check now: main");
+  await vi.waitFor(() => {
+    assert.match([...said.values()].join(" "), /was checked/u);
+  });
+  assert.doesNotMatch([...said.values()].join(" "), /works/u);
+  assert.match(text(), /Error/u);
+  accounts[0] = accountOf("main");
+  await press("Check now: main");
+  await vi.waitFor(() => {
+    assert.match(text(), /Connected/u);
+  });
+  assert.ok(!text().includes(SAID));
+  assert.equal(
+    calls.filter(({ functionId }) => functionId === "connect::accounts::check")
+      .length,
+    2
+  );
+  assert.match(container.textContent, /2 of 2 connected\./u);
+});
+
+test("asking again is the one thing its row offers and its sign-in counts as taken", () => {
+  const [suite] = suitesOf(
+    [SLACK],
+    [accountOf("main", { not_used_by: "slack" })]
+  );
+  const [row] = suite?.accounts ?? [];
+  assert.ok(suite !== undefined && row !== undefined);
+  assert.deepEqual(statusFrom(suite, row), {
+    fix: { does: "check" },
+    said: SAID,
+    saved: true,
+    state: "error",
+  });
+});
+
+test("beside an account that is used, only its own line says so", async () => {
+  const { container, line } = await mount([
+    accountOf("main"),
+    accountOf("work", { not_used_by: "slack" }),
+  ]);
+  assert.match(line("main").textContent, /Connected/u);
+  assert.match(line("work").textContent, /Error/u);
+  assert.match(container.textContent, /1 needs attention/u);
+});
+
+test("a sign-in that is over is said first", async () => {
+  const { line } = await mount([
+    accountOf("main", {
+      not_used_by: "slack",
+      reason: "Slack refused the sign-in. Sign in again.",
+      status: "needs_sign_in",
+    }),
+  ]);
+  assert.match(line("main").textContent, /Needs sign-in/u);
+  assert.ok(!line("main").textContent.includes(SAID));
+});
