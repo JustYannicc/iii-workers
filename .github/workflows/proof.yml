@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      COMMIT: a38bc4ee922bd9ab045b55e0b3d72e80e238c0fc
+      COMMIT: bf15c858ad0d6c8d8eed4324136473842be80dbd
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -40,10 +40,13 @@ jobs:
           cargo test --locked -p harness-integration; i=$?
           echo "fmt $f clippy $c tests $t schemas $s suite $i"; [ $((f + c + t + s + i)) = 0 ]
       - name: Build the stack
+        if: ${{ !cancelled() }}
         run: make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
       - name: The scenario that asks for the answer
+        if: ${{ !cancelled() }}
         run: for s in INT-045; do make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s || exit 1; done
       - name: Every direct scenario
+        if: ${{ !cancelled() }}
         run: make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_JOBS=2
       - name: What a failed run saw
         if: failure()
