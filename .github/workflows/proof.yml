@@ -161,3 +161,28 @@ jobs:
       - name: Tests
         working-directory: home
         run: rustup show active-toolchain || rustup toolchain install; cargo test --locked --all-features --lib lines
+  ade:
+    name: ade/web ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: install, commit: 416b8db0816c264026a55725555efcf833a73118}
+          - {name: quiet-replies, commit: db3d8c154cc42a3f152b69cfbe94c1f5e92fbcdc}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Design rules
+        run: pnpm --filter chat-app lint:design
+      - name: Types
+        if: always()
+        run: pnpm --filter chat-app typecheck
+      - name: Tests
+        if: always()
+        run: pnpm --filter chat-app test
