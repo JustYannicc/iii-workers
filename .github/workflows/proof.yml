@@ -36,6 +36,9 @@ jobs:
     env: { SKIP_UI_BUILD: "1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui; do [ ! -d "harness/$p" ] || pnpm --dir "harness/$p" build; done
       - name: The engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -48,7 +51,6 @@ jobs:
         shell: bash {0}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          mkdir -p ui/dist native-ui/dist && touch ui/dist/page.js ui/dist/styles.css
           cargo fmt --check; form=$?
           cargo test --locked --all-features --no-run || exit 1
           cargo test --locked --all-features --no-fail-fast --lib --bins > "$RUNNER_TEMP/unit.log" 2>&1 & unit=$!
