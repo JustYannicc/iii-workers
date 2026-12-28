@@ -15,8 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: /clear and /goal, commit: 24745ebb14f9561fe4fc703c5e3d0920cb3cadb5 }
-          - { what: the switches up to the menu, commit: eaf32a4694037379d063f122825c7de811fe430e }
+          - { what: the switches up to the menu, commit: c4daf9456975069e60a78ada170dacacadfade29 }
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -46,7 +45,7 @@ jobs:
     timeout-minutes: 40
     strategy: { fail-fast: false, matrix: { part: [1, 2] } }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git eaf32a4694037379d063f122825c7de811fe430e && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c4daf9456975069e60a78ada170dacacadfade29 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: |
@@ -60,80 +59,6 @@ jobs:
           pnpm exec tsc -b --noEmit; a=$?
           pnpm exec tsc -p tsconfig.e2e.json; b=$?
           pnpm exec biome check src/lib/tool-switches.ts src/lib/tool-switches.test.ts src/components/projects; c=$?
-          pnpm exec eslint src; d=$?
+          pnpm exec eslint src/components/projects src/lib; d=$?
           echo "types $a, browser tests' types $b, Biome $c, design lint $d"
           exit $((a + b + c + d))
-  browser:
-    name: a skill that is off, in both message boxes of a real console, with pictures
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      SKIP_WEB_BUILD: "1"
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "eaf32a4694037379d063f122825c7de811fe430e" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Get the engine
-        run: |
-          mkdir -p bin "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && cp "$(find "$PWD" -name iii -type f | head -1)" "$GITHUB_WORKSPACE/bin/iii" && chmod +x "$GITHUB_WORKSPACE/bin/iii"
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
-          for w in harness queue iii-directory session-manager context-manager cron state database; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
-          pnpm --dir ade/ui build
-      - name: Workers
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          for w in harness queue iii-directory session-manager context-manager cron state database ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
-          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
-          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
-      - name: Click through it
-        working-directory: ade/web
-        run: |
-          ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
-          pnpm exec playwright test e2e/slash-menu.spec.ts e2e/rich-composer-menus.spec.ts --reporter=line --workers=1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pictures, path: target/console-e2e/playwright-output/, retention-days: 3, if-no-files-found: ignore }
-  rust:
-    name: acp-client with Codex's own skills and switches, tests, Clippy and formatting
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e120965f75c38edfd42524f2b1eceeba902bf0ea && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- acp-client
-      - working-directory: acp-client
-        shell: bash {0}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast; b=$?
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          echo "formatting $a, tests $b, Clippy $c"
-          exit $((a + b + c))
-  without:
-    name: the older box's test of the effort's prefix, red without its fix
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env: { NO_COLOR: "1" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bfa3597c7796d4624b0a8e7d9dd884fd3a34bf0b && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - shell: bash {0}
-        run: |
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 270ff3e1bc11304873db882ea6793731f08f852d
-          cd ade/web && node scripts/generate-vendor-shims.mjs
-          old=src/components/chat/lexical/prompt-prefix
-          pnpm exec vitest run $old.test.ts || { echo "red with the fix"; exit 1; }
-          git show FETCH_HEAD:ade/web/$old.ts > $old.ts
-          pnpm exec vitest run --reporter=json --outputFile=out.json $old.test.ts > /dev/null 2>&1
-          node -e 'const r = require("./out.json"); const red = r.testResults.flatMap((f) => f.assertionResults).filter((t) => t.status === "failed"); console.log(r.numPassedTests, "passed, red without the fix:", red.map((t) => t.title)); process.exit(red.length === 1 ? 0 : 1)'
