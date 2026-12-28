@@ -34,7 +34,9 @@ var claudePace = pagePace{
 type pageClock struct {
 	pace pagePace
 	// Until when the page refuses, as far as anybody knows.
-	refused     time.Time
+	refused time.Time
+	// The last question got no answer.
+	mute        bool
 	next, asked time.Time
 	backoff     time.Duration
 	failures    int
@@ -58,15 +60,23 @@ func (p *pageClock) answered(now time.Time) {
 	p.next = now.Add(p.pace.every - p.pace.spread + jitter(2*p.pace.spread))
 }
 
+// failed is about a question without an answer, or without a useful one.
 func (p *pageClock) failed(now time.Time) {
 	p.next = now.Add(min(p.pace.soonest, p.pace.failed<<min(p.failures, 10)))
 	p.failures++
 }
 
-// "Retry-After: 0" beside a refusal says nothing about when it ends.
-func (p *pageClock) refusedAt(now time.Time, retryAfter string) {
+// No refusal is believed for longer than this, whatever it says.
+const longestRefusal = 6 * time.Hour
+
+// "Retry-After: 0" beside a refusal says nothing about when it ends. An account
+// that serves can wait longer for the page than one that needs its first answer.
+func (p *pageClock) refusedAt(now time.Time, retryAfter string, serves bool) {
 	p.backoff = min(p.pace.refusedAtMost, max(p.pace.refused, 2*p.backoff))
-	wait := max(p.backoff, retryTime(retryAfter, now).Sub(now))
+	if !serves {
+		p.backoff = p.pace.refused
+	}
+	wait := max(p.backoff, min(longestRefusal, retryTime(retryAfter, now).Sub(now)))
 	p.refused = now.Add(wait + jitter(wait/10))
 	p.next = p.refused
 }
@@ -109,6 +119,10 @@ func (m *quotaMember) outrun(r reading) bool {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.known {
+		// Time alone can close it, when nothing was said of extra usage.
+		e.reshut(time.Now().UnixMilli())
+	}
 	return e.turns != r.turn && !e.page.pace.always
 }
 
@@ -156,13 +170,15 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 		e.page.out = nil
 	}
 	at := now.UnixMilli()
+	refused := said.status == http.StatusUnauthorized || said.status == http.StatusForbidden
+	e.page.mute = said.unread && !refused
 	switch {
 	case said.status == http.StatusTooManyRequests:
-		e.page.refusedAt(now, said.retryAfter)
-	case said.status == http.StatusUnauthorized || said.status == http.StatusForbidden:
+		e.page.refusedAt(now, said.retryAfter, e.known)
+	case refused:
 		e.page.failed(now)
-		e.ended = endedSignIn{is: true, page: &r}
-		e.turns++
+		e.ended.tries = 0
+		e.end(r.denied, at)
 	case said.unread:
 		e.page.failed(now)
 	case r.paidAt != 0:
@@ -174,17 +190,14 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 	case !r.Healthy:
 		e.page.failed(now)
 		e.page.heard = now
-		e.odd, e.ended, e.heardAt = &r, endedSignIn{}, at
+		e.odd, e.oddUntil = &r, r.blocked.closedUntil(at)
+		e.ended, e.heardAt = endedSignIn{}, at
 		e.turns++
 	default:
 		e.page.answered(now)
 		e.absorb(r, askedAt.UnixMilli(), at)
-		if e.paid && !e.disputed {
-			// An answer said so while the page was being asked. Ask it again.
-			e.page.sooner(now)
-		}
 	}
-	if until := retryTime(said.retryAfter, now); until.After(e.page.next) {
+	if until := retryTime(said.retryAfter, now); said.status != http.StatusTooManyRequests && until.After(e.page.next) && until.Sub(now) <= longestRefusal {
 		e.page.next = until
 	}
 	standing, known := e.standingLocked(r.version, r.notRotated, at, false)
@@ -222,15 +235,33 @@ func (a *slot) observeClaude(ctx context.Context, e *claudeEvidence, version str
 func (t *attempt) hear(res *http.Response) {
 	a := t.account
 	e := a.quota.evidence()
-	if e == nil || !e.hear(t.generation, t.model, res.StatusCode, res.Header, time.Now()) {
+	if e == nil {
 		return
 	}
-	now := time.Now().UnixMilli()
+	at := time.Now()
+	closed, used := e.hear(t.generation, t.model, res.StatusCode, res.Header, t.sent, at)
+	t.used.Store(&used)
+	if t.left.Load() {
+		// Nobody waited for this answer.
+		t.over()
+	}
+	if !closed {
+		return
+	}
+	now := at.UnixMilli()
 	r, _ := e.standing("", false, now, true)
 	if !r.Healthy {
 		r = reading{Connected: true, ObservedAt: now, blocked: usageBlocks{all: true}}
 	}
 	a.quota.veto(a.quota.begin(), r)
+}
+
+// over notes that the request has ended, once an answer to it had begun.
+func (t *attempt) over() {
+	t.left.Store(true)
+	if used := t.used.Swap(nil); used != nil && len(*used) > 0 {
+		t.account.quota.evidence().over(t.generation, *used, time.Now().UnixMilli())
+	}
 }
 
 // goAlone lets a request through, or refuses it while another one finds out how

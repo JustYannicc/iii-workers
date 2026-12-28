@@ -54,6 +54,35 @@ func (b usageBlocks) heldFor(model string) heldLimit {
 	return last
 }
 
+// after leaves out what held limits refused that have ended since.
+func (b usageBlocks) after(now int64) usageBlocks {
+	var over usageBlocks
+	b.models, b.held = slices.Clone(b.models), slices.Clone(b.held)
+	b.held = slices.DeleteFunc(b.held, func(h heldLimit) bool {
+		if h.until+endSlackMs > now {
+			return false
+		}
+		over.refuseFamily(h.scope)
+		return true
+	})
+	b.models = slices.DeleteFunc(b.models, func(name string) bool { return slices.Contains(over.models, name) })
+	return b
+}
+
+// closedUntil says from when on a request may try an account that an unusable
+// answer closed. An answer that says so for a limit without an end, or that
+// could mean that every request is paid, is never tried.
+func (b usageBlocks) closedUntil(now int64) int64 {
+	var until int64
+	for _, h := range b.held {
+		until = max(until, h.until+endSlackMs)
+	}
+	if until == 0 && (b.all || b.flags&(noLimits|weekUnclear|unknownExhausted) != 0) {
+		return math.MaxInt64
+	}
+	return max(until, now+int64(endedRetry/time.Millisecond))
+}
+
 func (b usageBlocks) denies(model string) bool {
 	if b.all || b.shutAll || model == "" && len(b.models) > 0 {
 		return true

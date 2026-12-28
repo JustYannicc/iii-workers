@@ -126,7 +126,7 @@ Claude's usage page has a limit of its own. Public reports put it at about 30 qu
 | What happened | Next question |
 | --- | --- |
 | A complete answer | after 25 to 35 minutes |
-| A refusal (429) | after 30 minutes, then 60, then 120, or after a longer `Retry-After`, plus up to a tenth. `Retry-After: 0` says nothing. Nothing is asked in between. |
+| A refusal (429) | after 30 minutes, then 60, then 120, or after a longer `Retry-After` of up to six hours, plus up to a tenth. An account that still needs its first answer is asked every 30 minutes. `Retry-After: 0` says nothing. Nothing is asked in between. |
 | No answer, or one it cannot use | after 15 seconds, doubled up to ten minutes |
 | Extra usage is on, or a request was refused with 401 or 403 | ten minutes after the last question, but never during a refusal |
 | A new sign-in, or a start of the proxy | at once, once |
@@ -134,12 +134,15 @@ Claude's usage page has a limit of its own. Public reports put it at about 30 qu
 In between, the figures come from the `anthropic-ratelimit-unified-…` headers of every answer to a request. These rules decide what an account may do:
 
 - It needs one complete answer of the page first. Only the page says which limits a plan has.
-- An answer updates the limits it names. Within a period a figure only goes down that way, since answers overlap and can be late. Only a page that was asked later raises it, and not in the first minute after an answer, since the page can lag. A limit that an answer used without naming it counts 1% more for each such answer.
+- An answer updates the limits it names. Within a period a figure only goes down that way, since answers overlap and can be late. Only a page that was asked later raises it, and not in the first minute after an answer, since the page can lag. A limit that an answer used without naming it counts 1% more for each such answer. For the weeks of Opus, Sonnet and single products that holds only if the answer names no limit at all: nobody has seen a header for them, and a refusal still closes them.
+- An answer's figures are from before its own request. The Gateway books that request until a reading is from after its end. From then on the proxy counts 1% for it, until a figure can include it. That alone leaves room for one request at a time, and closes nothing unless extra usage is in doubt.
 - Between two answers nothing here changes the account, so its figures stand. Once a limit's end has passed, it is whole and has no date, as on the page itself. If it was empty, the account waits one minute longer. An empty limit that nobody gave a date is whole after its full period, five hours or a week, counted from when it was seen empty.
 - If an answer says that extra usage can be spent, or is being spent, the account is out at once, and only the page brings it back. If the page says it is off and the next answers say again that it can be spent, the account stays out with the reason `extra_usage_unclear` until the page has said on and then off, or until a new sign-in.
 - If answers say nothing about extra usage for an hour, the account stops at 5% of a limit, because only an empty limit is paid for. After an hour without any word one request goes first, and others follow once its answer has begun.
-- After a 401 the account is out until the page answers. While the page refuses too, one request may try again after 10, 20, 40 and then every 60 minutes.
-- A renewed credential keeps all this. A new sign-in, a sign-out and a restart of the proxy start from nothing.
+- After a 401, or three requests in a row refused with 403, the account is out until the page answers. While the page gives no answer, one request may try again after 10, 20, 40 and then every 60 minutes. The same holds if the page itself refused the sign-in and was silent after that.
+- If the page's answer cannot be used, the account is out, and the page is asked again soon. If it is silent then, one request may try after ten minutes, since every answer names the limits and extra usage. An answer that could mean that all use is paid is never tried like that.
+- An answer of the page that still names a period which ended in the last two minutes says nothing yet. It is asked again after 15 seconds.
+- A renewed credential keeps all this. A new sign-in, a sign-out and a restart of the proxy start from nothing, unless another key of the same subscription still serves.
 
 **What the time in a reading means:** a capture (`/snapshot`) carries the time at which the proxy last looked at what it knows of a Claude account, not the time at which Claude said it. An inventory carries the figures' own time for 45 seconds and then a time 45 seconds back, so that the Gateway books finished requests beside figures that may not include them yet.
 

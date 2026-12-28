@@ -295,6 +295,10 @@ func (a *slot) askUsage(ctx context.Context, version string, c credential, held 
 			return r, said
 		}
 	}
+	if a.Provider == "claude" && endedJustNow(data, now) {
+		// The page still shows a period that is over. It lags, and says nothing yet.
+		return r, said
+	}
 	said.unread = false
 	windows, blocked := a.windowsSince(data, now, order)
 	r.blocked = blocked
