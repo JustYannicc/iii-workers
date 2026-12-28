@@ -17,6 +17,8 @@ type quotaGroup struct {
 	view atomic.Pointer[quotaView]
 	// Under mu, by member and by the models covered: weeks seen empty.
 	weeks map[int]map[string]emptyWeek
+	// Under mu, by member: when its last new sign-in was, by our own clock.
+	joined map[int]int64
 	// What is known of a Claude subscription between two answers of its page.
 	claude *claudeEvidence
 }
@@ -118,15 +120,17 @@ func (m *quotaMember) forget() {
 	m.fenced = m.begin()
 	m.signedIn = m.fenced
 	delete(m.group.weeks, m.index)
-	m.withdrawEvidence()
+	m.withdrawEvidence(false)
 }
 
 // A new or missing sign-in may be another account, so nothing known counts for
-// it. While another key of the subscription still has a reading, what is known
-// is that key's as well. Call it with group.mu held.
-func (m *quotaMember) withdrawEvidence() {
+// it. While another key of the subscription is signed in and was looked at, what
+// is known is that key's as well, also if it is out. Only if every key has signed
+// in anew since extra usage could be spent, that is over for all of them. Call it
+// with group.mu held.
+func (m *quotaMember) withdrawEvidence(anew bool) {
 	for i, c := range *m.group.view.Load() {
-		if i != m.index && slices.ContainsFunc(c.active, func(s quotaSample) bool { return !s.veto }) {
+		if i != m.index && len(c.active) > 0 && !(anew && m.group.claude.outlived(m.group.joined[i])) {
 			return
 		}
 	}
@@ -159,8 +163,14 @@ func (m *quotaMember) replace(order uint64, withdraw, vacant bool) {
 	m.signedIn = max(m.signedIn, order)
 	delete(m.group.weeks, m.index)
 	prior := (*m.group.view.Load())[m.index]
+	if !vacant {
+		if m.group.joined == nil {
+			m.group.joined = map[int]int64{}
+		}
+		m.group.joined[m.index] = momentOf(time.Now()).run
+	}
 	if !vacant || len(prior.active) > 0 {
-		m.withdrawEvidence()
+		m.withdrawEvidence(!vacant)
 	}
 	if len(prior.active) == 0 {
 		return

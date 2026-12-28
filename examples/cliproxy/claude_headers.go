@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
 	"net/http"
 	"strconv"
@@ -157,6 +158,23 @@ func (w claudeWords) addClaim(h http.Header, model string) {
 		}
 	}
 	w.limits[name] = word
+}
+
+// The page's own word on it. Without the field, or with null in it, it says
+// nothing.
+func pageExtraWord(data []byte) extraWord {
+	var body struct {
+		Extra struct {
+			Enabled *bool `json:"is_enabled"`
+		} `json:"extra_usage"`
+	}
+	switch _ = json.Unmarshal(data, &body); {
+	case body.Extra.Enabled == nil:
+		return extraUnsaid
+	case *body.Extra.Enabled:
+		return extraPossible
+	}
+	return extraOff
 }
 
 func readExtraWord(h http.Header) extraWord {

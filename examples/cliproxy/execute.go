@@ -105,6 +105,11 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.Header.Del(fallbackHeader)
+	if t.account.quota.evidence().maySpend() {
+		// Said since this one was admitted. Nothing of it has left yet.
+		t.unreached.Store(true)
+		return nil, unavailable
+	}
 	t.sent = momentOf(time.Now()).run
 	res, err := t.send(req)
 	if res != nil {

@@ -38,6 +38,7 @@ type strictClaude struct {
 	pageStatus              int    // answer every question with this
 	oddOnce                 string // answer one question with this, or this status, then refuse
 	oddAlways               string // answer every question with this
+	extraField              string // what the page has instead of its word on extra usage, "-" for nothing
 	listsApps               bool   // the page lists a week that no answer names
 	tokens                  int
 	posts, paid, sentEmpty  int
@@ -132,8 +133,14 @@ func (c *strictClaude) page(w http.ResponseWriter, now time.Time) {
 	if c.listsApps {
 		apps = limit(3, c.weekEnd)
 	}
-	fmt.Fprintf(w, `{"five_hour":%s,"seven_day":%s,"seven_day_fable":%s,"seven_day_oauth_apps":%s,"extra_usage":{"is_enabled":%t}}`,
-		session, limit(c.week, c.weekEnd), fable, apps, c.extra && !c.pageHidesExtra)
+	word := fmt.Sprintf(`,"extra_usage":{"is_enabled":%t}`, c.extra && !c.pageHidesExtra)
+	if c.extraField == "-" {
+		word = ""
+	} else if c.extraField != "" {
+		word = `,"extra_usage":` + c.extraField
+	}
+	fmt.Fprintf(w, `{"five_hour":%s,"seven_day":%s,"seven_day_fable":%s,"seven_day_oauth_apps":%s%s}`,
+		session, limit(c.week, c.weekEnd), fable, apps, word)
 }
 
 func (c *strictClaude) answer(w http.ResponseWriter, r *http.Request, now time.Time) {

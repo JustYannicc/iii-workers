@@ -78,6 +78,36 @@ const (
 	spendUnclear
 )
 
+// maySpend reports whether a request could be paid, as far as anybody knows.
+func (e *claudeEvidence) maySpend() bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.extra.is != spendOff
+}
+
+// outlived reports whether a sign-in from a time is newer than the last word
+// that extra usage can be spent.
+func (e *claudeEvidence) outlived(joined int64) bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.extra.is != spendOff && counts(joined, e.extra.since, 0)
+}
+
+// off takes over the page's word that extra usage is off. If it is unclear, only
+// somebody who switches it on and off can settle that.
+func (e *claudeEvidence) off(asked int64, at moment) {
+	e.offAt = at.run
+	if e.extra.is == spendOn && counts(asked, e.extra.since, pageLagMs) {
+		e.extra.is = spendOff
+	}
+}
+
 // possible takes over an answer's word that extra usage can be spent.
 func (e *claudeEvidence) possible(sent int64, at moment) {
 	x := &e.extra
@@ -420,13 +450,9 @@ func (e *claudeEvidence) absorb(r reading, asked int64, at moment) {
 			e.limits = append(e.limits, o)
 		}
 	}
-	e.plan, e.known, e.heardAt, e.offAt = r, true, at.run, at.run
+	e.plan, e.known, e.heardAt = r, true, at.run
 	if e.out.why != inService && counts(asked, e.out.since, 0) {
 		e.out = outage{since: asked}
-	}
-	// If it is unclear, only somebody who switches it on and off can settle that.
-	if e.extra.is == spendOn && counts(asked, e.extra.since, pageLagMs) {
-		e.extra.is = spendOff
 	}
 	// Blocks without an end wait for the page alone.
 	endless := len(r.blocked.after(neverTried-endSlackMs).models) > 0

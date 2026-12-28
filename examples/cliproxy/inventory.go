@@ -249,6 +249,8 @@ type usageAnswer struct {
 	status     int
 	retryAfter string
 	unread     bool
+	// What Claude's page says about use beyond the plan.
+	extra extraWord
 }
 
 func (a *slot) askUsage(ctx context.Context, version string, c credential, held bool, order uint64) (reading, usageAnswer) {
@@ -282,7 +284,7 @@ func (a *slot) askUsage(ctx context.Context, version string, c credential, held 
 			r.why = deniedSignIn
 		}
 	}
-	if res.StatusCode != 200 || res.Header.Get("Age") != "" && res.Header.Get("Age") != "0" {
+	if res.StatusCode != 200 {
 		return r, said
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
@@ -290,14 +292,18 @@ func (a *slot) askUsage(ctx context.Context, version string, c credential, held 
 		return r, said
 	}
 	now := time.Now().UnixMilli()
+	old := res.Header.Get("Age") != "" && res.Header.Get("Age") != "0"
 	if date := res.Header.Get("Date"); date != "" {
 		at, err := http.ParseTime(date)
-		if err != nil || now-at.UnixMilli() > 15000 || at.UnixMilli() > now+5000 {
-			return r, said
-		}
+		old = old || err != nil || now-at.UnixMilli() > 15000 || at.UnixMilli() > now+5000
 	}
-	if a.Provider == "claude" && endedJustNow(data, now) {
-		// The page still shows a period that is over. It lags, and says nothing yet.
+	if a.Provider == "claude" {
+		said.extra = pageExtraWord(data)
+		// If the page still shows a period that is over, it lags.
+		old = old || endedJustNow(data, now)
+	}
+	// Then it says nothing yet, but that extra usage is on counts all the same.
+	if old && said.extra != extraPossible {
 		return r, said
 	}
 	said.unread = false
