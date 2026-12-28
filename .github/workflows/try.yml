@@ -1,18 +1,18 @@
 name: Tests of a public commit
 on:
   push:
-    branches: ["proof/n14-scan-**"]
+    branches: ["proof/n14-memory-**"]
 permissions:
   contents: read
 jobs:
   page:
-    name: "Security scan page: types, build, tests"
+    name: "Memory page: types, build, tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", NO_COLOR: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1e2907ec74ecd708f78a31d8a63cd7bd9045d5b7 && git checkout -q 1e2907ec74ecd708f78a31d8a63cd7bd9045d5b7 && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 95ca2490d3c0047fd7a552533607f00144c11fe7 && git checkout -q 95ca2490d3c0047fd7a552533607f00144c11fe7 && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir security-scan/ui build
+      - run: pnpm --dir memory/ui build
       - if: ${{ !cancelled() }}
-        run: pnpm --dir security-scan/ui test
+        run: pnpm --dir memory/ui test
