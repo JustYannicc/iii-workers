@@ -1,4 +1,4 @@
-name: Snoozing, groups and notices with uploads in parts
+name: iii main merged into four, and settling
 on:
   push:
     branches: ["proof/**"]
@@ -10,9 +10,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: 3277, at: 9ec9e4db29dea77cd348887823a0dab86b882921, crate: harness, what: clippy }
-          - { pr: 3277, at: 9ec9e4db29dea77cd348887823a0dab86b882921, crate: harness, what: tests }
-          - { pr: 3277, at: 9ec9e4db29dea77cd348887823a0dab86b882921, crate: harness/tests/integration, what: tests }
+          - { pr: settle, at: a07a03f3318bc980d073c9a69ba14cc89214db25, crate: session-manager, what: clippy }
+          - { pr: settle, at: a07a03f3318bc980d073c9a69ba14cc89214db25, crate: session-manager, what: tests }
+          - { pr: 2711, at: 4827d2ac0f57b2e2438df58d4f8664ceb886a368, crate: session-manager, what: clippy }
+          - { pr: 2711, at: 4827d2ac0f57b2e2438df58d4f8664ceb886a368, crate: session-manager, what: tests }
+          - { pr: 3077, at: 42608ae3a7c9b83777a6055576d1e91ef48a4890, crate: harness, what: clippy }
+          - { pr: 3077, at: 42608ae3a7c9b83777a6055576d1e91ef48a4890, crate: harness, what: tests }
+          - { pr: 3077, at: 42608ae3a7c9b83777a6055576d1e91ef48a4890, crate: session-manager, what: tests }
+          - { pr: 3077, at: 42608ae3a7c9b83777a6055576d1e91ef48a4890, crate: harness/tests/integration, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -33,4 +38,30 @@ jobs:
         working-directory: ${{ matrix.crate }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; else cargo test --locked --all-features --no-fail-fast; fi
+          if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
+      - name: Keep the schema files it wrote
+        if: always() && matrix.pr == 'settle' && matrix.what == 'tests'
+        uses: actions/upload-artifact@v4
+        with: { name: goldens, path: /tmp/goldens.patch }
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pr: 2742, at: cf07e46081846f9bcab6f93e94a3aa829ebec19f, what: "tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: 2742, at: cf07e46081846f9bcab6f93e94a3aa829ebec19f, what: "tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: 2742, at: cf07e46081846f9bcab6f93e94a3aa829ebec19f, what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm run build" }
+          - { pr: 2927, at: cd86863c131b67c3cb7faaaf05386cdd654c18b4, what: "tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: 2927, at: cd86863c131b67c3cb7faaaf05386cdd654c18b4, what: "tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: 2927, at: cd86863c131b67c3cb7faaaf05386cdd654c18b4, what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm run build" }
+    name: "${{ matrix.pr }}: ade/web, ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
