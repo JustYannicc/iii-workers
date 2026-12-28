@@ -83,7 +83,9 @@ export const ProjectInput = Schema.Struct({
 });
 export type ProjectInput = typeof ProjectInput.Type;
 
-const cause = Schema.optionalKey(Schema.Literals(["gap", "disconnected"]));
+const cause = Schema.optionalKey(
+  Schema.Literals(["disconnected", "gap", "unread"])
+);
 
 const Plan = Schema.Struct({
   ...MinimumFields,

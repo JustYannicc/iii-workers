@@ -1,6 +1,10 @@
 // The page shows verified counts or a weekly lower bound for each provider.
 // Raw usage and timing figures never enter the model.
-import { largeRequests, missingMinutes } from "health-contract/forecast-view";
+import {
+  largeRequests,
+  missingMinutes,
+  missingNow,
+} from "health-contract/forecast-view";
 
 import type {
   ForecastProviderView,
@@ -103,21 +107,18 @@ export const missed =
 export const gapEnds =
   "The usual number is back by itself four to five weeks after the last missing minute.";
 
-// Such an account can need somebody's help.
-const unreadNow = (unread: number, paid: number) =>
-  `${unread} of ${plural(paid, "account", "accounts")} can't be read now. Once ${unread === 1 ? "it" : "they"} can be read again, the usual number is back after four to five weeks.`;
+// Such an account can need somebody's help, so nothing comes back by itself.
+const unreadEnds =
+  "Once every account can be read again, the usual number is back after four to five weeks.";
 
 // Only a minimum can be known then, and why.
-const causeOf = ({ healthy, paid, reason }: ForecastProviderView) => {
-  if (reason === refused) {
-    return { ends: "", text: missed };
-  }
-  if (reason !== missingMinutes) {
-    return;
-  }
-  const ends = healthy < paid ? unreadNow(paid - healthy, paid) : gapEnds;
-  return { ends: ` ${ends}`, text: missingMinutes };
-};
+const causes = new Map([
+  [refused, { ends: "", text: missed }],
+  [missingMinutes, { ends: ` ${gapEnds}`, text: missingMinutes }],
+  [missingNow, { ends: ` ${unreadEnds}`, text: missingNow }],
+]);
+const causeOf = ({ reason }: ForecastProviderView) =>
+  reason === null ? undefined : causes.get(reason);
 
 const weekly = (row: ForecastProviderView) =>
   row.quality === "review" && row.exactNotComputed === true;

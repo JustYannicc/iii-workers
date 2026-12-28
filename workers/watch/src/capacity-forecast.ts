@@ -16,6 +16,7 @@ import {
   maxStageSize,
   largeRequests,
   missingMinutes,
+  missingNow,
   notVerified,
   quotaReasons,
 } from "health-contract/forecast-view";
@@ -85,13 +86,18 @@ const causeOf = ({ cause, reason }: Plan, gaps: boolean) => {
         "Restore disconnected accounts before sizing more capacity" as const,
     };
   }
-  return gaps &&
-    cause === "gap" &&
-    (reason === refusedWork ||
-      reason === fewWeeks ||
-      reason === quotaReasons.stale)
-    ? { reason: missingMinutes }
-    : {};
+  if (
+    !gaps ||
+    (reason !== refusedWork &&
+      reason !== fewWeeks &&
+      reason !== quotaReasons.stale)
+  ) {
+    return {};
+  }
+  if (cause === "unread") {
+    return { reason: missingNow };
+  }
+  return cause === "gap" ? { reason: missingMinutes } : {};
 };
 
 const figuresOf = (
