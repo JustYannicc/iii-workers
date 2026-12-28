@@ -240,14 +240,19 @@ const choose = (
   source: Slot,
   share: number
 ) => {
+  const { slots } = step.frame;
   let best: Candidate | undefined;
   for (const row of options) {
     const start = sessionOffset(source, row);
+    const own = slots[row.source];
     if (
       start === undefined ||
+      // It took no new request then, only what still ran on it. An account added
+      // to the pool waits for nobody.
+      (own?.waits === true && own !== source && !row.clone) ||
       !(row.rate > 0) ||
       (best && !outranks(row, best)) ||
-      row.streams >= (step.frame.slots[row.source]?.maxStreams ?? 0)
+      row.streams >= (own?.maxStreams ?? 0)
     ) {
       continue;
     }
