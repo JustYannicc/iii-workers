@@ -6,70 +6,38 @@ permissions:
   contents: read
   actions: read
 jobs:
-  ade:
-    name: "the ADE worker"
+  database:
+    name: "Database: the page's tests and types, and the worker"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 373377cec8b47ced1ba5aed41a13f8c2ab81d25c 6125a15e6aaff5723fbad705b40b820bd11956ba && git checkout -q 373377cec8b47ced1ba5aed41a13f8c2ab81d25c && git log --oneline -1
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) && pnpm --dir ade/ui build
-          rustup show active-toolchain || rustup toolchain install
-      - run: cargo build --locked --manifest-path ade/Cargo.toml && ls ade/target/debug/ade
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: ade, path: ade/target/debug/ade, retention-days: 3 }
-  rust:
-    name: "Rust: Clippy, format and tests of the ADE worker"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 373377cec8b47ced1ba5aed41a13f8c2ab81d25c 6125a15e6aaff5723fbad705b40b820bd11956ba && git checkout -q 373377cec8b47ced1ba5aed41a13f8c2ab81d25c && git log --oneline -1
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) && pnpm --dir ade/ui build
-          rustup show active-toolchain || rustup toolchain install
-      - run: cargo fmt --manifest-path ade/Cargo.toml -- --check
-      - run: cargo clippy --locked --all-targets --all-features --manifest-path ade/Cargo.toml -- -D warnings
-      - if: ${{ !cancelled() }}
-        run: cargo test --locked --manifest-path ade/Cargo.toml
-  web:
-    name: "Console: types, lint and tests"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 373377cec8b47ced1ba5aed41a13f8c2ab81d25c 6125a15e6aaff5723fbad705b40b820bd11956ba && git checkout -q 373377cec8b47ced1ba5aed41a13f8c2ab81d25c && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8bd85facfeaa16cf4cb10ec54c3cdd3e33d09806 && git checkout -q 8bd85facfeaa16cf4cb10ec54c3cdd3e33d09806 && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web test
-      - if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d 6125a15e6aaff5723fbad705b40b820bd11956ba HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
+      - run: pnpm --dir database/ui build
+      - run: rustup show active-toolchain || rustup toolchain install; cargo build --locked --manifest-path database/Cargo.toml && ls database/target/debug/database
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: database, path: database/target/debug/database, retention-days: 3 }
+      - run: pnpm --dir database/ui test
   try:
-    needs: ade
+    needs: database
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [owner] } }
+    strategy: { fail-fast: false, matrix: { part: [owner, database] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 373377cec8b47ced1ba5aed41a13f8c2ab81d25c && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4be6fd021c86c7544ebbbc4615cb95c9bf6fd521 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: ade, path: new }
-      - run: tar --zstd -xf got/bin.tar.zst && cp new/ade bin/ade && chmod +x bin/* && ls bin
+        with: { name: ade, run-id: 52280331101, github-token: "${{ github.token }}", path: new }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: database, path: new }
+      - run: tar --zstd -xf got/bin.tar.zst && cp new/ade new/database bin/ && chmod +x bin/* && ls bin
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
       # They are only fetched when the browser doesn't start without them.

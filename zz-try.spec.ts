@@ -92,6 +92,8 @@ const widths = (page: Page) =>
 
 /** The chat in the first column, from the list. It folds away when space is short. */
 async function pick(page: Page, title: string, id: string) {
+  // A page that has just opened may fold the list away.
+  await page.waitForTimeout(1_200)
   const row = page.getByRole('button', { name: `open ${title}`, exact: true }).first()
   if (!(await row.isVisible())) await page.getByRole('button', { name: 'show chats' }).first().click()
   await row.getByText(title, { exact: true }).click({ position: { x: 4, y: 4 } })
@@ -221,6 +223,82 @@ test('preview: the preview names another chat', async ({ page, stack }) => {
   for (const process of [browser, ide]) process.kill('SIGTERM')
   site.close()
   console.log('TRY failed steps preview', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})
+
+test('database: it comes back as it was left', async ({ page, stack }) => {
+  const { ide, site } = await start(page, stack)
+  const { failed, shot, step } = steps(page, 'database')
+  const root = stack.ready.session.id
+  const { session_id: other } = (await stack.invoke('session::create', { title: 'Elsewhere' })) as { session_id: string }
+  const sql = (text: string) => stack.invoke('database::execute', { sql: text })
+  await expect(async () => void (await sql('create table if not exists orders (id integer primary key, status text, total integer)'))).toPass({ timeout: 60_000, intervals: [1_000] })
+  await sql("insert into orders (status, total) values ('open', 40), ('paid', 250), ('paid', 120), ('void', 900)")
+  await sql('create table customers (id integer primary key, name text)')
+  await openSession(page, stack)
+  const open = (chat: string) =>
+    stack.invoke('ade::workspace::open', { screen: 'ext:database', belongs_to: 'chat', conversation_id: chat })
+  const db = page.locator('.db-ui-shell:visible')
+  const chip = db.getByRole('textbox', { name: /SQL condition/ })
+  const total = db.getByRole('columnheader', { name: /total/ })
+  const asLeft = async () => {
+    await expect(db).toHaveCount(1, { timeout: 20_000 })
+    await expect(chip).toHaveValue("status <> 'void'", { timeout: 20_000 })
+    await expect(total).toHaveAttribute('aria-sort', 'descending')
+    await expect(db.locator('tbody tr').first()).toContainText('250')
+    await expect(db.getByText('900', { exact: true })).toHaveCount(0)
+  }
+  await step('1 a table with a filter and a sort', async () => {
+    await open(root)
+    await expect(db).toBeVisible({ timeout: 30_000 })
+    await db.locator('button[title="orders"]').first().click()
+    await db.getByRole('button', { name: 'SQL', exact: true }).click()
+    await chip.fill("status <> 'void'")
+    await chip.press('Enter')
+    await total.getByRole('button').first().click()
+    if ((await total.getAttribute('aria-sort')) !== 'descending') await total.getByRole('button').first().click()
+    await asLeft()
+    await shot('1-left-like-this')
+  })
+  await step('2 another chat has its own', async () => {
+    await pick(page, 'Elsewhere', other)
+    await expect(db).toHaveCount(0)
+    await open(other)
+    await expect(db).toBeVisible({ timeout: 30_000 })
+    await db.locator('button[title="customers"]').first().click()
+    await expect(chip).toHaveCount(0)
+    await shot('2-another-chat')
+  })
+  await step('3 back in the first one', async () => {
+    await pick(page, stack.ready.session.title, root)
+    await asLeft()
+    await shot('3-back')
+  })
+  await step('4 after a look at another panel, and after a reload', async () => {
+    await db.getByRole('tab', { name: 'Health' }).click()
+    await db.getByRole('tab', { name: 'Data' }).click()
+    await asLeft()
+    await page.reload()
+    await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(2_000)
+    if (!(await page.locator(`[data-chat-session-id="${root}"]`).first().isVisible())) await pick(page, stack.ready.session.title, root)
+    await asLeft()
+    await shot('4-after-a-reload')
+  })
+  await step('5 the table is gone: the list, no error', async () => {
+    await page.goto('about:blank')
+    await sql('drop table orders')
+    await openSession(page, stack)
+    if (!(await page.locator(`[data-chat-session-id="${root}"]`).first().isVisible())) await pick(page, stack.ready.session.title, root)
+    await expect(db).toBeVisible({ timeout: 30_000 })
+    await expect(db.locator('button[title="customers"]').first()).toBeVisible({ timeout: 20_000 })
+    await expect(chip).toHaveCount(0)
+    await expect(db.getByText(/no such table/i)).toHaveCount(0)
+    await shot('5-table-gone')
+  })
+  ide.kill('SIGTERM')
+  site.close()
+  console.log('TRY failed steps database', JSON.stringify(failed))
   expect(failed).toEqual([])
 })
 
