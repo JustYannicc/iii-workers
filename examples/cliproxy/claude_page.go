@@ -240,7 +240,7 @@ func (t *attempt) hear(res *http.Response) {
 	}
 	at := time.Now()
 	closed, used := e.hear(t.generation, t.model, res.StatusCode, res.Header, t.sent, at)
-	t.used.Store(&used)
+	t.spent.Store(&used)
 	if t.left.Load() {
 		// Nobody waited for this answer.
 		t.over()
@@ -259,7 +259,7 @@ func (t *attempt) hear(res *http.Response) {
 // over notes that the request has ended, once an answer to it had begun.
 func (t *attempt) over() {
 	t.left.Store(true)
-	if used := t.used.Swap(nil); used != nil && len(*used) > 0 {
+	if used := t.spent.Swap(nil); used != nil && len(*used) > 0 {
 		t.account.quota.evidence().over(t.generation, *used, time.Now().UnixMilli())
 	}
 }

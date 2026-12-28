@@ -40,7 +40,7 @@ type attempt struct {
 	generation uint64
 	// When it left, the limits it used, and whether it has ended.
 	sent  int64
-	used  atomic.Pointer[[]string]
+	spent atomic.Pointer[[]string]
 	left  atomic.Bool
 	retry atomic.Int64
 }
