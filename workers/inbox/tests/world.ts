@@ -80,6 +80,8 @@ export const world = (items: readonly unknown[] = []) => {
     lostEvent: false,
     beforeWrite: (): Effect.Effect<void> => Effect.void,
     nowhere: false,
+    /** Runs while notify has a message in hand. */
+    whileNotifying: (): Effect.Effect<void> => Effect.void,
     questionMessages: true,
     /** The operator says that chats tell of their own cards. */
     chatNotice: false,
@@ -122,6 +124,30 @@ export const world = (items: readonly unknown[] = []) => {
     /** Runs after each time the gate was asked about the call. */
     afterHeld: (): Effect.Effect<void> => Effect.void,
     after: (_id: string, _scope: string): Effect.Effect<void> => Effect.void,
+  };
+  const answerOf = (notice: typeof notify.input.Type) => {
+    const { link, title } = notice;
+    deliveries.push(notice);
+    if (mode.linkRefused && link !== undefined) {
+      return Effect.fail(new NotificationLinkRefused({}));
+    }
+    if (mode.outboxDown) {
+      return Effect.fail(new OutboxUnavailable({}));
+    }
+    if (mode.pending) {
+      return Effect.fail(new DeliveryPending({}));
+    }
+    if (mode.unknown) {
+      return Effect.fail(new DeliveryUnknown({}));
+    }
+    if (mode.nowhere) {
+      return Effect.fail(new NowhereToTell({ reason: "No chat" }));
+    }
+    if (mode.tooFast) {
+      return Effect.fail(tooFast);
+    }
+    notices.push(title);
+    return Effect.succeed({ chat: "own", message: "one" });
   };
   const standins = serve(
     implement(needsYouList, () =>
@@ -192,30 +218,9 @@ export const world = (items: readonly unknown[] = []) => {
         return { status: known ? "withdrawn" : "unknown_id" } as const;
       })
     ),
-    implement(notify, (notice) => {
-      const { link, title } = notice;
-      deliveries.push(notice);
-      if (mode.linkRefused && link !== undefined) {
-        return Effect.fail(new NotificationLinkRefused({}));
-      }
-      if (mode.outboxDown) {
-        return Effect.fail(new OutboxUnavailable({}));
-      }
-      if (mode.pending) {
-        return Effect.fail(new DeliveryPending({}));
-      }
-      if (mode.unknown) {
-        return Effect.fail(new DeliveryUnknown({}));
-      }
-      if (mode.nowhere) {
-        return Effect.fail(new NowhereToTell({ reason: "No chat" }));
-      }
-      if (mode.tooFast) {
-        return Effect.fail(tooFast);
-      }
-      notices.push(title);
-      return Effect.succeed({ chat: "own", message: "one" });
-    })
+    implement(notify, (notice) =>
+      mode.whileNotifying().pipe(Effect.andThen(() => answerOf(notice)))
+    )
   );
   const run = async <A, E>(
     worker: string,
