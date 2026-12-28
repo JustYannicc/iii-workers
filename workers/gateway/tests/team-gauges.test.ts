@@ -261,6 +261,24 @@ const beforeApart = defineFunction({
   internal: true,
   readOnly: true,
 });
+const optionsBeforeLarge = Schema.Struct({
+  apart: option,
+  ...optionsBefore.fields,
+});
+// Watch before it could estimate the dial of a pool with large requests.
+const beforeLarge = defineFunction({
+  id: gauges.id,
+  description: gauges.description,
+  input: Schema.StructWithRest(optionsBeforeLarge, [
+    Schema.Record(Schema.String, Schema.Unknown),
+  ])
+    .check(...dashboardInputChecks(Object.keys(optionsBeforeLarge.fields)))
+    .pipe(Schema.decodeTo(optionsBeforeLarge)),
+  output: gauges.output,
+  error: gauges.error,
+  internal: true,
+  readOnly: true,
+});
 const previous = defineFunction({
   id: gauges.id,
   description: gauges.description,
@@ -312,6 +330,40 @@ for (const mode of ["legacy", "redacted"]) {
     assert.deepEqual(result, view);
     assert.deepEqual(asked, [{ speed: true, subscriptions: true }, {}]);
     assert.equal(reads, 1);
+  });
+
+  test(`a ${mode} Watch that does not know large requests keeps every older option`, async () => {
+    vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", mode);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const input = { accounts: true, apart: true, live: true } as const;
+    const asked: unknown[] = [];
+    const result = await Effect.runPromise(
+      call(teamGauges, { ...input, largeRequests: true }).pipe(
+        Effect.provide(
+          serve(
+            teamGaugesLive,
+            implement(beforeLarge, (received) =>
+              Effect.sync(() => {
+                asked.push(received);
+                return view;
+              })
+            )
+          ).pipe(
+            Layer.provide(configured),
+            Layer.provideMerge(
+              testLayer({
+                name: "gateway",
+                caller: { worker: "browser:console-1" },
+              })
+            )
+          )
+        )
+      )
+    );
+    assert.deepEqual(result, view);
+    assert.deepEqual(asked, [input]);
   });
 
   test(`a ${mode} Watch that does not know accounts kept apart keeps every older option`, async () => {
