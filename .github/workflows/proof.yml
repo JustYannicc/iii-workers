@@ -16,17 +16,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: dc5c3ae506f4a47744ea48d183a5af1922fbc815, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: dc5c3ae506f4a47744ea48d183a5af1922fbc815, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "Claude Code tests", commit: dc5c3ae506f4a47744ea48d183a5af1922fbc815, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - name: "Claude Code clippy, and its new test fails without the files"
-            commit: dc5c3ae506f4a47744ea48d183a5af1922fbc815
-            folder: provider-claude-code
-            run: |
-              cargo clippy --locked --all-targets --all-features -- -D warnings
-              cargo test --locked --all-features the_files_of_an_answer_are_saved_and_named 2>&1 | tee green.txt; grep -q "the_files_of_an_answer_are_saved_and_named ... ok" green.txt
-              sed -i '/self.save_answer_files(id, &mut answer.answers).await;/d' src/cli/cards.rs; git diff --stat; ! git diff --quiet
-              cargo test --locked --all-features the_files_of_an_answer_are_saved_and_named 2>&1 | tee red.txt || true; grep -q "the_files_of_an_answer_are_saved_and_named ... FAILED" red.txt
+          - { name: "stack: harness tests", commit: fa71adebed3d6a1e3a8b853360e371e1d25caf9a, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "stack: harness clippy", commit: fa71adebed3d6a1e3a8b853360e371e1d25caf9a, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "stack: scenario crate", commit: fa71adebed3d6a1e3a8b853360e371e1d25caf9a, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "stack: Claude Code", commit: fa71adebed3d6a1e3a8b853360e371e1d25caf9a, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "#2956: harness tests", commit: 90bcbe50e2a56e6ad792ff74ea84749d37b4ada4, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "#3051: ide tests", commit: 1400f5a5494a059ceb6bad76dc00853be0316350, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "#3051: ide clippy", commit: 1400f5a5494a059ceb6bad76dc00853be0316350, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -61,13 +57,19 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
   pages:
-    name: pages
+    name: pages of ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: the stack, commit: fa71adebed3d6a1e3a8b853360e371e1d25caf9a, tests: "src/lib src/components/chat" }
+          - { name: "#2835", commit: d67d77cbbccafae26fb4b9c04d3f5405f632107b, tests: "src/lib src/components/chat" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Types, format, tests
+      - name: Types, tests
         run: |
-          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" dc5c3ae506f4a47744ea48d183a5af1922fbc815 && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           (cd harness/ui && pnpm exec tsc --noEmit && pnpm exec vitest run)
-          cd ade/web && pnpm exec biome ci src/lib/pasted-keys && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib/pasted-keys src/components/chat/Composer.pasted-keys.test.tsx src/components/chat/pasted-keys src/components/chat/add-secret
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run ${{ matrix.tests }}
