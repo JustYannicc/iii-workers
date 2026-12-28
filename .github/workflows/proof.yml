@@ -20,6 +20,9 @@ jobs:
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - name: Run it
         run: bash /tmp/look/go.sh
+        env:
+          # iii's installer asks GitHub, which allows 60 calls an hour without a sign-in.
+          GITHUB_TOKEN: ${{ github.token }}
   harness:
     strategy:
       fail-fast: false
