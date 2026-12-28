@@ -6,10 +6,15 @@ permissions:
   contents: read
 jobs:
   test:
+    name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [lint, unit, live]
     env:
-      COMMIT: 41b2a0835bae3d70153089406db52490a1a55c96
+      COMMIT: bf364aee9633513f1bf44f238447017601ff3776
       III_TELEMETRY_ENABLED: "false"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -19,38 +24,43 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Build the pages the browser worker carries
+      - name: Pages and the pinned library
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for pages in browser/ui browser/native-ui; do pnpm --dir "$pages" build; done
+          ./browser/scripts/fetch_curl_impersonate_artifacts.sh x86_64-unknown-linux-gnu
+          rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
+      - name: Format and clippy
+        if: matrix.part == 'lint'
+        working-directory: browser
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Install the engine that iii's own browser job uses
+        if: matrix.part != 'lint'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           III_RELEASE_TAG: iii/v0.27.0
         run: |
           curl --retry 5 --retry-delay 2 -fsSL https://install.iii.dev/iii/main/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/iii" --version
-          google-chrome --version
-      - name: Format and clippy
+          "$HOME/.local/bin/iii" --version; google-chrome --version
+      - name: Unit and schema tests
+        if: matrix.part == 'unit'
         working-directory: browser
-        run: |
-          rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
-          cargo fmt --all -- --check
-          ./scripts/fetch_curl_impersonate_artifacts.sh x86_64-unknown-linux-gnu
-          cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: The one test, 20 times
+        run: cargo test --locked --lib --bins --test schemas -- --test-threads=1
+      - name: Live tests
+        if: matrix.part == 'live'
         working-directory: browser
         env:
           BROWSER_TEST_REQUIRE_ENGINE: "1"
         run: |
-          cargo test --locked --no-run --test integration
-          failed=0
-          for i in $(seq 20); do
-            if timeout 300 cargo test --locked --test integration -- --exact a_chromium_provider_supplies_the_launch_and_its_absence_falls_back --nocapture > run.log 2>&1 && grep -q "1 passed" run.log; then
-              echo "run $i passed, $(grep -o 'finished in .*' run.log | tail -1)"
-            else
-              failed=$((failed + 1)); echo "::error::run $i failed"; tail -40 run.log
-            fi
-          done
-          echo "$failed of 20 failed"; [ "$failed" = 0 ]
+          set -o pipefail
+          cargo test --locked --test integration -- --test-threads=1 --nocapture --exact \
+            a_chromium_provider_supplies_the_launch_and_its_absence_falls_back \
+            a_render_draws_while_a_provider_still_downloads \
+            a_stop_answers_while_a_launch_waits_for_a_provider \
+            render_pdf_page_two_has_both_markers_after_a_short_settle \
+            idle_and_expired_tabs_go_on_their_own_deadlines 2>&1 | tee run.log
+          grep -q 'test result: ok. 5 passed' run.log
+          ! grep -q 'skipping:' run.log
