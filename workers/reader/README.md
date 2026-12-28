@@ -239,18 +239,3 @@ The worker waits up to ten seconds at start for its stored settings before it se
 pnpm --filter reader dev      # against the engine in III_URL
 pnpm --filter reader test
 ```
-
-## Files
-
-Reads use the job registry from [container-job](https://github.com/JustYannicc/iii-workers/tree/main/packages/container-job). The reader keeps the reading session and calls `media::transcript` for video and audio. It starts no containers.
-
-| File | For |
-| --- | --- |
-| `src/contracts.ts` | The functions' contracts, which callers import |
-| `src/read.ts`, `src/readings.ts`, `src/ways.ts` | The handler; reads that outlive their call; which way a link is read |
-| `src/link.ts`, `src/guard.ts`, `src/fetch.ts` | Routing by the link alone; the address check (`address-guard`); requests that check every redirect |
-| `src/web.ts`, `src/extract.ts`, `src/files.ts` | Pages, article extraction, PDFs and office files |
-| `src/media.ts`, `src/transcript.ts` | Video and audio through `media::transcript`; its segments as paragraphs |
-| `src/post.ts` | Posts on X |
-| `src/upstream.ts`, `src/upstream-contracts.ts` | The other workers' functions the reader calls |
-| `src/settings.ts`, `src/host.ts`, `src/store.ts` | Settings; the host's environment; kept reads |

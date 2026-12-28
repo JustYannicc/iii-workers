@@ -370,27 +370,3 @@ What the reads return is a person's mail and settings, so no read is open to age
 ## Signalbox tools → where
 
 Signalbox's Gmail had 95 tools: 11 written by hand, 84 generated from Google's API. **69 are ported** to a function of their own (the media uploads are the upload endpoint the draft, import and insert functions use above 5 MiB), **13 are covered** by another function (a get by its list, update by patch, trash by modify, `gmail.send` and `messages.send` by drafts or `email::send`), and **13 are planned routes** whose functions refuse with `NotOffered` (permanent deletes are not built yet; delegates, adding, removing and verifying send-as and forwarding addresses, and changing auto-forwarding are open only to an administrator's service account). None is dropped. The pull request lists every tool.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts`, `src/settings.ts` | Gmail in the Google suite (address, scopes), and what a person can tune |
-| `src/contracts.ts` | Every contract, for callers (`gmail/contracts`); each group's contracts are in a `*-contracts.ts` file of its own |
-| `src/google.ts` | Gmail's answers, as Google documents them |
-| `src/body.ts`, `src/mime.ts`, `src/forward.ts` | A message's MIME tree read as text; a message built as RFC 5322; a forward |
-| `src/mime-tree.ts`, `src/redraft.ts` | A message as written, taken apart byte by byte; a draft changed with what the call does not name taken over |
-| `src/formatting.ts` | What a draft's HTML has that a new text alone would take out |
-| `src/messages.ts`, `src/drafts.ts`, `src/compose.ts`, `src/modify.ts`, `src/labels.ts`, `src/filters.ts`, `src/mailbox.ts`, `src/senders.ts`, `src/deletes.ts` | Mail, drafts, changes, labels, filters, the mailbox, senders; what is deleted for good |
-| `src/preferences.ts`, `src/send-as.ts`, `src/cse.ts`, `src/thin.ts` | Settings, send-as and S/MIME, client-side encryption: one Gmail method each |
-| `src/asks.ts`, `src/takes.ts` | How a function leaves something to one that asks, and holds a call to what the person read; fields not taken |
-| `src/setting-now.ts` | A setting after a change: what the call gives over what is set now |
-| `src/words.ts`, `src/setting-lines.ts`, `src/setting-links.ts`, `src/vacation-line.ts`, `src/filter-lines.ts`, `src/delete-lines.ts`, `src/refusal-lines.ts`, `src/raw-head.ts` | The lines the person approving reads |
-| `src/sendable.ts`, `src/sendable-now.ts`, `src/deletable.ts`, `src/spam.ts` | A draft as a send and a deletion name it, and held against Gmail; reporting spam |
-| `src/scheduled.ts`, `src/snooze.ts`, `src/workflows.ts`, `src/rows.ts` | Scheduled sends and snoozes on the workflow engine, and their rows |
-| `src/events.ts`, `src/event-contracts.ts` | New and changed mail as events |
-| `src/forgetting.ts` | Deleting them when the account is removed, and once they are old |
-| `src/refusals.ts` | What Google's API does not offer, refusing with its planned route |
-| `live/forgetting.ts` | The proof on a scratch engine that a removed account leaves nothing in state, its files included |
-| `tests/` | Every function against stand-ins for connect and Google; the message builder and reader on their own; the workflows on the in-memory state worker |
-| `live/` | Gmail in memory, for a proof on a local engine (`packages/google-suite`) |

@@ -214,19 +214,3 @@ Open to agents: `google-photos::sessions::get` and `google-photos::media::list` 
 `pnpm --filter google-photos test tests/library-add.test.ts` exercises uploads with in-memory storage and Connect. `pnpm --filter google-photos test` also exercises downloads with synthetic Picker and Library answers through `connect/testing` and a local stand-in for signed storage uploads.
 
 `live/fake.ts` is an in-memory Picker and `live/library-fake.ts` an in-memory Library for the stand-in in [`google-suite`](https://github.com/JustYannicc/iii-workers/tree/main/packages/google-suite#proving-a-google-worker-without-a-google-account). A new session waits for the person, and the second time it is read the person has picked one photo and one video. Each account's Library starts with one photo and one video this app uploaded, and no albums.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | Both services in the Google suite: addresses and scopes |
-| `src/contracts.ts` | Every contract: the Picker's, the Library's (`src/album-contracts.ts`, `src/item-contracts.ts`), the layer's backend (`src/library-contracts.ts`), the exports (`src/export-contracts.ts`) and what is not built yet (`src/planned-contracts.ts`) |
-| `src/media-contract.ts`, `src/media-download.ts`, `src/storage.ts` | Selecting one item, downloading its bytes and uploading to storage. Takeout uses the same signed upload. |
-| `src/picker.ts`, `src/albums.ts`, `src/library-items.ts`, `src/change-lines.ts` | The handlers, and the lines the person approves for a change |
-| `src/library-backend.ts`, `src/library-add.ts`, `src/library-failures.ts` | google-photos behind the `photos` layer: the backend contract over the Library API, and connect's failures as the contract's |
-| `src/exports.ts`, `src/export-read.ts` | Takeout archives in the person's Drive; reading inside one |
-| `src/takeout-zip.ts`, `src/takeout-entries.ts`, `src/takeout-store.ts` | A zip archive read in byte ranges (zip64 included); what a file in a Takeout archive is; one file copied into storage through a signed upload, checked against the archive's size and CRC-32 |
-| `src/planned-contracts.ts`, `src/planned.ts` | What is not built yet: contracts with their final input and output, and handlers that refuse with the route |
-| `src/library-shapes.ts`, `src/note.ts` | The Library's answers and outputs; the wide event |
-| `tests/` | The handlers against a stand-in for connect |
-| `live/` | The Picker and the Library faked for a proof on a local engine |

@@ -277,24 +277,3 @@ The rules answering `continue` is not a person's approval: a standing allow rule
 | `twitch::extensions::use` | `spends` | Refuses (`NotOffered`) | Which extension, in which channel; it can take Bits, how many this worker does not know |
 
 Each has a `<function>::describe` that says in one line what the person approves; it changes nothing. Stock approval-gate keeps no receipts, so on such an engine chat, clips, the chat colour and the bio refuse every call (`reason: "gate_without_receipts"`).
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Twitch signs people in, where Helix is, and whose a sign-in is |
-| `src/contracts.ts` | The functions' contracts, and the watching contracts this worker serves |
-| `src/shapes.ts` | Helix's answers, the shapes returned, and how one becomes the other |
-| `src/helix.ts` | One request to Helix through connect, in the account's turn, with Twitch's refusals and its limit |
-| `src/twitch.ts` | The requests the functions share |
-| `src/pace.ts` | The pace across calls: each request for an account `pace_ms` after its last |
-| `src/releases.ts` | The walk behind releases and the events, kept per account in iii's `state` |
-| `src/contracts-events.ts`, `src/events.ts`, `src/events-found.ts` | The two events, the poll behind them on `changes()`, and what a look found from the walk and the cursor |
-| `src/functions.ts` | What only Twitch has: who is live, videos, search, a paid subscription, a schedule, the top categories |
-| `src/contracts-social.ts`, `src/social.ts` | Chat and clips, each on the person's approval of exactly one call |
-| `src/contracts-account.ts`, `src/account.ts` | Blocks, chat colour, emotes, the bio |
-| `src/contracts-refusals.ts`, `src/contracts-purchases.ts`, `src/contracts-site.ts`, `src/refusals.ts`, `src/approval-lines.ts`, `src/routes.ts` | What needs another route, refusing with it: following, chat and whispers, predictions and points; what the person buys and claims; what else twitch.tv does |
-| `src/watching.ts` | Twitch behind the watching layer |
-| `src/settings.ts` | The settings |
-| `live/` | The events' proof on a scratch engine: a stand-in for connect and Twitch, a subscriber that knows only the two events, restarts of each side and of the engine, and a raise that never answers given up once. `III_URL=… node workers/twitch/live/events.ts`; with `ENGINE_STOP` and `ENGINE_START` set to shell commands it also restarts the engine |
-| `tests/` | Everything against a stand-in for connect and Twitch, and behind watching's own router (`watching/testing`) |

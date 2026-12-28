@@ -172,20 +172,3 @@ A legacy form, made before Google added publishing, has `publish_state: null` an
 ## Permissions
 
 The reading functions show a person's forms and the answers people gave them, addresses included where the form collects them, so they need approval until a rule says what an agent may read. What the writes do is above, under [What asks the person](#what-asks-the-person).
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | Forms in the Google suite: its address and scopes |
-| `src/contracts.ts`, `src/contracts/` | The functions' contracts: forms, answers, watches |
-| `src/google.ts` | The parts of Google's answers the worker reads |
-| `src/create.ts` | A new form that only its owner can open, and what becomes of one that is not |
-| `src/drive.ts`, `src/files.ts` | The form as a Drive file: calls to the `google-drive` worker |
-| `src/asks.ts` | What a change refuses, and to which function it leaves it |
-| `src/on-form.ts`, `src/change.ts` | A change to a form's contents: read first, held to what was read, what it replaces |
-| `src/form-lines.ts`, `src/request-lines.ts` | The lines a person approves |
-| `src/api.ts` | The requests to Forms: reading a form, one batchUpdate, a form shaped for the answer |
-| `src/forms.ts`, `src/items.ts`, `src/responses.ts`, `src/watches.ts`, `src/routes.ts` | The handlers |
-| `tests/` | The handlers against stand-ins for connect, `google-drive` and `approval-gate`, and a fake of Forms |
-| `live/` | The fake of Forms, for a proof on a local engine with `packages/google-suite/live/stand-in.ts` |

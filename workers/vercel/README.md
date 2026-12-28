@@ -150,16 +150,3 @@ Every function only reads and none returns a secret, so agents may call them all
 ## Not here
 
 Vercel's API has several hundred operations; these eight functions read what is deployed and why it failed. Deploying, cancelling, promoting, rolling back, domains, DNS, Edge Config, log drains, firewall, analytics and the rest come back with connect's importer for generated tools, or as functions written here when wanted; anything that changes Vercel then needs approval. A write that ships something ends in `::deploy` or `::promote`, as iii's own deploy does (`iii-cloud::deploy`), so iii's `opengantry`, which treats those endings as promote-class, gates it like any other deploy.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Vercel is reached, whose a token is, what is withheld |
-| `src/contracts.ts` | The functions' contracts and the shapes they return |
-| `src/functions.ts` | The handlers, and how Vercel's answers become those shapes |
-| `src/event-contracts.ts`, `src/events.ts` | The event, and a look at an account: its teams in turn, its time, Vercel's limit |
-| `src/account-teams.ts`, `src/team-deployments.ts`, `src/deployment-steps.ts` | Which teams an account has, how one is read on, and what a deployment says |
-| `src/settings.ts` | The settings |
-| `live/` | The proof of the event on a scratch engine |
-| `tests/` | The handlers and the event against a stand-in for connect, with answers shaped as Vercel's reference shows |

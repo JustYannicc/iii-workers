@@ -215,22 +215,3 @@ pnpm engine stop
 ```
 
 `live/hosts.ts`, loaded only into the proof's connect, makes names under `zoho.test` reach the fake on this machine and its port. The fake's consent page agrees at once.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | Zoho People as a product of the Zoho suite |
-| `src/contracts/` | The functions' contracts, by area |
-| `src/attendance.ts`, `src/time.ts`, `src/timers.ts`, `src/leave.ts`, `src/requests.ts` | The reads on Zoho's API, and the person's own time |
-| `src/attendance-changes.ts`, `src/leave-changes.ts`, `src/request-changes.ts`, `src/timesheets.ts` | The writes that wait for the person's approval |
-| `src/held.ts` | What an id in an approved call has to name, read from Zoho before anything changes |
-| `src/contracts/asking.ts`, `src/words.ts`, `src/describing.ts` | A contract that asks, its line, and the lines served |
-| `src/pages.ts`, `src/web/browser.ts` | The handlers on the web app, through iii's browser worker |
-| `src/routes.ts` | The functions that wait for another route |
-| `src/owner.ts` | Whose a time log is, and whether it or its day was submitted, read before one is changed |
-| `src/employees.ts` | An employee by email, and their leave types |
-| `src/people.ts`, `src/answers.ts`, `src/dates.ts` | One request, Zoho's answers with their 18-digit ids kept exact, dates both ways |
-| `src/settings.ts` | The settings |
-| `tests/` | Every handler against a stand-in for connect, Zoho and the browser |
-| `live/` | A fake Zoho data centre for proving it on an engine |

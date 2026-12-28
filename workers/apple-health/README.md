@@ -203,26 +203,3 @@ This worker keeps every function's input and output out of the engine's traces: 
 ## Not established
 
 - Whether real exports carry medications (iOS 16 and later) and state of mind (iOS 17 and later), and as which elements. If they come as `Record`s of their own types, an import counts them in `skipped_by_type` and `apple-health::other-records::list` reads them; if as elements of their own, `ignored_by_element` names them on the first real import, which says what reads them.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/contracts.ts` | The import's contracts, the cancel and the progress; it re-exports the rest and the failures |
-| `src/contracts/ecgs.ts`, `src/contracts/reads.ts`, `src/contracts/refused.ts`, `src/contracts/object.ts` | The ECG reads, the reads of export.xml, the refusing functions, and the export they take |
-| `src/failures/` | One file per way something fails: the functions' tagged failures, the run's, and the reader's |
-| `src/imports.ts` | Imports as a service: one at a time, in the background, cancellable, status and totals in `state` |
-| `src/stored.ts` | What `state` holds of an import, and the reason for each failure code |
-| `src/run.ts` | One import: the export stepped through, batches handed to `health::ingest` |
-| `src/source.ts` | Where the bytes come from: `storage::headObject`, then `storage::getObject` in ranges |
-| `src/zip-index.ts`, `src/ecg.ts` | The zip's directory, zip64 included, read by ranges; one file out of it; an ECG's CSV |
-| `src/reader.ts`, `src/selective.ts` | The zip, streamed a step at a time, with only the export's XML inflated |
-| `src/document.ts`, `src/saxes-buffers.ts` | The XML, queued and parsed a piece at a time, with the caps checked as it goes, the parser's own buffers among them |
-| `src/detached.ts` | Copies a string kept past its element out of the XML it was read from |
-| `src/elements.ts` | What an import does with each element, and what it counts as left |
-| `src/scan.ts`, `src/collect.ts`, `src/reads.ts` | The reads of export.xml: one at a time, the elements they collect, their answers |
-| `src/limits.ts` | The caps and the failures they give |
-| `src/records.ts`, `src/sleep.ts`, `src/apple.ts`, `src/zones.ts` | Apple's elements, types, units, dates and devices in the layer's shapes; sleep held and grouped night by night; time zones and days |
-| `src/tally.ts` | The counts the progress reports |
-| `src/settings.ts` | What a person tunes |
-| `tests/` | Imports of a made-up export with the traps of real ones, files that hit each cap, small hostile files with the heap each holds, the peaks measured, what state holds, cancelling, the reads of the export, ECGs in plain and zip64 zips, and the refusals, against stand-ins for `health` and `storage` |

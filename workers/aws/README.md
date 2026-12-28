@@ -188,17 +188,3 @@ A vendor's own MCP server comes in through iii's stock [`mcp-client`](https://gi
 - **AWS's own [`mcp-proxy-for-aws`](https://github.com/aws/mcp-proxy-for-aws)** as a stdio server signs with local AWS profiles, which keeps the session on the engine's disk, outside connect.
 
 The missing piece is an `auth` kind that asks a function to sign each request (method, URL, headers, body digest, and the call's `_meta`), offered upstream ([`docs/upstream.md`](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md), "`mcp-client`: sign requests per call through a credential provider"). Without it, `src/mcp.ts` is a small MCP client of its own: initialize, initialized, tools/list and tools/call over Streamable HTTP, for the two tools this worker calls.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/contracts.ts`, `src/approval-contracts.ts`, `src/check-contract.ts`, `src/shapes.ts`, `src/refusals.ts` | Every function's contract and failure (`aws/contracts`) |
-| `src/connect.ts`, `src/sign-in.ts` | What the worker asks of connect: its description, and `connect::request` with `sign` and `headers` |
-| `src/portal.ts`, `src/mcp.ts`, `src/send.ts`, `src/run.ts` | The access portal's two listings; one tool call over MCP's Streamable HTTP transport; one request through connect |
-| `src/accounts.ts`, `src/choices.ts`, `src/check.ts` | The listing, the marks and the default, choosing a call's target, and the scheduled check |
-| `src/approvals.ts`, `src/approved.ts` | The script function, refusing (person-approval's `refusing`), and the line approval-gate would show with it |
-| `src/credentials.ts` | Refusing credentials in arguments, withholding them from answers |
-| `src/settings.ts`, `src/index.ts` | The settings; serving the functions, the scheduled check and the page, with function payloads kept out of traces (`iii-effect/private`) |
-| `src/functions.ts`, `ui/` (`ui/src/state.ts`, `ui/src/page.tsx`) | The handlers; the console page and its atoms |
-| `tests/` | The functions against a stand-in connect that answers as the portal and the MCP server document, and person-approval's stand-in for approval-gate with receipts |

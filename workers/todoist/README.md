@@ -189,24 +189,3 @@ What a subscriber may rely on:
 3. Write one contract per operation in `src/contracts.ts`. Name functions `<service>::<things>::<verb>` with the verbs `list`, `get`, `create`, `update`, `delete`, plus the service's own where it has them (`close`). Give every input `account` and every output a schema of the fields you stand behind.
 4. Implement each with one `todoist.send(…)`, decoded with `todoist.as(schema)`.
 5. Test the handlers against a stand-in for `connect::request`, as `tests/tasks.test.ts` does.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Todoist signs people in and where its API lives |
-| `src/contracts.ts` | The functions' contracts, those in the files below included |
-| `src/project-contracts.ts` and its siblings for tasks given or deleted, sections, labels, comments, reminders and filters | The contracts of the changes, one file per thing |
-| `src/fields.ts`, `src/shapes.ts` | The fields and failures the contracts share; what Todoist answers |
-| `src/tasks.ts`, `src/projects.ts` | The handlers: tasks; the lists of projects, sections, labels and comments |
-| `src/project-changes.ts` and its siblings, `src/reminders.ts`, `src/filters.ts` | The handlers of the changes |
-| `src/when.ts` | When a reminder goes off, in plain words |
-| `src/asks-first.ts` | How a function that runs refuses what belongs to one that asks |
-| `src/approved.ts` | Checking that an approved call's id names what the person read, and the words an update replaces |
-| `src/words.ts` | The line the person reads, shortened until the gate shows all of it |
-| `src/places.ts` | Who may be told of a change, and the refusal when that is somebody else |
-| `src/shared.ts` | What may tell somebody else, and the line the person approving one reads |
-| `src/events.ts` | `todoist::on-task-changed` and the sync poll behind it |
-| `src/settings.ts` | The event's settings: how often, which account |
-| `live/` | The event's proof on a scratch engine: a stand-in for connect and Todoist, a subscriber that knows only the event, and restarts of each side and of the engine |
-| `tests/` | The handlers against a stand-in for connect |

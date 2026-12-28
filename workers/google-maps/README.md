@@ -187,18 +187,3 @@ Agents may call the functions that only read public map data without approval: p
 ## Observability
 
 Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id). It carries the place id or the number of results, the travel mode, and for a function that refuses, its id or why.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | The five services of the `google-maps` suite, and how the key is sent |
-| `src/settings.ts` | Language, region, units and the most trips per matrix |
-| `src/contracts.ts`, `src/contracts/` | The functions' contracts, one file per area; `planned.ts` and `planned-writes.ts` hold those waiting for a route, `impossible.ts` those no route reaches |
-| `src/google-places.ts` | Places answers as the worker reads them, and the fields it names |
-| `src/google-routes.ts` | Routes answers as the worker reads them, and the fields it names |
-| `src/places.ts`, `src/place-media.ts` | Places handlers: search, nearby, suggestions, details; reviews and photos |
-| `src/geocoding.ts`, `src/routes.ts`, `src/links.ts`, `src/conditions.ts` | Addresses; routes and the matrix; Maps links; weather and air quality |
-| `src/planned.ts`, `src/impossible.ts` | The handlers that refuse with their route, or with why it cannot be done |
-| `src/refused-lines.ts`, `src/words.ts`, `src/takes.ts`, `src/asks.ts` | The lines the person approving reads, how they fit, and refusing a field a write does not take |
-| `tests/` | The handlers against a stand-in for connect |

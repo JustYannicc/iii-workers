@@ -296,31 +296,3 @@ Everything else is seen or felt by others: an alarm nobody hears, a note on shar
 The line names every field the call sends, with its value, and what the caller wrote stands in quotes in it. A silence none of whose matchers asks for a particular value says ALL ALERTS. A long text is cut where that shows, with its length; people, dashboards, data sources, labels and accounts never are, a character in one that looks like a space or like nothing is written out (`\u00a0`), as is every space after another (`\u0020`), and a call that does not fit in the 256 characters the gate shows is refused, as is a field the function does not take. A uid says nothing to a person, so a call also carries what it stands for (a data source's name, a dashboard's title, a silence's comment and matchers); the worker reads those from Grafana after the approval and fails with `NotWhatWasApproved`, changing nothing, when Grafana has it otherwise.
 
 `grafana::plugins::install` would run new code on the server for everybody, which no approval of one call bounds: it is never offered to agents, and refuses.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Grafana is reached and whose a token is |
-| `src/contracts.ts`, `src/shapes.ts` | The functions' contracts and what they return |
-| `src/dashboards.ts` | Search, and a dashboard flattened to its panels and their queries |
-| `src/datasources.ts` | Data sources, and running a query |
-| `src/alerts.ts` | Alert rules, firing alerts, silences |
-| `src/annotations.ts` | Annotations |
-| `src/silence-contracts.ts`, `src/change-contracts.ts` | Silences, annotations and queries that ask the person |
-| `src/asking.ts`, `src/words.ts`, `src/describing.ts` | A contract that asks, its line, and the lines served |
-| `src/held.ts` | What a uid in an approved call has to name, read from Grafana before anything changes |
-| `src/api-reads.ts`, `src/api-table.ts`, `src/api-writes.ts` | Which paths only read, the writes `grafana::api::send` sends, and how a call is held to them |
-| `src/times.ts` | Which times Grafana reads, and how the person reads them |
-| `src/patterns.ts` | Whether a silence's pattern matches a text, however the pattern is built; one Alertmanager would read otherwise is refused |
-| `src/query-words.ts` | The words in a query that change data, named in the line a person reads |
-| `src/known-answers.ts` | The answers `grafana::api::get-through` reads, and the fields kept of each |
-| `src/blanking.ts`, `src/query-fields.ts`, `src/secret-names.ts` | What is left out of an answer: the walk through it, which fields of a query are known, and what a name says |
-| `src/secrets.ts` | What is null in a contact point's settings |
-| `src/handed-over.ts` | The last step of a read: what is secret left out, and where |
-| `src/reach.ts`, `src/reach-live.ts` | Any endpoint, a drawn dashboard, and the capabilities that wait for another route |
-| `src/keep.ts`, `src/keep-live.ts` | Invitations, contact points and tokens, with their credentials kept out of every answer |
-| `src/fields.ts` | Reading Grafana's loosely shaped fields |
-| `live/fake-grafana.ts` | A stand-in Grafana for proving the worker on an engine |
-| `src/settings.ts` | The settings above |
-| `tests/` | The handlers against a stand-in for connect that answers as Grafana does |

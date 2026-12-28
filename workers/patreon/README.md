@@ -175,27 +175,3 @@ Behind the layer, the same failures arrive as the layer's `ServiceFailed`, with 
 The functions that read are open to agents. Every write is left out, so it needs approval: `patreon::memberships::create`, `patreon::memberships::update`, `patreon::memberships::delete`, `patreon::payments::create`, `patreon::purchases::create`, `patreon::gifts::create`, `patreon::payment-methods::update`, `patreon::comments::create`, `patreon::comments::update`, `patreon::comments::delete`, `patreon::likes::set`, `patreon::messages::send`, `patreon::chats::send`, `patreon::blocks::create`, `patreon::blocks::delete` and `patreon::notification-settings::update`. `patreon::on-config-change` and the event are the worker's own. So are `patreon::on-membership::poll`, which raises the event others act on, and `patreon::on-membership::poll::reset`, which clears what the poll saw: both are denied to agents. The describe functions (`<id>::describe`) change nothing and are open.
 
 Put the fifteen writes in the deployment's approval-gate `always_ask`, so an agent's call of one waits for the person in every mode. Each refuses with `NotOffered` whatever the person decides. Spending the person's money (`onBehalf: "spends"`): `patreon::memberships::create`, `patreon::memberships::update`, `patreon::memberships::delete`, `patreon::payments::create`, `patreon::purchases::create`, `patreon::gifts::create`, `patreon::payment-methods::update`. Reaching someone else as them (`onBehalf: "sends"`): `patreon::comments::create`, `patreon::comments::update`, `patreon::comments::delete`, `patreon::likes::set`, `patreon::messages::send`, `patreon::chats::send`, `patreon::blocks::create`, `patreon::blocks::delete`. Changing notification settings is not in the class: it reaches no one else.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Patreon signs people in and whose the sign-in is |
-| `src/contracts.ts` | The worker's own functions, and everything a caller imports (`patreon/contracts`) |
-| `src/shapes.ts` | A membership, campaign, tier and post, and the failures |
-| `src/reads.ts` | Comments, messages, chats, purchases, notifications, finding creators and the posts check: the reads that refuse |
-| `src/writes.ts` | Joining, changing tier, ending, paying, buying and giving: the contracts that refuse, and the list of every write a person approves |
-| `src/social.ts` | Comments, likes, messages, chats and blocking: what reaches other people |
-| `src/account.ts` | Notification settings and payment methods |
-| `src/events.ts` | The event |
-| `src/follow.ts` | The poll behind the event, served by `changes()`: reading the memberships and answering what changed |
-| `src/changes.ts` | What changed between two looks, as events with their `event_id`, and the cursor |
-| `src/refusals.ts` | Why each function refuses, the route it names, and the handlers that refuse |
-| `src/identity.ts` | The one request everything comes from, and reading Patreon's JSON:API answer |
-| `src/functions.ts` | The worker's own handlers |
-| `src/approval.ts` | The writes in the person's name, which refuse before asking for approval; and the line the person approving one would read |
-| `src/describe.ts` | The describe contracts approval-gate calls for those lines |
-| `src/watching.ts` | The operations behind the watching layer |
-| `src/settings.ts` | The settings |
-| `live/` | The event's proof on a scratch engine: a stand-in for connect and Patreon, a subscriber that knows only the event, restarts of each side and of the engine, and a sink that makes every raise time out |
-| `tests/` | The handlers against a stand-in for connect, behind the watching layer (`watching/testing`), the event's poll as `changes()` drives it, what changed between two looks, and that every write in the person's name refuses before asking approval-gate anything, on a hold, a standing rule, a permissive mode, no guard or a person's allow |

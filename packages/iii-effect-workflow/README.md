@@ -208,19 +208,3 @@ III_URL=<engine url> OTEL_ENABLED=false node packages/iii-effect-workflow/live/o
 The live script runs on a scratch engine with cron (`pnpm engine --with cron`). It kills its own child worker, completes a deferred and checks how often each activity ran. With flush off it deletes its public keys. With `III_LIVE_ALLOW_RESIDUE=1` it leaves a private journal. With `--restart-engine` it also needs `III_LIVE_RESTARTABLE` equal to `III_URL` and shell commands in `III_LIVE_ENGINE_DOWN` and `III_LIVE_ENGINE_UP`. Use only a throwaway engine.
 
 `live/flush.ts` kills the scratch state worker and leaves a journal. Set `III_LIVE_RESTARTABLE` to the scratch URL and `III_LIVE_ALLOW_RESIDUE=1`. With file-backed state 0.24.2 pass `--scoped` and use a long `save_interval_ms` (for example 600000). An unrelated write just before approval must disappear, proving the periodic save missed the window. Omit `--scoped` on 0.23.5 because its durable writes also save that control. `live/measure.ts` needs the same environment to measure the cost of a write.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/index.ts` | `layer` and its options, `scopes`, `sweepFunction`, the exported journal types |
-| `src/engine.ts` | The `WorkflowEngine.Encoded` methods |
-| `src/runs.ts` | Starting a run, settling it, waking parents |
-| `src/results.ts` | Recording a run's result; a result that cannot be recorded is a failed run |
-| `src/failures.ts` | Counting failed runs on the run row, and the stuck rule |
-| `src/wakes.ts` | Completions, clocks, explicit wakes, journal outages inside a run |
-| `src/inflight.ts` | What this process has in flight, and the decisions that must not interleave |
-| `src/serving.ts` | The workflows served here; their callers end interrupted when the layer closes |
-| `src/journal.ts`, `src/state-access.ts` | The journal, state accessors, scope claims, retries and durability |
-| `src/records.ts` | Record schemas, tables, slots, codecs |
-| `src/sweep.ts` | The sweep function, its cron observer, the clocks' timers |

@@ -152,20 +152,3 @@ Other limits: a presentation id belongs to one account, so each function acts in
 ## Permissions
 
 The reading functions show what is in a person's decks, so none is open to agents without approval until a rule decides what an agent may read unattended. The writes [run without asking](#what-runs); whether an agent's call of one waits for the person is up to the deployment's gate and its mode. The worker's own on-config-change function re-reads the settings when the configuration worker reports a change; agents may not call it.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | Slides in the Google suite: its address and scope |
-| `src/settings.ts` | What a person can change while it runs |
-| `src/contracts.ts`, `src/contracts/` | The functions' contracts, the shape of a page and element |
-| `src/contracts/requests.ts`, `src/contracts/google-fields.ts` | The requests a batch takes, and their fields |
-| `src/google.ts` | The parts of Google's answers the worker reads |
-| `src/describe.ts` | Google's pages as the worker describes them |
-| `src/drive.ts`, `src/files.ts` | The deck as a Drive file: calls to the `google-drive` worker |
-| `src/layout.ts`, `src/routes.ts` | Handlers: skipping, backgrounds, grouping and the like; what waits for another route |
-| `src/api.ts` | The requests to Slides: reading a deck, and one batchUpdate for every change |
-| `src/reading.ts`, `src/editing.ts`, `src/text.ts` | The handlers |
-| `tests/` | The handlers against a stand-in for connect and a fake of Slides |
-| `live/` | The fake of Slides, for a proof on a local engine with `packages/google-suite/live/stand-in.ts` |

@@ -137,17 +137,3 @@ The worker makes one attempt per enrolment call, at the same pace as other reque
 ## Permissions
 
 Reads, follows, the job and the insurer confirmation are open to agents. The other writes above, and the functions that refuse because they would write or spend money through another route (`asvz::profile::picture`, `asvz::registrations::create`, `asvz::memberships::renew`), are left off that list in `iii-permissions.yaml`, which records the posture the worker is written for: the approval policy decides whether a person confirms them. Agents may not call the events or the settings hook.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/contracts.ts`, `src/contracts/`, `src/shapes.ts`, `src/failures.ts` | The functions' contracts by area, the shapes callers get, the failures |
-| `src/http.ts`, `src/pace.ts` | The two doors to ASVZ (public, as a visitor; signed in, through the session), and the pace every request waits for |
-| `src/site.ts`, `src/session.ts`, `src/service.ts` | ASVZ's member app described for web-sessions, the signed-in door through web-sessions, and the `web_session` service registered with connect |
-| `src/contracts/describe.ts`, `src/describe.ts`, `src/account-lines.ts` | The one line the approval card shows for each write |
-| `src/raw.ts` | ASVZ's own answers, and how each becomes this worker's shape |
-| `src/timetable.ts`, `src/member.ts`, `src/account.ts`, `src/follows.ts`, `src/refused.ts` | The handlers |
-| `src/watch.ts` | The job that looks at followed lessons and raises the events |
-| `tests/` | The functions against stand-ins for ASVZ and the web-sessions worker, including guest reads on loopback |
-| `live/` | A scratch engine proof of guest reads and approved writes with stand-ins for web-sessions and the approval gate. See `live/prove.ts` |

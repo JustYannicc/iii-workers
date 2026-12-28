@@ -175,20 +175,3 @@ Public calendar and Discover events, the watch list, a registration form, the pe
 ## Observability
 
 Each invocation is one wide event in the engine's logs, with the event id, counts and Luma's status on it; never a guest's email or answers. The worker turns off the SDK's copying of every function's input and output into the engine's traces (`III_DISABLE_TRACE_PAYLOADS`), since those hold guests and the person's own events.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Luma's API and the person's feed are reached through connect |
-| `src/contracts.ts`, `src/contracts/` | The contracts, by area |
-| `src/host.ts`, `src/host-lines.ts` | Cancelling, adding guests, and the reads the watcher compares; the line the person approves for the first two |
-| `src/feeds.ts`, `src/ics.ts` | The feeds, and reading iCal |
-| `src/changes.ts`, `src/record.ts`, `src/raise.ts` | What counts as a change; what a look keeps; comparing one source and raising its changes, with what stays due |
-| `src/look.ts`, `src/hosted.ts`, `src/watch.ts` | One look at every source; a hosted calendar's look; the watch list, the schedule and `luma::on-change` |
-| `src/alerts.ts`, `src/alert-event.ts`, `src/alert-state.ts` | The public event observer, local word matching and delivery history |
-| `src/site.ts`, `src/pages.ts` | luma.com as web-sessions knows it; every step taken on its pages, each marked seen or inferred |
-| `src/run.ts`, `src/reads.ts` | One run through web-sessions and reading its results; the registration form, the person's ticket, invitations |
-| `src/routes.ts`, `src/describe.ts`, `src/site-lines.ts` | `luma::prepare` and the actions it prepares, spent on a person's allow; the line approval-gate shows the person; what is not possible |
-| `src/settings.ts` | The settings |
-| `tests/` | The handlers against stand-ins for connect, iii's web worker, state, web-sessions and approval-gate |

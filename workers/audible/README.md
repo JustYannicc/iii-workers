@@ -176,21 +176,3 @@ Reads, the credit balance and a return's preview are open to agents; a copy wait
 ## Observability
 
 Each invocation is one wide event with the account, Audible's status, and what the call was about (`audible.asin`, counts, the stage of a copy), never a token, a voucher or a key.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/contracts.ts`, `src/contracts/` | Every function's contract (`audible/contracts`); `contracts/purchased-book.ts` (`audible/purchased-book`) is the book `audible::on-purchase` hands on, for a worker whose console page needs contracts without Node |
-| `src/service.ts` | Where the API lives, the marketplaces and their stores, the Amazon device sign-in connect makes |
-| `src/reach.ts` | Which marketplaces an account reaches, found and kept in `state` |
-| `src/answers.ts` | Audible's answers and how they become this worker's shapes |
-| `src/library.ts`, `src/store.ts`, `src/membership.ts`, `src/purchase.ts` | The library, positions and orders; the catalogue and wishlist; the membership; buying |
-| `src/web.ts`, `src/returns.ts` | Audible's website as one web-sessions site over every marketplace, and the steps on it; the credit balance and returns |
-| `src/download.ts`, `src/copies.ts`, `src/files.ts`, `src/copy-failures.ts` | A copy: licence, download, decryption, storage; the copy outliving its call; the fixed sentence of each way it can fail |
-| `src/aaxc.ts`, `src/voucher.ts` | AAXC decryption in place, and opening a licence's voucher |
-| `src/device.ts` | The device facts asked of connect |
-| `src/watch.ts`, `src/look.ts`, `src/raises.ts` | The check behind the events: what it reads, what changed, raising each and what stays due |
-| `live/stand-in.ts`, `live/amazon.ts`, `live/prove-device.ts`, `live/observers.ts` | The proof of an account signed in with Amazon, end to end on a throwaway engine, against stand-ins only: one process serving a stand-in of Amazon's device API and one of Audible's API on loopback, which takes only the tokens the Amazon side issued and seals vouchers for the device that registered; and the proof, which signs in on Connect's own pages (a link to its start page, then the page's own form posted with its Origin), plays the person entering the code, lists, reads and copies a book, and looks for the device's secrets in every log. Before signing in it asks the engine for observers on `connect::request-secret` and `connect::accounts::device`, which must be refused (`NOT_OBSERVABLE`), and on `connect::request` as a control; after the copy it shows the control saw the ordinary reads and never the licence, that neither the control nor the download's trace in `engine::logs::list` holds the voucher, the device's serial or the customer id, and that the licence went through `connect::request-secret`. It does not remove the account: Connect takes that only from the Connections page in iii's console, which a script cannot be without posing as it, so removal deregistering the device at Amazon is checked by hand there. Run connect with `CONNECT_AMAZON_API_URL` and the worker with `AUDIBLE_API_URL` and `AUDIBLE_ALLOW_PRIVATE_CONTENT=1` pointing at it, all the host's, never a caller's; the header of `live/prove-device.ts` has the steps |
-| `live/website.ts`, `live/prove-web.ts` | A stand-in of Audible's website on loopback, and the proof of the credits and returns through web-sessions, Connect and iii's `browser` on a throwaway engine: run the worker with `AUDIBLE_WEB_URL` pointing at it (its one site is `audible`), and web-sessions with `WEB_SESSIONS_ALLOW_LOOPBACK=1`. It links the app account with a key (`live/prove-steps.ts`), which an Amazon device sign-in does not take, so it does not run as it is |
-| `tests/` | Every function against connect's stand-in; a copy end to end with a stand-in download server and storage, on a chaptered M4B encrypted as Audible serves it |

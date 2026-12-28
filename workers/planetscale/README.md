@@ -121,15 +121,3 @@ Metric names are PlanetScale's own (`queries`, `latency_p99`, `planetscale_pods_
 ## Permissions
 
 Every function but `planetscale::branches::create` and `planetscale::branches::delete` only reads, is marked `readOnly`, and may be called by agents without approval ([`iii-permissions.yaml`](iii-permissions.yaml)). Creating a branch can cost money, and deleting one takes it from everyone who uses it, so each runs only on the person's approval of exactly that call ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). PlanetScale's answer names no price, so the line says that a branch may be billed, not how much. A deletion says whether the branch is production, and one that is not as said is left alone (`NotAsApproved`). Put both in approval-gate's `always_ask`.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How PlanetScale signs people in, which scopes are asked for, whose an account is |
-| `src/fields.ts`, `src/schemas.ts` | The input fields the functions share, and PlanetScale's answers cut to the fields kept |
-| `src/contracts.ts`, `src/performance-contracts.ts` | The contracts: what an account has, and how a branch is doing |
-| `src/inventory.ts`, `src/performance.ts` | Their handlers, one connect request each |
-| `src/paths.ts` | Where each thing lives in PlanetScale's API |
-| `src/request.ts` | The two reads every handler makes, one thing or one page, with where it looked on the wide event |
-| `tests/` | The handlers against a stand-in for connect, with answers in the shapes of PlanetScale's OpenAPI document |

@@ -125,17 +125,3 @@ Reads may run without approval ([`iii-permissions.yaml`](iii-permissions.yaml)).
 - `node --env-file=.env workers/spotify/live/proof.ts`: on the engine in `III_URL`, with the real `connect` started beside this worker and a stand-in for Spotify on loopback (`live/fake-spotify.ts`, written from Spotify's OAuth metadata and Web API description). It sets an operator app, signs in as a browser would, then searches, creates a playlist, adds by URI and by link, reorders, removes, finds a device, plays the playlist there from its second item, shuffles, sets the volume, queues, pauses and removes the playlist, and checks that a command with no active device is refused with its status, never Spotify's words. Afterwards it removes the account, the app, the secret and connect's records, and checks connect's output for any token. With `hold` it waits for Ctrl-C first, so `pnpm call spotify::…` can be tried by hand. It refuses to run while another `connect` or `spotify` is on the engine.
 
 Not proven: the real Spotify. Development-mode limits, Spotify's own error texts, and which devices Spotify lists are as Spotify documents them.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Spotify signs people in, where its API is, whose a sign-in is |
-| `src/shapes.ts` | Tracks, episodes, playlists, devices as handed out, and the references a caller gives |
-| `src/contracts.ts`, `src/playback.contracts.ts` | The functions' contracts: catalog and playlists; devices, playback and queue |
-| `src/saved.contracts.ts`, `src/listening.contracts.ts`, `src/approved.contracts.ts` | The contracts of the library, of what the person listens to, of who can open and change a playlist, and of removing somebody else's |
-| `src/library.ts`, `src/playback.ts`, `src/saved.ts`, `src/listening.ts`, `src/approved.ts` | The handlers |
-| `src/access.ts`, `src/other-access.ts` | Who can open and change a playlist, and the refusals about it |
-| `src/functions.ts` | Every function, served together |
-| `tests/` | The handlers against a stand-in for connect |
-| `live/` | A proof on a real engine with real connect against a local stand-in for Spotify |
