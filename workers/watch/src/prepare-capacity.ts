@@ -248,7 +248,11 @@ export const prepareCapacity = (
         },
       };
     }
-    const verified = (plan: ProjectionProvider) => {
+    const verified = (given: ProjectionProvider) => {
+      const plan =
+        given.largeRequests && enoughEnrolled(roster, start, cutoff)
+          ? { ...given, enoughPeople: true as const }
+          : given;
       if (
         (!minima && !plan.blockedWorkUnquantified) ||
         (aggregate.currentEnrolled ?? 0) < 3 ||

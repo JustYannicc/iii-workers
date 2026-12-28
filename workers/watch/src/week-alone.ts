@@ -1,7 +1,7 @@
 import { resetLead } from "pool-routing/claude-windows";
 
 import { limit as whole, week } from "./claude-inventory.ts";
-import { datedIn } from "./codex-limits.ts";
+import { limitsIn } from "./codex-limits.ts";
 import { LONGEST_CARRIED_MS } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 
@@ -18,7 +18,8 @@ interface Part {
 
 interface Level {
   observedAt: number;
-  resetAt: number;
+  /** An unused limit has no date. */
+  resetAt: number | null;
   /** The least that two answers of this period agree on. */
   lowest: number;
   /** The answer before, which the next one still has to confirm. */
@@ -36,7 +37,8 @@ interface Span {
  * together. Only a new lowest balance that the next answer confirms counts, since
  * the last booking of a period never comes back. Rounding can show a period up to
  * one percent too much, so each one counts one less in each span. What an account
- * lost while nobody read it can be somebody else's use, so it counts as unknown. */
+ * lost while nobody read it can be somebody else's use, so it counts as unknown.
+ * So does what is confirmed right after a span began: it can be from before. */
 export const weekAlone = (
   samples: readonly Reading[],
   spans: readonly Span[]
@@ -44,9 +46,16 @@ export const weekAlone = (
   const levels = new Map<string, Level>();
   const parts: Part[] = [];
   for (const row of samples) {
-    const span = spans.findIndex((s) => row.at >= s.from && row.at < s.to);
-    for (const w of datedIn(row)) {
-      if (w.periodMs !== week || w.limit === null) {
+    const span = spans.findIndex(
+      (s) => row.at >= s.from + LONGEST_CARRIED_MS && row.at < s.to
+    );
+    for (const w of limitsIn(row)) {
+      if (
+        w.periodMs !== week ||
+        w.limit === null ||
+        // In use without a date, so no period can take it.
+        (w.resetAt === null && w.remaining !== w.limit)
+      ) {
         continue;
       }
       const { bucket, limit, observedAt, remaining, resetAt } = w;
@@ -54,7 +63,12 @@ export const weekAlone = (
       const known =
         level !== undefined &&
         observedAt - level.observedAt < LONGEST_CARRIED_MS;
-      if (!known || Math.abs(resetAt - level.resetAt) > 2 * lead) {
+      if (
+        !known ||
+        resetAt === null ||
+        level.resetAt === null ||
+        Math.abs(resetAt - level.resetAt) > 2 * lead
+      ) {
         // What was gone before the first reading, nothing tells.
         const lowest = known ? limit : remaining;
         levels.set(bucket, { last: remaining, lowest, observedAt, resetAt });
