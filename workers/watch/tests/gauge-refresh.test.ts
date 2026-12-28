@@ -109,7 +109,7 @@ test("changed evidence and a changed-then-restored inventory invalidate the repl
   }
   const base = route(now, [60, 10]);
   for (const changed of [
-    { ...base, healthy: false },
+    { ...base, connected: false, healthy: false, windows: [] },
     { ...base, account: "other" },
     { ...base, model: "sonnet" },
     { ...base, maxStreams: 9 },
@@ -120,6 +120,15 @@ test("changed evidence and a changed-then-restored inventory invalidate the repl
       undefined
     );
   }
+});
+
+test("an account that waits after a refusal keeps the replay", () => {
+  const waiting = [{ ...route(now, [60, 10]), healthy: false }];
+  const fresh = reuseGauges(plan, live, [
+    initial,
+    { ...next, routes: waiting },
+  ]);
+  assert.equal(fresh?.projectedAt, at);
 });
 
 test("a Claude session that starts or ends keeps the replay, another provider's reset ends it", () => {

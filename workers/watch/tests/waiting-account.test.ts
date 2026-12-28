@@ -175,7 +175,10 @@ test.each(names)(
     const stored = await capturedPool(own, 90);
     const made = bookedPool(own).slice(0, stored.length);
     assert.deepEqual(stored.map(withoutNames), made.map(withoutNames));
-    const waiting = stored.filter((row) => row.routes.some((r) => !r.healthy));
+    // An account whose five hours end in between has no limits in that minute.
+    const waiting = stored.filter((row) =>
+      row.routes.some((r) => !r.healthy && r.windows.length > 0)
+    );
     assert.equal(waiting.length, 5);
   }
 );
