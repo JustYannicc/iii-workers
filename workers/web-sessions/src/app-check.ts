@@ -5,7 +5,6 @@ import { apiOf } from "./auth.ts";
 import type { Answer, CheckStorage, Probe, Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site, TooFast } from "./contracts.ts";
-import { noteRenewedEarly } from "./expiry.ts";
 import { apiSignIn, hostsOf } from "./rules.ts";
 import { checksFor, classify, needsPerson } from "./session.ts";
 
@@ -74,8 +73,8 @@ export const renewalWindow = (site: Site, soon = false) => {
       return yield* tab.go(`${origin}/`);
     });
   return {
-    /** A renewal before the end, and whether it failed: then the tab holds less than was saved. */
-    early: { due: soon, failed: false },
+    /** A renewal before the end: asked for, tried, and whether the tab then holds less than was saved. */
+    early: { due: soon, failed: false, tried: false },
     keys,
     open,
     /** Whether the check took the app's key away: the page may show a visitor for that alone. */
@@ -316,6 +315,7 @@ export const checkApp = (
   // the next check tries again. Only once it is refused can a site say that the account is over.
   const renewEarly = (window: NonNullable<RenewalWindow>) =>
     Effect.gen(function* beforeTheEnd() {
+      window.early.tried = true;
       window.early.failed = true;
       window.took.key = true;
       const removed = yield* window.within(tab.removeCheckStorage(window.keys));
@@ -332,12 +332,7 @@ export const checkApp = (
           true
         ));
       }
-    }).pipe(
-      Effect.ignore,
-      Effect.andThen(
-        Effect.suspend(() => noteRenewedEarly(!window.early.failed))
-      )
-    );
+    }).pipe(Effect.ignore);
   return Effect.gen(function* checkSession() {
     yield* open();
     if (!(yield* back)) {
