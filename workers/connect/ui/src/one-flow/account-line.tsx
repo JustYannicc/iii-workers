@@ -402,11 +402,13 @@ const AccountHead = ({
     through,
   },
   isPart,
+  ownName,
   showsDefault,
   showsWay,
 }: {
   readonly account: Account;
   readonly isPart: boolean;
+  readonly ownName: string | undefined;
   readonly showsDefault: boolean;
   readonly showsWay: boolean;
 }) => {
@@ -424,6 +426,9 @@ const AccountHead = ({
       </span>
       {website === undefined && through !== undefined && showsWay && (
         <span className="text-muted-foreground text-sm">{through.name}</span>
+      )}
+      {ownName !== undefined && (
+        <span className="text-muted-foreground text-sm">{ownName}</span>
       )}
       {website?.adds !== undefined && (
         <span className={LINE}>{website.adds}</span>
@@ -444,6 +449,7 @@ export const AccountLine = ({
   onKept,
   onMenu,
   onOffer,
+  ownName,
   service,
   showsDefault,
   showsWay,
@@ -455,6 +461,8 @@ export const AccountLine = ({
   readonly children?: ReactNode;
   /** Whether it is a website on the line of the account it was signed in for. */
   readonly isPart?: boolean;
+  /** What such a website is called, where that is not what its account is. */
+  readonly ownName?: string | undefined;
   /** Whether its list is not this visit's yet: only what changes nothing can be pressed. */
   readonly locked?: boolean;
   /** Whether it can be made the default: another account is. */
@@ -498,6 +506,7 @@ export const AccountLine = ({
           <AccountHead
             account={account}
             isPart={isPart}
+            ownName={ownName}
             showsDefault={showsDefault}
             showsWay={showsWay}
           />

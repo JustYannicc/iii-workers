@@ -71,6 +71,11 @@ export type Wants =
       readonly give: { readonly button: string } | { readonly on: string };
       /** It works until its sign-in has to be renewed. */
       readonly works?: true;
+    }
+  | {
+      /** A website no account of its app is tied to: its row says what to do instead. */
+      readonly what: "untied";
+      readonly said: string;
     };
 
 /** An account as the list at the top of the page needs it. */
@@ -120,6 +125,9 @@ export const NEEDS: Readonly<Record<RenewKind, string>> = {
   sign_in: " needs you to sign in again.",
 };
 
+const uncapped = (line: string): string =>
+  `${line.charAt(0).toLowerCase()}${line.slice(1)}`;
+
 const apisLine = (
   account: EndsAccount,
   { at, names, one }: Extract<Wants, { what: "apis" }>,
@@ -146,6 +154,9 @@ const wantsLine = (
   if (wants.what === "payment") {
     return { account, text: " wants a payment before it works again.", who };
   }
+  if (wants.what === "untied") {
+    return { account, text: `: ${uncapped(wants.said)}`, who };
+  }
   if (wants.what === "apis") {
     return apisLine(account, wants, who);
   }
@@ -166,9 +177,6 @@ const wantsLine = (
 /** Whether it is time to say its end: a page left open may still hold one that is over. */
 const endsSoon = (ends: AccountEnd | undefined, now: Date): boolean =>
   ends?.soon === true && Date.parse(ends.at) > now.getTime();
-
-const uncapped = (line: string): string =>
-  `${line.charAt(0).toLowerCase()}${line.slice(1)}`;
 
 /** The end of one that lacks something else as well, as a sentence of its own. */
 const endsToo = (

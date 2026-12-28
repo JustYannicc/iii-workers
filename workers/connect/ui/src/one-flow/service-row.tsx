@@ -58,39 +58,54 @@ export const ServiceRow = ({
   readonly onOffer?: (account: Account, website: Service) => void;
   readonly service: Service;
 }) => {
-  const lineOf = (account: Account, isPart = false): ReactElement => (
-    <AccountLine
-      account={account}
-      check={checkOf?.(account)}
-      isPart={isPart}
-      // Calls name the app's account, so which of its websites is the default says nothing.
-      movesDefault={
-        !isPart && account.isDefault !== true && hasSiblings(accounts, account)
-      }
-      key={`${account.through?.id ?? ""}/${account.id}`}
-      locked={locked}
-      now={now}
-      onFix={() => {
-        onFix(account);
-      }}
-      onKept={() => {
-        onKept?.(account);
-      }}
-      onMenu={(entry) => {
-        onMenu(account, entry);
-      }}
-      onOffer={(website) => {
-        onOffer?.(account, website);
-      }}
-      service={service}
-      showsDefault={
-        !isPart && account.isDefault === true && hasSiblings(accounts, account)
-      }
-      showsWay={hasSeveralWays(accounts)}
-    >
-      {account.parts?.map((part) => lineOf(part, true))}
-    </AccountLine>
-  );
+  const lineOf = (account: Account, partOf?: Account): ReactElement => {
+    const isPart = partOf !== undefined;
+    return (
+      <AccountLine
+        account={account}
+        check={checkOf?.(account)}
+        isPart={isPart}
+        ownName={
+          isPart && account.nameless !== true && account.name !== partOf.name
+            ? account.name
+            : undefined
+        }
+        // Calls name the app's account, so which of its websites is the default says nothing.
+        movesDefault={
+          !isPart &&
+          account.isDefault !== true &&
+          hasSiblings(accounts, account)
+        }
+        key={`${account.through?.id ?? ""}/${account.id}`}
+        locked={locked}
+        now={now}
+        onFix={() => {
+          onFix(account);
+        }}
+        onKept={() => {
+          onKept?.(account);
+        }}
+        onMenu={(entry) => {
+          onMenu(account, entry);
+        }}
+        onOffer={(website) => {
+          onOffer?.(account, website);
+        }}
+        service={service}
+        showsDefault={
+          !isPart &&
+          account.isDefault === true &&
+          hasSiblings(accounts, account)
+        }
+        showsWay={
+          hasSeveralWays(accounts) ||
+          (account.through !== undefined && account.through.id !== service.id)
+        }
+      >
+        {account.parts?.map((part) => lineOf(part, account))}
+      </AccountLine>
+    );
+  };
   return (
     <section className="flex gap-3 border-t py-4 text-sm wrap-anywhere first:border-t-0">
       {logo}

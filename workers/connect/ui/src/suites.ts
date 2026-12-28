@@ -172,6 +172,11 @@ export interface AccountRow {
   readonly account: string;
   /** For a website that belongs to an app: the app's account it was signed in for. */
   readonly appAccount?: string;
+  /**
+   * For a website that belongs to an app: no link ties it to an account of the app, so connect starts
+   * no sign-in for it any more. What it says of that, and what to do instead.
+   */
+  readonly untied?: string;
   /** For a website that belongs to an app: who the app's accounts are (account-name.ts). */
   readonly appNames?: readonly string[];
   /** When it was first connected, which no other account of the name shares. */
@@ -933,6 +938,10 @@ const accountRow = (
   return account.unsaid === true ? withoutState(row) : row;
 };
 
+/** Why a website's account cannot be signed in again. */
+export const NOT_TIED =
+  "It isn't tied to an account here, so it can't be signed in again.";
+
 /** What a website or key is for beside the service it belongs to. */
 const addsOf = ({ connecting }: ServiceEntry): Pick<SuiteRow, "adds"> =>
   connecting?.adds === undefined ? {} : { adds: connecting.adds };
@@ -1578,6 +1587,26 @@ const checksOf = (
   return checks;
 };
 
+/** A website's accounts, with those no link ties to an account of its app marked. */
+const withUntied = (website: SuiteRow, app: SuiteRow): SuiteRow => {
+  // Only a website that belongs to an app is told of the app's accounts.
+  if (website.webOptions?.apps === undefined) {
+    return website;
+  }
+  const then =
+    app.accounts.length === 0
+      ? `Remove it, sign in to ${app.name} first, then to the website from that account.`
+      : `Remove it, then sign in from the ${app.name} account it belongs to.`;
+  return {
+    ...website,
+    accounts: website.accounts.map((row) =>
+      row.appAccount === undefined
+        ? { ...row, untied: `${NOT_TIED} ${then}` }
+        : row
+    ),
+  };
+};
+
 /**
  * Group only after building each sign-in. The service named by part_of is the recommendation,
  * even when another sorts first. Connect checks the two belong to the same worker. Never fold
@@ -1608,7 +1637,13 @@ export const suitesOf = (
       parentOf.set(row.id, target.suite);
     }
   }
-  const ways = Map.groupBy(rows, (row) => parentOf.get(row.id));
+  const ways = Map.groupBy(
+    rows.map((row) => {
+      const app = rows.find(({ id }) => id === parentOf.get(row.id));
+      return app === undefined ? row : withUntied(row, app);
+    }),
+    (row) => parentOf.get(row.id)
+  );
   return rows
     .filter((row) => !parentOf.has(row.id))
     .map((row) => {
