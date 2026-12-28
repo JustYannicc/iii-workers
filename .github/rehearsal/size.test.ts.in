@@ -1,0 +1,151 @@
+// Whether the largest pool fits into the planner's own thread: 14 Claude accounts
+// with seven limits and three models each and 10 weekly Codex accounts, so 108
+// limits, 36 days of minutes in a real PostgreSQL, read through Watch's own entry
+// with the limits it is started with. Or 13 Claude accounts and 8 Codex accounts with
+// five hours and a week each, whose dates move until the first use: 107 limits.
+import "iii-effect/private";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { Worker } from "node:worker_threads";
+import { PgClient } from "@effect/sql-pg";
+import { Effect, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
+import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
+import { initialize as ledger } from "ledger/ingest";
+import { test } from "vitest";
+import { aliases } from "../src/aliases.ts";
+import { encodeCapture } from "../src/capture-layout.ts";
+import { initialize as initializeCollector } from "../src/collector.ts";
+import { planLimits } from "../src/forecast-thread.ts";
+import { setup } from "../src/monitor.ts";
+import { savePolicy } from "../src/policy.ts";
+import { ranks } from "../src/reading-order.ts";
+import { bookedPool } from "./booked-pools.ts";
+import { names as limits, start } from "./claude-data.ts";
+
+const url = `postgres://postgres:${process.env.WATCH_TEST_PASSWORD}@127.0.0.1:${process.env.WATCH_TEST_PORT}/postgres`;
+const owner = PgClient.layer({ url: Redacted.make(url) });
+const minute = 60_000, day = 1440 * minute, week = 7 * day;
+const booked = Number(process.env.BOOKED);
+const label = `${process.env.PLANNER}, booked ${booked}`;
+const people = 20;
+// Half an hour twice every working day in which a third of the accounts waits at any time, each another minute, and one
+// account that waits for three hours once a week.
+const hour = 60 * minute;
+const waits = (at: number, account: number) => {
+  const past = at - start, day0 = Math.floor(past / day), now = (past % day) / hour;
+  if (day0 % 7 === 2 && account === 1 && now >= 13 && now < 16) return true;
+  return ((now >= 10 && now < 10.5) || (now >= 15 && now < 15.5)) && (Math.floor(past / minute) * 7 + account * 5) % 9 < 3;
+};
+const rushes = process.env.RUSHES === "yes";
+const weekly = process.env.SHAPE !== "both limits";
+// Five whole weeks end two days ago, so nothing refills while this runs.
+const anchor = Math.floor(Date.now() / day) * day - 2 * day;
+const shift = anchor - 5 * week - start;
+const policy = { annualLimit: null, otherMonthlyUsd: 0, weekStartsOn: new Date(anchor).getUTCDay(), zone: "UTC" };
+
+// The other weeks count the same work, each with a balance of its own.
+const allWeeks = (routes: readonly any[]) =>
+  routes.map((r) => ({
+    ...r,
+    windows: r.windows.flatMap((w: any) =>
+      w.claudeWindow === "seven_day" ? limits.slice(1).map((claudeWindow) => ({ ...w, bucket: `${w.bucket}-${claudeWindow}`, claudeWindow })) : [w]
+    ),
+  }));
+
+const seed = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* createLeaseTable;
+  yield* ledger;
+  yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
+  yield* sql`CREATE TABLE access_enrollment(team TEXT NOT NULL, at_ms BIGINT NOT NULL, enrolled INTEGER NOT NULL)`;
+  yield* sql`INSERT INTO access_enrollment VALUES ('team', 0, ${people})`;
+  const token = yield* acquire(randomUUID(), randomUUID(), 3_600_000);
+  yield* initializeCollector;
+  yield* setup({ policy: { ...policy, prices: [] }, token, delivery: null, healthFile: "unused" });
+  const price = { equivalentAccount: "slot-0", fixedMonthlyUsd: 0, monthlyUsdPerAccount: 25, priceAsOf: Date.now() };
+  yield* savePolicy({ ...policy, failureRate: 0.05, reserve: 0.2, prices: ["claude", "codex"].map((provider) => ({ ...price, provider })) });
+  const names = yield* aliases;
+  const base = { ages: [26_000, 58_000], booked, busy: 0.5, real: 20, running: booked > 0 ? 1 : 0, weeks: 6, ...(rushes && { waits }) } as const;
+  // Unpacked minute by minute: all of them at once need more than 4 GB.
+  const claude = bookedPool({ ...base, accounts: weekly ? 14 : 13, models: 3, provider: "claude" });
+  const codex = weekly
+    ? bookedPool({ ...base, accounts: 10, joined: true, provider: "codex", seed: 1, weekEnds: 660 * minute + 2000, weekOnly: true })
+    : bookedPool({ ...base, accounts: 8, ages: [26_000, 71_000], joined: false, models: 3, provider: "codex", seed: 1 });
+  // Minutes ahead stand ready, so the last reading stays fresh throughout.
+  const through = Date.now() + 40 * minute;
+  let batch: { at: number; payload: string; proof: string }[] = [];
+  let bytes = 0, count = 0, most = 0, rises = 0, waiting = 0;
+  const last = new Map<string, any>();
+  for (const [i, row] of claude.entries()) {
+    const at = row.at + shift;
+    if (at > through) break;
+    const routes = [...allWeeks(row.routes), ...(codex[i]?.routes ?? [])].map((r) => ({
+      ...r,
+      account: names.account(r.provider, r.account),
+      observedAt: r.observedAt + shift,
+      windows: r.windows.map((w: any) => ({ ...w, bucket: names.bucket(r.provider, w.bucket), observedAt: w.observedAt + shift, resetAt: w.resetAt === null ? null : w.resetAt + shift })),
+    }));
+    const payload = encodeCapture({ at, regular: true, routes } as any);
+    batch.push({ at, payload, proof: names.order.seal(at, payload, ranks(routes as any)) });
+    bytes += payload.length; count += 1; waiting += Number(routes.some((r: any) => r.connected && !r.healthy && r.windows.length > 0));
+    const own = new Map<string, any>(routes.flatMap((r) => r.windows.map((w: any) => [w.bucket, w] as const)));
+    most = Math.max(most, own.size);
+    for (const [bucket, w] of own) {
+      const before = last.get(bucket);
+      if (before && before.resetAt === w.resetAt && w.remaining > before.remaining) rises += 1;
+      last.set(bucket, w);
+    }
+    if (batch.length === 500) {
+      yield* sql`INSERT INTO watch_readings(at_ms,payload,proof) SELECT (s->>'at')::bigint,s->>'payload',s->>'proof' FROM jsonb_array_elements(${JSON.stringify(batch)}::jsonb) s`;
+      batch = [];
+    }
+  }
+  yield* sql`INSERT INTO watch_readings(at_ms,payload,proof) SELECT (s->>'at')::bigint,s->>'payload',s->>'proof' FROM jsonb_array_elements(${JSON.stringify(batch)}::jsonb) s`;
+  const quarter = Math.floor(Date.now() / (15 * minute)) * 15 * minute;
+  yield* sql`INSERT INTO ledger_intervals(bucket, certificate, cells) SELECT t, jsonb_build_object('bucket',t,'poolSafe',false,'teams','[]'::jsonb), '[]'::jsonb FROM generate_series(${anchor - 5 * week}::bigint,${quarter - 15 * minute}::bigint,900000) t`;
+  console.log(`${label}: ${count} minutes, ${Math.round(bytes / count)} bytes each, ${most} limits, ${rises} rises, own heap ${Math.round(process.memoryUsage().heapUsed / 1_048_576)} MiB`);
+  console.log(`${label}: ${waiting} minutes with a waiting account`);
+  assert.equal(waiting > 1000, rushes);
+  assert.equal(most, weekly ? 108 : 107);
+  assert.equal(rises > 0, booked > 0);
+});
+
+const read = async (what: string, data: Record<string, unknown>, limits = planLimits) => {
+  const from = performance.now();
+  const worker = new Worker(new URL("../src/index.ts", import.meta.url), {
+    env: { POOL_NAME: process.env.POOL_NAME, POOL_WATCH_ALIAS_FILE: process.env.POOL_WATCH_ALIAS_FILE },
+    execArgv: [],
+    resourceLimits: limits,
+    workerData: { database: url, ...data },
+  });
+  let most = 0;
+  const look = setInterval(() => { worker.getHeapStatistics().then((h) => { most = Math.max(most, h.used_heap_size); }, () => {}); }, 100);
+  const reply: any = await new Promise((resolve) => { worker.once("message", resolve); worker.once("error", (error: any) => resolve({ ok: false, code: error.code })); worker.once("exit", (code) => resolve({ ok: false, exit: code })); });
+  const seconds = (performance.now() - from) / 1000;
+  clearInterval(look);
+  await worker.terminate();
+  const value = reply.value;
+  const rows = value?.view?.providers ?? value?.providers ?? value?.stages?.at(-1)?.providers ?? [];
+  console.log(`${process.arch} ${label} | ${what}: ${reply.ok ? "ok" : `FAILED ${JSON.stringify({ reason: reply.reason, limit: reply.limit, code: reply.code, exit: reply.exit })}`} in ${seconds.toFixed(2)} s, most heap seen ${Math.round(most / 1_048_576)} of ${limits.maxOldGenerationSizeMb} MiB | ${rows.map((r: any) => `${r.provider} ${r.state ?? r.quality} ${r.sparePercent ?? r.required ?? `at least ${r.minimumAccounts}`}`).join(", ")}`);
+  // A plan without figures would be quick and small, and prove nothing.
+  const figures = data.role === "watch-monitor" || (rows.length === 2 && rows.every((r: any) => (r.sparePercent ?? r.required ?? r.minimumAccounts ?? undefined) !== undefined));
+  return { ok: reply.ok, figures, seconds };
+};
+
+test("the largest pool fits into the planner's thread", async () => {
+  await Effect.runPromise(seed.pipe(Effect.provide(owner)));
+  // Without this one failing, the limits would prove nothing.
+  const control = await read("control with too little memory", { role: "watch-gauges", keep: true }, { ...planLimits, maxOldGenerationSizeMb: 200 });
+  assert.equal(control.ok, false);
+  const results: { ok: boolean; figures: boolean; seconds: number }[] = [];
+  for (let round = 0; round < 3; round += 1) {
+    results.push(await read("dials", { role: "watch-gauges", keep: true }));
+    results.push(await read("forecast, 14 people", { role: "watch-forecast", teamSizes: [], minimumMode: "exhausted" }));
+    results.push(await read("forecast, 22 people", { role: "watch-forecast", teamSizes: [8], minimumMode: "exhausted" }));
+    results.push(await read("monitor", { role: "watch-monitor", limit: null, through: Date.now(), capture: null }));
+  }
+  assert.ok(results.every((r) => r.ok), "a read failed");
+  assert.ok(results.every((r) => r.figures), "a read had no figures");
+  assert.ok(results.every((r) => r.seconds < 20), "a read took too long");
+});
