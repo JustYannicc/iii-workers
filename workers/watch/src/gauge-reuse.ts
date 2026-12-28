@@ -70,13 +70,13 @@ const inventory = (row: Reading) =>
       const {
         observedAt: _time,
         streams: _busy,
-        waits,
+        // What an account can take right now doesn't enter the plan.
+        waits: _waits,
         windows,
         ...route
       } = entry;
       return [
-        // What an account can take right now doesn't enter the plan.
-        { ...route, healthy: route.healthy || waits === true },
+        route,
         replayPosition(entry),
         windows.map(
           ({

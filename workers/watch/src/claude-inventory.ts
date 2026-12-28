@@ -2,6 +2,7 @@ import { quotaReasons } from "health-contract/forecast-view";
 import { RESET_LEAD_MS } from "pool-routing/claude-windows";
 
 import { compactCapture } from "./capture-format.ts";
+import { accountKey } from "./capture-layout.ts";
 import type { ClaudeWindow } from "./contracts.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, LONGEST_CARRIED_MS } from "./readings.ts";
 import type { Reading, WindowReading } from "./readings.ts";
@@ -42,8 +43,6 @@ export interface Slot {
   readonly counters: readonly Counter[];
   readonly offset: number;
   readonly maxStreams: number;
-  /** After a refusal the account took no new request. */
-  readonly waits: boolean;
 }
 
 /** Which limit this is. A stored Codex limit has no name, only its length. */
@@ -177,7 +176,6 @@ const layout = (pattern: Pattern, provider: string) => {
       counters: counters.toSorted((a, b) => a.name.localeCompare(b.name)),
       offset: active.offset,
       maxStreams: active.s.maxStreams,
-      waits: active.s.waits === true,
     });
   }
   if (!slots.length) {
@@ -219,6 +217,8 @@ export interface Frame {
   readonly values: readonly number[];
   readonly order: readonly number[];
   readonly enrolled: number;
+  /** Which slots took no new request, if any. */
+  readonly waits?: readonly boolean[] | undefined;
 }
 
 export const valueAt = (values: ArrayLike<number>, index: number) => {
@@ -227,6 +227,17 @@ export const valueAt = (values: ArrayLike<number>, index: number) => {
     throw new RangeError("Missing quota observation");
   }
   return value;
+};
+
+const waitsIn = (
+  slots: readonly Slot[],
+  provider: string,
+  waits: Capture["waits"]
+) => {
+  const own =
+    waits &&
+    slots.map(({ account }) => waits.has(accountKey({ account, provider })));
+  return own?.includes(true) === true ? own : undefined;
 };
 
 // Verify the layout once per distinct capture pattern. A new layout for a
@@ -289,6 +300,14 @@ export const inventory = (latest: Reading, provider = "claude") => {
         }
       }
     }
-    return { at: row.at, slots: plan.slots, values, order, enrolled };
+    const { slots } = plan;
+    return {
+      at: row.at,
+      slots,
+      values,
+      order,
+      enrolled,
+      waits: waitsIn(slots, provider, capture.waits),
+    };
   };
 };

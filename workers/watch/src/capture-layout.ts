@@ -189,13 +189,8 @@ export const packCapture = ({ routes, ...minute }: Minute): Envelope => {
 export const encodeCapture = (minute: Minute) =>
   JSON.stringify(packCapture(minute));
 
-/** An account's state in one minute, for one or more of its models. */
-type CapturedSlot = Layout["slots"][number] & {
-  /** Only the plan sets this, never a capture. */
-  readonly waits?: true;
-};
 interface Entry {
-  readonly s: CapturedSlot;
+  readonly s: Layout["slots"][number];
   readonly offset: number;
 }
 interface Link {
@@ -311,7 +306,7 @@ export const compile = (text: string) => {
     throw invalidHistory();
   }
   return {
-    entries: entries.map(({ s, offset }): Entry => ({ s, offset })),
+    entries: entries.map(({ s, offset }) => ({ s, offset })),
     links,
     providers,
     accounts: accounts.size,
@@ -357,16 +352,16 @@ export const omitAccounts = (
     privateCounters: privateCounters(entries, links),
   };
 };
-/** The layout with some accounts marked as waiting, by their key. Each has the
+/** The layout with some accounts healthy that waited, by their key. Each has the
  * models that stay out, because its provider refuses them anyway. The values of a
  * capture keep their places. */
-export const markAccounts = (
+export const readyAccounts = (
   pattern: ReturnType<typeof compile>,
-  marks: ReadonlyMap<string, ReadonlySet<string>>
+  ready: ReadonlyMap<string, ReadonlySet<string>>
 ): ReturnType<typeof compile> => {
   const entries = pattern.entries.map((entry): Entry =>
-    marks.has(accountKey(entry.s))
-      ? { ...entry, s: { ...entry.s, healthy: true, waits: true } }
+    ready.has(accountKey(entry.s))
+      ? { ...entry, s: { ...entry.s, healthy: true } }
       : entry
   );
   // A refused model gets a state of its own, as in a minute without a wait. The
@@ -374,7 +369,7 @@ export const markAccounts = (
   const apart = new Map<number, number>();
   const links = pattern.links.map((link) => {
     const entry = pattern.entries[link.at];
-    if (!entry || marks.get(accountKey(link))?.has(link.model) !== true) {
+    if (!entry || ready.get(accountKey(link))?.has(link.model) !== true) {
       return link;
     }
     const { offset, s } = entry;

@@ -425,7 +425,7 @@ test("ready minutes belong to a wait only if they are few and unused", () => {
   assert.equal(marksOf(10, 0).filter(Boolean).length, 2);
 });
 
-test("a wait beside a refused model marks only the other one", () => {
+test("a wait leaves a refused model out", () => {
   const rows = [true, false].map((ready, i) => {
     const at = start + i * minute;
     return sample(at, [
@@ -442,6 +442,74 @@ test("a wait beside a refused model marks only the other one", () => {
   ]);
   assert.deepEqual(after, [
     ["opus", true, true],
-    ["sonnet", false, false],
+    ["sonnet", false, true],
   ]);
 });
+
+const readWaiting = (used: readonly [number, number]) =>
+  markWaiting(
+    ["claude"],
+    [sample(start, [{ ...route(start, used, "a"), healthy: false }])]
+  ).flatMap((row) => row.routes.map((r) => [r.healthy, r.waits === true]));
+
+test("a limit with less than a percent left lifts the block, not the health", () => {
+  assert.deepEqual(readWaiting([9900, 0]), [[true, true]]);
+  assert.deepEqual(readWaiting([9901, 0]), [[true, false]]);
+  assert.deepEqual(readWaiting([0, 9901]), [[true, false]]);
+});
+
+// The five hours, or else the week, of one account are used up. It is refused
+// until they end.
+test.each(names)(
+  "%s: an account whose limit is empty changes nothing by waiting for its end",
+  (name) => {
+    const from = start + 2 * week + 10 * minute;
+    const cache: LayoutCache = new Map();
+    const emptied = (healthy: boolean) =>
+      bookedPool(pools[name]).map((row) =>
+        row.at < from
+          ? row
+          : recapture(
+              row,
+              row.routes.map((r) =>
+                r.account === "slot-1" && r.windows.length > 0
+                  ? {
+                      ...r,
+                      healthy,
+                      windows: r.windows.map((w, i) =>
+                        i === 0
+                          ? {
+                              ...w,
+                              remaining: 0,
+                              reserved: 0,
+                              resetAt: w.resetAt ?? from + 4 * hour,
+                            }
+                          : w
+                      ),
+                    }
+                  : r
+              ),
+              cache
+            )
+      );
+    const own = pools[name];
+    const shownBy = (history: readonly Reading[]) => {
+      const evidence = evidenceFor(
+        history,
+        own.accounts,
+        own.provider,
+        "slot-0"
+      );
+      const { request, verify } = prepareCapacity(evidence, [], false, true);
+      return [
+        projectCapacity(request, verify, "exhausted").stages,
+        gaugeView(prepareCapacity(evidence, [], true)).providers,
+      ];
+    };
+    const waiting = emptied(false);
+    assert.equal(waitingRoutes(waiting.slice(-1)), 1);
+    figuresOf(waiting, own);
+    // Every number and every word.
+    assert.deepEqual(shownBy(waiting), shownBy(emptied(true)));
+  }
+);

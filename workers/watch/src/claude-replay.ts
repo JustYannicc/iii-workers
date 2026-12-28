@@ -241,7 +241,7 @@ const choose = (
   share: number,
   ignoresWaits: boolean | undefined
 ) => {
-  const { slots } = step.frame;
+  const { slots, waits } = step.frame;
   let best: Candidate | undefined;
   for (const row of options) {
     const start = sessionOffset(source, row);
@@ -251,7 +251,7 @@ const choose = (
       // It took no new request then, only what still ran on it. An account added
       // to the pool waits for nobody.
       (ignoresWaits !== true &&
-        own?.waits === true &&
+        waits?.[row.source] === true &&
         own !== source &&
         !row.clone) ||
       !(row.rate > 0) ||

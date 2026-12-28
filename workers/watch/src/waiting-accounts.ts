@@ -1,4 +1,4 @@
-import { leftIn, patternOf, statesIn, withWaiting } from "./capture-format.ts";
+import { leftIn, patternOf, statesIn, withReady } from "./capture-format.ts";
 import type { RouteState } from "./capture-format.ts";
 import { minute } from "./page-quarters.ts";
 import type { Reading } from "./readings.ts";
@@ -69,6 +69,15 @@ interface Timeline {
 const accountAt = ({ at, layouts }: Timeline, i: number) =>
   layouts[at[i] ?? layouts.length];
 
+/** A limit with less than one percent left explains the wait. More accounts, or
+ * the same work on others, could have kept it from running empty, and the balance
+ * already says that nothing goes. So the plan decides by the balance alone. */
+const ranEmpty = (row: Reading | undefined, key: string) =>
+  row !== undefined &&
+  leftIn(row, key).some(
+    ({ free, limit }) => limit !== null && free < limit / 100
+  );
+
 /** The minutes in which one account waits, with the ready ones between two waits
  * in which it took nothing. */
 const waitsOf = (rows: readonly Reading[], key: string, line: Timeline) => {
@@ -97,7 +106,8 @@ const waitsOf = (rows: readonly Reading[], key: string, line: Timeline) => {
 
 /** After a refusal an account takes no new request for a while. The capture
  * stores that as not healthy, although its use and its limits are read as
- * always. The plan needs both, so here it counts as healthy and carries a mark. */
+ * always. The plan needs both, so here it counts as healthy, and beside that it
+ * is marked as waiting. */
 export const markWaiting = (
   providers: readonly string[],
   rows: readonly Reading[]
@@ -119,7 +129,8 @@ export const markWaiting = (
       [...accounts].flatMap(([key, { waits }]) => (waits ? [key] : []))
     )
   );
-  const marks = new Map<number, Map<string, ReadonlySet<string>>>();
+  const ready = new Map<number, Map<string, ReadonlySet<string>>>();
+  const marks = new Map<number, Set<string>>();
   for (const key of waiting) {
     const line = { at, layouts: layouts.map((accounts) => accounts.get(key)) };
     // What a provider refuses for good shows only while the account is ready: in
@@ -137,13 +148,19 @@ export const markWaiting = (
       for (; next <= i; next += 1) {
         refused = readyAt(next) ?? refused;
       }
-      const own = marks.get(i) ?? new Map<string, ReadonlySet<string>>();
-      marks.set(i, own.set(key, refused));
+      if (accountAt(line, i)?.waits === true) {
+        const own = ready.get(i) ?? new Map<string, ReadonlySet<string>>();
+        ready.set(i, own.set(key, refused));
+      }
+      if (!ranEmpty(rows[i], key)) {
+        const own = marks.get(i) ?? new Set<string>();
+        marks.set(i, own.add(key));
+      }
     }
   }
-  const mark = withWaiting();
+  const mark = withReady();
   return rows.map((row, i) => {
-    const own = marks.get(i);
-    return own ? mark(row, own) : row;
+    const [own, waits] = [ready.get(i), marks.get(i)];
+    return own || waits ? mark(row, own ?? new Map(), waits ?? new Set()) : row;
   });
 };

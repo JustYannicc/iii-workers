@@ -80,7 +80,7 @@ const replayFor = (
   const slots = frames[0]?.slots ?? [];
   const template = slots.findIndex((s) => s.account === reference);
   const models = slots[template]?.models;
-  const waits = frames.some((frame) => frame.slots.some((s) => s.waits));
+  const waits = frames.some((frame) => frame.waits !== undefined);
   return (trial) => {
     const extra = trial.accountCount - provider.paid;
     const weeklyGap =
