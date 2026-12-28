@@ -263,12 +263,23 @@ const signInToSwitch = Effect.fnUntraced(function* signInToSwitch(
   const followed = new Set(
     (yield* accountsFor(service, handover)).map(({ account }) => account)
   );
-  return (yield* accountsOf(suiteOf(service)))
-    .filter(
-      (record) =>
-        !(followed.has(record.account) || mayBeCopied(handover, record))
-    )
-    .map(({ account }) => account);
+  const first: string[] = [];
+  for (const record of yield* accountsOf(suiteOf(service))) {
+    if (followed.has(record.account) || mayBeCopied(handover, record)) {
+      continue;
+    }
+    // One whose own copy still carries a person's allow, from before the declaration, keeps it.
+    const covered =
+      handover.onAllow === true
+        ? undefined
+        : yield* permissionFor(service, handover, record).pipe(
+            Effect.catchTag("ServiceUnavailable", () => Effect.undefined)
+          );
+    if (covered === undefined) {
+      first.push(record.account);
+    }
+  }
+  return first;
 });
 
 /** What connect's own records say of a declared service: nothing is asked of the secret store. */
