@@ -42,4 +42,4 @@ jobs:
       - name: Keep what it saw
         if: always()
         uses: actions/upload-artifact@v4
-        with: { name: evidence, path: ${{ runner.temp }}/*/ir*, if-no-files-found: ignore }
+        with: { name: evidence, path: "${{ runner.temp }}/*/ir*", if-no-files-found: ignore }
