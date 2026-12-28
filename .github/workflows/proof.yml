@@ -15,7 +15,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14cba50e0b28c50d1dd5dfcd41e78c6095c6ab6d && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-          for ui in queue iii-directory session-manager context-manager cron state database harness; do if [ -d $ui/ui ]; then pnpm --dir $ui/ui build | tail -2; fi; done
+          for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
