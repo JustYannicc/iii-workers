@@ -11,10 +11,11 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        commit: [e18d88cf3272d2d5c256f4f1b40c9de58da2dfd3, 21968cfce01c9bbc37b38bad201ed1a643ffe7c3]
+        commit: [c9d055be75f024e736fdc27732b9c48a2b5a091e]
         run:
           - cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
           - cargo test --locked --all-features --no-fail-fast
+          - cd ui && node node_modules/vitest/vitest.mjs run
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
