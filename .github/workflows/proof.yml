@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: [4e86d83e2c710be6e75af5c24fac895e69f2f9bc, cf2648f137cf6f6839aa5763c386d38ea36a483e, 1ea28c66d622236103daf6cb35fde117a0f662ba]
+        commit: [4e86d83e2c710be6e75af5c24fac895e69f2f9bc, cf2648f137cf6f6839aa5763c386d38ea36a483e, d6f5ec4e9a2f50e7f3f04aed6c52cbef10e657c8]
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -45,8 +45,8 @@ jobs:
     timeout-minutes: 45
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1ea28c66d622236103daf6cb35fde117a0f662ba && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d6f5ec4e9a2f50e7f3f04aed6c52cbef10e657c8 && git checkout -q FETCH_HEAD
       - run: |
           mkdir -p ade/web/dist ade/ui/dist && touch ade/web/dist/index.html ade/web/dist/NOTICE.txt ade/ui/dist/config-form.js ade/ui/dist/catalog-page.js ade/ui/dist/workspace-proposal.js ade/ui/dist/styles.css
           rustup show active-toolchain || rustup toolchain install
-          cd ade && cargo test --locked texts
+          cd ade && cargo fmt -- --check && cargo test --locked texts
