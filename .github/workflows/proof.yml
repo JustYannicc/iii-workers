@@ -11,9 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { crate: slack, part: follow, commit: 073cb012102309ea6f13c6c57ebd0c68fd478236 }
-          - { crate: slack, part: again-1, commit: 073cb012102309ea6f13c6c57ebd0c68fd478236 }
-          - { crate: slack, part: again-2, commit: 073cb012102309ea6f13c6c57ebd0c68fd478236 }
+          - { crate: slack, part: follow, commit: ee1b9ea9cba83b546caa4e66b240a1facaa7da98 }
+          - { crate: slack, part: on-message, commit: 6f002ca1d4c4afc5c5e412b593360e7a116ef41b }
+          - { crate: slack, part: again-1, commit: ee1b9ea9cba83b546caa4e66b240a1facaa7da98 }
+          - { crate: slack, part: again-2, commit: ee1b9ea9cba83b546caa4e66b240a1facaa7da98 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -59,7 +60,7 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
       - name: Tests
-        if: ${{ !cancelled() && matrix.part == 'follow' }}
+        if: ${{ !cancelled() && !startsWith(matrix.part, 'again') }}
         run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
       - name: State, and the tests of the website watch that need it
         if: ${{ !cancelled() && matrix.crate == 'web' }}
@@ -69,17 +70,17 @@ jobs:
           bash tests/run-page-reader-engine.sh 2>&1 | tee /tmp/engine.out
           ! grep -q skipping /tmp/engine.out
       - name: Clippy
-        if: ${{ !cancelled() && matrix.part == 'follow' }}
+        if: ${{ !cancelled() && !startsWith(matrix.part, 'again') }}
         run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
       # Readable over GraphQL, also when the logs are not.
       - name: The watch tests forty times
-        if: ${{ !cancelled() && matrix.part != 'follow' }}
+        if: ${{ !cancelled() && startsWith(matrix.part, 'again') }}
         run: |
           bad=0
           for n in $(seq 40); do timeout 600 cargo test --locked --all-features --test watches > /tmp/again.out 2>&1 || { bad=$((bad+1)); cp /tmp/again.out /tmp/bad-$n.out; grep -E -A4 'panicked at|FAILED|^error' /tmp/again.out | head -30; }; done
           echo "failed: $bad of 40"; [ $bad = 0 ]
       - name: Each rule taken out makes a test fail
-        if: ${{ !cancelled() && matrix.part == 'follow' }}
+        if: ${{ !cancelled() && !startsWith(matrix.part, 'again') }}
         run: |
           set +e; survived=0; w=; [ "${{ matrix.part }}" = on-message ] || w="--test watches"
           mut() {
@@ -89,7 +90,11 @@ jobs:
             echo "$1 -> $code: $(grep -cE '^test .*FAILED' /tmp/mut.out) failed, $(grep -cE '^error' /tmp/mut.out) errors"; grep -E '^error' -A4 /tmp/mut.out | head -8
             [ $code != 0 ] && grep -qE '^test .*FAILED' /tmp/mut.out || survived=1; git checkout -q -- .
           }
-          mut unheard-not-said src/messages/poll.rs 'found.insert(format!(' 'let _ = found.is_empty(); let _: Option<String> = Some(format!('
+          mut default-read-though-ruled-out src/messages/poll.rs 'asked.is_empty() && !rules_out(filters, "input.workspace", default)' 'asked.is_empty()'
+          mut or-not-looked-into src/messages/poll.rs '.is_some_and(|all| all.iter().all(' '.is_some_and(|all| false && all.iter().all('
+          mut nothing-named-not-said src/messages/poll.rs 'if has_events(&ws, cfg) || named.iter().any(|place| place.workspace() == name)' 'if true || has_events(&ws, cfg) || named.iter().any(|place| place.workspace() == name)'
+          mut search-off-always-the-bot src/messages/poll.rs 'if has_channel || has_events(&ws, cfg)' 'if true || has_channel || has_events(&ws, cfg)'
+          mut events-promised-everywhere src/messages/poll.rs 'if !has_events(&ws, cfg) => Some' 'if false && !has_events(&ws, cfg) => Some'
           exit $survived
       - name: Say what failed
         if: ${{ failure() }}
