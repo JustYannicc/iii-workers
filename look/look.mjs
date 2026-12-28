@@ -309,7 +309,7 @@ if (which === 'back-to-end') {
     await p.waitForTimeout(500)
     check("Back closes the chat's settings", took && (await p.getByRole('dialog').count()) === 0, [took, await p.getByRole('dialog').count()])
   }
-} else if (engine === 'webkit') {
+} else if (engine === 'webkit' && which === 'return') {
   const iphone = devices['iPhone 15']
   // An iPad says it is a Mac, and Lexical then doesn't take it for iOS.
   const ipad = { ...devices['iPad Pro 11'], userAgent: devices['Desktop Safari'].userAgent }
@@ -370,7 +370,7 @@ if (which === 'back-to-end') {
   await p.getByText('Added').waitFor()
   await p.waitForTimeout(500)
   const text = await p.locator('[contenteditable=true]').innerText()
-  check('it goes behind what was written, with its file', text.trim().startsWith('Here it is') && text.includes('The timetable from the station') && text.includes('timetable.png'), text)
+  check('it goes behind what was written, with its file', text.trim().startsWith('Here it is') && text.includes('The timetable from the station') && text.includes('Image #1'), text)
   await p.screenshot({ path: `${out}/strip-2-added.png` })
 } else if (which === 'swipe') {
   // A finger on the chat list. WebKit takes no real touches from a script: there it gets their pointer events.
