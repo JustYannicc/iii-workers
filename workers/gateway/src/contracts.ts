@@ -13,6 +13,8 @@ export { DestinationNotAllowed } from "./destination-error.ts";
 export {
   InstanceUnreachable,
   KeyUnavailable,
+  KeyUnread,
+  ManagementClosed,
   ManagementRefused,
   ReadFailure,
   UnexpectedAnswer,
