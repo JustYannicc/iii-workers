@@ -12,7 +12,7 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide page: all tests, types, style", os: ubuntu-24.04, commit: "8e8cce30458bf00667452281389adccdf4bb6c93", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; (cd ../.. && pnpm exec biome check ide/ui/src/page/worktrees.ts ide/ui/test/worktrees.test.ts) || red=1; [ $red = 0 ]" }
+          - { name: "ide page: all tests, types, style", os: ubuntu-24.04, commit: "749a8e19757f40f904817d6d1c6b6b1a4bf2f6a0", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; (cd ../.. && pnpm exec biome check ide/ui/src/page/worktrees.ts ide/ui/test/worktrees.test.ts) || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
