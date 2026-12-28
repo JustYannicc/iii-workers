@@ -11,21 +11,56 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - name: harness tests, once more
-            commit: 27fd11a20f6b353ef72a659c73cdf155cf6532cf
+          - name: calls, harness tests
+            commit: 063c6c5740ca97a1d6f67ec207807b252cdc3668
             folder: harness
             run: |
               cargo test --locked --all-features --no-fail-fast
-          - name: the red test 25 times, this commit (counts, does not fail)
-            commit: 27fd11a20f6b353ef72a659c73cdf155cf6532cf
+          - name: calls, harness Clippy and format
+            commit: 063c6c5740ca97a1d6f67ec207807b252cdc3668
             folder: harness
             run: |
-              failed=0; for i in $(seq 25); do cargo test --locked --lib -- synthetic_memory_no_emission_guards > one.log 2>&1 || { failed=$((failed+1)); grep -A4 "panicked at" one.log; }; done; echo "RED $failed of 25"
-          - name: the red test 25 times, the commit before (counts, does not fail)
-            commit: a19a169b2c75fc5569b980639442030ed7a2bf67
+              cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: calls, provider-claude-code tests
+            commit: 063c6c5740ca97a1d6f67ec207807b252cdc3668
+            folder: provider-claude-code
+            run: |
+              cargo test --locked --all-features --no-fail-fast
+          - name: calls, provider-claude-code Clippy and format
+            commit: 063c6c5740ca97a1d6f67ec207807b252cdc3668
+            folder: provider-claude-code
+            run: |
+              cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: text, harness tests
+            commit: f165c1977b0025015e32a72b2931421c5cb9f3fc
             folder: harness
             run: |
-              failed=0; for i in $(seq 25); do cargo test --locked --lib -- synthetic_memory_no_emission_guards > one.log 2>&1 || { failed=$((failed+1)); grep -A4 "panicked at" one.log; }; done; echo "RED $failed of 25"
+              cargo test --locked --all-features --no-fail-fast
+          - name: text, harness Clippy and format
+            commit: f165c1977b0025015e32a72b2931421c5cb9f3fc
+            folder: harness
+            run: |
+              cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: text, provider-claude-code tests
+            commit: f165c1977b0025015e32a72b2931421c5cb9f3fc
+            folder: provider-claude-code
+            run: |
+              cargo test --locked --all-features --no-fail-fast
+          - name: text, provider-claude-code Clippy and format
+            commit: f165c1977b0025015e32a72b2931421c5cb9f3fc
+            folder: provider-claude-code
+            run: |
+              cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: text, acp-client tests
+            commit: f165c1977b0025015e32a72b2931421c5cb9f3fc
+            folder: acp-client
+            run: |
+              cargo test --locked --all-features --no-fail-fast
+          - name: text, acp-client Clippy and format
+            commit: f165c1977b0025015e32a72b2931421c5cb9f3fc
+            folder: acp-client
+            run: |
+              cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
