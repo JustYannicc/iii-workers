@@ -5,3 +5,40 @@ on:
 permissions:
   contents: read
 jobs:
+  prove:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "scenarios", dir: harness, also: "queue iii-directory session-manager context-manager cron state database", run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked -p harness-integration --all-targets -- -D warnings; b=$?; cargo test --locked -p harness-integration; d=$?; make integration-build INTEGRATION_PROFILE=debug; for s in INT-090 INT-060; do make integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s III_BIN=$III_ENGINE_BIN; d=$((d + $?)); done; exit $((a + b + d))" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 867787b0f8eb230b56eabf8958e08db14f7481fb && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages the workers embed
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.dir }} ${{ matrix.also }}; do for page in ui native-ui; do if [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi; done; done
+      - name: Get the engine
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        shell: bash {0}
+        run: ${{ matrix.run }}
+      - name: Keep what a red scenario wrote
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: scenarios
+          retention-days: 3
+          path: |
+            target/integration/**
+            harness/target/integration/**
