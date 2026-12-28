@@ -17,9 +17,16 @@ jobs:
       max-parallel: 8
       matrix:
         of:
-          - {name: mode, commit: b54af372e73564c99d6d31029154a8c24288ad67}
-          - {name: pi, commit: b9ac385f2c09c1b9404594f8916a4ad019062c39}
-          - {name: real, commit: 0f2cd0288dc8f686e86fd3d60e1e7e87eb38d429}
+          - {name: single, commit: e4f141330fb28d597aea4675c777e80f21d754cc}
+          - {name: card, commit: caf6a569841b12d4278693c9f01fa1ccce8c726f}
+          - {name: kiro, commit: 017e0e3a1d59a53287f0dea6fb19ce633479a9f9}
+          - {name: mode, commit: 867d460273e483e528d61c9aee018ce6aa908379}
+          - {name: pi, commit: 2a7e838ef61cb965ed3232c7686dba4181a94dcf}
+          - {name: real, commit: a064b3284ec7ec4934dcad54ea4d11cc5e91eb41}
+          - {name: fx, commit: b596a2554fbe94f9285b8062e87c71b86152d4f5}
+          - {name: ends, commit: e2e602e9bf1b37be8340e092f22fcc1afdaa7917}
+          - {name: registry, commit: 912b7a14ef7ab14377f5f1dee7ea3565c808d5c7}
+          - {name: library, commit: d9ad755ccb10090b0d3f24396c9960dc0fe03a24}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -67,7 +74,7 @@ jobs:
         with: {node-version: '22.23.4'}
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0f2cd0288dc8f686e86fd3d60e1e7e87eb38d429 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a064b3284ec7ec4934dcad54ea4d11cc5e91eb41 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Stub the embedded page
         run: mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
