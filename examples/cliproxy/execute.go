@@ -36,6 +36,8 @@ type attempt struct {
 	account    *slot
 	credential credential
 	model      string
+	// The sign-in this request goes out on (claude_evidence.go).
+	generation uint64
 	retry      atomic.Int64
 }
 
@@ -102,6 +104,7 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	res, err := t.send(req)
 	if res != nil {
 		res.Request = original
+		t.hear(res)
 	}
 	if err == nil && res.StatusCode == 429 {
 		value := res.Header.Get("Retry-After")
@@ -180,7 +183,13 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	body, _ = json.Marshal(fields)
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
-	c, release, err := a.admitRequest(ctx, cancel, model, r.Header.Values(fallbackHeader))
+	generation, done, err := a.goAlone()
+	var c credential
+	var release func() bool
+	if err == nil {
+		defer done()
+		c, release, err = a.admitRequest(ctx, cancel, model, r.Header.Values(fallbackHeader))
+	}
 	if err != nil {
 		if refused, ok := errors.AsType[quotaRefusal](err); ok {
 			w.Header().Set(refusalHeader, "quota")
@@ -215,7 +224,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 		// Supply no refresh grant or configuration override to the executor.
 		selected = &auth.Auth{ID: a.Account, Provider: a.Provider, Metadata: metadata, Status: auth.StatusActive}
 	}
-	turn := &attempt{account: a, credential: c, model: model}
+	turn := &attempt{account: a, credential: c, model: model, generation: generation}
 	fail := func(err error) { turn.failure(w, errors.Join(err, context.Cause(ctx))) }
 	ctx = context.WithValue(ctx, "cliproxy.roundtripper", http.RoundTripper(turn))
 	// A conversation hint or shared subscription is never a replay scope.
