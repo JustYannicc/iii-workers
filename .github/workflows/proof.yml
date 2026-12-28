@@ -1,0 +1,32 @@
+name: Settling in the chat list
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit; t=$?; node --run lint:design; l=$?; pnpm run build; exit $((t + l + $?))" }
+          - { what: "format", run: "pnpm exec biome check --write $(git -C ../.. diff-tree --no-commit-id --name-only -r HEAD | sed -n 's#^ade/web/##p'); r=$?; git diff > /tmp/out/format.patch; wc -l /tmp/out/format.patch; exit $r" }
+          - { what: "in the browser", run: "pnpm exec playwright install --with-deps chromium | tail -1; cp -r /tmp/look look-list; SHOTS=/tmp/out bash look-list/run.sh settled.mjs" }
+    name: "settled: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the commit
+        run: |
+          cp -r look-list /tmp/look; mkdir -p /tmp/out; rm -rf .git && git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git be5aa9aec443d2c3c440463b1d59747ea69b37d7 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
+      - if: always() && (matrix.what == 'format' || matrix.what == 'in the browser')
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.what }}", path: /tmp/out }
