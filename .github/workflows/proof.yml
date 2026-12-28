@@ -14,11 +14,11 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: library tests, run: "cargo test --locked --all-features --lib refused_picture" }
+          - { name: library tests, run: "cargo test --locked --all-features --lib --no-fail-fast" }
           - { name: "clippy, format, schemas", run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo test --locked --all-features --test schemas; s=$?; echo format $f, clippy $c, schemas $s; exit $((f + c + s))" }
     steps:
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ed627f0f91df04ebf32982d31696651769d0d902 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cfe5a6ba0cc2216fbd38b36ab9b4d8ea635a7c8b && git checkout -q FETCH_HEAD
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in ui native-ui; do [ ! -f harness/$p/package.json ] || pnpm --dir harness/$p build; done
           rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
