@@ -1,4 +1,4 @@
-/* oxlint-disable max-classes-per-file -- the five ways a read fails, a few lines each. */
+/* oxlint-disable max-classes-per-file -- the ways a read fails, a few lines each. */
 // How a call to an instance fails. Shared by every contract of the worker.
 import * as Schema from "effect/Schema";
 
@@ -24,6 +24,17 @@ export class KeyUnavailable extends Schema.TaggedError<KeyUnavailable>()(
   }
 }
 
+/** There may well be a key: whatever keeps it did not hand it out just now. */
+export class KeyUnread extends Schema.TaggedError<KeyUnread>()("KeyUnread", {
+  code: Schema.String,
+  instance: Schema.String,
+}) {
+  override get message() {
+    return `The management key of ${this.instance} could not be read just now (${this.code})`;
+  }
+}
+
+/** The proxy does not take the key (401). */
 export class ManagementRefused extends Schema.TaggedError<ManagementRefused>()(
   "ManagementRefused",
   {
@@ -37,9 +48,17 @@ export class ManagementRefused extends Schema.TaggedError<ManagementRefused>()(
   }
 ) {
   override get message() {
-    return this.status === 401
-      ? `${this.instance} refused the management key: ${this.reason}`
-      : `${this.instance} refused management access (${this.status}): ${this.reason}`;
+    return `${this.instance} refused the management key: ${this.reason}`;
+  }
+}
+
+/** The proxy manages nothing from here, whatever the key (403): remote management off, or a ban. */
+export class ManagementClosed extends Schema.TaggedError<ManagementClosed>()(
+  "ManagementClosed",
+  { instance: Schema.String, reason: Schema.String, status: Schema.Int }
+) {
+  override get message() {
+    return `${this.instance} refused management access (${this.status}): ${this.reason}`;
   }
 }
 
@@ -70,8 +89,10 @@ export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
 export const ReadFailure = Schema.Union([
   UnknownInstance,
   KeyUnavailable,
+  KeyUnread,
   DestinationNotAllowed,
   ManagementRefused,
+  ManagementClosed,
   InstanceUnreachable,
   UnexpectedAnswer,
 ]);

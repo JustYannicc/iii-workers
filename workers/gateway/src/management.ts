@@ -19,6 +19,8 @@ import { findInstance, requireKeyDestination } from "./destinations.ts";
 import {
   InstanceUnreachable,
   KeyUnavailable,
+  KeyUnread,
+  ManagementClosed,
   ManagementRefused,
   UnexpectedAnswer,
   UnknownInstance,
@@ -34,6 +36,13 @@ const FORGOTTEN_MINUTES = 200;
 
 const minutesMs = (minutes: number) =>
   Duration.toMillis(Duration.minutes(minutes));
+
+/** What `secrets::resolve` answers when no key can be used: any other code may pass by itself. */
+const NO_KEY = new Set([
+  "INVALID_REFERENCE",
+  "SECRET_FORBIDDEN",
+  "SECRET_NOT_FOUND",
+]);
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 /** The proxy serves its configuration by path under v8, everything else under v0. */
@@ -190,9 +199,10 @@ export const connect = (name: string | undefined) =>
     const keys = yield* ManagementKeys;
     const client = yield* HttpClient.HttpClient;
     const key = yield* resolveSecret(instance.managementKey).pipe(
-      Effect.mapError(
-        (failure) =>
-          new KeyUnavailable({ code: failure.code, instance: instance.name })
+      Effect.mapError(({ code }) =>
+        NO_KEY.has(code)
+          ? new KeyUnavailable({ code, instance: instance.name })
+          : new KeyUnread({ code, instance: instance.name })
       )
     );
     const value = Redacted.value(key);
@@ -267,9 +277,16 @@ export const connect = (name: string | undefined) =>
           send(method, path, options)
         );
         const reason = readError(text) ?? "no reason given";
-        if (status === 401 || status === 403) {
-          // 401: the key is wrong. 403: the proxy refuses management from here (remote management
-          // off, no key set) or has banned this address; its reason says which.
+        if (status === 403) {
+          // It refuses management from here (remote management off, no key set) or has banned this
+          // address; its reason says which.
+          return yield* new ManagementClosed({
+            instance: instance.name,
+            reason,
+            status,
+          });
+        }
+        if (status === 401) {
           return yield* new ManagementRefused({
             instance: instance.name,
             reason,

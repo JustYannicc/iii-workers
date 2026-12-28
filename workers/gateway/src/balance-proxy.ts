@@ -7,11 +7,16 @@ import { readAccounts } from "./accounts.ts";
 import type { RawEntry } from "./accounts.ts";
 import { BalanceFailed } from "./balance-contract.ts";
 import { UnexpectedAnswer } from "./failures.ts";
-import type { InstanceUnreachable, ManagementRefused } from "./failures.ts";
+import type {
+  InstanceUnreachable,
+  ManagementClosed,
+  ManagementRefused,
+} from "./failures.ts";
 import type { Connection } from "./management.ts";
 
 type ManagementFailure =
   | InstanceUnreachable
+  | ManagementClosed
   | ManagementRefused
   | UnexpectedAnswer;
 

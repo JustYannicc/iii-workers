@@ -172,6 +172,8 @@ export const harness = (
     readonly balanceTriggers?: BalanceTriggers["Service"];
     readonly ruleVendors?: readonly SharesOfVendor[];
     readonly secret?: (ref: string) => string;
+    /** The code the secrets worker refuses every key with. */
+    readonly secretFailure?: string;
     readonly history?: Partial<typeof historyDefaults & { timeZone: string }>;
     readonly historyCaFile?: string | undefined;
     readonly historyIdSecretName?: string | undefined;
@@ -378,13 +380,26 @@ export const harness = (
       testLayer({
         ...workerOptions,
         name: "gateway",
-        intercept: ({ functionId }, proceed) =>
-          functionId === options.balance?.rule &&
-          options.ruleFailure !== undefined
+        intercept: ({ functionId }, proceed) => {
+          if (
+            functionId === resolve.id &&
+            options.secretFailure !== undefined
+          ) {
+            return Effect.fail(
+              new CallFailed({
+                code: options.secretFailure,
+                functionId,
+                message: "",
+              })
+            );
+          }
+          return functionId === options.balance?.rule &&
+            options.ruleFailure !== undefined
             ? Effect.fail(
                 new CallFailed({ functionId, ...options.ruleFailure })
               )
-            : proceed,
+            : proceed;
+        },
         onEvent: (event) => {
           events.push(event);
         },

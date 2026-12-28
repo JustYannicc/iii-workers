@@ -7,10 +7,9 @@ export const connectionsListPhrases = {
   "connections-list.typesafe.cant_check":
     "Could not check TypeSafe. Try again later.",
   "connections-list.key.working": "Its key works.",
-  "connections-list.key.not_set":
-    "No usable key was found. Set it in the settings.",
+  "connections-list.key.not_set": "It has no usable key yet.",
   "connections-list.key.refused":
-    "Its key was not accepted. Give it again in the settings.",
+    "Its key was not accepted. It needs a new one.",
   "connections-list.key.cant_check":
     "Could not check just now whether it works. Try again later.",
   "connections-list.ok": "Your 1Password vault is available.",

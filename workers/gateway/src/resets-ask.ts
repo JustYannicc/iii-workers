@@ -173,6 +173,7 @@ export const sendUse = (
     Effect.catchTags({
       InstanceUnreachable: () => Effect.succeed<Outcome>("no_answer"),
       // The proxy turned the request away before it asked anyone.
+      ManagementClosed: () => Effect.succeed<Outcome>("not_sent"),
       ManagementRefused: () => Effect.succeed<Outcome>("not_sent"),
       UnexpectedAnswer: ({ status }) =>
         Effect.succeed<Outcome>(TURNED_AWAY.get(status) ?? "no_answer"),

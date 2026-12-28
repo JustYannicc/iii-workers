@@ -9,7 +9,6 @@ import manifest from "../package.json" with { type: "json" };
 import {
   accountsList,
   InstanceUnreachable,
-  KeyUnavailable,
   ManagementRefused,
   modelsList,
   status,
@@ -318,13 +317,45 @@ test("the failures connect is told of are those of an unusable and of a refused 
   assert.equal(read, status.id);
   assert.ok(not_set.includes(await tagOf({}, { instances: [] })));
   assert.ok(not_set.includes(await tagOf({}, { secret: () => " " })));
-  assert.ok(
-    not_set.includes(new KeyUnavailable({ code: "", instance: "" })._tag)
-  );
   assert.ok(refused.includes(await tagOf({ "auth-files": refusedKey })));
-  const away = await tagOf({ "auth-files": "unreachable" });
-  assert.ok(![...not_set, ...refused].includes(away), away);
 });
+
+test.each(["INVALID_REFERENCE", "SECRET_FORBIDDEN", "SECRET_NOT_FOUND"])(
+  "a key the secret store answers with %s for is told as one that is not set",
+  async (secretFailure) => {
+    const tag = await tagOf({}, { secretFailure });
+    assert.equal(tag, "KeyUnavailable");
+    assert.ok(manifest.connections.works.not_set.includes(tag));
+  }
+);
+
+test.each([
+  ["the proxy does not answer", { "auth-files": "unreachable" }, {}],
+  [
+    "the proxy manages nothing from here",
+    {
+      "auth-files": {
+        body: { error: "remote management disabled" },
+        status: 403,
+      },
+    },
+    {},
+  ],
+  ["the vault is locked", {}, { secretFailure: "KEY_UNAVAILABLE" }],
+  [
+    "what keeps the key is away",
+    {},
+    { secretFailure: "SECRET_BACKEND_UNAVAILABLE" },
+  ],
+  ["a store of tomorrow says something new", {}, { secretFailure: "NEW" }],
+] as const)(
+  "while %s, nothing is said of the key",
+  async (_when, answers, options) => {
+    const { not_set, refused } = manifest.connections.works;
+    const tag = await tagOf(answers, options);
+    assert.ok(![...not_set, ...refused].includes(tag), tag);
+  }
+);
 
 test("a managed gateway, which serves no status, names none", () => {
   const { connections } = workerOptions({ console: false, page: "team" });
