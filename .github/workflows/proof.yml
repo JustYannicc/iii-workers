@@ -20,13 +20,13 @@ jobs:
           - commit: 89d6183739b80865393b6260a70519cff88e4875
             run: >-
               cd ide/ui && pnpm exec tsc --noEmit && pnpm test && cd ../.. && npx --yes @biomejs/biome@2.4.10 ci ide/ui
-          - commit: 00e9b98f834f62b4153dbe38671909b36271163f
+          - commit: cb1d79edf5838c20005efc844ae7fb5bdc04afba
             run: >-
               cd harness && cargo test --locked --all-features --no-fail-fast && cd ../home && cargo test --locked every_function_of_the_repository
-          - commit: 00e9b98f834f62b4153dbe38671909b36271163f
+          - commit: cb1d79edf5838c20005efc844ae7fb5bdc04afba
             run: >-
               cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: 00e9b98f834f62b4153dbe38671909b36271163f
+          - commit: cb1d79edf5838c20005efc844ae7fb5bdc04afba
             run: >-
               cd ade/web && export III_ENGINE_URL=ws://127.0.0.1:9 III_CONSOLE_URL=http://127.0.0.1:9 && pnpm run typecheck && pnpm exec vitest run src/components/chat src/components/sidebar src/hooks src/lib
     runs-on: ubuntu-24.04
