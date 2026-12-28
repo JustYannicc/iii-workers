@@ -465,9 +465,9 @@ Status: **filed** [iii-hq/iii#2933](https://github.com/iii-hq/iii/pull/2933), op
 
 ### `fx::check`: name an HTTP method that has no effect type
 
-Status: **filed** [iii-hq/iii#2908](https://github.com/iii-hq/iii/pull/2908), open against `feat/effects`.
+Status: **filed** [iii-hq/iii#2908](https://github.com/iii-hq/iii/pull/2908), closed without a merge: iii plans effect types for `PUT`, `PATCH` and `DELETE` instead, after the release of iii fx.
 
-Only `GET` and `POST` have HTTP effect types. For any other method in a mock, `fx::check` now says so and grades the function `unknown`, instead of asking for a type that does not exist.
+Only `GET` and `POST` have HTTP effect types. For any other method in a mock, `fx::check` asks for a type that does not exist. The change made it say so and grade the function `unknown`.
 
 ### A Compose test that read a log too early
 
@@ -793,7 +793,7 @@ The vault kept every value in its own encrypted file, so people who keep secrets
 
 ### `secrets`: let the backend list the references the vault holds for it
 
-Status: **filed** [iii-hq/workers#2615](https://github.com/iii-hq/workers/pull/2615), merged as `af78ab67e`. Follows [#2180](https://github.com/iii-hq/workers/pull/2180).
+Status: **filed** [iii-hq/workers#2615](https://github.com/iii-hq/workers/pull/2615), merged as `af78ab67e`. Follows [#2180](https://github.com/iii-hq/workers/pull/2180). [#2694](https://github.com/iii-hq/workers/pull/2694), merged as `2df3debce`, gives each failure of that call its own message with the next step.
 
 A backend can finish writing an item after the call timed out, and a failed vault save can leave an item behind. The `secrets::backend-references` function gives the configured backend, and no other caller, the references the vault currently holds for it, so it can compare them with its inventory. The answer carries no secret names, values or consumer lists. If the vault file is missing at startup, the worker can create an empty vault. An empty list or a missing reference alone never proves that an item is safe to delete.
 
@@ -1301,7 +1301,7 @@ Nothing in iii searches the web as a function: `web` fetches, `browser` drives a
 
 ### Clarify scan coverage, Rust path dependencies and read grants
 
-Status: **filed** [iii-hq/iii#2824](https://github.com/iii-hq/iii/pull/2824), open against `feat/effects`.
+Status: **filed** [iii-hq/iii#2824](https://github.com/iii-hq/iii/pull/2824), merged into `feat/effects` as `3b0c61113`, in no release yet.
 
 The reference explains which local Rust dependencies the scanner follows and when incomplete coverage yields `unknown` or `declared`. A credential example shows why permission to read a resource does not by itself grant permission to receive the result.
 
