@@ -17,7 +17,11 @@ jobs:
           curl -fsSL -o after.rs "$raw/rewrite.rs" && curl -fsSL -o after/german.rs "$raw/rewrite/german.rs"
           rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
       - name: Every sentence
-        run: cd german && rustc --edition 2024 -o drive drive.rs && R=reader bash bench.sh && grep -E '^(true |false) true' bad.out; grep -E '^(true |false) false' german/good.out
+        run: |
+          cd german && rustc --edition 2024 -o drive drive.rs && R=reader bash bench.sh
+          echo "== wrong ones that got through"; awk '$2=="true"' bad.out
+          echo "== good ones refused"; awk '$2=="false"' good.out
+          echo "== other languages that changed"; awk '$1!=$2' oth.out
       - name: Tests
         if: always()
         run: cd german && rustc --edition 2024 --test -o alone alone.rs && ./alone
