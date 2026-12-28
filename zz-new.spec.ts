@@ -654,3 +654,65 @@ test.describe('like T3', () => {
     expect(failed).toEqual([])
   })
 })
+
+test.describe('first message', () => {
+  test.use({ colorScheme: 'dark' })
+  /** Typed and sent from the page, as a person does it. */
+  async function send(page: Page, stack: HarnessStack, prefix: string, tap: boolean) {
+    const shop = await start(page, stack)
+    const { failed, picture, step } = steps(page, prefix)
+    await page.waitForTimeout(5_000)
+    const row = page.locator('.composer-context-row')
+    const box = page.getByLabel('message composer').first()
+    await step('typed', async () => {
+      await expect(page.locator('.chat-welcome-heading h1')).toContainText(tap ? 'What should we build?' : 'What should we build in')
+      await expect(row).toBeVisible()
+      await (tap ? box.tap() : box.click())
+      await page.keyboard.type('Tidy up the shop')
+      await picture('1-typed')
+    })
+    await step('sent', async () => {
+      const button = page.getByRole('button', { name: 'send message' })
+      const seen = page.evaluate(async () => {
+        // What stands around the box from the send on, frame by frame.
+        const states: string[] = []
+        const end = performance.now() + 4_000
+        while (performance.now() < end) {
+          const has = (q: string) => [...document.querySelectorAll<HTMLElement>(q)].some((e) => e.checkVisibility())
+          const now = `row ${has('.composer-context-row')} strip ${has('.composer-tray')} welcome ${has('.chat-welcome-heading h1')} permissions ${has('[data-fold^="permission"], [data-permission-button]')}`
+          if (states.at(-1) !== now) states.push(now)
+          await new Promise(requestAnimationFrame)
+        }
+        return states
+      })
+      await (tap ? button.tap() : button.click())
+      say('from the send on', await seen)
+      await expect(page.getByText('Tidy up the shop').first()).toBeVisible()
+      await expect(row).toHaveCount(0)
+      await expect(page.locator('.composer-tray:visible')).toHaveCount(0)
+      await expect(box).toHaveText('')
+      await picture('2-sent')
+    })
+    await step('the chat works in the shop', async () => {
+      const list = JSON.stringify(await stack.invoke('session::list', {}))
+      say('sessions', list.slice(0, 1500))
+      expect(list).toContain(shop)
+      await page.waitForTimeout(3_000)
+      await picture('3-later')
+    })
+    expect(failed).toEqual([])
+  }
+  test.describe('desktop', () => {
+    test.use({ viewport: { width: 1440, height: 900 } })
+    test('first message, the new box', async ({ page, stack }) => {
+      await page.addInitScript(() => localStorage.setItem('iii-composer', 'rich'))
+      await send(page, stack, 'first-rich', false)
+    })
+  })
+  test.describe('small', () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
+    test('first message, a phone', async ({ page, stack }) => {
+      await send(page, stack, 'first-phone', true)
+    })
+  })
+})
