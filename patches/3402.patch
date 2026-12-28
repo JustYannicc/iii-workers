@@ -1,0 +1,4295 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 623b567d5a..04ec89b168 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -11,6 +11,14 @@
+   In the sidebar an agent the console doesn't know shows the logo it brings instead of a letter.
+   In a reply's header the model's logo now stands beside the model's name. The console serves
+   their notices at `/NOTICE.txt`.
++- **A row in the chat says what happened in the worker's words, and links to the thing.** A
++  renderer's `rowSummary` title now leads over the agent's description, which moves to the line under
++  it, and may name a chat, a file, a worker's page or a web address to click (`link`). A failed call
++  whose summary has no line of its own keeps its reason. `@iii-dev/console-ui/row-words` gives a
++  worker the state of a call (declined and stopped included) and the sentence for it.
++- **A call the turn left without a result no longer wears a green tick.** It says "No result: the
++  turn ended first". One that ended while the chat was closed or offline is known to be over and
++  loads its result when opened. A refusal by a rule or the chat's policy reads as declined.
+ - **The Console proves it changes secrets for the person.** The `/ws` proxy adds the `secrets`
+   worker's manager token to the page's `secrets::set`, `access`, `import` and `delete` calls. A
+   `secrets` worker from before the token gets the calls unchanged. Update the ADE before
+@@ -70,6 +78,11 @@
+ 
+ ### Fixed
+ 
++- **A finished call keeps its row when a later one has the same id.** Some models use the ids of an
++  earlier turn again. The later call then took the earlier one's row away and showed its result.
++- **A question for your approval stands at its own call.** A call that was approved on another device
++  asked again when the chat was opened. When a model used a call's id again, or a
++  sub-agent's call had the same one, the question could stand at the wrong call or not show at all.
+ - **A reply no longer loads a picture from another site by itself.** `![x](https://…)` in any text the
+   ADE draws as Markdown (a reply, a tool's result, a diagnosis, a Markdown file's preview, a worker's
+   page) became an `<img>`, so an agent talked into writing one sent whatever the address spelled out
+diff --git a/ade/skills/injectable-ui.md b/ade/skills/injectable-ui.md
+index aa7ef1a067..bb3f2b2421 100644
+--- a/ade/skills/injectable-ui.md
++++ b/ade/skills/injectable-ui.md
+@@ -145,7 +145,7 @@ consoles: feature-detect them.
+ | Surface | What it is |
+ |---|---|
+ | `host.pages` | `register({ id, title, configurationId?, render })` registers a page the workspace opens through `host.panels.open` or `ade::workspace::open { screen: "ext:<id>" }`, plus a nav entry. `host.panels.openScreen({ screen, relativeTo?, direction?, sizes? })` places any workspace screen, built-in ones like `traces` included, in this browser's tab without a bus round trip (optional on older consoles: feature-detect, fall back to `ade::workspace::open`); `#/worker/<scope>[/<id>]` renders it alone (Testing below). `render` receives `PageRenderProps` (below). Set `configurationId` when the worker has a configuration entry; the host places the one settings action in `PageHeader`. Never mount `WorkerConfigurationDialog` yourself. |
+-| `host.functionCalls` | Chat/trace renderers. Match only the worker's function ids; return `null` to fall through. `message.description` is the harness's short activity label. `metadata: { display: true }` keeps a successful rich artifact visible while raw details stay collapsed. If raw data can contain secrets, implement a pure, total, cycle-safe `redactRaw`; the raw tab and copy action otherwise expose the original input/output. `rowSummary` returns plain text for the collapsed row's title and the line under it, for calls whose function id says little (acp-client's `agent::execute` names the command and its exit code), and `failed: true` gives a settled call the error status when its output is no `{ error }` envelope (a command that exited nonzero); the agent's description, a pending approval and a gate denial still win. |
++| `host.functionCalls` | Chat/trace renderers. Match only the worker's function ids; return `null` to fall through. `message.description` is the harness's short activity label. `metadata: { display: true }` keeps a successful rich artifact visible while raw details stay collapsed. If raw data can contain secrets, implement a pure, total, cycle-safe `redactRaw`; the raw tab and copy action otherwise expose the original input/output. `rowSummary` words the collapsed row, see *Say what happened* below. |
+ | `host.observerRenderers?` | Layered observer presentation; see below. |
+ | `host.configForms` | The deliberate form for one configuration entry in global Settings. There is no schema-generated fallback: every configurable worker registers one. The host owns dirty tracking, validation, save, reset and the SaveBar; honor `focusField`. `{ layout: 'full' }` only for a workbench that owns its scrolling. Form anatomy and primitives: `ade/design-console-ui` › Configuration forms. |
+ | `host.providerConfigForms?` | Replace the form body for one exact `llm-router` provider id inside the model picker; provider-owned OAuth, device flow or companion login. Never solicit a plaintext API key. Props: `ProviderConfigFormProps`. |
+@@ -218,6 +218,51 @@ describes the future event:
+ Observe receipts and active-observer surfaces show `label`; show `action`
+ only when `activity.kind === 'fired'`. Action affects presentation only.
+ 
++### Say what happened: `rowSummary`
++
++Word every call your worker's agents make. A row says in plain words what
++happened, names the thing it happened to, and lets the reader click it:
++
++```ts
++import { actionTitle, callState } from '@iii-dev/console-ui/row-words'
++
++rowSummary(message) {
++  const card = cardOf(message.input) // your own reader; the shape is not checked
++  if (!card) return null
++  return {
++    title: actionTitle(callState(message), ['move', 'moving', 'moved'], card.title),
++    link: { text: card.title, to: { page: 'kanban', context: { card: card.id } } },
++  }
++}
++```
++
++- `callState` reads the call: `waiting` (for the person's approval), `running`,
++  `done`, `failed`, `declined` (refused, it never ran), `stopped` (cut off, its
++  effects are unknown), `unread` (it ended in an error that is not loaded yet)
++  and `unanswered` (the turn ended first, it may never have started).
++  `actionTitle` puts the verb in that tense: "Moving Ship it", "Moved
++  Ship it", "Failed to move Ship it", "Declined to move Ship it", "Stopped
++  moving Ship it".
++- `title` replaces the function id and the agent's own `description`, which
++  then stands under it. Return `null` when you cannot say it better, and the
++  description leads again.
++- `subtitle` is the line under the title, such as `exit 1`. Leave it out and a
++  failed call says why, one the turn left without a result says that, any other
++  shows the agent's description. A pending approval and a denial always keep the
++  console's line.
++- `failed: true` is for a settled call whose output is no `{ error }` envelope,
++  such as a command that exited nonzero. Look for these in your output: a
++  success that holds a failure must not read as done.
++- `link.text` is the part of the title to click, word for word. `link.to` is
++  one of `{ session }`, `{ file, line? }` (opens in the IDE), `{ page, context? }`
++  and `{ url }` (http or https). Where the target cannot be opened, the text
++  stays plain.
++- For calls on files, `namedFiles(paths)` gives the name with its link, or "3
++  files". `failedEntries(results)` finds what failed in a batch that itself
++  succeeded.
++- The input can be half written while the call streams, and the output missing.
++  Everything is plain text; the console cuts it to one line.
++
+ ### Shared components, hooks, format, icons
+ 
+ `packages/console-ui/index.d.ts` is the only list of runtime exports: page
+@@ -238,7 +283,7 @@ class recipes (`list*`, `tree*`, `card*`, `panel*`, `chip`, `table*`,
+ `statusbar`, `spin`, `pulse`) and `tokens` the CSS variable inventory. When
+ to use each: `ade/design-system` › Shared components.
+ 
+-Two subpaths **bundle** (React-free code the console itself uses):
++These subpaths **bundle** (React-free code the console itself uses):
+ 
+ - `@iii-dev/console-ui/hooks` — `useContainerNarrow({ below? })` (attach
+   `ref` to the pane root; `narrow` while the pane is below the shared default
+@@ -248,6 +293,8 @@ Two subpaths **bundle** (React-free code the console itself uses):
+   `useWorkerLive({ iii, sources, fetch, pollMs?, handlerId })`.
+ - `@iii-dev/console-ui/format` — `formatRelative`, `formatDuration`,
+   `formatBytes`, `errorMessage`, `errorCode`, `copyText`.
++- `@iii-dev/console-ui/row-words` — `callState`, `actionTitle`, `namedFiles`,
++  `failedEntries` (*Say what happened* above).
+ 
+ Literal shapes (`@iii-dev/console-ui/index.d.ts`, `hooks.d.mts`):
+ 
+@@ -366,7 +413,7 @@ Six specifiers stay external because the console's import map serves them:
+ `react`, `react-dom`, `react-dom/client`, `react/jsx-runtime`,
+ `@iii-dev/console-ui`, `lucide-react`. The driver matches them **exactly**
+ (`workerUiExternalsPlugin`) because esbuild's `external` list would also
+-externalize `@iii-dev/console-ui/format` and `/hooks`, which must bundle.
++externalize `@iii-dev/console-ui/format`, `/row-words` and `/hooks`, which must bundle.
+ Everything else bundles in. Only those six exist in the import map: a
+ dependency importing another bare react-family specifier (`react-dom/server`)
+ fails at `import()` time. A custom pipeline imports
+diff --git a/ade/web/src/components/chat/ChatView.held-call.test.tsx b/ade/web/src/components/chat/ChatView.held-call.test.tsx
+new file mode 100644
+index 0000000000..82bbb93547
+--- /dev/null
++++ b/ade/web/src/components/chat/ChatView.held-call.test.tsx
+@@ -0,0 +1,312 @@
++// @vitest-environment jsdom
++import { act, useState } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import {
++  appendMessageToConversation,
++  mergeHydratedConversation,
++} from '@/hooks/use-conversations'
++import type { ChatBackend } from '@/lib/backend'
++import type { ApprovalStreamEvent } from '@/lib/backend/types'
++import {
++  applyEntryUpsert,
++  transcriptToMessages,
++} from '@/lib/sessions/entry-mapper'
++import { callKey } from '@/lib/sessions/held-calls'
++import type { TranscriptItem } from '@/lib/sessions/types'
++import type { Conversation, Message } from '@/types/chat'
++
++vi.mock('@/lib/iii-client', () => ({
++  getIiiClient: async () => ({ call: async () => null }),
++}))
++vi.mock('@/lib/conversations-context', async (importOriginal) => ({
++  ...(await importOriginal<object>()),
++  useConversationsCtxOptional: () => ({
++    conversations: [],
++    connectionState: 'connected',
++    harnessStatus: {
++      present: true,
++      loading: false,
++      installing: false,
++      error: null,
++    },
++    getDraftText: () => undefined,
++    getDraftAttachments: () => undefined,
++    setDraftText: vi.fn(),
++    setDraftAttachments: vi.fn(),
++    saveDetails: vi.fn(),
++    shellAvailable: false,
++    worktreeAvailable: false,
++    memoryAvailable: false,
++    approvalGateAvailable: true,
++  }),
++}))
++vi.mock('./Composer', () => ({ Composer: () => <textarea /> }))
++vi.mock('./ChatAside', async (importOriginal) => ({
++  ...(await importOriginal<object>()),
++  ChatAside: () => null,
++}))
++vi.mock('./MessageList', async (importOriginal) => ({
++  ...(await importOriginal<object>()),
++  MessageList: () => null,
++}))
++
++import { ChatView } from './ChatView'
++
++const CHAT = 'console-1'
++
++const reply: TranscriptItem = {
++  entry_id: 'e_1',
++  message: {
++    role: 'assistant',
++    content: [
++      {
++        type: 'function_call',
++        id: 'fc_1',
++        function_id: 'shell::exec',
++        arguments: { command: 'npm run build' },
++      },
++    ],
++    stop_reason: 'function_call',
++    model: 'm',
++    provider: 'p',
++    timestamp: 2,
++  },
++}
++
++/** What the gate holds, and the chat's ear for what it says. */
++let held: ApprovalStreamEvent[] = []
++let say: (event: ApprovalStreamEvent) => void = () => {}
++let starts = 0
++/** Like the real one: whoever starts to listen first hears what is held, and
++ * that this is all. */
++const watchApprovals: ChatBackend['watchApprovals'] = (_opts, onEvent) => {
++  say = onEvent
++  // A chat that listens again and again would never come to rest.
++  if (++starts > 20) throw new Error('the chat keeps asking the gate')
++  for (const event of held) onEvent(event)
++  onEvent({
++    kind: 'approvals-listed',
++    held: new Map(held.length > 0 ? [[callKey(CHAT, 'fc_1'), 't_1']] : []),
++  })
++  return () => {}
++}
++const waits: ApprovalStreamEvent = {
++  kind: 'fcall-start',
++  functionId: 'shell::exec',
++  input: { command: 'npm run build' },
++  pendingApproval: true,
++  functionCallId: 'fc_1',
++  sessionId: CHAT,
++  pendingAt: 5,
++}
++
++let chat: Conversation
++let change: (next: (c: Conversation) => Conversation) => void
++const backend = {
++  id: 'real',
++  stream: vi.fn(),
++  watchApprovals,
++} as unknown as ChatBackend
++
++// The same functions on every draw, as the page has them: the chat listens to
++// the gate again when they change, and hears what is held again.
++const noop = vi.fn()
++const NO_MODELS: [] = []
++const append = (_id: string, m: Message) =>
++  change((now) => appendMessageToConversation(now, m))
++const patch = (_id: string, messageId: string, next: object) =>
++  change((now) => ({
++    ...now,
++    messages: now.messages.map((m) =>
++      m.id === messageId ? ({ ...m, ...next } as Message) : m,
++    ),
++  }))
++
++/** The chat over the same state changes the page makes. */
++function Page({ start }: { start: Conversation }) {
++  const [c, set] = useState(start)
++  chat = c
++  change = set
++  return (
++    <ChatView
++      conversation={c}
++      backend={backend}
++      modelOptions={NO_MODELS}
++      catalogLoading={false}
++      onUpdateModel={noop}
++      onUpdateThinkingLevel={noop}
++      onUpdateWorkingDir={noop}
++      onAppendMessage={append}
++      onPatchMessage={patch}
++      onCompactConversation={noop}
++    />
++  )
++}
++
++const read = () =>
++  change((c) =>
++    mergeHydratedConversation(c, [reply], [], {
++      hasMore: false,
++      oldestEntryId: 'e_1',
++    }),
++  )
++const calls = () =>
++  chat.messages.flatMap((m) =>
++    m.role === 'function-call'
++      ? [{ id: m.id, waits: m.pendingApproval === true }]
++      : [],
++  )
++
++let root: Root
++let host: HTMLDivElement
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.stubGlobal('matchMedia', (query: string) => ({
++    matches: query.includes('min-width'),
++    addEventListener: vi.fn(),
++    removeEventListener: vi.fn(),
++  }))
++  held = [waits]
++  starts = 0
++  host = document.createElement('div')
++  document.body.append(host)
++  root = createRoot(host)
++})
++
++afterEach(async () => {
++  await act(async () => root.unmount())
++  host.remove()
++  vi.unstubAllGlobals()
++})
++
++const open = (over: Partial<Conversation> = {}) =>
++  act(async () =>
++    root.render(
++      <TooltipProvider>
++        <Page
++          start={{
++            id: CHAT,
++            title: 'a chat',
++            model: 'm',
++            messages: [],
++            status: 'working',
++            hydrated: false,
++            started: true,
++            createdAt: 1,
++            updatedAt: 1,
++            ...over,
++          }}
++        />
++      </TooltipProvider>,
++    ),
++  )
++
++it('asks once, also after the chat was read, and read again', async () => {
++  await open()
++  expect(calls()).toHaveLength(1)
++  await act(async () => read())
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: true }])
++  await act(async () => change((c) => ({ ...c, hydrated: false })))
++  await act(async () => read())
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: true }])
++})
++
++it('stops asking when the call was decided out of sight', async () => {
++  await open()
++  await act(async () => read())
++  held = []
++  await act(async () => change((c) => ({ ...c, hydrated: false })))
++  await act(async () => read())
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: false }])
++})
++
++it('asks once when reply and gate come within one redraw', async () => {
++  held = []
++  await open({ hydrated: true })
++  await act(async () => {
++    change((c) => ({
++      ...c,
++      messages: applyEntryUpsert(c.messages, reply, {
++        sessionId: CHAT,
++        working: true,
++      }),
++    }))
++    say(waits)
++  })
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: true }])
++})
++
++it('asks although a finished call of an earlier turn had the same id', async () => {
++  const items: TranscriptItem[] = [
++    reply,
++    {
++      entry_id: 'e_2',
++      message: {
++        role: 'function_result',
++        function_call_id: 'fc_1',
++        function_id: 'shell::exec',
++        content: [{ type: 'text', text: 'done' }],
++        details: null,
++        is_error: false,
++        timestamp: 3,
++      },
++    },
++    {
++      entry_id: 'e_3',
++      message: {
++        role: 'user',
++        content: [{ type: 'text', text: 'again' }],
++        timestamp: 4,
++      },
++    },
++  ]
++  held = []
++  await open({ hydrated: true, messages: transcriptToMessages(items, CHAT) })
++  // The gate's word is here first, then the reply it is about.
++  await act(async () => say(waits))
++  expect(calls().map((c) => c.waits)).toEqual([false, true])
++  await act(async () =>
++    change((c) => ({
++      ...c,
++      messages: applyEntryUpsert(
++        c.messages,
++        { ...reply, entry_id: 'e_4' },
++        { sessionId: CHAT, working: true },
++      ),
++    })),
++  )
++  expect(calls()).toEqual([
++    { id: 'e_1:0', waits: false },
++    { id: 'e_4:0', waits: true },
++  ])
++  await act(async () =>
++    say({
++      kind: 'fcall-approval-cleared',
++      functionCallId: 'fc_1',
++      sessionId: CHAT,
++      running: true,
++    }),
++  )
++  expect(calls().map((c) => c.waits)).toEqual([false, false])
++  // And the other way round: the reply is here already.
++  await act(async () => say(waits))
++  expect(calls()).toEqual([
++    { id: 'e_1:0', waits: false },
++    { id: 'e_4:0', waits: true },
++  ])
++})
++
++it('does not ask again when the word comes after the result', async () => {
++  held = []
++  await open({
++    hydrated: true,
++    messages: transcriptToMessages([reply], CHAT).map((m) =>
++      m.role === 'function-call' ? { ...m, output: { ok: true } } : m,
++    ),
++  })
++  await act(async () => say(waits))
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: false }])
++})
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index aa9db9d43a..2372728e6c 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -177,6 +177,11 @@ import { ProviderAccountsProvider } from '@/lib/provider-accounts'
+ import { withScreenWakeLock } from '@/lib/screen-wake-lock'
+ import { newMessageId } from '@/lib/session-id'
+ import { belongsToEntry, isCallSettled } from '@/lib/sessions/entry-mapper'
++import {
++  callKey,
++  placeOfWaitingCall,
++  rowsNoLongerHeld,
++} from '@/lib/sessions/held-calls'
+ import {
+   expandSlashInvocations,
+   loadedSkillIds,
+@@ -2236,21 +2241,34 @@ export function ChatView({
+   const handleApprovalEvent = useCallback(
+     (event: ApprovalStreamEvent) => {
+       if (event.kind === 'fcall-start') {
+-        const existing = event.functionCallId
+-          ? messagesRef.current.find(
+-              (message): message is FunctionCallMessage =>
+-                message.role === 'function-call' &&
+-                message.functionCallId === event.functionCallId,
+-            )
+-          : undefined
+-        const announcementId = event.functionCallId ?? existing?.id
+-        if (
+-          !announcementId ||
+-          !announcedApprovalIdsRef.current.has(announcementId)
+-        ) {
+-          if (announcementId) {
+-            announcedApprovalIdsRef.current.add(announcementId)
+-          }
++        const message: FunctionCallMessage = {
++          id: uid(),
++          role: 'function-call',
++          functionId: event.functionId,
++          input: event.input,
++          running: false,
++          pendingApproval: true,
++          functionCallId: event.functionCallId,
++          sessionId: event.sessionId,
++          namespace: event.namespace,
++          calledNamespace: event.calledNamespace,
++          filesystemAccess: event.filesystemAccess,
++          turnId: event.turnId,
++          createdAt: event.pendingAt ?? Date.now(),
++        }
++        // Delivered after the call already ran (unordered against the
++        // transcript's events): the prompt must not reopen.
++        const place = placeOfWaitingCall(
++          messagesRef.current,
++          message,
++          sessionId,
++        )
++        if (place?.over) return
++        const announcementId = event.functionCallId
++          ? callKey(event.sessionId ?? sessionId, event.functionCallId)
++          : message.id
++        if (!announcedApprovalIdsRef.current.has(announcementId)) {
++          announcedApprovalIdsRef.current.add(announcementId)
+           announcer.announceAssertive(
+             actionRequiredText(
+               event.functionId,
+@@ -2259,43 +2277,48 @@ export function ChatView({
+             ),
+           )
+         }
+-        if (existing) {
+-          // Delivered after the call already ran (unordered against the
+-          // transcript's events): the prompt must not reopen.
+-          if (isCallSettled(existing)) return
+-          onPatchMessage(conversation.id, existing.id, {
+-            pendingApproval: true,
+-            running: false,
+-            functionCallId: event.functionCallId,
+-            sessionId: event.sessionId,
+-            namespace: event.namespace,
+-            filesystemAccess: event.filesystemAccess,
+-          })
++        if (!place) {
++          // Lands on the call's row should it have one by then.
++          onAppendMessage(conversation.id, message)
+           return
+         }
+-        const message: FunctionCallMessage = {
+-          id: uid(),
+-          role: 'function-call',
+-          functionId: event.functionId,
+-          input: event.input,
+-          running: false,
++        onPatchMessage(conversation.id, messagesRef.current[place.at].id, {
+           pendingApproval: true,
++          running: false,
+           functionCallId: event.functionCallId,
+           sessionId: event.sessionId,
+           namespace: event.namespace,
++          ...(event.calledNamespace
++            ? { calledNamespace: event.calledNamespace }
++            : {}),
+           filesystemAccess: event.filesystemAccess,
+-          createdAt: Date.now(),
+-        }
+-        onAppendMessage(conversation.id, message)
++        })
+         return
+       }
+ 
+-      const existing = messagesRef.current.find(
++      if (event.kind === 'approvals-listed') {
++        // Decided or stopped where this chat didn't hear of it.
++        for (const row of rowsNoLongerHeld(
++          messagesRef.current,
++          event.held,
++          sessionId,
++        ))
++          onPatchMessage(conversation.id, row.id, { pendingApproval: false })
++        return
++      }
++
++      // The last row with this id, one that waits before any other.
++      const rows = messagesRef.current.filter(
+         (message): message is FunctionCallMessage =>
+           message.role === 'function-call' &&
+-          message.functionCallId === event.functionCallId,
++          message.functionCallId === event.functionCallId &&
++          (message.sessionId ?? sessionId) === (event.sessionId ?? sessionId),
++      )
++      const existing =
++        rows.filter((row) => row.pendingApproval).at(-1) ?? rows.at(-1)
++      announcedApprovalIdsRef.current.delete(
++        callKey(event.sessionId ?? sessionId, event.functionCallId),
+       )
+-      announcedApprovalIdsRef.current.delete(event.functionCallId)
+       if (existing) {
+         onPatchMessage(conversation.id, existing.id, {
+           pendingApproval: false,
+@@ -2312,12 +2335,15 @@ export function ChatView({
+       conversation.id,
+       onAppendMessage,
+       onPatchMessage,
++      sessionId,
+     ],
+   )
+ 
+   // Subagent approvals may arrive after the parent `harness::spawn` turn has
+   // completed. Keep this watcher alive for the selected conversation, with a
+-  // catch-up read whenever its child-session tree changes.
++  // catch-up read whenever its child-session tree changes. A read transcript
++  // doesn't say which calls wait, so the gate is asked again after each read.
++  const approvalRefreshKey = `${conversation.hydrated !== false}|${approvalTreeRevision}`
+   useEffect(() => {
+     const watchApprovals = backend.watchApprovals
+     if (!approvalEnabled || !watchApprovals) return
+@@ -2326,14 +2352,14 @@ export function ChatView({
+         sessionId,
+         approvalGateAvailable: approvalEnabled,
+         approvalSessionMatcher,
+-        refreshKey: approvalTreeRevision,
++        refreshKey: approvalRefreshKey,
+       },
+       handleApprovalEvent,
+     )
+   }, [
+     approvalEnabled,
+     approvalSessionMatcher,
+-    approvalTreeRevision,
++    approvalRefreshKey,
+     backend.watchApprovals,
+     handleApprovalEvent,
+     sessionId,
+@@ -2519,7 +2545,10 @@ export function ChatView({
+     ) => {
+       const requestedRoot = messagesRef.current.find(
+         (m): m is FunctionCallMessage =>
+-          m.role === 'function-call' && m.functionCallId === functionCallId,
++          m.role === 'function-call' &&
++          m.functionCallId === functionCallId &&
++          m.pendingApproval === true &&
++          (m.sessionId ?? sId) === sId,
+       )?.filesystemAccess?.requestedRoot
+ 
+       if (action === 'deny') {
+@@ -3366,6 +3395,9 @@ export function ChatView({
+                     functionCallId: event.functionCallId,
+                     sessionId: event.sessionId,
+                     namespace: event.namespace,
++                    ...(event.calledNamespace
++                      ? { calledNamespace: event.calledNamespace }
++                      : {}),
+                     filesystemAccess: event.filesystemAccess,
+                   })
+                   fcallId = existing
+@@ -3389,6 +3421,7 @@ export function ChatView({
+                 functionCallId: event.functionCallId,
+                 sessionId: event.sessionId,
+                 namespace: event.namespace,
++                calledNamespace: event.calledNamespace,
+                 filesystemAccess: event.filesystemAccess,
+                 createdAt: Date.now(),
+               }
+diff --git a/ade/web/src/components/chat/MessageList.test.tsx b/ade/web/src/components/chat/MessageList.test.tsx
+index e68fddf978..a5aea6dc30 100644
+--- a/ade/web/src/components/chat/MessageList.test.tsx
++++ b/ade/web/src/components/chat/MessageList.test.tsx
+@@ -352,6 +352,18 @@ describe('MessageList paged history', () => {
+     } satisfies FunctionCallMessage
+   }
+ 
++  it('counts a failure whose result is not loaded', () => {
++    const html = renderToStaticMarkup(
++      <MessageList
++        messages={[
++          { ...unloadedCall('a', 'e_1'), failed: true },
++          unloadedCall('b', 'e_2'),
++        ]}
++      />,
++    )
++    expect(html).toContain('data-failed-count="1"')
++  })
++
+   it('says when earlier messages are loading', () => {
+     const html = renderToStaticMarkup(
+       <MessageList
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index a7509dc065..a5780a2252 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -2216,8 +2216,9 @@ function FunctionCallGroup({
+       item.kind === 'function-call' &&
+       !item.message.running &&
+       !item.message.pendingApproval &&
+-      // The same two signs the row's own status reads.
+-      (isErrorOutput(item.message.output) ||
++      // The same signs the row's own status reads.
++      ((item.message.unloaded && item.message.failed) ||
++        isErrorOutput(item.message.output) ||
+         rowSummaryOf(renderers, item.message)?.failed === true),
+   ).length
+   // Mounting settled means the window brought it back or history landed:
+diff --git a/ade/web/src/components/chat/tool-group.css b/ade/web/src/components/chat/tool-group.css
+index b4158ef3d2..b3b3c06003 100644
+--- a/ade/web/src/components/chat/tool-group.css
++++ b/ade/web/src/components/chat/tool-group.css
+@@ -196,6 +196,70 @@
+   outline-offset: -2px;
+ }
+ 
++.chat-tool-row__main[data-linked] {
++  position: relative;
++}
++
++.chat-tool-row__toggle {
++  position: absolute;
++  inset: 0;
++  z-index: 1;
++  border-radius: inherit;
++  cursor: pointer;
++}
++
++/* The row clips what lies outside it, an outer ring included. */
++.chat-tool-row__toggle:focus-visible {
++  outline: 2px solid var(--color-accent);
++  outline-offset: -2px;
++}
++
++/* One line in parts, so a long name is cut and never dropped whole. */
++.chat-tool-row__sentence {
++  display: flex;
++  min-width: 0;
++}
++
++.chat-tool-row__sentence > * {
++  overflow: hidden;
++  min-width: 0;
++  text-overflow: ellipsis;
++  white-space: pre;
++}
++
++/* The shimmer paints the text through its own box, which has to hold it. */
++.chat-tool-row__title
++  > .function-call-shimmer:has(> .chat-tool-row__sentence) {
++  display: block;
++}
++
++/* Above the toggle, which covers the rest of the line. */
++.chat-tool-row__sentence > .chat-tool-row__link {
++  position: relative;
++  z-index: 2;
++  min-width: 4ch;
++  flex-shrink: 1000;
++  border-radius: 4px;
++  /* Not `inherit`: a running row's text is transparent over its shimmer. */
++  color: var(--color-ink);
++  text-decoration: underline;
++  text-decoration-color: var(--color-ink-ghost);
++  text-underline-offset: 3px;
++  cursor: pointer;
++}
++
++.chat-tool-row__sentence > .chat-tool-row__link:focus-visible {
++  outline: 2px solid var(--color-accent);
++  outline-offset: -2px;
++  box-shadow: none;
++}
++
++@media (hover: hover) {
++  .chat-tool-row__sentence > .chat-tool-row__link:hover {
++    text-decoration-color: currentColor;
++  }
++}
++
+ .chat-tool-row__text {
+   display: flex;
+   min-width: 0;
+diff --git a/ade/web/src/components/function-call/FunctionCallCard.tsx b/ade/web/src/components/function-call/FunctionCallCard.tsx
+index 83a55b3926..4f19e17f32 100644
+--- a/ade/web/src/components/function-call/FunctionCallCard.tsx
++++ b/ade/web/src/components/function-call/FunctionCallCard.tsx
+@@ -1,3 +1,4 @@
++import { callState } from '@iii-dev/console-ui/row-words'
+ import {
+   Check,
+   ChevronDown,
+@@ -20,6 +21,10 @@ import { ResultPictures } from '@/components/chat/MessagePicture'
+ import { SandboxErrorView } from '@/components/chat/sandbox/ErrorView'
+ import { parseSandboxErrorDisplay } from '@/components/chat/sandbox/parsers'
+ import { TimelineActivityTrail } from '@/components/chat/TimelineActivityTrail'
++import {
++  RowTitle,
++  useRowTargetOpener,
++} from '@/components/function-call/RowTitle'
+ import {
+   firstNonNull,
+   firstRendered,
+@@ -61,6 +66,7 @@ import { copyTextToClipboard } from '@/lib/clipboard'
+ import { JsonHighlight } from '@/lib/syntax'
+ import { cn } from '@/lib/utils'
+ import type { FunctionCallMessage as FunctionCallMessageType } from '@/types/chat'
++import type { FunctionCallRowSummary } from '@/types/injectable-ui'
+ import {
+   OBSERVE_FUNCTION_ID,
+   type ObserveRowTitle,
+@@ -150,23 +156,14 @@ export function isErrorOutput(v: unknown): boolean {
+ }
+ 
+ /**
+- * A deny/timeout resolution from the approval gate: the call was stopped at
+- * the gate and never executed. The gate's structured DenialEnvelope
+- * (approval-gate `denial.rs` — `{ status: "denied", denied_by, reason, … }`)
+- * rides in the result's `details`, which `functionResultOutput` preserves
+- * under `error.details` on both the live pairing and the reload path — so
+- * this is detectable from the output alone, unlike a genuine run error.
++ * A call that was refused and never executed: by a person at the approval
++ * gate, by a rule, or by the chat's own policy. The reason rides in the
++ * result's `details`, which `functionResultOutput` preserves under
++ * `error.details` on both the live pairing and the reload path — so this is
++ * detectable from the output alone, unlike a genuine run error.
+  */
+ export function isDeniedOutput(v: unknown): boolean {
+-  if (!isErrorOutput(v)) return false
+-  const details = (v as { error?: { details?: unknown } }).error?.details
+-  return (
+-    !!details &&
+-    typeof details === 'object' &&
+-    !Array.isArray(details) &&
+-    (details as Record<string, unknown>).status === 'denied' &&
+-    'denied_by' in (details as Record<string, unknown>)
+-  )
++  return callState({ output: v }) === 'declined'
+ }
+ 
+ function formatJson(value: unknown): string {
+@@ -278,7 +275,14 @@ function FunctionIdLabel({ functionId }: { functionId: string }) {
+   return <span className="text-ink">{functionId}</span>
+ }
+ 
+-export type FunctionCallStatus = 'pending' | 'running' | 'error' | 'done'
++/** `unanswered`: the turn ended without a result for the call. It wears no
++ *  glyph, since nobody knows whether it ran. */
++export type FunctionCallStatus =
++  | 'pending'
++  | 'running'
++  | 'error'
++  | 'done'
++  | 'unanswered'
+ 
+ interface RendererLayer {
+   key: string
+@@ -424,50 +428,50 @@ interface FunctionCallRowTextProps {
+   /** Replaces the title for a call iii names itself (`harness::observe`). */
+   title?: ObserveRowTitle | null
+   functionId: string
+-  preview: string | null
+   status: FunctionCallStatus
+-  /** Why the row needs attention or failed; wins over the args digest. */
+-  subtitle: string | null
+-  /** A claiming renderer's `rowSummary` title; the description still wins. */
++  /** The second line, and whether it is drawn mono. */
++  line: string | null
++  mono: boolean
++  /** A claiming renderer's `rowSummary` title; it wins over the description. */
+   summaryTitle?: string
+-  /** Its line, drawn mono like the args digest; `subtitle` still wins. */
+-  summaryLine?: string | null
++  /** The thing that title names, when this row can open it. */
++  link?: FunctionCallRowSummary['link']
++  onOpenLink?: (() => void | Promise<void>) | null
++  /** The link could not be opened, and `line` says why. */
++  linkFailed: boolean
++  onLinkError: (message: string | null) => void
++  /** Names the row's toggle where the text is not inside it. */
++  textId?: string
+   unresolvedTarget: boolean
+ }
+ 
+ /**
+- * The row's title and its optional second line. The title is the agent's
+- * short description when it gave one, else the function id; it never
+- * changes as the call settles, so only the line under it and the status at
+- * the trailing edge move. The second line opens its own height track, so a
+- * failure reason can arrive under a title already on screen.
++ * The row's title and its optional second line. The title is what the worker
++ * says happened (`rowSummary`), else the agent's short description, else the
++ * function id. Under a worker's words the description is the second line,
++ * and a call that waits for approval says both. The line opens its own height
++ * track, so a failure reason can arrive under a title already on screen.
+  */
+ function FunctionCallRowText({
+   description,
+   title,
+   functionId,
+-  preview,
+   status,
+-  subtitle,
++  line,
++  mono,
+   summaryTitle,
+-  summaryLine,
++  link,
++  onOpenLink = null,
++  linkFailed,
++  onLinkError,
++  textId,
+   unresolvedTarget,
+ }: FunctionCallRowTextProps) {
+-  const settled = status === 'done' || status === 'error'
+-  // An observe row's title already says what it watches; the args digest
+-  // under it would only repeat the function id.
+-  const line =
+-    subtitle ??
+-    summaryLine ??
+-    (!description && !title && settled ? preview : null)
+-  const mono = subtitle === null && line !== null
++  const worded = !title && functionId !== OBSERVE_FUNCTION_ID && !!summaryTitle
+   // The row cuts a long summary title (often a whole command): hover shows it.
+-  const summaryShown =
+-    !title && functionId !== OBSERVE_FUNCTION_ID && !description
+-      ? summaryTitle
+-      : undefined
++  const summaryShown = worded ? summaryTitle : undefined
+   return (
+-    <div className="chat-tool-row__text">
++    <div className="chat-tool-row__text" id={textId}>
+       <div className="chat-tool-row__title">
+         <span
+           className={cn(status === 'running' && 'function-call-shimmer')}
+@@ -491,10 +495,17 @@ function FunctionCallRowText({
+             ) : (
+               'Observing a function'
+             )
+-          ) : description ? (
+-            description
++          ) : summaryTitle && link ? (
++            <RowTitle
++              title={summaryTitle}
++              link={link}
++              onOpen={onOpenLink}
++              onError={onLinkError}
++            />
+           ) : summaryTitle ? (
+             summaryTitle
++          ) : description ? (
++            description
+           ) : status === 'running' && unresolvedTarget ? (
+             <span className="text-ink-faint">…</span>
+           ) : (
+@@ -507,7 +518,11 @@ function FunctionCallRowText({
+         data-visible={line !== null}
+         aria-hidden={line === null}
+       >
+-        <span data-mono={mono || undefined} title={line ?? undefined}>
++        <span
++          data-mono={mono || undefined}
++          title={line ?? undefined}
++          role={linkFailed ? 'alert' : undefined}
++        >
+           {line}
+         </span>
+       </div>
+@@ -808,38 +823,113 @@ export function FunctionCallCard({
+     ? 'pending'
+     : running
+       ? 'running'
+-      : errored || summary?.failed
++      : errored || summary?.failed || (unloaded && message.failed)
+         ? 'error'
+-        : 'done'
++        : (unloaded ? !message.resultEntryId : message.output === undefined)
++          ? 'unanswered'
++          : 'done'
+   // The line under the title: what the row needs from the reader, or why
+   // it failed. A gate denial reads as a denial, not as a failed execution.
+-  // A renderer's summary line replaces the error digest, never a denial.
++  // A renderer's summary line replaces the error digest, never a denial. One
++  // without a line keeps the digest: a failed row always says why.
+   const denied = errored && isDeniedOutput(message.output)
+   const subtitle = pending
+     ? filesystemAccess
+       ? 'Needs filesystem access to run'
+       : 'Waiting for your approval'
+-    : errored && (denied || !summary)
++    : errored && (denied || !summary?.subtitle)
+       ? errorSubtitle(rawOutput)
+-      : null
++      : // A sub-agent's call held here has its result in the sub-agent's own
++        // chat, and a placeholder has not been read.
++        status === 'unanswered' &&
++          !unloaded &&
++          message.pendingApproval !== false &&
++          !summary?.subtitle
++        ? 'No result: the turn ended first'
++        : null
+   const summaryLine = !pending && !denied ? (summary?.subtitle ?? null) : null
+   const collapsedActivityKind =
+     !expandedSurface && message.functionId === OBSERVE_FUNCTION_ID
+       ? 'observer-registration'
+       : 'function'
+   // The identity strip names the concrete function. While an agent_call
+-  // wrapper's target is still streaming there is nothing concrete to name.
+-  const showFooter = !pending && !(running && message.unresolvedTarget)
++  // wrapper's target is still streaming there is nothing concrete to name. A
++  // call that waits for approval names it too: the title may be prose.
++  const showFooter = !(running && message.unresolvedTarget)
++  const openLink = useRowTargetOpener(summary?.link?.to)
++  // Only a link that leads somewhere takes the title out of the row's toggle.
++  // The expandable display's header is one button, so nothing in it links.
++  const link =
++    !expandableCustomDisplay &&
++    observeTitle === undefined &&
++    summary?.link &&
++    !('file' in summary.link.to && message.calledNamespace) &&
++    (openLink || 'url' in summary.link.to)
++      ? summary.link
++      : undefined
++  // The second line lives here, not in the row's text: the toggle that covers
++  // a linked row shows the whole of it on hover.
++  // A failure is about the thing that was clicked; the row may name another by
++  // the time it comes, or the same one as plain text. No click clears it there,
++  // so it gives way to what the call itself has to say.
++  const target = summary?.link && JSON.stringify(summary.link.to)
++  const [linkFailure, setLinkFailure] = useState<{
++    target: string | undefined
++    message: string
++  } | null>(null)
++  const linkError =
++    target !== undefined &&
++    linkFailure?.target === target &&
++    (link || subtitle === null)
++      ? linkFailure.message
++      : null
++  // Under a worker's words the agent's description is the second line.
++  const intent =
++    message.functionId !== OBSERVE_FUNCTION_ID &&
++    summary?.title &&
++    description !== summary.title
++      ? (description ?? null)
++      : null
++  // An observe row's title already says what it watches; the args digest
++  // under it would only repeat the function id.
++  const digest =
++    !summary && !description && !observeTitle && !pending && !running
++      ? preview
++      : null
++  const line =
++    linkError ??
++    (pending && subtitle && intent ? `${subtitle} · ${intent}` : subtitle) ??
++    summaryLine ??
++    intent ??
++    digest
++  const mono =
++    linkError === null &&
++    subtitle === null &&
++    line !== null &&
++    (summaryLine !== null || intent === null)
++  const textId = useId()
+   const rowText = (
+     <FunctionCallRowText
+       description={description}
+       title={observeTitle}
+       functionId={message.functionId}
+-      preview={summary ? null : preview}
+       status={status}
+-      subtitle={subtitle}
++      line={line}
++      mono={mono}
+       summaryTitle={summary?.title}
+-      summaryLine={summaryLine}
++      link={link}
++      onOpenLink={openLink}
++      linkFailed={linkError !== null}
++      onLinkError={(message) =>
++        setLinkFailure((shown) =>
++          message !== null
++            ? { target, message }
++            : shown?.target === target
++              ? null
++              : shown,
++        )
++      }
++      textId={link ? textId : undefined}
+       unresolvedTarget={!!message.unresolvedTarget}
+     />
+   )
+@@ -933,17 +1023,37 @@ export function FunctionCallCard({
+  facts and the status glyph; the trailing chevron is a pointer-only
+  duplicate target so clicking anywhere on the line still toggles. */}
+       <div className="chat-tool-row__head group/fchdr">
+-        <Pressable
+-          data-message-action="toggle"
+-          onClick={() => setOpen((v) => !v)}
+-          aria-expanded={open}
+-          className="chat-tool-row__main"
+-        >
+-          <TimelineActivityTrail kind={collapsedActivityKind} />
+-          {rowText}
+-          {rowMeta}
+-          {statusIcon}
+-        </Pressable>
++        {link ? (
++          // A button cannot hold a link: the toggle lies under the row's
++          // text, across the whole line, and the link lies on top of it.
++          <div className="chat-tool-row__main" data-linked="">
++            <Pressable
++              data-message-action="toggle"
++              onClick={() => setOpen((v) => !v)}
++              aria-expanded={open}
++              aria-labelledby={textId}
++              // It covers the text, so the whole of it shows from here.
++              title={[summary?.title, line].filter(Boolean).join('\n')}
++              className="chat-tool-row__toggle"
++            />
++            <TimelineActivityTrail kind={collapsedActivityKind} />
++            {rowText}
++            {rowMeta}
++            {statusIcon}
++          </div>
++        ) : (
++          <Pressable
++            data-message-action="toggle"
++            onClick={() => setOpen((v) => !v)}
++            aria-expanded={open}
++            className="chat-tool-row__main"
++          >
++            <TimelineActivityTrail kind={collapsedActivityKind} />
++            {rowText}
++            {rowMeta}
++            {statusIcon}
++          </Pressable>
++        )}
+         <Pressable
+           data-message-action="toggle-caret"
+           aria-hidden="true"
+@@ -986,7 +1096,7 @@ export function FunctionCallCard({
+               <Skeleton className="h-3 w-5/6" />
+             </div>
+           )}
+-          {description || observeTitle !== undefined ? (
++          {summary || description || observeTitle !== undefined ? (
+             <FunctionCallRowFooter functionId={message.functionId} />
+           ) : null}
+         </div>
+diff --git a/ade/web/src/components/function-call/RowTitle.tsx b/ade/web/src/components/function-call/RowTitle.tsx
+new file mode 100644
+index 0000000000..9c708a92aa
+--- /dev/null
++++ b/ade/web/src/components/function-call/RowTitle.tsx
+@@ -0,0 +1,104 @@
++import { type ReactNode, useContext } from 'react'
++import { Pressable } from '@/components/ui/Pressable'
++import {
++  FileNavigationEnabledContext,
++  useOpenMessageFile,
++} from '@/lib/file-navigation'
++import {
++  canOpenMentionSession,
++  openMentionSession,
++} from '@/lib/mentions/open-session'
++import { requestPanelOpen } from '@/lib/panel-context'
++import { getExtPage } from '@/lib/ui-slots'
++import type {
++  FunctionCallRowSummary,
++  FunctionCallRowTarget,
++} from '@/types/injectable-ui'
++
++/**
++ * What a click on the row's named thing does, or null when nothing here can
++ * open it (no chat surface, the worker's page or the IDE is gone): the name then stays
++ * plain text. Web addresses are links of their own, not actions.
++ */
++export function useRowTargetOpener(
++  target: FunctionCallRowTarget | undefined,
++): (() => void | Promise<void>) | null {
++  const openFile = useOpenMessageFile()
++  const filesOpen = useContext(FileNavigationEnabledContext)
++  if (!target || 'url' in target) return null
++  if ('session' in target) {
++    return canOpenMentionSession()
++      ? () => void openMentionSession(target.session)
++      : null
++  }
++  if ('file' in target) {
++    const { file: path, line } = target
++    return openFile && filesOpen && getExtPage('ide')
++      ? () =>
++          openFile({
++            path,
++            ...(line === undefined ? {} : { range: { from: line, to: line } }),
++          })
++      : null
++  }
++  return getExtPage(target.page)
++    ? () =>
++        void requestPanelOpen({ pageId: target.page, context: target.context })
++    : null
++}
++
++/** A summary's title with the thing it names clickable. */
++export function RowTitle({
++  title,
++  link,
++  onOpen,
++  onError,
++}: {
++  title: string
++  link: NonNullable<FunctionCallRowSummary['link']>
++  onOpen: (() => void | Promise<void>) | null
++  /** Why the thing could not be opened; null when a new try begins. */
++  onError: (message: string | null) => void
++}): ReactNode {
++  // The thing comes last in most sentences, and its name can hold the verb.
++  const at = title.lastIndexOf(link.text)
++  const named =
++    'url' in link.to ? (
++      <a
++        className="chat-tool-row__link"
++        href={link.to.url}
++        target="_blank"
++        rel="noopener noreferrer"
++      >
++        {link.text}
++      </a>
++    ) : onOpen ? (
++      <Pressable
++        className="chat-tool-row__link"
++        data-message-action="open-target"
++        onClick={async () => {
++          onError(null)
++          try {
++            await onOpen()
++          } catch (cause) {
++            onError(
++              cause instanceof Error
++                ? cause.message
++                : 'Could not open this. Try again.',
++            )
++          }
++        }}
++      >
++        {link.text}
++      </Pressable>
++    ) : (
++      link.text
++    )
++  return (
++    <span className="chat-tool-row__sentence">
++      <span>{title.slice(0, at)}</span>
++      {named}
++      <span>{title.slice(at + link.text.length)}</span>
++    </span>
++  )
++}
+diff --git a/ade/web/src/components/function-call/renderer-row-summary.test.tsx b/ade/web/src/components/function-call/renderer-row-summary.test.tsx
+index 5331d86b4b..b459dfc03a 100644
+--- a/ade/web/src/components/function-call/renderer-row-summary.test.tsx
++++ b/ade/web/src/components/function-call/renderer-row-summary.test.tsx
+@@ -1,13 +1,14 @@
+ /**
+  * `rowSummary` — an injected renderer's words for the collapsed row of a call
+  * it claims (types/injectable-ui.ts). The title replaces the function id, the
+- * subtitle replaces the line under it; the agent's description, a pending
+- * approval and a gate denial still win. Pinned on the collapsed card's
++ * and the agent's description, the subtitle replaces the line under it; a
++ * pending approval and a gate denial keep theirs. Pinned on the collapsed card's
+  * server-rendered HTML, the same way `redact-raw.test.tsx` mounts an injected
+  * renderer (`@/lib/ui-slots` mocked: `useSyncExternalStore` would hand back
+  * the empty server snapshot under `renderToStaticMarkup`).
+  */
+ 
++import { actionTitle, callState } from '@iii-dev/console-ui/row-words'
+ import { renderToStaticMarkup } from 'react-dom/server'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import type { RegisteredRenderer } from '@/lib/ui-slots'
+@@ -163,20 +164,56 @@ describe('rowSummary', () => {
+     expect(html).not.toContain('exit 1')
+   })
+ 
+-  it('a summary with no line shows no digest', () => {
++  it('a summary with no line shows no digest of the arguments', () => {
+     register({ rowSummary: () => ({ title: 'make' }) })
+-    const html = collapsedHtml({ output: FAILED })
+-    expect(html).not.toContain('Exit code')
++    const html = collapsedHtml()
+     expect(html).not.toContain('kind: &quot;execute&quot;')
+     expect(html).toContain('data-visible="false"')
+   })
+ 
+-  it("the agent's description still wins the title", () => {
+-    register({ rowSummary: () => ({ title: 'make', subtitle: 'exit 0' }) })
++  it('a failed call whose summary has no line still says why', () => {
++    register({ rowSummary: () => ({ title: 'Failed to make' }) })
++    const html = collapsedHtml({ output: FAILED, description: 'Build it' })
++    expect(titleOf(html)).toBe('Failed to make')
++    expect(html).toContain('Exit code 1')
++  })
++
++  it("the worker's words win over the agent's, which move to the line", () => {
++    register({ rowSummary: () => ({ title: 'Ran make' }) })
+     const html = collapsedHtml({ description: 'Build it' })
+-    expect(titleOf(html)).toBe('Build it')
+-    expect(html).not.toContain('title="make"')
++    expect(titleOf(html)).toBe('Ran make')
++    expect(html).toContain('<span title="Build it">Build it</span>')
++  })
++
++  it("a worker's own line keeps its place under its title", () => {
++    register({ rowSummary: () => ({ title: 'Ran make', subtitle: 'exit 0' }) })
++    const html = collapsedHtml({ description: 'Build it' })
++    expect(titleOf(html)).toBe('Ran make')
+     expect(html).toContain('exit 0')
++    expect(html).not.toContain('Build it')
++  })
++
++  it("the agent's description names a call no worker words", () => {
++    register({ rowSummary: () => null })
++    expect(titleOf(collapsedHtml({ description: 'Build it' }))).toBe('Build it')
++  })
++
++  it('a declined call takes the declined wording and says who declined', () => {
++    register({
++      rowSummary: (m) => ({
++        title: actionTitle(callState(m), ['make', 'making', 'made'], 'it'),
++      }),
++    })
++    const html = collapsedHtml({
++      output: {
++        error: {
++          kind: 'denied',
++          details: { status: 'denied', denied_by: 'user', reason: 'no' },
++        },
++      },
++    })
++    expect(titleOf(html)).toBe('Declined to make it')
++    expect(html).toContain('Denied by user')
+   })
+ 
+   it('a gate denial keeps its line', () => {
+@@ -200,6 +237,50 @@ describe('rowSummary', () => {
+     expect(html).not.toContain('exit 1')
+   })
+ 
++  it('a call the turn never answered wears no tick and says so', () => {
++    register({
++      rowSummary: (m) => ({
++        title: actionTitle(callState(m), ['delete', 'deleting', 'deleted']),
++      }),
++    })
++    const html = collapsedHtml({ output: undefined })
++    expect(titleOf(html)).toBe('Delete')
++    expect(html).toContain('data-function-status="unanswered"')
++    expect(html).toContain('No result: the turn ended first')
++    // A sub-agent's call that was answered here has its result over there.
++    const answered = collapsedHtml({
++      output: undefined,
++      pendingApproval: false,
++    })
++    expect(answered).not.toContain('No result')
++    // A placeholder without a result entry never got one either.
++    const placeholder = { unloaded: true, input: undefined, output: undefined }
++    expect(collapsedHtml(placeholder)).toContain(
++      'data-function-status="unanswered"',
++    )
++    expect(collapsedHtml({ ...placeholder, resultEntryId: 'e' })).toContain(
++      'data-function-status="done"',
++    )
++  })
++
++  it('a call that waits for approval names its function', () => {
++    register({ rowSummary: () => ({ title: 'Clean up' }) })
++    const html = collapsedHtml({ pendingApproval: true, output: undefined })
++    const footer = html.slice(html.indexOf('data-function-call-footer'))
++    expect(footer).toContain('execute')
++  })
++
++  it('a pending approval also says why the agent wants it', () => {
++    register({ rowSummary: () => ({ title: 'Run make' }) })
++    const html = collapsedHtml({
++      pendingApproval: true,
++      output: undefined,
++      description: 'Build it',
++    })
++    expect(titleOf(html)).toBe('Run make')
++    expect(html).toContain('Waiting for your approval · Build it')
++  })
++
+   it("a throwing summary keeps the host's row", () => {
+     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+     register({
+diff --git a/ade/web/src/components/function-call/row-link.test.tsx b/ade/web/src/components/function-call/row-link.test.tsx
+new file mode 100644
+index 0000000000..2a9995ac7c
+--- /dev/null
++++ b/ade/web/src/components/function-call/row-link.test.tsx
+@@ -0,0 +1,326 @@
++// @vitest-environment jsdom
++
++import { act } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { FileNavigationEnabledContext } from '@/lib/file-navigation'
++import { setMentionSessionOpener } from '@/lib/mentions/open-session'
++import { subscribePanelOpen } from '@/lib/panel-context'
++import type { RegisteredRenderer } from '@/lib/ui-slots'
++import type { FunctionCallMessage } from '@/types/chat'
++import type { FunctionCallRowSummary } from '@/types/injectable-ui'
++import { FunctionCallCard } from './FunctionCallCard'
++import { normalizeRowSummary } from './row-summary'
++
++const slots = vi.hoisted(() => ({
++  injected: [] as RegisteredRenderer[],
++  pages: new Set<string>(),
++  openFile: undefined as ((ref: unknown) => Promise<void>) | undefined,
++}))
++
++vi.mock('@/lib/ui-slots', async (original) => ({
++  ...(await original<typeof import('@/lib/ui-slots')>()),
++  useExtRenderers: () => slots.injected,
++  getExtPage: (id: string) => (slots.pages.has(id) ? { id } : undefined),
++}))
++vi.mock('@/lib/file-navigation', async (original) => ({
++  ...(await original<typeof import('@/lib/file-navigation')>()),
++  useOpenMessageFile: () => slots.openFile,
++}))
++
++let root: Root
++let host: HTMLElement
++
++function show(
++  summary: FunctionCallRowSummary,
++  extra: Partial<FunctionCallMessage> = {},
++  filesOpen = true,
++) {
++  // A new list, as from the registry: the row remembers its words by it.
++  slots.injected = [
++    {
++      scope: 'demo',
++      path: 'demo/page.js',
++      renderer: {
++        id: 'demo/page.js#test',
++        isMatch: () => true,
++        tryRender: () => null,
++        rowSummary: () => summary,
++      },
++    },
++  ]
++  const message: FunctionCallMessage = {
++    id: 'm1',
++    role: 'function-call',
++    functionId: 'demo::read',
++    createdAt: 0,
++    input: { id: 'x' },
++    output: { content: [], details: null },
++    ...extra,
++  }
++  act(() =>
++    root.render(
++      <FileNavigationEnabledContext.Provider value={filesOpen}>
++        <FunctionCallCard message={message} />
++      </FileNavigationEnabledContext.Provider>,
++    ),
++  )
++}
++const link = () => host.querySelector<HTMLElement>('.chat-tool-row__link')
++const toggle = () =>
++  host.querySelector<HTMLElement>('[data-message-action="toggle"]')
++const title = () => host.querySelector('.chat-tool-row__title')?.textContent
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  window.matchMedia ??= vi.fn(() => ({
++    matches: false,
++    addEventListener: () => {},
++    removeEventListener: () => {},
++  })) as unknown as typeof window.matchMedia
++  slots.pages.clear()
++  slots.openFile = undefined
++  host = document.body.appendChild(document.createElement('div'))
++  root = createRoot(host)
++})
++afterEach(() => {
++  act(() => root.unmount())
++  host.remove()
++  vi.unstubAllGlobals()
++})
++
++describe('the link on a row', () => {
++  it('opens the chat it names and leaves the row closed', () => {
++    const open = vi.fn()
++    const stop = setMentionSessionOpener(open)
++    show({
++      title: 'Read Fix login bug',
++      link: { text: 'Fix login bug', to: { session: 's1' } },
++    })
++    expect(title()).toBe('Read Fix login bug')
++    expect(link()?.textContent).toBe('Fix login bug')
++    act(() => link()?.click())
++    expect(open).toHaveBeenCalledWith('s1')
++    expect(toggle()?.getAttribute('aria-expanded')).toBe('false')
++    stop()
++  })
++
++  it('is not inside the toggle, which still opens the row and is named', () => {
++    const stop = setMentionSessionOpener(() => {})
++    show({ title: 'Read A', link: { text: 'A', to: { session: 's1' } } })
++    expect(toggle()?.contains(link())).toBe(false)
++    const label = toggle()?.getAttribute('aria-labelledby') ?? ''
++    expect(document.getElementById(label)?.textContent).toBe('Read A')
++    act(() => toggle()?.click())
++    expect(toggle()?.getAttribute('aria-expanded')).toBe('true')
++    stop()
++  })
++
++  it('names the toggle by the whole text of the row', () => {
++    const stop = setMentionSessionOpener(() => {})
++    show({
++      title: 'Read A',
++      subtitle: '3 lines',
++      link: { text: 'A', to: { session: 's1' } },
++    })
++    const label = toggle()?.getAttribute('aria-labelledby') ?? ''
++    expect(document.getElementById(label)?.textContent).toBe('Read A3 lines')
++    stop()
++  })
++
++  it("opens a worker's page with its context", () => {
++    slots.pages.add('kanban')
++    const opened = vi.fn()
++    const stop = subscribePanelOpen(opened)
++    show({
++      title: 'Moved Ship it',
++      link: { text: 'Ship it', to: { page: 'kanban', context: { card: 7 } } },
++    })
++    act(() => link()?.click())
++    expect(opened).toHaveBeenCalledWith(
++      expect.objectContaining({ pageId: 'kanban', context: { card: 7 } }),
++    )
++    stop()
++  })
++
++  it('keeps a failure to the thing that was clicked', async () => {
++    slots.pages.add('ide')
++    const failing: ((cause: Error) => void)[] = []
++    slots.openFile = vi.fn(
++      () => new Promise<void>((_, reject) => failing.push(reject)),
++    )
++    const read = (file: string) =>
++      show({ title: `Read ${file}`, link: { text: file, to: { file } } })
++    const alert = () => host.querySelector('[role="alert"]')?.textContent
++    read('/a')
++    await act(async () => link()?.click())
++    await act(async () => failing[0](new Error('No /a.')))
++    expect(alert()).toBe('No /a.')
++    read('/b')
++    expect(alert()).toBeUndefined()
++    // It comes only after the row went on to another file.
++    read('/a')
++    await act(async () => link()?.click())
++    read('/b')
++    await act(async () => failing[1](new Error('No /a again.')))
++    expect(alert()).toBeUndefined()
++    // The IDE left meanwhile: the name is plain text, and the reason stays.
++    slots.pages.delete('ide')
++    read('/a')
++    expect(link()).toBeNull()
++    expect(alert()).toBe('No /a again.')
++    show(
++      { title: 'Read /a', link: { text: '/a', to: { file: '/a' } } },
++      { output: undefined, pendingApproval: true },
++    )
++    expect(alert()).toBeUndefined()
++    expect(host.textContent).toContain('Waiting for your approval')
++  })
++
++  it("opens a file named by way of the IDE's page as a file", () => {
++    slots.pages.add('ide')
++    slots.openFile = vi.fn(async () => {})
++    const opened = vi.fn()
++    const stop = subscribePanelOpen(opened)
++    const summary = {
++      title: 'Read a.ts',
++      link: {
++        text: 'a.ts',
++        to: {
++          page: 'ide',
++          context: { type: 'file', path: '/repo/a.ts', line: 4 },
++        },
++      },
++    }
++    show(summary)
++    act(() => link()?.click())
++    expect(slots.openFile).toHaveBeenCalledWith({
++      path: '/repo/a.ts',
++      range: { from: 4, to: 4 },
++    })
++    expect(opened).not.toHaveBeenCalled()
++    show(summary, { calledNamespace: 'laptop' })
++    expect(link()).toBeNull()
++    stop()
++  })
++
++  it('opens a file at its line, and says why when it cannot', async () => {
++    slots.pages.add('ide')
++    slots.openFile = vi.fn(async () => {
++      throw new Error('The IDE is not available.')
++    })
++    show({
++      title: 'Read a.ts',
++      link: { text: 'a.ts', to: { file: '/repo/a.ts', line: 4 } },
++    })
++    await act(async () => link()?.click())
++    expect(slots.openFile).toHaveBeenCalledWith({
++      path: '/repo/a.ts',
++      range: { from: 4, to: 4 },
++    })
++    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
++      'The IDE is not available.',
++    )
++    // The toggle covers the line, so its tooltip has to be the same one.
++    expect(toggle()?.title).toBe('Read a.ts\nThe IDE is not available.')
++  })
++
++  it("has the agent's description in the tooltip of the toggle", () => {
++    slots.pages.add('ide')
++    slots.openFile = vi.fn(async () => {})
++    const summary = {
++      title: 'Read a.ts',
++      link: { text: 'a.ts', to: { file: '/repo/a.ts' } },
++    }
++    show(summary, { description: 'See how it retries' })
++    expect(toggle()?.title).toBe('Read a.ts\nSee how it retries')
++    show(summary, {
++      description: 'See how it retries',
++      output: undefined,
++      pendingApproval: true,
++    })
++    expect(toggle()?.title).toBe(
++      'Read a.ts\nWaiting for your approval · See how it retries',
++    )
++  })
++
++  it('names a file as plain text where the chat opens none', () => {
++    slots.openFile = vi.fn(async () => {})
++    const summary = {
++      title: 'Read a.ts',
++      link: { text: 'a.ts', to: { file: '/repo/a.ts' } },
++    }
++    show(summary)
++    expect(link()).toBeNull()
++    slots.pages.add('ide')
++    show(summary, {}, false)
++    expect(link()).toBeNull()
++    show(summary)
++    expect(link()?.textContent).toBe('a.ts')
++  })
++
++  it("does not open another machine's file here", () => {
++    slots.pages.add('ide')
++    slots.openFile = vi.fn(async () => {})
++    const to = { file: '/etc/hosts' }
++    show(
++      { title: 'Read hosts', link: { text: 'hosts', to } },
++      { calledNamespace: 'laptop' },
++    )
++    expect(title()).toBe('Read hosts')
++    expect(link()).toBeNull()
++  })
++
++  it('opens a web address in a new tab', () => {
++    show({
++      title: 'Fetched example.com',
++      link: { text: 'example.com', to: { url: 'https://example.com/a' } },
++    })
++    expect(link()?.getAttribute('href')).toBe('https://example.com/a')
++    expect(link()?.getAttribute('rel')).toBe('noopener noreferrer')
++  })
++
++  it.each([
++    ['no chat surface', { session: 's1' }],
++    ['no such page', { page: 'gone' }],
++    ['no file navigation', { file: '/a' }],
++  ] as const)('stays plain text with %s', (_, to) => {
++    show({ title: 'Read A', link: { text: 'A', to } })
++    expect(title()).toBe('Read A')
++    expect(link()).toBeNull()
++  })
++})
++
++describe('normalizeRowSummary: the link', () => {
++  const linkOf = (value: unknown, title = 'Read A') =>
++    normalizeRowSummary({ title, link: value })?.link
++
++  it('drops what the host cannot use and keeps the title', () => {
++    for (const bad of [
++      { text: 'B', to: { session: 's' } },
++      { text: 'A', to: { url: 'javascript:alert(1)' } },
++      { text: 'A', to: { url: 'https://me:pw@example.com' } },
++      { text: 'A', to: { session: ' ' } },
++      { text: ' ', to: { session: 's' } },
++      { text: 'A', to: {} },
++      { text: 'A' },
++      'A',
++    ]) {
++      expect(normalizeRowSummary({ title: 'Read A', link: bad })).toEqual({
++        title: 'Read A',
++      })
++    }
++  })
++
++  it('follows the title onto one line', () => {
++    expect(
++      linkOf({ text: 'A\n b', to: { session: 's' } }, 'Read A\n b')?.text,
++    ).toBe('A b')
++  })
++
++  it('drops a line that is not one', () => {
++    expect(linkOf({ text: 'A', to: { file: '/a', line: 0 } })?.to).toEqual({
++      file: '/a',
++    })
++  })
++})
+diff --git a/ade/web/src/components/function-call/row-link.ts b/ade/web/src/components/function-call/row-link.ts
+new file mode 100644
+index 0000000000..5998239ac6
+--- /dev/null
++++ b/ade/web/src/components/function-call/row-link.ts
+@@ -0,0 +1,54 @@
++import { safeTrackingUrl } from '@/components/chat/ContextTracking'
++import type {
++  FunctionCallRowSummary,
++  FunctionCallRowTarget,
++} from '@/types/injectable-ui'
++
++type RowLink = NonNullable<FunctionCallRowSummary['link']>
++
++const text = (value: unknown): string | undefined =>
++  typeof value === 'string' && value.trim() ? value : undefined
++
++/** The one target a worker named, or null when it is none the host knows. */
++function rowTarget(value: unknown): FunctionCallRowTarget | null {
++  if (!value || typeof value !== 'object') return null
++  const raw = value as Record<string, unknown>
++  const session = text(raw.session)
++  if (session) return { session: session.trim() }
++  const file = text(raw.file)
++  if (file) {
++    const line = raw.line
++    return typeof line === 'number' && Number.isInteger(line) && line > 0
++      ? { file, line }
++      : { file }
++  }
++  const page = text(raw.page)
++  if (page) {
++    // A file named by way of the IDE's page is a file like any other: it
++    // opens the way the chat opens files, or not at all.
++    const { type, path, line } = (raw.context ?? {}) as Record<string, unknown>
++    if (page.trim() === 'ide' && type === 'file')
++      return rowTarget({ file: path, line })
++    return raw.context === undefined
++      ? { page }
++      : {
++          page,
++          context: raw.context as Extract<
++            FunctionCallRowTarget,
++            { page: string }
++          >['context'],
++        }
++  }
++  // Only web addresses: a worker's text never becomes a `javascript:` link.
++  const url = safeTrackingUrl(text(raw.url))
++  return url ? { url } : null
++}
++
++/** A `rowSummary` link as the row may use it; null keeps the title plain. */
++export function normalizeRowLink(value: unknown): RowLink | null {
++  if (!value || typeof value !== 'object') return null
++  const raw = value as Record<string, unknown>
++  const named = text(raw.text)
++  const to = rowTarget(raw.to)
++  return named && to ? { text: named, to } : null
++}
+diff --git a/ade/web/src/components/function-call/row-summary.ts b/ade/web/src/components/function-call/row-summary.ts
+index f3012b02f5..07a4b4c465 100644
+--- a/ade/web/src/components/function-call/row-summary.ts
++++ b/ade/web/src/components/function-call/row-summary.ts
+@@ -7,6 +7,7 @@
+ 
+ import { formatDuration } from '@iii-dev/console-ui/format'
+ import type { FunctionCallRowSummary } from '@/types/injectable-ui'
++import { normalizeRowLink } from './row-link'
+ 
+ /**
+  * `87ms`, `1.2s`, `2m 05s` — the console's shared duration scale, plus the
+@@ -152,30 +153,44 @@ export function errorSubtitle(output: unknown): string | null {
+ /**
+  * The output of a settled call whose result was left out of the page, for a
+  * renderer's `rowSummary`: over, failed or not, with no words. With no output
+- * at all it would read as a call that still runs.
++ * at all it would read as a call that still runs. An error says that it is
++ * unread: it may as well be a denial or a stop.
+  */
+ export function unreadOutput(failed: boolean | undefined): unknown {
+   const content: unknown[] = []
+   return failed
+-    ? { error: { kind: 'function_error', message: '', details: null, content } }
++    ? {
++        error: {
++          kind: 'function_error',
++          message: '',
++          details: { unread: true },
++          content,
++        },
++      }
+     : { content, details: null }
+ }
+ 
+ /**
+  * A renderer's `rowSummary` as the row may show it: a title that is text and
+  * not blank, and a subtitle only when it is text and not blank, each made
+- * one line and clipped, and `failed` only when it is `true`. Null for
+- * anything else, so the host's row stays.
++ * one line and clipped, `failed` only when it is `true`, and a link only when
++ * the title still holds its text. Null for anything else, so the host's row
++ * stays.
+  */
+ export function normalizeRowSummary(
+   value: unknown,
+ ): FunctionCallRowSummary | null {
+   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+-  const { title, subtitle, failed } = value as Record<string, unknown>
++  const { title, subtitle, failed, link } = value as Record<string, unknown>
+   if (typeof title !== 'string' || !title.trim()) return null
+   const summary: FunctionCallRowSummary = { title: clip(title) }
+   if (typeof subtitle === 'string' && subtitle.trim())
+     summary.subtitle = clip(subtitle)
+   if (failed === true) summary.failed = true
++  const named = normalizeRowLink(link)
++  if (named) {
++    const text = clip(named.text)
++    if (summary.title.includes(text)) summary.link = { text, to: named.to }
++  }
+   return summary
+ }
+diff --git a/ade/web/src/hooks/use-conversations.test.ts b/ade/web/src/hooks/use-conversations.test.ts
+index d68183a80b..950cb6216a 100644
+--- a/ade/web/src/hooks/use-conversations.test.ts
++++ b/ade/web/src/hooks/use-conversations.test.ts
+@@ -5,14 +5,17 @@ import {
+   toSelection,
+ } from '@/components/chat/system-prompt-selection'
+ import { shouldRingCompletionBell } from '@/lib/completion-bell'
+-import { transcriptToMessages } from '@/lib/sessions/entry-mapper'
++import {
++  applyEntryUpsert,
++  transcriptToMessages,
++} from '@/lib/sessions/entry-mapper'
+ import type {
+   MetaUpdatedEvent,
+   SessionMeta,
+   StatusChangedEvent,
+   TranscriptItem,
+ } from '@/lib/sessions/types'
+-import type { Conversation } from '@/types/chat'
++import type { Conversation, Message } from '@/types/chat'
+ import {
+   appendMessageToConversation,
+   applyArchiveEvent,
+@@ -1309,6 +1312,165 @@ describe('mergeHydratedTranscript', () => {
+     expect(merged.map((m) => m.id)).toEqual(['e1:0', 'e2:0', 'e3:0'])
+   })
+ 
++  // Regression: the row an approval made and the row of the page are the same
++  // call. Both stood in the chat, the one with the buttons without its words.
++  describe('a call that waits for approval before its entry is here', () => {
++    const held: Message = {
++      id: 'local',
++      role: 'function-call',
++      functionId: 'shell::exec',
++      input: { command: 'date' },
++      running: false,
++      pendingApproval: true,
++      functionCallId: 'fc_1',
++      sessionId: 'console-1',
++      namespace: 'default',
++      createdAt: 1,
++    }
++    const call = (elided: boolean): TranscriptItem => ({
++      entry_id: 'e1',
++      ...(elided ? { elided: true } : {}),
++      message: {
++        role: 'assistant',
++        content: [
++          {
++            type: 'function_call',
++            id: 'fc_1',
++            function_id: 'agent_call',
++            arguments: {
++              function: 'shell::exec',
++              description: 'Look at the clock',
++              ...(elided ? {} : { payload: { command: 'date' } }),
++            },
++          },
++        ],
++        stop_reason: 'function_call',
++        model: 'm',
++        provider: 'p',
++        timestamp: 2,
++      },
++    })
++    const result = (elided: boolean): TranscriptItem => ({
++      entry_id: 'e2',
++      ...(elided ? { elided: true } : {}),
++      message: {
++        role: 'function_result',
++        function_call_id: 'fc_1',
++        function_id: 'shell::exec',
++        content: elided ? [] : [{ type: 'text', text: 'noon' }],
++        details: null,
++        is_error: false,
++        timestamp: 3,
++      },
++    })
++    const working = { sessionId: 'console-1', working: true }
++    const page = (items: TranscriptItem[]) =>
++      transcriptToMessages(items, 'console-1', { working: true })
++
++    it.each([false, true])(
++      'is one row, with both halves (elided: %s)',
++      (elided) => {
++        const merged = mergeHydratedTranscript(
++          page([call(elided)]),
++          [held],
++          [],
++          working,
++        )
++        expect(merged).toHaveLength(1)
++        expect(merged[0]).toMatchObject({
++          id: 'e1:0',
++          description: 'Look at the clock',
++          input: { command: 'date' },
++          pendingApproval: true,
++          running: false,
++          namespace: 'default',
++        })
++        // The next read changes nothing: the request is still open.
++        expect(
++          mergeHydratedTranscript(page([call(elided)]), merged, [], working),
++        ).toEqual(merged)
++      },
++    )
++
++    it.each([false, true])(
++      'does not wait any more once the page has its result (elided: %s)',
++      (elided) => {
++        const items = [call(elided), result(elided)]
++        const merged = mergeHydratedTranscript(page(items), [held], [], working)
++        expect(merged).toEqual(page(items))
++      },
++    )
++
++    it('stays open when its entry came in before the read, and again with it', () => {
++      const live = applyEntryUpsert([held], call(false), working)
++      const again = [{ item: call(false), updated: false }]
++      for (const upserts of [[], again]) {
++        const merged = mergeHydratedTranscript(
++          page([call(false)]),
++          live,
++          upserts,
++          working,
++        )
++        expect(merged).toHaveLength(1)
++        expect(merged[0]).toMatchObject({
++          pendingApproval: true,
++          running: false,
++        })
++      }
++    })
++
++    it('stays a call of another machine when its entry comes', () => {
++      const away: Message = { ...held, calledNamespace: 'laptop' }
++      const live = applyEntryUpsert([away], call(false), working)
++      for (const window of [[away], live]) {
++        const merged = mergeHydratedTranscript(
++          page([call(false)]),
++          window,
++          [],
++          working,
++        )
++        expect(merged).toHaveLength(1)
++        expect(merged[0]).toMatchObject({ calledNamespace: 'laptop' })
++        // Also once it is over.
++        const over = mergeHydratedTranscript(
++          page([call(false), result(false)]),
++          window,
++          [],
++          working,
++        )
++        expect(over).toHaveLength(1)
++        expect(over[0]).toMatchObject({ calledNamespace: 'laptop' })
++        expect(over[0]).not.toMatchObject({ pendingApproval: true })
++      }
++    })
++
++    it('leaves an older call alone that had the same id', () => {
++      const older = page([call(false), result(false)])
++      const newer = page([{ ...call(false), entry_id: 'e9' }]).map((m) => ({
++        ...m,
++        output: 'midnight',
++      })) as Message[]
++      const merged = mergeHydratedTranscript(older, newer, [], working)
++      expect(merged.find((m) => m.id === 'e1:0')).toEqual(older[0])
++    })
++
++    it('keeps a result that only this window has', () => {
++      const own: Message = { ...held, pendingApproval: false, output: 'noon' }
++      const merged = mergeHydratedTranscript(
++        page([call(false)]),
++        [own],
++        [],
++        working,
++      )
++      expect(merged).toHaveLength(1)
++      expect(merged[0]).toMatchObject({
++        id: 'e1:0',
++        output: 'noon',
++        running: false,
++      })
++    })
++  })
++
+   it('keeps live-only messages the read did not return', () => {
+     const merged = mergeHydratedTranscript(
+       toMessages([assistantItem('e1', 'a')]),
+@@ -1363,14 +1525,14 @@ describe('mergeHydratedTranscript', () => {
+   // placeholder `e_a:1`. Matching by segment id re-appended the live card
+   // after the final answer (and left the placeholder in place).
+   it('replaces an elided page entry with the whole live rows in place', () => {
+-    const callItem = (elided: boolean): TranscriptItem => ({
++    const callItem = (elided: boolean, text = 'phase 1'): TranscriptItem => ({
+       entry_id: 'e_a',
+       ...(elided ? { elided: true } : {}),
+       message: {
+         role: 'assistant',
+         content: [
+           ...(elided ? [] : [{ type: 'thinking' as const, text: 'hmm' }]),
+-          { type: 'text', text: 'phase 1' },
++          { type: 'text', text },
+           {
+             type: 'function_call',
+             id: 'c1',
+@@ -1413,6 +1575,37 @@ describe('mergeHydratedTranscript', () => {
+     expect(merged.some((m) => m.role === 'function-call' && m.unloaded)).toBe(
+       false,
+     )
++
++    // The same when an update brought the call whole during the read: its text
++    // is the newer one, and the result is still this window's.
++    const updated = mergeHydratedTranscript(
++      fetched,
++      live,
++      [{ item: callItem(false, 'phase 1, corrected'), updated: true }],
++      opts,
++    )
++    expect(updated.map((m) => m.id)).toEqual(merged.map((m) => m.id))
++    expect(updated[1]).toMatchObject({ content: 'phase 1, corrected' })
++    expect(updated[2]).toMatchObject({
++      input: { cmd: 'ls' },
++      output: call.role === 'function-call' ? call.output : null,
++      running: false,
++      unloaded: false,
++    })
++
++    // The call ended while nobody looked: the page knows, the window does not.
++    const running = toMessages([callItem(false)]).map((m) =>
++      m.role === 'function-call' ? { ...m, running: true } : m,
++    )
++    const ended = mergeHydratedTranscript(fetched, running, [], opts)
++    expect(ended[2]).toMatchObject({
++      input: { cmd: 'ls' },
++      running: false,
++      unloaded: true,
++      resultEntryId: 'e_r1',
++    })
++    // The next reconnect keeps the reply whole: its thought and that input.
++    expect(mergeHydratedTranscript(fetched, ended, [], opts)).toEqual(ended)
+   })
+ 
+   it('lets the page stand for an entry it holds whole', () => {
+@@ -1714,6 +1907,55 @@ describe('withoutUnsentMessage', () => {
+ })
+ 
+ describe('appendMessageToConversation', () => {
++  // Regression: the view asks for a row from what it last drew. The call's
++  // entry had come in since, and the call stood there twice.
++  it('puts a request for approval on the row the call has by now', () => {
++    const row: Message = {
++      id: 'e1:0',
++      role: 'function-call',
++      functionId: 'shell::exec',
++      description: 'Look at the clock',
++      input: { command: 'date' },
++      running: true,
++      functionCallId: 'fc_1',
++      createdAt: 1,
++    }
++    const request: Message = {
++      id: 'local',
++      role: 'function-call',
++      functionId: 'shell::exec',
++      input: { command: 'date' },
++      running: false,
++      pendingApproval: true,
++      functionCallId: 'fc_1',
++      sessionId: 'console-1',
++      namespace: 'default',
++      createdAt: 2,
++    }
++    const chat = (messages: Message[]) =>
++      conversation({ id: 'console-1', messages })
++    expect(appendMessageToConversation(chat([row]), request).messages).toEqual([
++      {
++        ...row,
++        running: false,
++        pendingApproval: true,
++        sessionId: 'console-1',
++        namespace: 'default',
++      },
++    ])
++    // One that is over doesn't wait again, and another call gets its own row.
++    const over: Message = { ...row, running: false, output: 'noon' }
++    expect(appendMessageToConversation(chat([over]), request).messages).toEqual(
++      [over],
++    )
++    expect(
++      appendMessageToConversation(chat([row]), {
++        ...request,
++        functionCallId: 'fc_2',
++      }).messages,
++    ).toHaveLength(2)
++  })
++
+   it('marks a session working as soon as the user send is appended', () => {
+     const next = appendMessageToConversation(
+       conversation({ status: 'idle', messages: [] }),
+diff --git a/ade/web/src/hooks/use-conversations.ts b/ade/web/src/hooks/use-conversations.ts
+index f1a9c5ee3b..2e54408c43 100644
+--- a/ade/web/src/hooks/use-conversations.ts
++++ b/ade/web/src/hooks/use-conversations.ts
+@@ -111,6 +111,7 @@ import {
+   clearTransientFlags,
+   entryIdOfMessage,
+   inChainOrder,
++  isCallSettled,
+   prependTranscript,
+   timeThought,
+   transcriptToMessages,
+@@ -119,6 +120,7 @@ import {
+   subscribeSessionDirectory,
+   subscribeSessionTranscript,
+ } from '@/lib/sessions/events'
++import { appendWaitingCall, keepCalls } from '@/lib/sessions/held-calls'
+ import type {
+   MessageAddedEvent,
+   MessageUpdatedEvent,
+@@ -1797,7 +1799,9 @@ export function appendMessageToConversation(
+     existing.provisional !== true
+   const messages =
+     existingIndex === -1
+-      ? [...c.messages, message]
++      ? message.role === 'function-call' && message.pendingApproval
++        ? appendWaitingCall(c.messages, message, c.id)
++        : [...c.messages, message]
+       : preservesDurableNotice
+         ? c.messages
+         : c.messages.map((item, index) =>
+@@ -2063,7 +2067,9 @@ export function cancelHydrationRunsForSessions(
+     each is inserted right after the row it followed in the window (`order`,
+     default `live`), or before the row it preceded. Appending them used to
+     pull every such row down to the bottom again on each re-hydration, so an
+-    old failure card and compaction notice sat under all newer messages. */
++    old failure card and compaction notice sat under all newer messages.
++
++    A call that waits for a person is one row: see `keepCalls`. */
+ export function mergeHydratedTranscript(
+   fetched: Message[],
+   live: Message[],
+@@ -2086,15 +2092,19 @@ export function mergeHydratedTranscript(
+       parents,
+     )
+   }
++  const calls = keepCalls(messages, live, opts.sessionId)
++  messages = calls.messages
+   const liveByEntry = new Map<string, Message[]>()
+   for (const m of live) {
++    if (calls.joined.has(m.id)) continue
+     const entryId = entryIdOfMessage(m.id)
+     const rows = liveByEntry.get(entryId)
+     if (rows) rows.push(m)
+     else liveByEntry.set(entryId, [m])
+   }
++  // Not a row that was kept below and only misses its result: it has its input.
+   const isPlaceholder = (m: Message) =>
+-    m.role === 'function-call' && m.unloaded === true
++    m.role === 'function-call' && m.unloaded === true && m.input === undefined
+   // Window order of entries, for anchoring rows the page does not hold.
+   const windowEntries: string[] = []
+   for (const m of order) {
+@@ -2113,9 +2123,31 @@ export function mergeHydratedTranscript(
+       (m) => belongsToEntry(m.id, entryId) && isPlaceholder(m),
+     )
+     if (!pageElided || rows.some(isPlaceholder)) continue
++    // The page may know what the window missed: that a held call is over. Its
++    // result is not on the page, so the row asks for it once it is opened.
++    const paged = new Map(
++      messages.flatMap((m) =>
++        m.role === 'function-call' && m.functionCallId
++          ? [[m.functionCallId, m] as const]
++          : [],
++      ),
++    )
++    const kept = rows.map((m) => {
++      if (m.role !== 'function-call' || isCallSettled(m)) return m
++      const page = paged.get(m.functionCallId ?? '')
++      if (!page?.unloaded || page.resultEntryId === undefined) return m
++      return {
++        ...m,
++        running: false,
++        pendingApproval: false,
++        unloaded: true,
++        resultEntryId: page.resultEntryId,
++        ...(page.failed ? { failed: true } : {}),
++      }
++    })
+     messages = [
+       ...messages.slice(0, first),
+-      ...rows,
++      ...kept,
+       ...messages.slice(first).filter((m) => !belongsToEntry(m.id, entryId)),
+     ]
+   }
+diff --git a/ade/web/src/lib/backend/approval-events-live.test.ts b/ade/web/src/lib/backend/approval-events-live.test.ts
+index 38881568e5..baaf84952b 100644
+--- a/ade/web/src/lib/backend/approval-events-live.test.ts
++++ b/ade/web/src/lib/backend/approval-events-live.test.ts
+@@ -11,6 +11,7 @@ import {
+   pendingApprovalKey,
+   pendingApprovalRevision,
+   startApprovalEventsSubscription,
++  watchPendingApprovals,
+ } from './approval-events-live'
+ 
+ function fakeClient(listResult?: unknown) {
+@@ -237,3 +238,118 @@ describe('approvalBelongsToConversationTree', () => {
+     ).toBe(false)
+   })
+ })
++
++describe('watchPendingApprovals', () => {
++  const at = (over: Partial<PendingApprovalRecord>) => ({ ...record, ...over })
++  const two = at({ function_call_id: 'fc-2', turn_id: 't-2' })
++  const three = at({ function_call_id: 'fc-3', pending_at: 7 })
++
++  /** Everything it says, in order; the list answers when `answer` is called. */
++  function follow() {
++    let answer: (list: unknown) => void = () => {}
++    let fail: (error: unknown) => void = () => {}
++    const fake = fakeClient()
++    fake.call.mockImplementation(
++      () =>
++        new Promise((resolve, reject) => {
++          answer = resolve
++          fail = reject
++        }),
++    )
++    const said: string[] = []
++    const stop = watchPendingApprovals(fake.client, undefined, {
++      onPending: (r) =>
++        said.push(`${r.approved ? 'runs' : 'waits'} ${r.function_call_id}`),
++      onResolved: (e) => said.push(`over ${e.function_call_id}`),
++      onListed: (held) =>
++        said.push(`all ${[...held].map((h) => h.join(' ')).join(', ')}`),
++      onListFailed: () => said.push('no list'),
++    })
++    return {
++      said,
++      stop,
++      created: (r: PendingApprovalRecord) =>
++        fake.fire('iii::console::approval_pending_created', r),
++      resolved: (id: string, resolved_at: number) =>
++        fake.fire('iii::console::approval_pending_resolved', {
++          ...record,
++          function_call_id: id,
++          outcome: 'allow',
++          resolved_at,
++        }),
++      answer: async (list: unknown) => {
++        answer(list)
++        await new Promise((r) => setTimeout(r, 0))
++      },
++      fail: async () => {
++        fail(new Error('away'))
++        await new Promise((r) => setTimeout(r, 0))
++      },
++    }
++  }
++
++  it('says who waits, then that this is all', async () => {
++    const f = follow()
++    await f.answer({ pending: [record, two] })
++    expect(f.said).toEqual([
++      'waits fc-1',
++      'waits fc-2',
++      'all sess-1:fc-1 t-1, sess-1:fc-2 t-2',
++    ])
++  })
++
++  it('counts an allowed call as running, not as waiting', async () => {
++    const f = follow()
++    await f.answer({ pending: [at({ approved: true }), two] })
++    expect(f.said).toEqual(['runs fc-1', 'waits fc-2', 'all sess-1:fc-2 t-2'])
++  })
++
++  it('knows what happened while the list was on its way', async () => {
++    const f = follow()
++    f.created(three)
++    f.resolved('fc-1', 5)
++    f.created(three)
++    await f.answer({ pending: [record, two] })
++    expect(f.said).toEqual([
++      'waits fc-3',
++      'over fc-1',
++      'waits fc-2',
++      'all sess-1:fc-3 t-1, sess-1:fc-2 t-2',
++    ])
++  })
++
++  it('keeps a new question when the list still has the old, allowed one', async () => {
++    const f = follow()
++    f.created(three)
++    await f.answer({
++      pending: [at({ ...three, pending_at: 0, approved: true })],
++    })
++    expect(f.said).toEqual(['waits fc-3', 'all sess-1:fc-3 t-1'])
++  })
++
++  it('asks for a call that is held again after its first yes', async () => {
++    const f = follow()
++    f.resolved('fc-3', 5)
++    await f.answer({ pending: [three] })
++    expect(f.said).toEqual(['over fc-3', 'waits fc-3', 'all sess-1:fc-3 t-1'])
++  })
++
++  it('does not call a part of the list all of it', async () => {
++    const more = follow()
++    await more.answer({ pending: [record], next_cursor: 'c' })
++    expect(more.said).toEqual(['waits fc-1'])
++    const none = follow()
++    await none.answer({})
++    expect(none.said).toEqual([])
++    const failed = follow()
++    await failed.fail()
++    expect(failed.said).toEqual(['no list'])
++  })
++
++  it('says nothing after it was stopped', async () => {
++    const f = follow()
++    f.stop()
++    await f.answer({ pending: [record] })
++    expect(f.said).toEqual([])
++  })
++})
+diff --git a/ade/web/src/lib/backend/approval-events-live.ts b/ade/web/src/lib/backend/approval-events-live.ts
+index 7b49c62171..9e7a9731a9 100644
+--- a/ade/web/src/lib/backend/approval-events-live.ts
++++ b/ade/web/src/lib/backend/approval-events-live.ts
+@@ -144,11 +144,81 @@ export async function listPendingApprovals(
+   client: Pick<IiiClient, 'call'>,
+   sessionId?: string,
+ ): Promise<PendingApprovalRecord[]> {
+-  const res = await client.call<{ pending?: PendingApprovalRecord[] }>(
++  return (await readPendingApprovals(client, sessionId)).records
++}
++
++/** The same, and whether that is all of them: only then does a call that isn't
++ * among them not wait. */
++export async function readPendingApprovals(
++  client: Pick<IiiClient, 'call'>,
++  sessionId?: string,
++): Promise<{ records: PendingApprovalRecord[]; complete: boolean }> {
++  const res = await client.call<{
++    pending?: PendingApprovalRecord[]
++    next_cursor?: string | null
++  }>(
+     'approval::list-pending',
+     sessionId ? { session_id: sessionId } : { limit: 500 },
+   )
+-  return Array.isArray(res?.pending) ? res.pending : []
++  return Array.isArray(res?.pending)
++    ? { records: res.pending, complete: !res.next_cursor }
++    : { records: [], complete: false }
++}
++
++/**
++ * Follow the calls that wait: the gate's events and, to begin with, its list.
++ * `onListed` comes once, when that list was whole, with all that wait then
++ * (`callKey` and turn): a call that isn't among them was decided or stopped.
++ */
++export function watchPendingApprovals(
++  client: ClientSubset & Pick<IiiClient, 'call'>,
++  sessionId: string | undefined,
++  on: {
++    /** Also for a record marked `approved`: that call runs. */
++    onPending: (record: PendingApprovalRecord) => void
++    onResolved: (event: PendingResolvedEvent) => void
++    onListed: (held: ReadonlyMap<string, string>) => void
++    onListFailed: (error: unknown) => void
++  },
++): () => void {
++  let stopped = false
++  const seen = new Map<string, string>()
++  const held = new Map<string, string>()
++  // What the events said while the list was on its way is newer than the list.
++  const newest = new Map<string, number>()
++  const pending = (record: PendingApprovalRecord) => {
++    const key = pendingApprovalKey(record)
++    newest.set(key, record.pending_at)
++    if (record.approved) {
++      held.delete(key)
++      on.onPending(record)
++      return
++    }
++    held.set(key, record.turn_id)
++    if (acceptPendingApprovalRevision(seen, record)) on.onPending(record)
++  }
++  const stop = startApprovalEventsSubscription(client, sessionId, {
++    onCreated: pending,
++    onResolved: (event) => {
++      const key = pendingApprovalKey(event)
++      seen.delete(key)
++      held.delete(key)
++      newest.set(key, event.resolved_at)
++      on.onResolved(event)
++    },
++  })
++  readPendingApprovals(client, sessionId).then(({ records, complete }) => {
++    if (stopped) return
++    for (const record of records) {
++      const known = newest.get(pendingApprovalKey(record))
++      if (known === undefined || known < record.pending_at) pending(record)
++    }
++    if (complete) on.onListed(held)
++  }, on.onListFailed)
++  return () => {
++    stopped = true
++    stop()
++  }
+ }
+ 
+ /**
+diff --git a/ade/web/src/lib/backend/real.ts b/ade/web/src/lib/backend/real.ts
+index 365fd73232..bdc2ab4645 100644
+--- a/ade/web/src/lib/backend/real.ts
++++ b/ade/web/src/lib/backend/real.ts
+@@ -29,12 +29,10 @@ import { getIiiClient } from '@/lib/iii-client'
+ import { newMessageId, newSessionId } from '@/lib/session-id'
+ import { fetchTranscript, fetchTranscriptRange } from '@/lib/sessions/api'
+ import { type ModelId, SPEED_STANDARD, THINKING_LOWEST } from '@/types/chat'
+-import type { PendingApprovalRecord } from '@/types/iii-agent-event'
+ import {
+-  acceptPendingApprovalRevision,
+   listPendingApprovals,
+-  pendingApprovalKey,
+   startApprovalEventsSubscription,
++  watchPendingApprovals,
+ } from './approval-events-live'
+ import { loadApprovalGateDefaults } from './approval-gate-config'
+ import { onTurnAutocompact } from './autocompact'
+@@ -362,7 +360,6 @@ function realWatchApprovals(
+ 
+   let disposed = false
+   let stop = () => {}
+-  const seenPending = new Map<string, string>()
+   const emit = (event: TurnSourceEvent) => {
+     if (disposed) return
+     for (const streamEvent of translateTurnSource(event)) {
+@@ -386,28 +383,22 @@ function realWatchApprovals(
+       const subscriptionSessionId = opts.approvalSessionMatcher
+         ? undefined
+         : opts.sessionId
+-      const emitPending = (record: PendingApprovalRecord) => {
+-        if (!matcher(record)) return
+-        if (!acceptPendingApprovalRevision(seenPending, record)) return
+-        emit({ kind: 'approval-created', record })
+-      }
+-
+-      stop = startApprovalEventsSubscription(client, subscriptionSessionId, {
+-        onCreated: emitPending,
++      stop = watchPendingApprovals(client, subscriptionSessionId, {
++        onPending: (record) => {
++          if (matcher(record)) emit({ kind: 'approval-created', record })
++        },
+         onResolved: (event) => {
+-          if (matcher(event)) {
+-            seenPending.delete(pendingApprovalKey(event))
+-            emit({ kind: 'approval-resolved', event })
+-          }
++          if (matcher(event)) emit({ kind: 'approval-resolved', event })
+         },
+-      })
+-      void listPendingApprovals(client, subscriptionSessionId)
+-        .then((records) => records.forEach(emitPending))
+-        .catch((err) => {
++        onListed: (held) => {
++          if (!disposed) onEvent({ kind: 'approvals-listed', held })
++        },
++        onListFailed: (err) => {
+           if (import.meta.env.DEV) {
+             console.warn('[real-backend] approval::list-pending recovery', err)
+           }
+-        })
++        },
++      })
+     })
+     .catch((err) => {
+       if (import.meta.env.DEV) {
+diff --git a/ade/web/src/lib/backend/translate.test.ts b/ade/web/src/lib/backend/translate.test.ts
+index 922aafbceb..78deb22af8 100644
+--- a/ade/web/src/lib/backend/translate.test.ts
++++ b/ade/web/src/lib/backend/translate.test.ts
+@@ -41,6 +41,24 @@ describe('translateTurnSource — approvals', () => {
+         pendingApproval: true,
+         functionCallId: 'fc-1',
+         sessionId: 'sess-a',
++        turnId: 't-1',
++        pendingAt: 0,
++      },
++    ])
++  })
++
++  it('takes a call that was allowed already as running', () => {
++    expect(
++      translateTurnSource({
++        kind: 'approval-created',
++        record: pendingRecord({ approved: true }),
++      }),
++    ).toEqual([
++      {
++        kind: 'fcall-approval-cleared',
++        functionCallId: 'fc-1',
++        sessionId: 'sess-a',
++        running: true,
+       },
+     ])
+   })
+@@ -70,6 +88,8 @@ describe('translateTurnSource — approvals', () => {
+         pendingApproval: true,
+         functionCallId: 'fc-1',
+         sessionId: 'sess-a',
++        turnId: 't-1',
++        pendingAt: 0,
+       },
+     ])
+   })
+@@ -95,6 +115,8 @@ describe('translateTurnSource — approvals', () => {
+         pendingApproval: true,
+         functionCallId: 'fc-1',
+         sessionId: 'sess-a',
++        turnId: 't-1',
++        pendingAt: 0,
+         filesystemAccess: {
+           requestedRoot: '/abs/existing/dir',
+           attemptedPath: '/abs/existing/dir/secret.txt',
+@@ -117,7 +139,7 @@ describe('translateTurnSource — approvals', () => {
+       false,
+     ],
+     ['no namespace', {}, false],
+-  ])('filesystemAccess.onceOnly for %s', (_n, extra, once) => {
++  ])('calledNamespace and onceOnly for %s', (_n, extra, once) => {
+     const [t] = translateTurnSource({
+       kind: 'approval-created',
+       record: pendingRecord({
+@@ -133,6 +155,8 @@ describe('translateTurnSource — approvals', () => {
+     const fa = (t as { filesystemAccess: { onceOnly?: boolean } })
+       .filesystemAccess
+     expect(fa.onceOnly).toBe(once ? true : undefined)
++    const { calledNamespace } = t as { calledNamespace?: string }
++    expect(calledNamespace).toBe(once ? 'laptop' : undefined)
+   })
+ 
+   it('omits filesystemAccess for a plain function-call record (kind absent)', () => {
+@@ -170,6 +194,7 @@ describe('translateTurnSource — approvals', () => {
+       {
+         kind: 'fcall-approval-cleared',
+         functionCallId: 'fc-1',
++        sessionId: 'sess-a',
+         running: true,
+       },
+     ])
+@@ -192,6 +217,7 @@ describe('translateTurnSource — approvals', () => {
+       {
+         kind: 'fcall-approval-cleared',
+         functionCallId: 'fc-1',
++        sessionId: 'sess-a',
+         running: false,
+       },
+     ])
+diff --git a/ade/web/src/lib/backend/translate.ts b/ade/web/src/lib/backend/translate.ts
+index a5708831a8..8e7e681628 100644
+--- a/ade/web/src/lib/backend/translate.ts
++++ b/ade/web/src/lib/backend/translate.ts
+@@ -48,11 +48,25 @@ export function translateTurnSource(event: TurnSourceEvent): StreamEvent[] {
+   switch (event.kind) {
+     case 'approval-created': {
+       const { record } = event
++      if (record.approved)
++        return [
++          {
++            kind: 'fcall-approval-cleared',
++            functionCallId: record.function_call_id,
++            sessionId: record.session_id,
++            running: true,
++          },
++        ]
+       const accessRequest =
+         record.kind === 'filesystem_access' &&
+         record.access_request?.requested_root
+           ? record.access_request
+           : undefined
++      // Not known to be the gate's own reads as another one.
++      const elsewhere =
++        record.namespace && record.namespace !== record.implicit_namespace
++          ? record.namespace
++          : undefined
+       return [
+         {
+           kind: 'fcall-start',
+@@ -61,7 +75,10 @@ export function translateTurnSource(event: TurnSourceEvent): StreamEvent[] {
+           pendingApproval: true,
+           functionCallId: record.function_call_id,
+           sessionId: record.session_id,
++          turnId: record.turn_id,
++          pendingAt: record.pending_at,
+           ...(record.namespace ? { namespace: record.namespace } : {}),
++          ...(elsewhere ? { calledNamespace: elsewhere } : {}),
+           ...(accessRequest
+             ? {
+                 filesystemAccess: {
+@@ -69,10 +86,7 @@ export function translateTurnSource(event: TurnSourceEvent): StreamEvent[] {
+                   attemptedPath: accessRequest.attempted_path,
+                   errorCode: accessRequest.error_code,
+                   // The gate gives a call in another namespace one call only.
+-                  ...(record.namespace &&
+-                  record.namespace !== record.implicit_namespace
+-                    ? { onceOnly: true }
+-                    : {}),
++                  ...(elsewhere ? { onceOnly: true } : {}),
+                 },
+               }
+             : {}),
+@@ -88,6 +102,7 @@ export function translateTurnSource(event: TurnSourceEvent): StreamEvent[] {
+         {
+           kind: 'fcall-approval-cleared',
+           functionCallId: event.event.function_call_id,
++          sessionId: event.event.session_id,
+           running: event.event.outcome === 'allow',
+         },
+       ]
+diff --git a/ade/web/src/lib/backend/types.ts b/ade/web/src/lib/backend/types.ts
+index 549b831044..df748a545e 100644
+--- a/ade/web/src/lib/backend/types.ts
++++ b/ade/web/src/lib/backend/types.ts
+@@ -27,12 +27,18 @@ export type StreamEvent =
+       functionId: string
+       /** Engine namespace of a held call; echoed back when resolving it. */
+       namespace?: string
++      /** The same, only when the call does not run where it was made. */
++      calledNamespace?: string
+       input: unknown
+       pendingApproval?: boolean
+       /** iii function_call_id — needed to resolve approval. */
+       functionCallId?: string
+       /** iii session_id owning this call — needed to resolve approval. */
+       sessionId?: string
++      /** The turn the held call belongs to. */
++      turnId?: string
++      /** When the gate began to hold the call, epoch ms. */
++      pendingAt?: number
+       /**
+        * Present when the pending approval is a filesystem-access request
+        * (`PendingApprovalRecord.kind === 'filesystem_access'`) rather than a
+@@ -67,6 +73,8 @@ export type StreamEvent =
+        */
+       kind: 'fcall-approval-cleared'
+       functionCallId: string
++      /** iii session_id owning this call. */
++      sessionId?: string
+       /**
+        * True when the approval was allowed: the released call is now
+        * executing, so the card flips to the running state until its result
+@@ -252,10 +260,11 @@ export interface ChatStreamOptions {
+ }
+ 
+ /** Events that an approval watcher can deliver outside a running turn. */
+-export type ApprovalStreamEvent = Extract<
+-  StreamEvent,
+-  { kind: 'fcall-start' | 'fcall-approval-cleared' }
+->
++export type ApprovalStreamEvent =
++  | Extract<StreamEvent, { kind: 'fcall-start' | 'fcall-approval-cleared' }>
++  /** The gate's whole list: a call that isn't in it doesn't wait any more.
++   * `held` has the `callKey` of each, and its turn. */
++  | { kind: 'approvals-listed'; held: ReadonlyMap<string, string> }
+ 
+ export interface ApprovalWatchOptions {
+   /** Root session displayed by the chat surface. */
+@@ -264,7 +273,8 @@ export interface ApprovalWatchOptions {
+   approvalGateAvailable?: boolean
+   /** Filters global approval events to this conversation and its descendants. */
+   approvalSessionMatcher?: ChatStreamOptions['approvalSessionMatcher']
+-  /** Changes when the visible child-session tree changes, forcing a catch-up. */
++  /** Changes when the visible child-session tree changes or the transcript was
++   * read, forcing a catch-up. */
+   refreshKey?: string
+ }
+ 
+diff --git a/ade/web/src/lib/console-ui-row-words.test.ts b/ade/web/src/lib/console-ui-row-words.test.ts
+new file mode 100644
+index 0000000000..d4c3b64fbe
+--- /dev/null
++++ b/ade/web/src/lib/console-ui-row-words.test.ts
+@@ -0,0 +1,114 @@
++import {
++  type ActionForms,
++  actionTitle,
++  callState,
++  failedEntries,
++  namedFiles,
++} from '@iii-dev/console-ui/row-words'
++import { describe, expect, it } from 'vitest'
++import { unreadOutput } from '@/components/function-call/row-summary'
++
++const READ: ActionForms = ['read', 'reading', 'read']
++const failure = (details: unknown) => ({
++  error: { kind: 'function_error', message: 'no', details, content: [] },
++})
++
++describe('callState', () => {
++  it.each([
++    ['waiting', { pendingApproval: true, running: true }],
++    ['running', { running: true }],
++    ['done', { output: { content: [], details: null } }],
++    // A Stop while an earlier call ran: this one never started.
++    ['unanswered', { output: undefined }],
++    ['done', { output: [{ error: 'a row that holds one' }] }],
++    ['failed', { output: failure(null) }],
++    ['failed', { output: { error: 'boom' } }],
++    ['failed', { output: failure({ status: 'denied' }) }],
++    ['failed', { output: failure({ error: 'cancelled' }) }],
++    [
++      'declined',
++      { output: failure({ status: 'denied', denied_by: 'user', reason: '' }) },
++    ],
++    ['declined', { output: failure({ error: 'hook_denied' }) }],
++    ['declined', { output: failure({ error: 'policy_denied' }) }],
++    [
++      'stopped',
++      { output: failure({ error: 'cancelled', cancelled_by: 'user' }) },
++    ],
++    ['stopped', { output: failure({ error: 'interrupted' }) }],
++    ['unread', { output: unreadOutput(true) }],
++    ['done', { output: unreadOutput(false) }],
++  ])('%s', (state, message) => {
++    expect(callState(message)).toBe(state)
++  })
++})
++
++describe('actionTitle', () => {
++  it.each([
++    ['waiting', 'Read a.ts'],
++    ['running', 'Reading a.ts'],
++    ['done', 'Read a.ts'],
++    ['failed', 'Failed to read a.ts'],
++    ['declined', 'Declined to read a.ts'],
++    ['stopped', 'Stopped reading a.ts'],
++    ['unread', 'Read a.ts'],
++    ['unanswered', 'Read a.ts'],
++  ] as const)('%s: %s', (state, sentence) => {
++    expect(actionTitle(state, READ, 'a.ts')).toBe(sentence)
++  })
++
++  it('stands without a thing', () => {
++    expect(actionTitle('running', READ)).toBe('Reading')
++  })
++})
++
++describe('failedEntries', () => {
++  const ok = { success: true }
++  const no = { success: false, error: 'no such file' }
++
++  it.each([
++    ['nothing failed', [ok, ok], undefined],
++    ['nothing in it', [], undefined],
++    ['no batch', { success: false }, undefined],
++    ['some failed', [ok, no, no], { all: false, line: '2 of 3 failed' }],
++    ['all failed', [no, no], { all: true, line: '2 of 2 failed' }],
++    ['the only one, and why', [no], { all: true, line: 'no such file' }],
++    [
++      'the only one, with an error object',
++      [{ success: false, error: { message: 'too large' } }],
++      { all: true, line: 'too large' },
++    ],
++    [
++      'the only one, without a reason',
++      [{ success: false, error: ' ' }],
++      { all: true },
++    ],
++    [
++      'what is no entry',
++      [null, 'x', no],
++      { all: false, line: '1 of 3 failed' },
++    ],
++  ])('%s', (_, results, said) => {
++    expect(failedEntries(results)).toEqual(said)
++  })
++})
++
++describe('namedFiles', () => {
++  const one = (file: string, text: string) => ({
++    thing: text,
++    link: { text, to: { file } },
++  })
++
++  it.each([
++    ['none', [], undefined],
++    ['none that is a path', ['', ' ', undefined, 7], undefined],
++    ['one', ['/repo/src/a.ts'], one('/repo/src/a.ts', 'a.ts')],
++    ['one of Windows', ['C:\\repo\\a.ts'], one('C:\\repo\\a.ts', 'a.ts')],
++    ['a folder', ['/repo/src/'], one('/repo/src/', 'src')],
++    ['the root', ['/'], one('/', '/')],
++    ['one beside an empty one', ['', 'a.ts'], one('a.ts', 'a.ts')],
++    ['several', ['a.ts', 'b.ts', 'c.ts'], { thing: '3 files' }],
++  ])('%s', (_, paths, named) => {
++    expect(namedFiles(paths)).toEqual(named)
++  })
++})
+diff --git a/ade/web/src/lib/file-navigation.tsx b/ade/web/src/lib/file-navigation.tsx
+index 831da45b93..79f53c55f3 100644
+--- a/ade/web/src/lib/file-navigation.tsx
++++ b/ade/web/src/lib/file-navigation.tsx
+@@ -20,6 +20,8 @@ export const FileNavigationContext = createContext<
+   | ((ref: FileMentionRef, messageId?: string) => void | Promise<void>)
+   | undefined
+ >(undefined)
++/** Whether files can be opened from this conversation at all. */
++export const FileNavigationEnabledContext = createContext(true)
+ export const FileMessageContext = createContext<string | undefined>(undefined)
+ 
+ export interface FileDirectory {
+@@ -183,7 +185,9 @@ export function ChatFileNavigation({
+   )
+   return (
+     <FileNavigationContext.Provider value={open}>
+-      {children}
++      <FileNavigationEnabledContext.Provider value={enabled}>
++        {children}
++      </FileNavigationEnabledContext.Provider>
+       {dialog}
+     </FileNavigationContext.Provider>
+   )
+diff --git a/ade/web/src/lib/markdown-file-navigation.test.tsx b/ade/web/src/lib/markdown-file-navigation.test.tsx
+index fd3153e0b7..f11e9b361c 100644
+--- a/ade/web/src/lib/markdown-file-navigation.test.tsx
++++ b/ade/web/src/lib/markdown-file-navigation.test.tsx
+@@ -1,11 +1,15 @@
+ // @vitest-environment jsdom
+ 
+-import { act, type ReactNode } from 'react'
++import { act, type ReactNode, useContext } from 'react'
+ import { createRoot, type Root } from 'react-dom/client'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import { MessageList } from '@/components/chat/MessageList'
+ import type { Message } from '@/types/chat'
+-import { ChatFileNavigation, openChatFile } from './file-navigation'
++import {
++  ChatFileNavigation,
++  FileNavigationEnabledContext,
++  openChatFile,
++} from './file-navigation'
+ import { Markdown } from './markdown'
+ import { resetPanelContextForTests, subscribePanelOpen } from './panel-context'
+ import { registerExtPage } from './ui-slots'
+@@ -65,6 +69,18 @@ function expectFile(path: string, line?: number, endLine?: number) {
+ }
+ 
+ describe('chat file navigation', () => {
++  it('tells its rows whether files open from here', async () => {
++    const Says = () => <p>{String(useContext(FileNavigationEnabledContext))}</p>
++    for (const enabled of [true, false]) {
++      await render(
++        <ChatFileNavigation workingDir="/repo" enabled={enabled}>
++          <Says />
++        </ChatFileNavigation>,
++      )
++      expect(container.querySelector('p')?.textContent).toBe(String(enabled))
++    }
++  })
++
+   it('opens the original config_override citation through the real transcript', async () => {
+     await render(
+       <ChatFileNavigation workingDir="/repo/config-override" enabled>
+diff --git a/ade/web/src/lib/mentions/open-session.ts b/ade/web/src/lib/mentions/open-session.ts
+index ebcf24c3fc..cc121d0aed 100644
+--- a/ade/web/src/lib/mentions/open-session.ts
++++ b/ade/web/src/lib/mentions/open-session.ts
+@@ -16,6 +16,11 @@ export function setMentionSessionOpener(next: SessionOpener): () => void {
+   }
+ }
+ 
++/** Whether a chat can be opened from here at all. */
++export function canOpenMentionSession(): boolean {
++  return opener !== null
++}
++
+ /** Opens the chat; false when no conversations surface is mounted. */
+ export function openMentionSession(sessionId: string): boolean {
+   if (!opener || !sessionId) return false
+diff --git a/ade/web/src/lib/sessions/entry-mapper.test.ts b/ade/web/src/lib/sessions/entry-mapper.test.ts
+index 390913b298..6d31a4b021 100644
+--- a/ade/web/src/lib/sessions/entry-mapper.test.ts
++++ b/ade/web/src/lib/sessions/entry-mapper.test.ts
+@@ -2072,6 +2072,136 @@ describe('applyEntryUpsert', () => {
+     })
+   })
+ 
++  // Some models use the ids of an earlier turn again.
++  describe('a call id that is used again', () => {
++    const runs = (entry: string, command: string) =>
++      assistantItem(entry, [
++        {
++          type: 'function_call',
++          id: 'call_1',
++          function_id: 'shell::run',
++          arguments: { command },
++        },
++      ])
++    const twoTurns = [
++      runs('e-a', 'one'),
++      resultItem('fr-a', 'call_1', 'first'),
++      userItem('e-u', 'again'),
++      runs('e-b', 'two'),
++    ]
++    const text = (out: string) => ({
++      content: [{ type: 'text', text: out }],
++      details: {},
++    })
++    const calls = (messages: Message[]) =>
++      messages.flatMap((m) =>
++        m.role === 'function-call'
++          ? [{ id: m.id, input: m.input, output: m.output, running: m.running }]
++          : [],
++      )
++
++    it('leaves the finished call its row, and the new one runs', () => {
++      const messages = transcriptToMessages(twoTurns, 's', { working: true })
++      expect(messages.map((m) => m.id)).toEqual(['e-a:0', 'e-u', 'e-b:0'])
++      expect(calls(messages)).toEqual([
++        {
++          id: 'e-a:0',
++          input: { command: 'one' },
++          output: text('first'),
++          running: false,
++        },
++        {
++          id: 'e-b:0',
++          input: { command: 'two' },
++          output: undefined,
++          running: true,
++        },
++      ])
++    })
++
++    it('gives each call its own result', () => {
++      const messages = transcriptToMessages(
++        [...twoTurns, resultItem('fr-b', 'call_1', 'second')],
++        's',
++      )
++      expect(calls(messages).map((c) => c.output)).toEqual([
++        text('first'),
++        text('second'),
++      ])
++      // The first one's result, delivered once more.
++      const again = applyEntryUpsert(
++        messages,
++        resultItem('fr-a', 'call_1', 'first'),
++      )
++      expect(calls(again)).toEqual(calls(messages))
++    })
++
++    it('pairs a result that comes before its call', () => {
++      const messages = [
++        resultItem('fr-b', 'call_1', 'second'),
++        runs('e-b', 'two'),
++      ].reduce(
++        (held, item) => applyEntryUpsert(held, item),
++        transcriptToMessages(twoTurns.slice(0, 3)),
++      )
++      expect(calls(messages).map((c) => c.output)).toEqual([
++        text('first'),
++        text('second'),
++      ])
++    })
++
++    it('does not take a result whose own call is on an older page', () => {
++      const messages = transcriptToMessages(twoTurns.slice(1), 's', {
++        working: true,
++      })
++      expect(calls(messages).map((c) => [c.output, c.running])).toEqual([
++        [text('first'), undefined],
++        [undefined, true],
++      ])
++    })
++
++    it('stays when the later call is one the chat does not show', () => {
++      const messages = applyEntryUpsert(
++        transcriptToMessages([runs('e-a', 'one'), userItem('e-u', 'again')]),
++        {
++          entry_id: 'fr-b',
++          message: {
++            role: 'function_result',
++            function_call_id: 'call_1',
++            function_id: 'harness::set-description',
++            content: [],
++            details: {},
++            is_error: false,
++            timestamp: 3,
++          },
++        },
++      )
++      expect(calls(messages).map((c) => c.id)).toEqual(['e-a:0'])
++    })
++
++    it("leaves a sub-agent's waiting call alone", () => {
++      const child: Message = {
++        id: 'local-1',
++        role: 'function-call',
++        functionId: 'shell::run',
++        input: { command: 'child' },
++        pendingApproval: true,
++        functionCallId: 'call_1',
++        sessionId: 'child',
++        createdAt: 0,
++      }
++      const messages = [
++        runs('e-a', 'one'),
++        resultItem('fr-a', 'call_1', 'first'),
++      ].reduce(
++        (held, item) => applyEntryUpsert(held, item, { sessionId: 's' }),
++        [child] as Message[],
++      )
++      expect(messages[0]).toEqual(child)
++      expect(calls(messages)[1]).toMatchObject({ output: text('first') })
++    })
++  })
++
+   it('carries filesystemAccess through a snapshot re-derivation while pending', () => {
+     const local: Message = {
+       id: 'local-1',
+diff --git a/ade/web/src/lib/sessions/entry-mapper.ts b/ade/web/src/lib/sessions/entry-mapper.ts
+index a37e4d9135..85e3be3c10 100644
+--- a/ade/web/src/lib/sessions/entry-mapper.ts
++++ b/ade/web/src/lib/sessions/entry-mapper.ts
+@@ -538,6 +538,7 @@ function unwrapFunctionCall(
+   input: unknown
+   description?: string
+   unresolvedTarget?: boolean
++  calledNamespace?: string
+ } {
+   if (isAgentCall(block.function_id)) {
+     if (block.arguments && typeof block.arguments === 'object') {
+@@ -545,6 +546,7 @@ function unwrapFunctionCall(
+         function?: unknown
+         description?: unknown
+         payload?: unknown
++        namespace?: unknown
+         _streaming?: unknown
+       }
+       // Mid-stream, the harness supplies both incrementally reconstructed
+@@ -557,6 +559,10 @@ function unwrapFunctionCall(
+         args.description.trim().length > 0
+           ? args.description.trim()
+           : undefined
++      const calledNamespace =
++        typeof args.namespace === 'string' && args.namespace.trim()
++          ? { calledNamespace: args.namespace.trim() }
++          : {}
+       if (typeof args.function === 'string' && args.function.length > 0) {
+         if (streaming !== undefined) {
+           const input =
+@@ -572,12 +578,14 @@ function unwrapFunctionCall(
+             functionId: args.function,
+             input,
+             description,
++            ...calledNamespace,
+           }
+         }
+         return {
+           functionId: args.function,
+           input: args.payload ?? {},
+           description,
++          ...calledNamespace,
+         }
+       }
+       if (streaming !== undefined) {
+@@ -1215,8 +1223,13 @@ function assistantSegments(
+         })
+         break
+       case 'function_call': {
+-        const { functionId, input, description, unresolvedTarget } =
+-          unwrapFunctionCall(block)
++        const {
++          functionId,
++          input,
++          description,
++          unresolvedTarget,
++          calledNamespace,
++        } = unwrapFunctionCall(block)
+         const msg: FunctionCallMessage = {
+           id,
+           role: 'function-call',
+@@ -1224,6 +1237,7 @@ function assistantSegments(
+           description,
+           input,
+           unresolvedTarget,
++          ...(calledNamespace ? { calledNamespace } : {}),
+           functionCallId: block.id,
+           sessionId,
+           createdAt: message.timestamp,
+@@ -1323,6 +1337,51 @@ export function isCallSettled(row: FunctionCallMessage): boolean {
+   return row.output !== undefined || row.resultEntryId !== undefined
+ }
+ 
++/**
++ * A call id is unique within a turn only: some models use the same ones again
++ * in the next. So an id is looked up among the rows of one session, and a row
++ * made by another transcript entry (`<entry>:<block>`) is another call.
++ */
++function rowsOfCallId(
++  messages: Message[],
++  functionCallId: string,
++  sessionId: string | undefined,
++): FunctionCallMessage[] {
++  return messages.filter(
++    (m): m is FunctionCallMessage =>
++      m.role === 'function-call' &&
++      m.functionCallId === functionCallId &&
++      (!sessionId || !m.sessionId || m.sessionId === sessionId),
++  )
++}
++
++export const isEntryRow = (m: Message) => m.id.includes(':')
++
++/** Finished, and somebody wrote since: a call of an earlier turn. */
++const isFromBefore = (messages: Message[], row: FunctionCallMessage) =>
++  isCallSettled(row) &&
++  messages.slice(messages.indexOf(row)).some((m) => m.role === 'user')
++
++/**
++ * The rows a result belongs to: the one that has it already, or the last call
++ * with its id and what the page made for that call. A call of an earlier turn
++ * is not it; then the result came ahead of its own call.
++ */
++function rowsOfResult(
++  messages: Message[],
++  functionCallId: string,
++  resultEntryId: string,
++  sessionId: string | undefined,
++): Set<Message> {
++  const rows = rowsOfCallId(messages, functionCallId, sessionId)
++  const known = rows.filter((row) => row.resultEntryId === resultEntryId)
++  if (known.length > 0) return new Set(known)
++  const last = rows.filter(isEntryRow).at(-1)
++  const own = rows.filter((row) => !isEntryRow(row) && !isCallSettled(row))
++  if (!last || isFromBefore(messages, last)) return new Set(own)
++  return new Set([last, ...own])
++}
++
+ /**
+  * Patch the function-call row matching `functionCallId`. Returns the same
+  * array when no row matched (caller may then append a fallback row).
+@@ -1331,11 +1390,13 @@ export function applyFcallPatch(
+   messages: Message[],
+   functionCallId: string,
+   patch: FcallPatch | ((row: FunctionCallMessage) => FcallPatch),
++  only: ReadonlySet<Message> | null = null,
+ ): { messages: Message[]; found: boolean } {
+   let found = false
+   const next = messages.map((m) => {
+     if (m.role !== 'function-call' || m.functionCallId !== functionCallId)
+       return m
++    if (only && !only.has(m)) return m
+     found = true
+     return {
+       ...m,
+@@ -1345,6 +1406,57 @@ export function applyFcallPatch(
+   return { messages: found ? next : messages, found }
+ }
+ 
++/**
++ * The row of a call from its entry (`segment`), with what this window already
++ * knows of the call (`existing`): its result, an approval it waits for.
++ */
++export function carryLiveCall(
++  segment: FunctionCallMessage,
++  existing: FunctionCallMessage,
++): FunctionCallMessage {
++  // A re-read page elides a call this window already holds whole (a
++  // reconnect re-hydrates the tail). Nothing on the page is newer than the
++  // row: keep it, under the page's segment id.
++  if (segment.unloaded && !existing.unloaded) {
++    return {
++      ...existing,
++      id: segment.id,
++      createdAt: segment.createdAt,
++      // A row made from an approval lacks what the agent said the call is for.
++      description: existing.description ?? segment.description,
++    }
++  }
++  // A whole entry replacing a placeholder brings the arguments, but the
++  // result is its own entry. If that result is known and still unfetched,
++  // the row stays a placeholder until it lands; a placeholder with no
++  // result on record has none coming (an interrupted call) and settles.
++  const stillUnloaded =
++    segment.unloaded === true ||
++    (existing.unloaded === true &&
++      existing.resultEntryId !== undefined &&
++      existing.output === undefined)
++  return {
++    ...segment,
++    output: existing.output,
++    durationMs: existing.durationMs,
++    running: existing.running,
++    pendingApproval: existing.pendingApproval,
++    sessionId: existing.sessionId ?? segment.sessionId,
++    namespace: existing.namespace ?? segment.namespace,
++    calledNamespace: existing.calledNamespace ?? segment.calledNamespace,
++    filesystemAccess: existing.filesystemAccess ?? segment.filesystemAccess,
++    resultEntryId: existing.resultEntryId ?? segment.resultEntryId,
++    ...(stillUnloaded ? { unloaded: true } : {}),
++    ...(existing.failed ? { failed: true } : {}),
++    // A re-read placeholder keeps the label its result already resolved
++    // when the page itself only knows the wrapper name.
++    ...(segment.unloaded && !isAgentCall(existing.functionId)
++      ? { functionId: existing.functionId, unresolvedTarget: false }
++      : {}),
++    description: segment.description ?? existing.description,
++  }
++}
++
+ /**
+  * Upsert one transcript item into the ordered message list:
+  * - replaces the entry's existing segment range in place (or appends at the
+@@ -1373,12 +1485,19 @@ export function applyEntryUpsert(
+     // still a placeholder (the output rides along until the call lands).
+     const elided = item.elided === true
+     const result = item.message
++    const rows = rowsOfResult(
++      messages,
++      result.function_call_id,
++      item.entry_id,
++      opts?.sessionId,
++    )
+     // A hidden call's result has no row to fill and gets none of its own.
+     if (isHiddenFunctionId(result.function_id)) {
+       const kept = messages.filter(
+         (m) =>
+-          m.role !== 'function-call' ||
+-          m.functionCallId !== result.function_call_id,
++          !rows.has(m) ||
++          // A call of its own, cut off with the same id.
++          (m.role === 'function-call' && isEntryRow(m) && !m.unresolvedTarget),
+       )
+       return kept.length === messages.length ? messages : kept
+     }
+@@ -1412,6 +1531,7 @@ export function applyEntryUpsert(
+       messages,
+       result.function_call_id,
+       patch,
++      rows,
+     )
+     if (found) return patched
+     // Fallback (assistant snapshot lost): standalone row carrying the result.
+@@ -1440,48 +1560,16 @@ export function applyEntryUpsert(
+   segments = segments.map((segment) => {
+     if (segment.role !== 'function-call' || !segment.functionCallId)
+       return segment
+-    const existing = messages.find(
+-      (m): m is FunctionCallMessage =>
+-        m.role === 'function-call' &&
+-        m.functionCallId === segment.functionCallId,
+-    )
++    const rows = rowsOfCallId(messages, segment.functionCallId, opts?.sessionId)
++    const existing =
++      rows.find((row) => belongsToEntry(row.id, item.entry_id)) ??
++      rows
++        .filter((row) => !isEntryRow(row) && !isFromBefore(messages, row))
++        .at(-1)
+     if (!existing) return segment
+     if (!belongsToEntry(existing.id, item.entry_id))
+       absorbedLocalIds.add(existing.id)
+-    // A re-read page elides a call this window already holds whole (a
+-    // reconnect re-hydrates the tail). Nothing on the page is newer than the
+-    // row: keep it, under the page's segment id.
+-    if (segment.unloaded && !existing.unloaded) {
+-      return { ...existing, id: segment.id, createdAt: segment.createdAt }
+-    }
+-    // A whole entry replacing a placeholder brings the arguments, but the
+-    // result is its own entry. If that result is known and still unfetched,
+-    // the row stays a placeholder until it lands; a placeholder with no
+-    // result on record has none coming (an interrupted call) and settles.
+-    const stillUnloaded =
+-      segment.unloaded === true ||
+-      (existing.unloaded === true &&
+-        existing.resultEntryId !== undefined &&
+-        existing.output === undefined)
+-    return {
+-      ...segment,
+-      output: existing.output,
+-      durationMs: existing.durationMs,
+-      running: existing.running,
+-      pendingApproval: existing.pendingApproval,
+-      sessionId: existing.sessionId ?? segment.sessionId,
+-      namespace: existing.namespace ?? segment.namespace,
+-      filesystemAccess: existing.filesystemAccess ?? segment.filesystemAccess,
+-      resultEntryId: existing.resultEntryId ?? segment.resultEntryId,
+-      ...(stillUnloaded ? { unloaded: true } : {}),
+-      ...(existing.failed ? { failed: true } : {}),
+-      // A re-read placeholder keeps the label its result already resolved
+-      // when the page itself only knows the wrapper name.
+-      ...(segment.unloaded && !isAgentCall(existing.functionId)
+-        ? { functionId: existing.functionId, unresolvedTarget: false }
+-        : {}),
+-      description: segment.description ?? existing.description,
+-    }
++    return carryLiveCall(segment, existing)
+   })
+ 
+   // While the session is working, an unpaired call (no result yet, not held
+diff --git a/ade/web/src/lib/sessions/held-calls.test.ts b/ade/web/src/lib/sessions/held-calls.test.ts
+new file mode 100644
+index 0000000000..785301a4e4
+--- /dev/null
++++ b/ade/web/src/lib/sessions/held-calls.test.ts
+@@ -0,0 +1,386 @@
++import { describe, expect, it } from 'vitest'
++import {
++  appendMessageToConversation,
++  mergeHydratedConversation,
++} from '@/hooks/use-conversations'
++import type { Conversation, FunctionCallMessage } from '@/types/chat'
++import { applyEntryUpsert, transcriptToMessages } from './entry-mapper'
++import { callKey, rowsNoLongerHeld } from './held-calls'
++import type { TranscriptItem } from './types'
++
++const CHAT = 'console-1'
++
++const chat = (over: Partial<Conversation> = {}): Conversation => ({
++  id: CHAT,
++  title: 'a chat',
++  model: 'm',
++  messages: [],
++  status: 'working',
++  hydrated: false,
++  createdAt: 1,
++  updatedAt: 1,
++  ...over,
++})
++
++const call = (entry: string, callId = 'fc_1'): TranscriptItem => ({
++  entry_id: entry,
++  message: {
++    role: 'assistant',
++    content: [
++      {
++        type: 'function_call',
++        id: callId,
++        function_id: 'agent_call',
++        arguments: {
++          function: 'shell::exec',
++          description: 'Run the build again',
++          payload: { command: 'npm run build' },
++        },
++      },
++    ],
++    stop_reason: 'function_call',
++    model: 'm',
++    provider: 'p',
++    timestamp: 2,
++  },
++})
++
++const result = (entry: string, callId = 'fc_1'): TranscriptItem => ({
++  entry_id: entry,
++  message: {
++    role: 'function_result',
++    function_call_id: callId,
++    function_id: 'shell::exec',
++    content: [{ type: 'text', text: 'done' }],
++    details: null,
++    is_error: false,
++    timestamp: 3,
++  },
++})
++
++const said = (entry: string, timestamp = 3): TranscriptItem => ({
++  entry_id: entry,
++  message: {
++    role: 'user',
++    content: [{ type: 'text', text: 'and now?' }],
++    timestamp,
++  },
++})
++
++/** The row the page makes when the gate says that a call waits. */
++const gateRow = (
++  over: Partial<FunctionCallMessage> = {},
++): FunctionCallMessage => ({
++  id: 'k3j2h1',
++  role: 'function-call',
++  functionId: 'shell::exec',
++  input: { command: 'npm run build' },
++  running: false,
++  pendingApproval: true,
++  functionCallId: 'fc_1',
++  sessionId: CHAT,
++  createdAt: 4,
++  ...over,
++})
++
++const rows = (c: Conversation) =>
++  c.messages
++    .filter((m): m is FunctionCallMessage => m.role === 'function-call')
++    .map((m) => ({ id: m.id, waits: m.pendingApproval === true }))
++
++const page = { hasMore: false, oldestEntryId: 'e_1' }
++
++describe('a chat that is opened or read again while a call waits', () => {
++  it('shows the call once, waiting, under its own words', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++    expect(c.messages[0]).toMatchObject({
++      description: 'Run the build again',
++      running: false,
++    })
++  })
++
++  it('takes over what the gate says about a folder', () => {
++    const filesystemAccess = { requestedRoot: '/work' }
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ filesystemAccess, namespace: 'lab' })] }),
++      [call('e_1')],
++      [],
++      page,
++    )
++    expect(c.messages[0]).toMatchObject({ filesystemAccess, namespace: 'lab' })
++  })
++
++  it('keeps the row of a call the page does not have yet', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1', 'fc_0')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++
++  it('keeps it when a call of the turn before had the same id', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1'), result('e_2'), said('e_3')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++
++  it('keeps it when another call with the same id was cut off before', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ input: { command: 'npm publish' } })] }),
++      [call('e_1'), said('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++
++  it('goes by the turn the gate names, whatever the clocks say', () => {
++    const first = [call('e_t_1_0_assistant'), result('e_t_1_fc_1')]
++    const read = (row: FunctionCallMessage, items: TranscriptItem[]) =>
++      rows(
++        mergeHydratedConversation(chat({ messages: [row] }), items, [], {
++          hasMore: false,
++          oldestEntryId: 'e_t_1_0_assistant',
++        }),
++      )
++    // The browser that wrote is ahead of the gate.
++    expect(
++      read(gateRow({ turnId: 't_2' }), [...first, said('e_idem_u', 99)]),
++    ).toEqual([
++      { id: 'e_t_1_0_assistant:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++    // The gate cuts long arguments short.
++    expect(
++      read(gateRow({ turnId: 't_1', input: { command: 'npm ru…' } }), [
++        first[0],
++        said('e_idem_u'),
++      ]),
++    ).toEqual([{ id: 'e_t_1_0_assistant:0', waits: true }])
++  })
++
++  it('shows the call once when somebody wrote while it waited', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ createdAt: 2 })] }),
++      [call('e_1'), said('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++  })
++
++  it('shows it once when somebody wrote just before it was held', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1'), said('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++  })
++
++  it('does not ask for a call that has its result', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1'), result('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: false }])
++  })
++
++  it('still asks after every further read', () => {
++    let c = chat({ messages: [gateRow()] })
++    for (let read = 0; read < 3; read++)
++      c = mergeHydratedConversation(c, [call('e_1')], [], page)
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++  })
++
++  it("leaves it to the gate's list which calls still ask", () => {
++    const c = chat({
++      messages: [
++        gateRow(),
++        gateRow({ id: 'k2', functionCallId: 'fc_2', turnId: 't_1' }),
++        gateRow({ id: 'k3', sessionId: 'child-1' }),
++        gateRow({ id: 'k4', functionCallId: 'fc_4', pendingApproval: false }),
++      ],
++    })
++    const held = (turn: string) => new Map([[callKey(CHAT, 'fc_2'), turn]])
++    const over = (turn: string) =>
++      rowsNoLongerHeld(c.messages, held(turn), CHAT).map((m) => m.id)
++    expect(over('t_1')).toEqual(['k3j2h1', 'k3'])
++    // The same id waits, but in a later turn.
++    expect(over('t_2')).toEqual(['k3j2h1', 'k2', 'k3'])
++  })
++
++  it("keeps a sub-agent's, though a call of this chat has the same id", () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ sessionId: 'child-1' })] }),
++      [call('e_1')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++
++  it('takes in a result that came before its call', () => {
++    const read = (items: TranscriptItem[]) => {
++      const before = transcriptToMessages([said('e_0', 1)], CHAT)
++      const early = applyEntryUpsert(before, result('e_t_1_fc_1'), {
++        sessionId: CHAT,
++      })
++      expect(rows(chat({ messages: early }))).toHaveLength(1)
++      return mergeHydratedConversation(
++        chat({ messages: early }),
++        [said('e_0', 1), ...items],
++        [],
++        { hasMore: false, oldestEntryId: 'e_0' },
++      ).messages.filter((m) => m.role === 'function-call')
++    }
++    const first = call('e_t_1_0_assistant')
++    const done = { output: { content: [{ type: 'text', text: 'done' }] } }
++    const input = { command: 'npm run build' }
++    for (const items of [[first], [first, result('e_t_1_fc_1')]]) {
++      const [row, more] = read(items)
++      expect(row).toMatchObject({ id: 'e_t_1_0_assistant:0', input, ...done })
++      expect(more).toBeUndefined()
++    }
++    // The next turn uses the id again: its call has no result yet.
++    const [row, next, more] = read([
++      first,
++      result('e_t_1_fc_1'),
++      said('e_1'),
++      call('e_t_2_0_assistant'),
++    ])
++    expect(row).toMatchObject(done)
++    expect(next).toMatchObject({ id: 'e_t_2_0_assistant:0' })
++    expect(next).not.toHaveProperty('output')
++    expect(more).toBeUndefined()
++  })
++
++  it('drops the row of a call that was decided and has its result', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ pendingApproval: false, running: true })] }),
++      [call('e_1'), result('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: false }])
++  })
++})
++
++describe("the gate's word about a call, live", () => {
++  /** The reply is in, but the chat hasn't drawn it when the gate speaks. */
++  it('lands on the row the reply has made meanwhile', () => {
++    const c = appendMessageToConversation(
++      chat({
++        messages: applyEntryUpsert([], call('e_1'), {
++          sessionId: CHAT,
++          working: true,
++        }),
++      }),
++      gateRow(),
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++    expect(c.messages[0]).toMatchObject({ running: false })
++  })
++
++  it('makes one row when it comes twice, and the reply takes it over', () => {
++    let c = appendMessageToConversation(chat(), gateRow())
++    c = appendMessageToConversation(c, gateRow({ id: 'k3j2h2' }))
++    expect(rows(c)).toEqual([{ id: 'k3j2h1', waits: true }])
++    c = {
++      ...c,
++      messages: applyEntryUpsert(c.messages, call('e_1'), { sessionId: CHAT }),
++    }
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++  })
++
++  it("does not land on a sub-agent's older call that was decided", () => {
++    const child = { sessionId: 'child-1', input: { command: 'one' } }
++    const c = chat({
++      messages: [gateRow({ ...child, pendingApproval: false, running: true })],
++    })
++    const next = (command: string) =>
++      rows(
++        appendMessageToConversation(
++          c,
++          gateRow({ ...child, id: 'k3j2h2', input: { command } }),
++        ),
++      )
++    expect(next('two')).toEqual([
++      { id: 'k3j2h1', waits: false },
++      { id: 'k3j2h2', waits: true },
++    ])
++    // The same call, asking for a folder now.
++    expect(next('one')).toEqual([{ id: 'k3j2h1', waits: true }])
++  })
++
++  it("does not land on a sub-agent's call of an earlier turn that still asks", () => {
++    const child = { sessionId: 'child-1', turnId: 't_1' }
++    const c = appendMessageToConversation(
++      chat({ messages: [gateRow(child)] }),
++      gateRow({
++        ...child,
++        id: 'k3j2h2',
++        turnId: 't_2',
++        input: { command: 'npm publish' },
++      }),
++    )
++    expect(rows(c)).toEqual([
++      { id: 'k3j2h1', waits: true },
++      { id: 'k3j2h2', waits: true },
++    ])
++    expect(c.messages[1]).toMatchObject({ input: { command: 'npm publish' } })
++  })
++
++  it('comes too late when the call has its result', () => {
++    const c = appendMessageToConversation(
++      chat({
++        messages: transcriptToMessages([call('e_1'), result('e_2')], CHAT),
++      }),
++      gateRow(),
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: false }])
++  })
++
++  it('gets a row of its own beside a finished call with the same id', () => {
++    const c = appendMessageToConversation(
++      chat({
++        messages: transcriptToMessages(
++          [call('e_1'), result('e_2'), said('e_3')],
++          CHAT,
++        ),
++      }),
++      gateRow(),
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++})
+diff --git a/ade/web/src/lib/sessions/held-calls.ts b/ade/web/src/lib/sessions/held-calls.ts
+new file mode 100644
+index 0000000000..0490561989
+--- /dev/null
++++ b/ade/web/src/lib/sessions/held-calls.ts
+@@ -0,0 +1,237 @@
++/**
++ * A call that waits for a person reaches the page twice: from the transcript,
++ * as part of the reply that makes it, and from the approval gate, which says
++ * that it waits. Whichever comes second has to find the row of the first, or
++ * the call stands there twice.
++ *
++ * A call id alone doesn't say which call it is: some models use the same ids
++ * again in the next turn, and a chat shows its sub-agents' waiting calls too.
++ * Where it isn't certain, the gate's row stays a row of its own: better two
++ * rows than a question nobody sees.
++ */
++
++import type { FunctionCallMessage, Message } from '@/types/chat'
++import {
++  belongsToEntry,
++  carryLiveCall,
++  entryIdOfMessage,
++  isCallSettled,
++  isEntryRow,
++} from './entry-mapper'
++
++const isCall = (m: Message): m is FunctionCallMessage =>
++  m.role === 'function-call'
++
++/** One call among all sessions. */
++export const callKey = (sessionId: string, functionCallId: string) =>
++  `${sessionId}:${functionCallId}`
++
++const isWaiting = (row: FunctionCallMessage) =>
++  row.pendingApproval === true && !isCallSettled(row)
++
++/** Whether a row is of the turn the gate names. Undefined where the row
++ * doesn't say: the gate's own rows keep the turn, and the entries of a turn
++ * carry it in their id (the harness's and acp-client's). */
++const ofTurn = (row: FunctionCallMessage, turnId: string | undefined) => {
++  if (!turnId) return undefined
++  if (row.turnId) return row.turnId === turnId
++  return row.id.startsWith('e_t_')
++    ? row.id.startsWith(`e_${turnId}_`)
++    : undefined
++}
++
++const sameId = (
++  a: FunctionCallMessage,
++  b: FunctionCallMessage,
++  sessionId: string,
++) =>
++  a.functionCallId === b.functionCallId &&
++  (a.sessionId ?? sessionId) === (b.sessionId ?? sessionId)
++
++const sameWork = (row: FunctionCallMessage, call: FunctionCallMessage) =>
++  row.functionId === call.functionId &&
++  JSON.stringify(row.input) === JSON.stringify(call.input)
++
++/**
++ * The row the messages already have for a waiting call, whose `createdAt` is
++ * the time the gate began to hold it. `over`: it has its result, the gate's
++ * word came late. Undefined: no row yet. An id is unique within a turn, so a
++ * call of another turn is another call. Where a row doesn't tell its turn, a
++ * finished call from before a message that is older than the question counts
++ * as one. So does an unfinished one from there that did something else: it was
++ * cut off.
++ */
++export function placeOfWaitingCall(
++  messages: Message[],
++  call: FunctionCallMessage,
++  sessionId: string,
++): { at: number; over: boolean } | undefined {
++  if (!call.functionCallId) return undefined
++  let earlier = false
++  for (let at = messages.length - 1; at >= 0; at--) {
++    const m = messages[at]
++    if (m.role === 'user' && m.createdAt <= call.createdAt) earlier = true
++    if (!isCall(m) || !sameId(m, call, sessionId)) continue
++    const sameTurn = ofTurn(m, call.turnId)
++    if (sameTurn === false) return undefined
++    if (isCallSettled(m))
++      return earlier && !sameTurn ? undefined : { at, over: true }
++    if (sameTurn || m.pendingApproval) return { at, over: false }
++    // A row of the gate's own that was decided, as a sub-agent's call in its
++    // parent's chat, never hears of its result.
++    const decided = !isEntryRow(m)
++    return (earlier || decided) && !sameWork(m, call)
++      ? undefined
++      : { at, over: false }
++  }
++  return undefined
++}
++
++/** The row of a call that doesn't wait. */
++function rowOfCall(
++  messages: Message[],
++  call: FunctionCallMessage,
++  sessionId: string,
++): number | undefined {
++  const rows = messages.flatMap((m, at) =>
++    isCall(m) && sameId(m, call, sessionId) ? [{ m, at }] : [],
++  )
++  // A result that came before its call has a row of its own: it goes to the
++  // row that has the same result, or to an open call of its turn.
++  if (call.id === call.resultEntryId) {
++    const same = rows.find(({ m }) => m.resultEntryId === call.id)
++    const open = rows.find(
++      ({ m }) =>
++        !isCallSettled(m) &&
++        call.id.startsWith(
++          `${entryIdOfMessage(m.id).split('_', 3).join('_')}_`,
++        ),
++    )
++    return (same ?? open)?.at
++  }
++  return rows.filter(({ m }) => ofTurn(m, call.turnId) !== false).at(-1)?.at
++}
++
++const replaceAt = (messages: Message[], at: number, row: Message) =>
++  messages.map((m, i) => (i === at ? row : m))
++
++/** Append the gate's row for a waiting call, or put its question on the row
++ * the call has already. */
++export function appendWaitingCall(
++  messages: Message[],
++  call: FunctionCallMessage,
++  sessionId: string,
++): Message[] {
++  const place = placeOfWaitingCall(messages, call, sessionId)
++  if (!place) return [...messages, call]
++  const row = messages[place.at]
++  if (place.over || !isCall(row)) return messages
++  return replaceAt(messages, place.at, {
++    ...row,
++    running: false,
++    pendingApproval: true,
++    sessionId: call.sessionId ?? row.sessionId,
++    namespace: call.namespace,
++    calledNamespace: row.calledNamespace ?? call.calledNamespace,
++    filesystemAccess: call.filesystemAccess,
++  })
++}
++
++/**
++ * A transcript was read: what the window knows of its calls and the read
++ * doesn't. No read says that a call waits, so a question stays; the chat asks
++ * the gate after each read, and its list takes away what is decided.
++ *
++ * `joined`: the gate's own rows that have a row of the read now. A waiting one
++ * joins only when that row takes over its question.
++ */
++export function keepCalls(
++  read: Message[],
++  window: Message[],
++  sessionId: string,
++): { messages: Message[]; joined: ReadonlySet<string> } {
++  const inWindow = window.filter(isCall)
++  const inRead = new Set(read.map((m) => entryIdOfMessage(m.id)))
++  const messages = read.map((m) => (isCall(m) ? keepOfRow(m, inWindow) : m))
++  const joined = new Set<string>()
++  for (const own of inWindow) {
++    if (!own.functionCallId || inRead.has(own.id)) continue
++    if (isEntryRow(own)) continue
++    const at = isWaiting(own)
++      ? placeOfWaitingCall(messages, own, sessionId)?.at
++      : rowOfCall(messages, own, sessionId)
++    if (at === undefined) continue
++    const row = messages[at]
++    if (!isCall(row)) continue
++    // A result alone can't stand in for a call the read left out.
++    const bare = own.id === own.resultEntryId && row.unloaded === true
++    messages[at] =
++      !bare && (own.output !== undefined || !isCallSettled(row))
++        ? carryLiveCall(row, own)
++        : {
++            ...row,
++            calledNamespace: row.calledNamespace ?? own.calledNamespace,
++          }
++    joined.add(own.id)
++  }
++  return { messages, joined }
++}
++
++/** The same, for a row of the read and the window's row of the same entry. */
++function keepOfRow(
++  row: FunctionCallMessage,
++  window: FunctionCallMessage[],
++): FunctionCallMessage {
++  const entryId = entryIdOfMessage(row.id)
++  const known = window.find(
++    (l) =>
++      l.functionCallId === row.functionCallId && belongsToEntry(l.id, entryId),
++  )
++  if (!known || !row.functionCallId) return row
++  // Only the approval may have said that the call is for another machine.
++  const m =
++    known.calledNamespace && !row.calledNamespace
++      ? { ...row, calledNamespace: known.calledNamespace }
++      : row
++  // An update brought the call whole while the read left its result out: the
++  // window may have that result already.
++  if (
++    m.unloaded &&
++    m.input !== undefined &&
++    !known.unloaded &&
++    known.output !== undefined
++  )
++    return {
++      ...m,
++      output: known.output,
++      durationMs: known.durationMs,
++      running: false,
++      unloaded: false,
++    }
++  if (!isWaiting(known) || m.unloaded || isCallSettled(m)) return m
++  return {
++    ...m,
++    pendingApproval: true,
++    running: false,
++    sessionId: known.sessionId ?? m.sessionId,
++    namespace: known.namespace,
++    filesystemAccess: known.filesystemAccess,
++  }
++}
++
++/**
++ * The rows that ask although the gate's list doesn't name their call: decided
++ * or stopped out of sight. `held` has the `callKey` of every call that waits,
++ * and its turn: a row of another turn asks for a call that is over.
++ */
++export function rowsNoLongerHeld(
++  messages: Message[],
++  held: ReadonlyMap<string, string>,
++  sessionId: string,
++): FunctionCallMessage[] {
++  return messages.filter((m): m is FunctionCallMessage => {
++    if (!isCall(m) || !m.pendingApproval || !m.functionCallId) return false
++    const key = callKey(m.sessionId ?? sessionId, m.functionCallId)
++    return !held.has(key) || ofTurn(m, held.get(key)) === false
++  })
++}
+diff --git a/ade/web/src/types/chat.ts b/ade/web/src/types/chat.ts
+index 04dd1e1967..7cdda2def4 100644
+--- a/ade/web/src/types/chat.ts
++++ b/ade/web/src/types/chat.ts
+@@ -292,8 +292,15 @@ export interface FunctionCallMessage extends BaseMessage {
+   functionCallId?: string
+   /** iii session_id owning this call — paired with functionCallId for approval::resolve. */
+   sessionId?: string
++  /** The turn a held call belongs to, as the gate names it. Only on rows the page made for the gate. */
++  turnId?: string
+   /** Engine namespace of a held call — shown in the prompt and echoed on approval::resolve. */
+   namespace?: string
++  /**
++   * The namespace the agent named for the call. It may run on another
++   * machine, so a path in it is not one the IDE here can open.
++   */
++  calledNamespace?: string
+   /**
+    * Present when this pending call is a filesystem-access grant request rather
+    * than a plain function-call approval — renders `FilesystemAccessPrompt`
+diff --git a/ade/web/src/types/iii-agent-event.ts b/ade/web/src/types/iii-agent-event.ts
+index 74574a8954..da3136c56f 100644
+--- a/ade/web/src/types/iii-agent-event.ts
++++ b/ade/web/src/types/iii-agent-event.ts
+@@ -106,6 +106,8 @@ export interface PendingApprovalRecord {
+   session_title?: string | null
+   session_description?: string | null
+   session_metadata?: Record<string, unknown> | null
++  /** Allowed already: the gate keeps the record until the call has run. */
++  approved?: boolean
+   /** Always `"pending"` on the create event; absent on `list-pending` rows. */
+   status?: 'pending'
+   /** Discriminates a plain function-call approval from a filesystem-access request. */
+diff --git a/ade/web/src/types/injectable-ui.ts b/ade/web/src/types/injectable-ui.ts
+index f3dfc5099e..1a01ea83dc 100644
+--- a/ade/web/src/types/injectable-ui.ts
++++ b/ade/web/src/types/injectable-ui.ts
+@@ -335,9 +335,20 @@ export interface PageRegistration {
+   render: React.ComponentType<PageRenderProps>
+ }
+ 
++/** What the named thing on a row opens. A file opens in the IDE. */
++export type FunctionCallRowTarget =
++  | { session: string }
++  | { file: string; line?: number }
++  | { page: string; context?: JsonValue }
++  | { url: string }
++
+ /** The collapsed row's words, from `FunctionCallRenderer.rowSummary`. */
+ export interface FunctionCallRowSummary {
+-  /** Replaces the function id as the row's title. */
++  /**
++   * One plain sentence for what happened, in the tense of the call's state
++   * (`callState` and `actionTitle` in `@iii-dev/console-ui/row-words`). It
++   * replaces the agent's description, which moves to the line under it.
++   */
+   title: string
+   /** Replaces the line under the title, including a failed call's error digest. */
+   subtitle?: string
+@@ -347,6 +358,12 @@ export interface FunctionCallRowSummary {
+    * while the call is pending or running.
+    */
+   failed?: boolean
++  /**
++   * Makes the thing the title names clickable. `text` is that part of the
++   * title, word for word; a link whose text is not in the title, or whose
++   * target cannot be opened here, stays plain text.
++   */
++  link?: { text: string; to: FunctionCallRowTarget }
+ }
+ 
+ /**
+@@ -399,11 +416,11 @@ export interface FunctionCallRenderer {
+   redactRaw?(value: unknown): unknown
+   /**
+    * Words for the collapsed row of a call this renderer claims. `title`
+-   * replaces the function id (an agent's own `description` still wins);
+-   * `subtitle` replaces the line under it, a failed call's error digest
+-   * included (a pending approval and a gate denial keep theirs). Plain text:
+-   * the host makes both one line and clips them. Receives the message after
+-   * `redactRaw`. Pure; a throw or `null` keeps the host's row.
++   * replaces the function id and the agent's own `description`, which moves
++   * to the line under it; `subtitle` replaces that line, a failed call's
++   * error digest included (a pending approval and a gate denial keep theirs).
++   * Plain text: the host makes both one line and clips them. Receives the
++   * message after `redactRaw`. Pure; a throw or `null` keeps the host's row.
+    */
+   rowSummary?(message: FunctionCallMessage): FunctionCallRowSummary | null
+ }
+diff --git a/docs/sops/new-worker.md b/docs/sops/new-worker.md
+index ca169b47f0..bb83a4deda 100644
+--- a/docs/sops/new-worker.md
++++ b/docs/sops/new-worker.md
+@@ -90,6 +90,10 @@ happened ("A run ended"). In Rust, test them with
+ [`crates/function-titles`](../../crates/function-titles/src/lib.rs), as `cron`
+ and `state` do in `tests/titles.rs`.
+ 
++When agents call the worker and it has a console page, word their calls too:
++`rowSummary` says what happened, in the right tense, and links the thing it
++happened to (`ade/skills/injectable-ui.md` › Say what happened).
++
+ ## Events and watches
+ 
+ A worker whose data can change announces it: a private
+diff --git a/packages/console-ui/README.md b/packages/console-ui/README.md
+index 3fd528d39f..9bb233e085 100644
+--- a/packages/console-ui/README.md
++++ b/packages/console-ui/README.md
+@@ -214,7 +214,9 @@ polling), `useDebounce`, `useSplitDrag` (pointer + arrow keys for a
+ the agent marks: `AgentSymbol` (one mark per harness `icon` token with a
+ Lucide-shaped `size`/`strokeWidth`/`className` API), `AGENT_SYMBOL_OPTIONS`
+ (the pickable tokens with labels) and `agentSymbolKey`. A profile keeps the
+-same face in the composer, the chat, the sidebar and the Directory.
++same face in the composer, the chat, the sidebar and the Directory. A fourth,
++`@iii-dev/console-ui/row-words`, words a call's row for `rowSummary`:
++`callState`, `actionTitle`, `namedFiles`, `failedEntries`.
+ 
+ For absolute timestamps, subscribe once in the component that renders them.
+ The snapshot changes when someone edits General → Appearance on this engine.
+diff --git a/packages/console-ui/index.d.ts b/packages/console-ui/index.d.ts
+index 223c8e5c08..a9b40e1391 100644
+--- a/packages/console-ui/index.d.ts
++++ b/packages/console-ui/index.d.ts
+@@ -330,9 +330,20 @@ export interface FunctionCallMessage {
+   createdAt: number
+ }
+ 
++/** What the named thing on a row opens. A file opens in the IDE. */
++export type FunctionCallRowTarget =
++  | { session: string }
++  | { file: string; line?: number }
++  | { page: string; context?: JsonValue }
++  | { url: string }
++
+ /** The collapsed row's words, from `FunctionCallRenderer.rowSummary`. */
+ export interface FunctionCallRowSummary {
+-  /** Replaces the function id as the row's title. */
++  /**
++   * One plain sentence for what happened, in the tense of the call's state
++   * (`callState` and `actionTitle` in `@iii-dev/console-ui/row-words`). It
++   * replaces the agent's description, which moves to the line under it.
++   */
+   title: string
+   /** Replaces the line under the title, including a failed call's error digest. */
+   subtitle?: string
+@@ -342,6 +353,12 @@ export interface FunctionCallRowSummary {
+    * while the call is pending or running.
+    */
+   failed?: boolean
++  /**
++   * Makes the thing the title names clickable. `text` is that part of the
++   * title, word for word; a link whose text is not in the title, or whose
++   * target cannot be opened here, stays plain text.
++   */
++  link?: { text: string; to: FunctionCallRowTarget }
+ }
+ 
+ /**
+@@ -391,11 +408,11 @@ export interface FunctionCallRenderer {
+   redactRaw?(value: unknown): unknown
+   /**
+    * Words for the collapsed row of a call this renderer claims. `title`
+-   * replaces the function id (an agent's own `description` still wins);
+-   * `subtitle` replaces the line under it, a failed call's error digest
+-   * included (a pending approval and a gate denial keep theirs). Plain text:
+-   * the host makes both one line and clips them. Receives the message after
+-   * `redactRaw`. Pure; a throw or `null` keeps the host's row.
++   * replaces the function id and the agent's own `description`, which moves
++   * to the line under it; `subtitle` replaces that line, a failed call's
++   * error digest included (a pending approval and a gate denial keep theirs).
++   * Plain text: the host makes both one line and clips them. Receives the
++   * message after `redactRaw`. Pure; a throw or `null` keeps the host's row.
+    */
+   rowSummary?(message: FunctionCallMessage): FunctionCallRowSummary | null
+ }
+diff --git a/packages/console-ui/package.json b/packages/console-ui/package.json
+index cff06ea333..c9650d42a5 100644
+--- a/packages/console-ui/package.json
++++ b/packages/console-ui/package.json
+@@ -36,6 +36,10 @@
+       "types": "./format.d.mts",
+       "default": "./format.mjs"
+     },
++    "./row-words": {
++      "types": "./row-words.d.mts",
++      "default": "./row-words.mjs"
++    },
+     "./hooks": {
+       "types": "./hooks.d.mts",
+       "default": "./hooks.mjs"
+@@ -68,6 +72,8 @@
+     "format.mjs",
+     "date-time.mjs",
+     "format.d.mts",
++    "row-words.mjs",
++    "row-words.d.mts",
+     "hooks.mjs",
+     "hooks.d.mts",
+     "agent-symbol.mjs",
+diff --git a/packages/console-ui/row-words.d.mts b/packages/console-ui/row-words.d.mts
+new file mode 100644
+index 0000000000..a25de273bb
+--- /dev/null
++++ b/packages/console-ui/row-words.d.mts
+@@ -0,0 +1,53 @@
++/**
++ * What became of a call, for the words on its row. `waiting`: held for the
++ * person's approval. `declined`: refused by a person or a rule, it never ran.
++ * `stopped`: cut off before it returned, so its effects are unknown.
++ * `unread`: it ended in an error the console has not fetched yet, so nobody
++ * can say here whether it failed, was declined or was stopped.
++ * `unanswered`: the turn ended without a result for it, so it may never have
++ * started (a Stop while an earlier call ran).
++ */
++export type CallState =
++  | 'waiting'
++  | 'running'
++  | 'done'
++  | 'failed'
++  | 'declined'
++  | 'stopped'
++  | 'unread'
++  | 'unanswered'
++
++/** `['read', 'reading', 'read']`: to read, is reading, has read. */
++export type ActionForms = readonly [base: string, running: string, done: string]
++
++/** The state of a call as a `FunctionCallRenderer` receives it. */
++export declare function callState(message: {
++  readonly running?: boolean
++  readonly pendingApproval?: boolean
++  readonly output?: unknown
++}): CallState
++
++/**
++ * One plain sentence for the row: `Reading a.ts`, `Read a.ts`, `Failed to
++ * read a.ts`, `Declined to read a.ts`, `Stopped reading a.ts`. A waiting,
++ * unread or unanswered call only names the action: `Read a.ts`.
++ */
++export declare function actionTitle(state: CallState, forms: ActionForms, thing?: string): string
++
++/**
++ * What failed among the entries of a batch (`{ success: false, error }`)
++ * inside a call that itself succeeded. `all`: nothing worked. `line`: the
++ * reason, or `1 of 3 failed`. Undefined when nothing failed.
++ */
++export declare function failedEntries(results: unknown): { all: boolean; line?: string } | undefined
++
++/**
++ * The files a sentence names: one by its name, with the link that opens it,
++ * several by their count (`3 files`). Undefined without a path to name.
++ */
++export declare function namedFiles(paths: readonly unknown[]):
++  | {
++      thing: string
++      link?: { text: string; to: { file: string; line?: number } }
++    }
++  | undefined
+diff --git a/packages/console-ui/row-words.mjs b/packages/console-ui/row-words.mjs
+new file mode 100644
+index 0000000000..630b7ecc32
+--- /dev/null
++++ b/packages/console-ui/row-words.mjs
+@@ -0,0 +1,67 @@
++/**
++ * Pure helpers for the words on a function call's row, for `rowSummary`.
++ * Bundleable: import from `@iii-dev/console-ui/row-words`. The state is read
++ * from the call itself, so a page that uses them words its rows on an older
++ * console too.
++ */
++
++const record = (value) =>
++  value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
++
++/** The state of a call as a `FunctionCallRenderer` receives it. */
++export function callState(message) {
++  if (message.pendingApproval) return 'waiting'
++  if (message.running) return 'running'
++  if (message.output === undefined) return 'unanswered'
++  const output = record(message.output)
++  if (!output || !('error' in output)) return 'done'
++  const details = record(record(output.error)?.details)
++  // A person's answer at the approval gate (approval-gate `denial.rs`), a rule
++  // of the gate or another hook, and the chat's own policy.
++  if (details?.status === 'denied' && 'denied_by' in details) return 'declined'
++  if (details?.error === 'hook_denied' || details?.error === 'policy_denied') return 'declined'
++  // The harness's `stopped_result` and `interrupted_result`.
++  if (details?.error === 'interrupted') return 'stopped'
++  if (details?.error === 'cancelled' && 'cancelled_by' in details) return 'stopped'
++  if (details?.unread === true) return 'unread'
++  return 'failed'
++}
++
++/** One plain sentence for the row, in the tense of its state. */
++export function actionTitle(state, [base, running, done], thing) {
++  const words = {
++    waiting: base,
++    unread: base,
++    unanswered: base,
++    running,
++    done,
++    failed: `failed to ${base}`,
++    declined: `declined to ${base}`,
++    stopped: `stopped ${running}`,
++  }[state]
++  const sentence = thing ? `${words} ${thing}` : words
++  return sentence.charAt(0).toUpperCase() + sentence.slice(1)
++}
++
++/** What failed among a batch's entries inside a call that succeeded. */
++export function failedEntries(results) {
++  const entries = Array.isArray(results) ? results.map(record) : []
++  const failed = entries.filter((entry) => entry?.success === false)
++  if (failed.length === 0) return undefined
++  if (entries.length > 1) {
++    return { all: failed.length === entries.length, line: `${failed.length} of ${entries.length} failed` }
++  }
++  const { error } = failed[0]
++  const line = typeof error === 'string' ? error : record(error)?.message
++  return { all: true, ...(typeof line === 'string' && line.trim() ? { line } : {}) }
++}
++
++/** The files a sentence names: one with its link, several by their count. */
++export function namedFiles(paths) {
++  const named = paths.filter((path) => typeof path === 'string' && path.trim() !== '')
++  if (named.length === 0) return undefined
++  if (named.length > 1) return { thing: `${named.length} files` }
++  const [file] = named
++  const text = file.split(/[\\/]/).filter(Boolean).at(-1) ?? file
++  return { thing: text, link: { text, to: { file } } }
++}

@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { which: ["2637 2643 2666 2703", "2750 2752 2896 2900", "3084 3088 3151 3173"] }
+      matrix: { which: ["2637 2643 2666 2703", "2750 2752 2896 2900", "3084 3088 3151 3173", "2631 3106 3201", "3401 3402"] }
     name: "${{ matrix.which }} with main"
     steps:
       - name: Each merge, its types and the tests of the files it touches
