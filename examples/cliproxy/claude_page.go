@@ -177,8 +177,8 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 		e.page.refusedAt(now, said.retryAfter, e.known)
 	case refused:
 		e.page.failed(now)
-		e.ended.tries = 0
-		e.end(r.denied, endedRetry, at)
+		e.ended = endedSignIn{}
+		e.end(r.denied, endedRetry, at, at)
 	case said.unread:
 		e.page.failed(now)
 	case r.paidAt != 0:

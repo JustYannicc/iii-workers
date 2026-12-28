@@ -22,6 +22,10 @@ func TestAnOddPageAnswerBeforeSilence(t *testing.T) {
 		"no sense": {func(*strictClaude) string { return `{"five_hour":{"utilization":700}}` }, false},
 		// Seats that are billed by use answer like this.
 		"no limits": {func(*strictClaude) string { return `{"five_hour":null,"seven_day":null,"limits":[]}` }, true},
+		// It says in so many words that something is used up.
+		"exhausted": {func(c *strictClaude) string {
+			return fmt.Sprintf(`{"five_hour":{"utilization":41,"resets_at":%q},"seven_day":{"utilization":20,"resets_at":%q},"limits":[{"kind":"future","percent":100}]}`, stamp(c.sessionEnd), stamp(c.weekEnd))
+		}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
@@ -771,6 +775,155 @@ func TestAStopWithoutADateEnds(t *testing.T) {
 		time.Sleep(3 * time.Minute)
 		if !serves(f.row(t, sonnetModel), time.Now()) {
 			t.Error("a stop without an end")
+		}
+	})
+}
+
+// The same for one family. The page said that it is used up, so no request tries.
+func TestAnExhaustedFamilyIsNotTried(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
+		c.set(func() {
+			c.oddOnce = fmt.Sprintf(`{"five_hour":{"utilization":41,"resets_at":%q},"seven_day":{"utilization":20,"resets_at":%q},"limits":[{"kind":"future","percent":100,"scope":{"model":{"display_name":"Fable"}}}]}`, stamp(c.sessionEnd), stamp(c.weekEnd))
+		})
+		if got := f.live(t, a, sonnetModel, 2*time.Hour, 20*time.Second); got.served != got.wanted || c.oddOnce != "" {
+			t.Fatalf("another family has to go on: %+v", got)
+		}
+		if got := f.live(t, a, fableModel, 30*time.Minute, 20*time.Second); got.served != 0 || got.refused != 0 {
+			t.Fatalf("the family was tried: %+v", got)
+		}
+	})
+}
+
+// No answer names some weeks. What is counted there nobody could ever correct.
+func TestBrokenConnectionsAndAWeekThatNoAnswerNames(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		c.listsApps = true
+		f.row(t, sonnetModel)
+		c.refuseFor(24 * time.Hour)
+		inner, broken := a.transport, true
+		a.transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+			res, err := inner.RoundTrip(r)
+			if broken && r.URL.Path == "/v1/messages" {
+				return nil, unavailable
+			}
+			return res, err
+		})
+		for range 3 {
+			f.row(t, sonnetModel)
+			f.send(t, a, sonnetModel)
+		}
+		time.Sleep(time.Minute)
+		if got := left(f.row(t, sonnetModel).reading, "seven_day"); got != 7700 {
+			t.Errorf("%d of the common week left, three requests count nowhere", got)
+		}
+		broken = false
+		f.send(t, a, sonnetModel)
+		time.Sleep(time.Minute)
+		row := f.row(t, sonnetModel).reading
+		if left(row, "seven_day_oauth_apps") != 9700 || left(row, "seven_day") != 7900 {
+			t.Errorf("wrong balances after an answer: %+v", row.Windows)
+		}
+	})
+}
+
+// Claude names a limit only to somebody whose sign-in it took.
+func TestARetryThatMeetsAnEmptyLimit(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
+		c.refuseFor(24 * time.Hour)
+		c.set(func() { c.status = 401 })
+		f.row(t, sonnetModel)
+		f.send(t, a, sonnetModel)
+		f.live(t, a, sonnetModel, 45*time.Minute, 0)
+		c.set(func() { c.status, c.session = 0, 100 })
+		f.row(t, sonnetModel)
+		if f.send(t, a, sonnetModel).Code != 429 {
+			t.Fatal("the retry was to meet an empty limit")
+		}
+		if out := accountsOut(t, f); strings.Contains(out, "refused") {
+			t.Error("Claude took the sign-in, and the report says", out)
+		}
+		if serves(f.row(t, sonnetModel), time.Now()) {
+			t.Error("the empty limit is forgotten")
+		}
+	})
+}
+
+// Four requests that were out together are one refusal, not four tries.
+func TestRefusalsAtTheSameTimeAreOne(t *testing.T) {
+	for status, wait := range map[int]time.Duration{401: endedRetry, 403: forbiddenRetry} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+				f.row(t, sonnetModel)
+				e := a.quota.evidence()
+				sent := time.Now()
+				for range 8 {
+					time.Sleep(100 * time.Millisecond)
+					now := time.Now()
+					e.hear(e.generation, sonnetModel, status, http.Header{}, sent.UnixMilli(), now)
+				}
+				if got := time.UnixMilli(e.ended.retryAt).Sub(sent); !e.ended.is || got > wait+time.Second {
+					t.Errorf("tried again after %s, want %s", got, wait)
+				}
+			})
+		})
+	}
+}
+
+// The page answered just now, and one client's requests are forbidden.
+func TestForbiddenRequestsWhileThePageAnswers(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.row(t, sonnetModel)
+		time.Sleep(time.Minute)
+		for range 3 {
+			told(a, sonnetModel, 403, http.Header{})
+		}
+		if serves(f.row(t, sonnetModel), time.Now()) {
+			t.Fatal("still open")
+		}
+		if got := f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second); got.served < 11 {
+			t.Fatalf("closed for longer than a minute: %+v", got)
+		}
+	})
+}
+
+// The page itself refused the old credential. The new one is asked about at once.
+func TestARenewalAfterThePageRefusedTheSignIn(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
+		c.set(func() { c.status, c.pageStatus = 401, 401 })
+		f.live(t, a, sonnetModel, 25*time.Minute, 20*time.Second)
+		c.set(func() { c.status, c.pageStatus = 0, 0 })
+		version, renewed, err := a.read(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		renewed.Access = "renewed"
+		if _, err := a.swap(t.Context(), version, renewed, refreshCommit); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.live(t, a, sonnetModel, 2*time.Minute, 20*time.Second); got.served != got.wanted {
+			t.Fatalf("a good sign-in waits for the old one: %+v", got)
+		}
+	})
+}
+
+// A row that makes no sense says nothing about a week that was seen empty.
+func TestAnUnreadableRowForgetsNoEmptyWeek(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		c.showsFable, c.fable = true, 100
+		f.live(t, a, sonnetModel, 5*time.Minute, 0)
+		c.set(func() {
+			c.oddOnce = fmt.Sprintf(`{"five_hour":{"utilization":41,"resets_at":%q},"seven_day":{"utilization":20,"resets_at":%q},"seven_day_fable":{"utilization":"many"}}`, stamp(c.sessionEnd), stamp(c.weekEnd))
+		})
+		got := f.live(t, a, fableModel, 3*time.Hour, 20*time.Second)
+		if c.oddOnce != "" || got.served != 0 || c.posts != 0 {
+			t.Fatalf("%d requests to an empty week, %+v", c.posts, got)
+		}
+		time.Sleep(time.Until(c.weekEnd) + 2*time.Minute)
+		if !serves(f.row(t, fableModel), time.Now()) {
+			t.Error("closed for longer than the week")
 		}
 	})
 }

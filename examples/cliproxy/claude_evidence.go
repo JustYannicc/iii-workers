@@ -86,6 +86,9 @@ type heldUntil struct {
 // If the page is silent after that, one request may try again now and then.
 type endedSignIn struct {
 	is, denied bool
+	// Only requests were forbidden. Then one may try again without waiting for
+	// the page to be silent.
+	byRequests bool
 	tries      int
 	// When it was refused last, and from when on a request may try again.
 	at, retryAt int64
@@ -274,11 +277,13 @@ func (e *claudeEvidence) standing(version string, notRotated bool, now int64, ca
 }
 
 func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int64, capture bool) (reading, bool) {
+	// First, since a clock that was set back moves what is asked about below.
+	e.roll(now)
 	r := reading{version: version, Connected: true, notRotated: notRotated, madeAt: now, turn: e.turns, Windows: []window{}}
 	switch {
 	// A capture says what is known. Only an inventory lets the one request
 	// through that may find out more.
-	case e.ended.is && (capture || !e.mayRetry(e.ended.retryAt, now)):
+	case e.ended.is && (capture || !e.mayTryAgain(now)):
 		r.Connected, r.denied, r.why = false, e.ended.denied, e.ended.why()
 		return r, true
 	case e.paid:
@@ -298,7 +303,6 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 	case !e.known:
 		return r, false
 	}
-	e.roll(now)
 	e.reshut(now)
 	r.turn = e.turns
 	at := max(e.figureAt, now-figureStandsMs)
@@ -390,11 +394,14 @@ func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 		}
 	}
 	// On a plan without a session or a common week nothing stands behind an
-	// empty limit that vanishes from the page.
+	// empty limit that vanishes from the page. Nor has one vanished whose row
+	// made no sense.
 	for _, o := range before {
 		alone := r.NoWeek
 		if o.name == "five_hour" {
 			alone = r.NoSession
+		} else if scope := familyScope(o.name); scope != "" {
+			alone = alone || r.blocked.denies(scope)
 		}
 		if alone && o.left() == 0 && o.ResetAt > now {
 			e.hold(o.name, heldUntil{until: o.ResetAt})
@@ -434,8 +441,15 @@ func (e *claudeEvidence) hold(name string, h heldUntil) {
 
 // end takes the account out for a refused sign-in or access, and lets one
 // request try again after a while, ever more rarely.
-func (e *claudeEvidence) end(denied bool, retry time.Duration, now int64) {
+//
+// Requests that were out together are refused together. All of them are one
+// refusal.
+func (e *claudeEvidence) end(denied bool, retry time.Duration, sent, now int64) {
+	if e.ended.is && sent < e.ended.at {
+		return
+	}
 	e.ended.is, e.ended.denied, e.ended.at = true, denied, now
+	e.ended.byRequests = retry == forbiddenRetry
 	e.ended.retryAt = now + int64(min(time.Hour, retry<<min(e.ended.tries, 6))/time.Millisecond)
 	e.ended.tries++
 	e.turns++
@@ -452,7 +466,10 @@ func (e *claudeEvidence) renewed(at time.Time) {
 	e.forbidden = 0
 	if e.ended.is {
 		e.ended.retryAt, e.ended.tries = at.UnixMilli(), 0
-		e.page.sooner(at)
+		if !at.Before(e.page.refused) {
+			// The last answer was about the old credential.
+			e.page.next = at
+		}
 		e.turns++
 	}
 }
@@ -473,33 +490,32 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 		return false, nil
 	}
 	now := at.UnixMilli()
+	if sent > now {
+		// The clock was set back meanwhile. Nobody knows what came first.
+		sent = 0
+	}
 	e.scout = nil
 	e.roll(now)
 	e.reshut(now)
+	words := readClaudeWords(h, model)
+	if status == http.StatusOK || status == http.StatusTooManyRequests && words.anyFigure() {
+		// Claude took the sign-in, whatever is left of its limits.
+		e.accepted(sent, now)
+	}
 	switch status {
 	case http.StatusUnauthorized:
-		e.end(false, endedRetry, now)
+		e.end(false, endedRetry, sent, now)
 		e.page.sooner(at)
 		return true, nil
 	case http.StatusForbidden:
 		e.page.sooner(at)
 		if e.forbidden++; e.forbidden >= forbiddenFrom {
-			e.end(true, forbiddenRetry, now)
+			e.end(true, forbiddenRetry, sent, now)
 			return true, nil
 		}
 	case http.StatusOK:
 		e.forbidden = 0
-		// One that was already out when it was refused decides nothing.
-		if e.ended.is && sent >= e.ended.at {
-			e.ended = endedSignIn{}
-			e.turns++
-		}
-		if e.odd != nil && now >= e.oddUntil {
-			e.odd = nil
-			e.turns++
-		}
 	}
-	words := readClaudeWords(h, model)
 	for name, word := range words.limits {
 		if !e.take(name, word, sent, now) {
 			// Its date cannot be right, so it says nothing about the limit.
@@ -539,7 +555,8 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 }
 
 // over notes the end of a request, with the limits that its answer named. A
-// request that left and got no answer may have used every limit of its model.
+// request that left and got no answer may have used every limit of its model. It
+// counts on those that a later answer can correct.
 func (e *claudeEvidence) over(generation uint64, model string, used []string, heard bool, at int64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -547,7 +564,7 @@ func (e *claudeEvidence) over(generation uint64, model string, used []string, he
 		return
 	}
 	for i := range e.limits {
-		if l := &e.limits[i]; heard && slices.Contains(used, l.name) || !heard && claudeBinds(model, l.name) {
+		if l := &e.limits[i]; heard && slices.Contains(used, l.name) || !heard && hasHeader(l.name) && claudeBinds(model, l.name) {
 			l.open = append(slices.Clone(l.open), at)
 		}
 	}
@@ -621,6 +638,27 @@ func (e *claudeEvidence) refuses(model string, now int64) bool {
 // last question no answer. It must have known the account before.
 func (e *claudeEvidence) mayRetry(from, now int64) bool {
 	return e.known && e.page.mute && now >= from
+}
+
+// mayTryAgain is mayRetry for a refused sign-in.
+func (e *claudeEvidence) mayTryAgain(now int64) bool {
+	if e.ended.byRequests {
+		return e.known && now >= e.ended.retryAt
+	}
+	return e.mayRetry(e.ended.retryAt, now)
+}
+
+// accepted opens what a request was allowed to try. One that was already out
+// when it was refused decides nothing.
+func (e *claudeEvidence) accepted(sent, now int64) {
+	if e.ended.is && sent >= e.ended.at {
+		e.ended, e.forbidden = endedSignIn{}, 0
+		e.turns++
+	}
+	if e.odd != nil && now >= e.oddUntil {
+		e.odd = nil
+		e.turns++
+	}
 }
 
 // alone lets one request go first where nobody knows how the account stands:

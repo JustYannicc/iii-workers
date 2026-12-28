@@ -33,6 +33,12 @@ type claudeWords struct {
 	extra  extraWord
 }
 
+// The limits that somebody has seen a header for. What is counted on another one
+// no answer could ever correct.
+func hasHeader(name string) bool {
+	return name == "five_hour" || name == "seven_day" || name == "seven_day_fable"
+}
+
 // Whether an answer used a limit without saying how much is left of it. Some
 // weeks have no header that anybody has seen. They count only beside an answer
 // that names no limit at all, or they would close a busy account for nothing.
@@ -40,16 +46,19 @@ func (w claudeWords) leavesOut(name string) bool {
 	if word, named := w.limits[name]; named && word.remaining >= 0 {
 		return false
 	}
-	switch name {
-	case "five_hour", "seven_day", "seven_day_fable":
+	if hasHeader(name) {
 		return true
 	}
+	return !w.anyFigure()
+}
+
+func (w claudeWords) anyFigure() bool {
 	for _, word := range w.limits {
 		if word.remaining >= 0 {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // Claude names a limit's window, never the models it covers. The week of a
