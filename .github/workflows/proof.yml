@@ -1,23 +1,59 @@
-name: Proof of a public commit
+name: Proof of public commits
 on:
   push:
-    branches: ["proof/merge-main-2799"]
+    branches: ["proof/n46-main-1228"]
 permissions:
   contents: read
-env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", SKIP_UI_BUILD: "1" }
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
 jobs:
-  session-manager:
+  green:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "2799 session-manager", at: adb1801a32d4b7561fa28325446a09f5b0addc6c }
+          - { name: "day note: harness tests", at: 2d549fa22cc0f9b52472683040e715e5e1a1bcf5, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "day note: harness clippy, scenarios and eval compile", at: 2d549fa22cc0f9b52472683040e715e5e1a1bcf5, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && (cd tests/integration && cargo test --no-run) && (cd ../eval && cargo check --locked --tests)" }
+          - { name: "day note: approval-gate with this harness", also: "harness state queue session-manager", at: 2d549fa22cc0f9b52472683040e715e5e1a1bcf5, folder: approval-gate, run: "for w in state queue session-manager harness; do cargo build --locked --manifest-path ../$w/Cargo.toml --bin $w || exit 1; done; cargo test --locked --no-fail-fast" }
+          - { name: "day note: pages", at: 2d549fa22cc0f9b52472683040e715e5e1a1bcf5, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm test" }
+          - { name: "3009 and 3006: pages", at: 260a0806c49ac2e5503665d884d5dade23f83e38, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check src/hooks src/lib src/components/chat src/components/function-call && pnpm test && (cd ../../packages/console-ui && node --test *.test.mjs)" }
+          - { name: "3009 and 3006: session-manager", at: 260a0806c49ac2e5503665d884d5dade23f83e38, folder: session-manager, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "2675: pages", at: c245e8f00831211fc37c80eda59247fd87a404d7, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec eslint src && pnpm test" }
+          - { name: "2675: cold start", cold: true, at: c245e8f00831211fc37c80eda59247fd87a404d7, folder: ade, run: "pnpm --dir web test:cold-start" }
+          - { name: "2653: ade", at: 5eeba0eaed116f1451b6d0036e344b0f71e5fe60, folder: ade, run: "pnpm --dir ui build && pnpm --dir web build && export SKIP_WEB_BUILD=1 && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "2653: cold start", cold: true, at: 5eeba0eaed116f1451b6d0036e344b0f71e5fe60, folder: ade, run: "pnpm --dir web test:cold-start" }
+          - { name: "3217: cold start and the saved list, five times", cold: true, at: df20aa4e878ea7ecc5500b8255d8bec2e66a4289, folder: ade, run: "pnpm --dir web typecheck:e2e && (cd web && pnpm exec biome check e2e/stress) && pnpm --dir web test:cold-start && cat ../target/console-stress/saved-chat-list.json && (cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts saved-chat-list --repeat-each 5)" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: rustup show active-toolchain || rustup toolchain install
-        working-directory: session-manager
-      - run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
-        working-directory: session-manager
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: The ADE and a browser
+        if: matrix.cold
+        run: |
+          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
+          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
+          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
