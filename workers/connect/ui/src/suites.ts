@@ -119,6 +119,8 @@ export interface ServiceChoice {
   readonly untickedBecause?: string;
   /** A host outside the provider's own the account's access would go to. */
   readonly sendsTo?: string;
+  /** It comes from a worker the suite is not of: which, and the one service it could use. */
+  readonly addedBy?: NonNullable<ServiceEntry["added_by"]>;
   /** The mail domains whose accounts can never use it. */
   readonly notFor?: readonly string[];
   /** Something may be planned with it, which connect is asked about before it is turned off. */
@@ -1015,6 +1017,9 @@ const choicesOf = (
     }
     if (member.sends_to !== undefined) {
       choice.sendsTo = member.sends_to;
+    }
+    if (member.added_by !== undefined) {
+      choice.addedBy = member.added_by;
     }
     if (member.not_for !== undefined) {
       choice.notFor = member.not_for;

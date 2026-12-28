@@ -102,6 +102,8 @@ import {
   replaceMembers,
   signsInAlike,
 } from "./suite-replaced.ts";
+import { addedBy } from "./suite-workers.ts";
+import type { Known } from "./suite-workers.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 import { whyNotTools } from "./tool-rules.ts";
 import { productHost, whyNotVendor } from "./vendor-sites.ts";
@@ -1101,6 +1103,12 @@ const nextAccountOf = (
   return next === freeName(shown) ? {} : { next_account: next };
 };
 
+/** Who added it to a suite that is not theirs, for one that starts unticked for it. */
+const addedByOf = (service: Service, known: Known) => {
+  const by = addedBy(service, known);
+  return by === undefined ? {} : { added_by: by };
+};
+
 const alsoSentBy = (workers: readonly string[] | undefined) =>
   workers === undefined ? {} : { also_sent_by: workers };
 
@@ -1281,6 +1289,12 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
     }
     // The workers a row may name: none for a declared service.
     const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
+    const pinned = yield* PinnedOwners;
+    const together: Known = {
+      isVouchedFor: (id) => declaredRows.has(id) || Object.hasOwn(pinned, id),
+      owners,
+      services: known,
+    };
     const off = yield* SelfFetch.use((self) => self.last);
     const taken = yield* takenNames;
     const offeredRows = {
@@ -1314,6 +1328,7 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
           ...keyOf(service, named.get(service.id)),
           ...connectingOf(service, owners, known, base),
           ...ownedBy(service, named),
+          ...addedByOf(service, together),
           ...alsoSentBy(beside.get(service.id)),
           ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),

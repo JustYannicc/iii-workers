@@ -1,7 +1,8 @@
 // What the checklist of a suite's services starts with, and the sign-in its ticks amount to: plain
 // functions of the rows, so the rules are tested without drawing them. Everything the suite offers
 // is ticked, but what the person left out before, a service whose description says why it is not,
-// and one that would send the account's access outside the provider, which any worker can add.
+// and what any worker can add: one that would send the account's access outside the provider, and one
+// from a worker the suite is not of.
 import type {
   AccountRow,
   Action,
@@ -18,8 +19,14 @@ const open = (suite: SuiteRow, row?: AccountRow): readonly ServiceChoice[] =>
   );
 
 /** Whether a service starts ticked while the person has said nothing of it. */
-const byDefault = ({ sendsTo, untickedBecause }: ServiceChoice): boolean =>
-  sendsTo === undefined && untickedBecause === undefined;
+const byDefault = ({
+  addedBy,
+  sendsTo,
+  untickedBecause,
+}: ServiceChoice): boolean =>
+  addedBy === undefined &&
+  sendsTo === undefined &&
+  untickedBecause === undefined;
 
 /** What the checklist has ticked when it opens, services already on aside. */
 export const startsTicked = (

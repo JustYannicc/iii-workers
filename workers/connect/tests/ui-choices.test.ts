@@ -217,6 +217,40 @@ test("a service that sends the access elsewhere is never ticked by itself, nor c
   ]);
 });
 
+test("a service of a worker the suite is not of starts unticked, and its line begins with whose it is", () => {
+  const services = [
+    ...SERVICES.slice(0, 1),
+    ...SERVICES.slice(2, 3),
+    entry("notes-helper", "Notes helper", {
+      about: "Made by Google",
+      added_by: { could_use: "Gmail", worker: "notes-helper" },
+    }),
+    entry("odd", "Odd", { added_by: {} }),
+  ];
+  const suite = google([account()], services);
+  const row = rowOf(suite);
+  assert.deepEqual([...startsTicked(suite)], ["gmail", "google-drive"]);
+  // Neither missing nor a choice of the person's: the row offers no press that takes it along.
+  assert.deepEqual(
+    missingFrom(suite, row).map(({ id }) => id),
+    ["google-drive"]
+  );
+  assert.deepEqual(leftOutOf(suite, new Set(["google-drive"]), row), []);
+  assert.equal(
+    aboutOf(suite, row, "notes-helper"),
+    "From the worker notes-helper. It could use Gmail as you. Made by Google."
+  );
+  assert.equal(
+    aboutOf(suite, row, "odd"),
+    "From a worker iii can't name. It could use this whole Google account as you."
+  );
+  // The person can still turn it on.
+  assert.deepEqual(
+    chosenInput(suite, new Set(["notes-helper"]), {}, row)?.services,
+    ["notes-helper"]
+  );
+});
+
 test("after a refusal the same sign-in goes on without the ones only some accounts can use", () => {
   const suite = google();
   const asked = {
