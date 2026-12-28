@@ -32,14 +32,15 @@ type claudeState struct {
 	out    outage
 	// When something last said anything, and last that extra usage is off.
 	heardAt, offAt int64
-	// An answer has said that extra usage can be spent, and none that it is
-	// off since then. If the page opens the account and an answer says it
-	// again, nobody can tell which of them is right.
-	extraSaid bool
-	// Requests refused with 403 since the last one that was served.
+	// When an answer last said that extra usage can be spent, unless one has
+	// said since then that it is off. If the page opens the account and an
+	// answer says it again, nobody can tell which of them is right.
+	extraSaid int64
+	// Requests refused with 403 since the last one that was served. What the page
+	// says changes nothing about that.
 	forbidden int
-	// The request that finds out alone how the account stands.
-	scout *byte
+	// When the request went that finds out alone how the account stands.
+	scout int64
 }
 
 // A time by both clocks. Claude's dates go by the wall. How long ago something
@@ -54,9 +55,14 @@ func momentOf(at time.Time) moment {
 	return moment{at.UnixMilli(), at.Sub(clockStart).Milliseconds()}
 }
 
+// counts reports whether a word from a time says anything about what is known
+// since another. A word is from when the page was asked or the request was sent,
+// never from when the answer came. The page and the answers can lag, so some
+// words count only that much later. Nothing else here compares the two.
+func counts(from, since, lag int64) bool { return from >= since+lag }
+
 // The account is out because of why, since then. From until on, one request may
-// try. It ends with a page asked after since, or with an answer to a request
-// that was sent after it.
+// try. Only a word from since or later ends it or moves it.
 type outage struct {
 	why                 outReason
 	began, since, until int64
@@ -143,9 +149,9 @@ func (l claudeLimit) counted() int {
 	return max(l.Remaining-unseenCost*len(l.open), min(l.Remaining, unseenCost))
 }
 
-// covered drops the requests that ended before a figure was asked for.
-func (l *claudeLimit) covered(asked int64) {
-	l.open = slices.DeleteFunc(slices.Clone(l.open), func(ended int64) bool { return ended < asked })
+// covered drops the requests that a figure from a time includes.
+func (l *claudeLimit) covered(from, lag int64) {
+	l.open = slices.DeleteFunc(slices.Clone(l.open), func(ended int64) bool { return counts(from, ended, lag) })
 }
 
 // Which models a limit covers: a family, or "" for all of them. One that
@@ -240,6 +246,10 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, at mome
 	r.NoSession, r.NoWeek = e.plan.NoSession, e.plan.NoWeek
 	r.blocked = e.plan.blocked.after(at.wall)
 	r.blocked.session = sessionZero{}
+	if r.trying = e.out.why != inService; e.out.why == outUnusable {
+		// Until something has ended it, the reports go on naming it.
+		r.blocked.flags = e.out.blocked.flags
+	}
 	for _, l := range e.limits {
 		if l.unlisted {
 			r.blocked.hold(l, at)
@@ -303,11 +313,14 @@ func (b *usageBlocks) hold(l claudeLimit, at moment) {
 	b.held = append(b.held, heldLimit{scope: scope, single: single, until: until, estimated: l.estimated})
 }
 
-// leave takes the account out. The newest reason is the one it goes by, and the
-// longest wait holds.
-func (e *claudeEvidence) leave(why outReason, until int64, at moment) {
+// leave takes the account out on a word from a time. The newest reason is the
+// one it goes by, and the longest wait holds. One that is out already stays as it
+// is for an older word, unless that says that no request may try any more.
+func (e *claudeEvidence) leave(why outReason, from, until int64, at moment) {
 	if e.out.why == inService {
 		e.out = outage{began: at.run}
+	} else if closes := until == neverTried && e.out.until != neverTried; !closes && !counts(from, e.out.since, 0) {
+		return
 	}
 	wait := min(longestOutMs, max(shortestOutMs, at.run-e.out.began))
 	e.out.why, e.out.since, e.out.blocked = why, at.run, usageBlocks{}
@@ -321,7 +334,8 @@ func (e *claudeEvidence) mayTry(at moment) bool {
 }
 
 // renewed notes a new credential for the same sign-in. What was refused was the
-// old one, so the page or a request may find out at once.
+// old one, so the page or a request may find out at once, and nothing that is
+// said of the old one counts any more.
 func (e *claudeEvidence) renewed(now time.Time) {
 	if e == nil {
 		return
@@ -330,7 +344,8 @@ func (e *claudeEvidence) renewed(now time.Time) {
 	defer e.mu.Unlock()
 	e.forbidden = 0
 	if (e.out.why == outRefused || e.out.why == outDenied) && e.out.until != neverTried {
-		e.out.began, e.out.until = momentOf(now).run, 0
+		run := momentOf(now).run
+		e.out.began, e.out.since, e.out.until = run, run, run
 		if !now.Before(e.page.refused) {
 			e.page.next = now
 		}
@@ -344,7 +359,7 @@ func (e *claudeEvidence) absorb(r reading, asked int64, at moment) {
 	e.roll(at)
 	before, contradicted := e.limits, false
 	e.limits = make([]claudeLimit, 0, len(r.Windows))
-	newer := func(l claudeLimit) bool { return l.heardAt != 0 && l.heardAt >= asked-pageLagMs }
+	newer := func(l claudeLimit) bool { return !counts(asked, l.heardAt, pageLagMs) }
 	for _, w := range r.Windows {
 		l := claudeLimit{window: w, name: w.Bucket[strings.LastIndex(w.Bucket, "-")+1:]}
 		if i := slices.IndexFunc(before, func(o claudeLimit) bool { return o.name == l.name }); i >= 0 {
@@ -354,7 +369,7 @@ func (e *claudeEvidence) absorb(r reading, asked int64, at moment) {
 				contradicted = contradicted || o.Remaining == 0 && w.Remaining > 0
 			}
 			l.open = o.open
-			l.covered(asked - pageLagMs)
+			l.covered(asked, pageLagMs)
 		}
 		e.limits = append(e.limits, l)
 	}
@@ -372,9 +387,12 @@ func (e *claudeEvidence) absorb(r reading, asked int64, at moment) {
 	}
 	e.plan, e.known, e.heardAt, e.offAt = r, true, at.run, at.run
 	// Only somebody who switches it on and off again can settle that.
-	unclear := e.out.why == outExtraUnclear
-	if !unclear && e.out.since <= asked {
-		e.out, e.forbidden = outage{}, 0
+	unclear, lag := e.out.why == outExtraUnclear, int64(0)
+	if e.out.why == outExtra {
+		lag = pageLagMs
+	}
+	if e.out.why != inService && !unclear && counts(asked, e.out.since, lag) {
+		e.out = outage{}
 	}
 	// Blocks without an end wait for the page alone.
 	endless := len(r.blocked.after(neverTried-endSlackMs).models) > 0
@@ -424,7 +442,9 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 		return false, nil
 	}
 	at := momentOf(now)
-	e.scout = nil
+	if counts(sent, e.scout, 0) {
+		e.scout = 0
+	}
 	e.roll(at)
 	before := e.shut(at)
 	defer func() {
@@ -438,18 +458,18 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 		e.forbidden = 0
 	}
 	// Claude names a limit only to somebody whose sign-in it took.
-	if (served || status == http.StatusTooManyRequests && words.anyFigure()) && sent >= e.out.since && e.out.until != neverTried {
+	if (served || status == http.StatusTooManyRequests && words.anyFigure()) && counts(sent, e.out.since, 0) && e.out.until != neverTried {
 		e.out = outage{}
 	}
 	switch status {
 	case http.StatusUnauthorized:
-		e.leave(outRefused, at.run+refusedOutMs, at)
+		e.leave(outRefused, sent, at.run+refusedOutMs, at)
 		e.page.sooner(now)
 		return
 	case http.StatusForbidden:
 		e.page.sooner(now)
 		if e.forbidden++; e.forbidden >= forbiddenFrom {
-			e.leave(outDenied, 0, at)
+			e.leave(outDenied, sent, 0, at)
 			return
 		}
 	}
@@ -475,14 +495,16 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 	}
 	switch words.extra {
 	case extraOff:
-		e.offAt, e.extraSaid = at.run, false
+		if counts(sent, e.extraSaid, 0) {
+			e.offAt, e.extraSaid = at.run, 0
+		}
 	case extraPossible:
 		why := outExtra
-		if e.out.why == outExtraUnclear || e.out.why == inService && e.extraSaid {
+		if e.out.why == outExtraUnclear || e.out.why == inService && e.extraSaid != 0 && counts(sent, e.offAt, 0) {
 			why = outExtraUnclear
 		}
-		e.extraSaid = true
-		e.leave(why, neverTried, at)
+		e.extraSaid = at.run
+		e.leave(why, sent, neverTried, at)
 		e.page.sooner(now)
 	}
 	return
@@ -531,7 +553,7 @@ func (e *claudeEvidence) take(name string, word limitWord, sent int64, at moment
 		return false
 	}
 	l.heardAt = at.run
-	l.covered(sent - answerLagMs)
+	l.covered(sent, answerLagMs)
 	return true
 }
 
@@ -570,16 +592,16 @@ func (e *claudeEvidence) alone(at moment) (generation uint64, done func(), ok bo
 	if !e.known || e.out.why == inService && at.run-e.heardAt <= wordHolds {
 		return e.generation, func() {}, true
 	}
-	if e.scout != nil {
+	if e.scout != 0 {
 		return 0, nil, false
 	}
-	mine := new(byte)
+	mine := at.run
 	e.scout = mine
 	return e.generation, func() {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		if e.scout == mine {
-			e.scout = nil
+			e.scout = 0
 		}
 	}, true
 }

@@ -471,7 +471,7 @@ def _accounts_out(directory, uid, snapshot, report, now):
 
 
 def _usage_pages(directory, uid, snapshot, report, now):
-    """Accounts whose usage page gives no answer, the longest silence first, or None while nobody can say."""
+    """Accounts whose usage page gives no complete answer, the longest silence first, or None while nobody can say."""
     item, _ = _observation(directory, uid, snapshot, report, now, "usage-pages", {"accounts"})
     rows = item["accounts"] if item is not None else None
     if type(rows) is not list or len(rows) > 512:
