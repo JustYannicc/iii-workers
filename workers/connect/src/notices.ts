@@ -465,7 +465,7 @@ const dueNow = (row: Watched, note: Note, now: number): Topic | undefined =>
       return about.unsure === true && now - about.told_at >= DAY;
     }
     if (topic === "unused") {
-      // A worker that starts, or whose service is away a moment, acts as nobody.
+      // A worker that just started, or whose settings are being changed, acts as nobody for a moment.
       return now - about.seen_at >= SETTLES;
     }
     const waits = row.looks_again === true ? LOOKS_AGAIN : SETTLES;

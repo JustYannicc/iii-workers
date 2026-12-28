@@ -17,6 +17,7 @@ import { onTestFinished, test } from "vitest";
 
 import { peopleAt } from "../src/acts-as.ts";
 import { notifyPerson, withdrawNotice, workersList } from "../src/callees.ts";
+import { retryChecks } from "../src/check.ts";
 import { checksFinished, isServiceAccount } from "../src/contracts.ts";
 import type { DeclaredEntry, Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
@@ -116,7 +117,11 @@ const slackWorld = (
   const status = (): Json => {
     const workspaces = Object.entries(state.workspaces).map(
       ([name, secret], index) => {
-        const person = provider.keys.get(made.secrets.get(secret) ?? "");
+        // While its service is away, no token of it works.
+        const person =
+          provider.meStatus === undefined
+            ? provider.keys.get(made.secrets.get(secret) ?? "")
+            : undefined;
         return {
           configured_tokens: ["user_token"],
           default: index === 0,
@@ -396,6 +401,154 @@ test("a sign-in its service refuses is said to be over, and its worker is not as
       assert.equal(row?.status, "needs_sign_in");
       assert.deepEqual(yield* told, NOTHING);
       assert.equal(asked(), 0);
+    })
+  );
+});
+
+/** Its service answers nobody, connect and the worker alike, until this is run. */
+const goesAway = (status = 503) => {
+  provider.meStatus = status;
+  const back = () => {
+    provider.meStatus = undefined;
+  };
+  onTestFinished(back);
+  return back;
+};
+
+/** How often the service was asked who a key is of. */
+const checks = () =>
+  provider.apiCalls.filter((call) => call.includes("/api/me")).length;
+
+test.each([
+  // A 403 may be a firewall's: connect asks again after five minutes, not after one.
+  ["is away", 503, "10 seconds"],
+  ["takes no more calls for now", 429, "10 seconds"],
+  ["doesn't allow it", 403, "5 minutes"],
+] as const)(
+  "an account is not called unused while its service %s, and is once that is back and the settings are still wrong",
+  async (_what, status, wait) => {
+    const { asked, exercise, state } = slackWorld();
+    await exercise(
+      Effect.gen(function* away() {
+        yield* connects("ada");
+        assert.deepEqual(yield* told, NOTHING);
+        const back = goesAway(status);
+        yield* TestClock.adjust("1 minute");
+        // The worker acts as nobody, and connect's own proof is a minute old.
+        assert.deepEqual(yield* told, NOTHING);
+        const before = checks();
+        asked();
+        // A page left open asks neither: connect's own next try does.
+        yield* TestClock.adjust("50 seconds");
+        assert.deepEqual(yield* told, NOTHING);
+        assert.deepEqual([asked(), checks() - before], [0, 0]);
+        yield* TestClock.adjust(wait);
+        state.workspaces = { main: "SLACK_OTHER_USER_TOKEN" };
+        back();
+        yield* retryChecks("timer");
+        assert.deepEqual(yield* told, UNUSED);
+      })
+    );
+  }
+);
+
+test("an account found unused stays so while its service is away, and is used as soon as the settings are right", async () => {
+  const { asked, exercise, state } = slackWorld();
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* established() {
+      yield* connects("ada");
+      assert.deepEqual(yield* told, UNUSED);
+      const back = goesAway();
+      yield* checkAccountLive.handler({
+        account: "ada-example-com",
+        service: "slack",
+      });
+      const [row] = (yield* list).accounts;
+      assert.ok(row !== undefined && isServiceAccount(row));
+      assert.deepEqual([row.proof, row.not_used_by], ["unreachable", "slack"]);
+      const before = checks();
+      yield* TestClock.adjust("11 minutes");
+      assert.deepEqual(yield* told, UNUSED);
+      // What is established is not asked of the service again.
+      assert.equal(checks() - before, 0);
+      back();
+      state.workspaces = { main: ADA };
+      asked();
+      yield* TestClock.adjust("3 seconds");
+      assert.deepEqual(yield* told, NOTHING);
+      assert.equal(asked(), 1);
+      // It was cleared: the worker acting as nobody once more has to be established anew.
+      goesAway();
+      yield* TestClock.adjust("1 minute");
+      assert.deepEqual(yield* told, NOTHING);
+    })
+  );
+});
+
+test("an account found unused stays so in a list that does not wait for the next look", async () => {
+  const { called, exercise, state } = slackWorld();
+  state.workspaces = {};
+  const questions = () => called.filter((id) => id === STATUS).length;
+  await exercise(
+    Effect.gen(function* slowly() {
+      yield* connects("ada");
+      assert.deepEqual(yield* told, UNUSED);
+      yield* TestClock.adjust("61 seconds");
+      const first = yield* Deferred.make<undefined>();
+      const second = yield* Deferred.make<undefined>();
+      state.silent = first;
+      called.length = 0;
+      const page = yield* Effect.forkChild(told);
+      yield* waitFor("the first question", () => questions() === 1);
+      state.silent = second;
+      yield* Deferred.succeed(first, undefined);
+      yield* waitFor("the second question", () => questions() === 2);
+      yield* TestClock.adjust("4 seconds");
+      assert.deepEqual(yield* Fiber.join(page), UNUSED);
+      yield* Deferred.succeed(second, undefined);
+    })
+  );
+});
+
+test("while one account's service gives no yes, another found unused stays so", async () => {
+  const { exercise, state } = slackWorld();
+  state.workspaces = { two: BO };
+  await exercise(
+    Effect.gen(function* beside() {
+      yield* connects("ada");
+      yield* connects("bo");
+      const ada = { "ada-example-com": "slack", "bo-example-com": "nothing" };
+      assert.deepEqual(yield* told, ada);
+      goesAway();
+      state.workspaces = {};
+      yield* TestClock.adjust("1 minute");
+      assert.deepEqual(yield* told, ada);
+    })
+  );
+});
+
+test("a key only its owner reads is not sent to ask whether its service takes it", async () => {
+  const entry = {
+    ...ENTRY,
+    description: {
+      ...slack,
+      auth: {
+        in: "header" as const,
+        name: "x-api-key",
+        read_by: "owner" as const,
+        type: "api_key" as const,
+      },
+    },
+  };
+  const { exercise, state } = slackWorld(entry, { owner_reads: ["slack"] });
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* ownersOnly() {
+      yield* connects("ada");
+      const before = checks();
+      assert.deepEqual(yield* told, NOTHING);
+      assert.equal(checks() - before, 0);
     })
   );
 });
