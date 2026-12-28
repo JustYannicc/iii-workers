@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  COMMIT: 01afd12758bab5ed061bad3de7033ee6b6d5ee0e
+  COMMIT: 828057924fd8f6a3f2c497c4f9dc8982e7a38965
 jobs:
   worker:
     strategy:
@@ -60,7 +60,7 @@ jobs:
         run:
           - pnpm --filter chat-app test
           - pnpm --filter chat-app typecheck
-          - pnpm --filter chat-app lint:design && cd ade/web && npx --yes @biomejs/biome@2.4.10 ci e2e/machine-section.spec.ts src/lib/context-groups.ts src/lib/ui-slots.ts src/types/injectable-ui.ts src/components/chat/ChatContextPanel.choose.test.tsx
+          - pnpm --filter chat-app lint:design && cd ade/web && npx --yes @biomejs/biome@2.4.10 ci e2e/machine-section.spec.ts src/lib/context-groups.ts src/lib/ui-slots.ts src/types/injectable-ui.ts src/components/chat/ChatContextPanel.choose.test.tsx src/lib/pane-visibility.ts src/components/chat/ChatAside.test.tsx
           - pnpm --filter @iii-workers/system-ui test && pnpm --filter @iii-workers/system-ui build
     runs-on: ubuntu-24.04
     timeout-minutes: 25
