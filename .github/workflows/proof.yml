@@ -202,8 +202,8 @@ jobs:
       matrix:
         include:
           - { worker: harness, what: with titles by writing, commit: faf1fae5a7b7e8485448d243406f8c802cc1aa0d }
-          - { worker: harness, what: with /clear and /goal, commit: 93911d8cdfdc730e9d05d4e4028749dd7abd7dae }
-          - { worker: provider-claude-code, what: with /clear and /goal, commit: 93911d8cdfdc730e9d05d4e4028749dd7abd7dae }
+          - { worker: harness, what: with /clear and /goal, commit: 8e331e266998431c910c2103c81a1bb6a616235c }
+          - { worker: provider-claude-code, what: with /clear and /goal, commit: 8e331e266998431c910c2103c81a1bb6a616235c }
           - { worker: acp-client, what: with the switches, commit: 886f9cd56623418830c66bd93a0ca300c7665cbe }
     env: { SKIP_UI_BUILD: "1" }
     steps:
