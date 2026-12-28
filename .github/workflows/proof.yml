@@ -17,9 +17,9 @@ jobs:
       max-parallel: 8
       matrix:
         of:
-          - {name: mode, commit: e6b5944adb61691967aa4cc0891927e1de01648c}
-          - {name: pi, commit: c517bd17fa39e3c6d0dcbb62a527c4e3a7c61671}
-          - {name: real, commit: 9525622e263d0c6f21805ae7f98270a6909d2fb1}
+          - {name: mode, commit: b54af372e73564c99d6d31029154a8c24288ad67}
+          - {name: pi, commit: b9ac385f2c09c1b9404594f8916a4ad019062c39}
+          - {name: real, commit: 0f2cd0288dc8f686e86fd3d60e1e7e87eb38d429}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -67,7 +67,7 @@ jobs:
         with: {node-version: '22.23.4'}
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9525622e263d0c6f21805ae7f98270a6909d2fb1 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0f2cd0288dc8f686e86fd3d60e1e7e87eb38d429 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Stub the embedded page
         run: mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
