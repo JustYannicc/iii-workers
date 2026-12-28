@@ -64,6 +64,8 @@ export interface ProjectionProvider {
   readonly metered?: boolean;
   readonly paid: number;
   readonly healthy: number;
+  /** How many take a request now, if some of the healthy ones wait. */
+  readonly serving?: number;
   readonly incomparable?: boolean | undefined;
   readonly limits?: FixedLimits | undefined;
   readonly healthyModels?: readonly ReadonlySet<string>[];
@@ -593,6 +595,8 @@ const apartIn = ({ apart, cause }: ProjectionProvider) => ({
   ...(apart !== undefined && { apart }),
   ...(cause && { cause }),
 });
+const servingNow = ({ healthy, serving }: ProjectionProvider) =>
+  serving ?? healthy;
 // Nobody knows the price of an account that is kept apart.
 const priceOf = ({ apart, monthlyUsdPerAccount }: ProjectionProvider) =>
   apart === undefined ? monthlyUsdPerAccount : null;
@@ -661,7 +665,7 @@ const projectionStage = (
         baseline: forecast.baseline,
         bindingAt: forecast.bindingAt,
         demand: forecast.demand,
-        healthy: provider.healthy,
+        healthy: servingNow(provider),
         monthlyUsd,
         paid: provider.paid,
         peakGap: forecast.peakGap,

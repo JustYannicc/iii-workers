@@ -156,6 +156,30 @@ for (const name of names) {
   });
 }
 
+test.each(names)(
+  "%s: the forecast says how many accounts take a request now",
+  (name) => {
+    const { accounts, provider } = pools[name];
+    const rowOf = (...waiting: readonly number[]) => {
+      const last = start + 2 * week + 28 * minute;
+      const own = { ...pools[name], waits: lasting(last, hour, ...waiting) };
+      const { request, verify } = prepareCapacity(
+        evidenceFor(bookedPool(own), accounts, provider, "slot-0"),
+        [],
+        false,
+        true
+      );
+      return projectCapacity(request, verify, "exhausted").stages[0]
+        ?.providers[0];
+    };
+    for (const waiting of [[], [1], [0, 2]]) {
+      const row = rowOf(...waiting);
+      assert.equal(row?.healthy, accounts - waiting.length);
+      assert.equal(row.paid, accounts);
+    }
+  }
+);
+
 test("a pool that runs short still warns while an account waits now and then", () => {
   const short: BookedPool = { ...pools.Claude, accounts: 2, busy: 1.1 };
   const before = figuresOf(bookedPool(short), short);
