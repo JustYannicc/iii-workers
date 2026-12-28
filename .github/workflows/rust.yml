@@ -11,13 +11,10 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        name: [switches, from]
+        name: [switches]
         what: [test, clippy]
-        exclude:
-          - { name: from, what: clippy }
         include:
-          - { name: switches, commit: a0869a6ef7d76a857f38faf0cfdf2d6c63609efe }
-          - { name: from, commit: 3bc64ebc44d2c94a7d089b59ea3464861f71ecfa }
+          - { name: switches, commit: 3a0e7b99c2e72f14a0bcdeb2535f4c4a1dabe303 }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
