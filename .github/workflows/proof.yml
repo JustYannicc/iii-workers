@@ -18,6 +18,8 @@ jobs:
       matrix:
         of:
           - {name: fields, commit: e2db3325c11d7eab8ee937221ac782218658829b}
+          - {name: grok, commit: 51915cd06916fde3133b54b6c0b7e4509635c244}
+          - {name: models, commit: 61c3cda909d0cf096a3249c9a171bb483cf5ac0b}
           - {name: offered, commit: e3a037c034e9a7cc85a22ac4e75a5716bdedcb12}
           - {name: single, commit: e4f141330fb28d597aea4675c777e80f21d754cc}
           - {name: card, commit: caf6a569841b12d4278693c9f01fa1ccce8c726f}
