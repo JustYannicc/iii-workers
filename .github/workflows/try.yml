@@ -7,17 +7,26 @@ permissions:
   actions: read
 jobs:
   database:
-    name: "Database: the page's tests and types, and the worker"
+    name: "Database: types, the page and the worker built"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 612f5003f93f4b14408cd8a8371462093a11c2ed && git checkout -q 612f5003f93f4b14408cd8a8371462093a11c2ed && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git aa68157010ccc7b8cba304f079e9cdc8a5ae44c2 && git checkout -q aa68157010ccc7b8cba304f079e9cdc8a5ae44c2 && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir database/ui build && pnpm --dir database/ui test
+      - run: pnpm --dir database/ui build
       - run: rustup show active-toolchain || rustup toolchain install; cargo build --locked --manifest-path database/Cargo.toml
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: { name: database, path: database/target/debug/database, retention-days: 3 }
+  page:
+    name: "Database: the page's tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git aa68157010ccc7b8cba304f079e9cdc8a5ae44c2 && git checkout -q aa68157010ccc7b8cba304f079e9cdc8a5ae44c2
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir database/ui test
   browser:
     name: "Browser worker with main: Clippy and library tests, default features"
     runs-on: ubuntu-24.04
@@ -37,7 +46,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d80580af2c09a54585799034b073f279c9037347 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9cc1b03af5a839456f07ed5161cff14c112f0557 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
