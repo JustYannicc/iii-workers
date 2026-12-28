@@ -31,6 +31,9 @@ for (const scheme of ['light', 'dark'] as const) {
         await expect(page.getByText(text).last()).toBeVisible()
         await page.waitForTimeout(600)
         await page.screenshot({ path: `${PICS}/row-${n}-${scheme}.png` })
+        // Its hint closes once the pointer is gone; it lay over the next message.
+        await page.mouse.move(5, 5)
+        await expect(page.getByRole('tooltip').or(page.locator('[data-slot="tooltip-content"]'))).toHaveCount(0)
       }
       await page.mouse.move(5, 5)
       await rows.nth(0).locator('[data-message-action="sent-from"]').focus()
