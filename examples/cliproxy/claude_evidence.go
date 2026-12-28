@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -29,9 +30,11 @@ type claudeState struct {
 	plan   reading
 	limits []claudeLimit
 	// Limits that were seen empty and that the page does not list, by name.
-	held map[string]int64
-	// Its last answer, if that was no use. Then it counts instead.
-	odd *reading
+	held map[string]heldUntil
+	// Its last answer, if that was no use. Then it counts instead, and from
+	// when on a request may try whether it still does.
+	odd      *reading
+	oddUntil int64
 	// When an answer last gave figures, last said that extra usage is off, and
 	// last said anything.
 	figureAt, offAt, heardAt int64
@@ -41,10 +44,16 @@ type claudeState struct {
 	// When an answer to a request last said that it can be spent.
 	paidAt int64
 	ended  endedSignIn
+	// Requests refused with 403 since the last one that was served.
+	forbidden int
+	// The latest time seen, to notice a clock that was set back.
+	latest int64
 	// Goes up when a limit opens or closes and when a period changes. A reading
 	// from before that is not used again.
 	turns uint64
-	scout *byte
+	// The limits that kept somebody out when that was last looked at.
+	shutBy []string
+	scout  *byte
 }
 
 type claudeLimit struct {
@@ -59,15 +68,24 @@ type claudeLimit struct {
 	// Nearly empty and without a date: the end of a full period since then.
 	// Its real end is no later. Never shown as its date.
 	overBy int64
+	// When requests that used it ended, for as long as no figure can include
+	// them: an answer's figures are from before its own request.
+	open []int64
 }
 
-// A request was refused because its sign-in is over. If the page is silent
-// too, one request may try again now and then.
+type heldUntil struct {
+	// heardAt is when an answer to a request said so, zero if the page did.
+	until, heardAt int64
+	// The answer gave no date.
+	estimated bool
+}
+
+// The page or a request was refused because the sign-in or its access is over.
+// If the page is silent after that, one request may try again now and then.
 type endedSignIn struct {
-	is      bool
-	page    *reading
-	tries   int
-	retryAt int64
+	is, denied bool
+	tries      int
+	retryAt    int64
 }
 
 const (
@@ -87,9 +105,34 @@ const (
 	// A reading made of it is reused this long even so.
 	standingReuseMs = 10000
 	endedRetry      = 10 * time.Minute
+	// One request can be forbidden for what it asks. This many in a row are
+	// about the account.
+	forbiddenFrom = 3
+	// How long a refusal by a limit nobody knows holds without a date.
+	unknownHoldMs = int64(time.Hour / time.Millisecond)
+	// How far back a clock may step without notice.
+	clockSlackMs = 5000
 )
 
 func (l claudeLimit) left() int { return max(0, l.Remaining-l.unnamed*unnamedCost) }
+
+// besides is what is left if every request that ended before a time, and that no
+// figure can include yet, took as much as it books. The Gateway stops booking a
+// request once a reading is from after its end.
+func (l claudeLimit) besides(at int64) int {
+	left := l.left()
+	for _, ended := range l.open {
+		if ended < at {
+			left -= unnamedCost
+		}
+	}
+	return max(0, left)
+}
+
+// covered drops the requests that a figure asked for at a time includes.
+func (l *claudeLimit) covered(asked int64) {
+	l.open = slices.DeleteFunc(slices.Clone(l.open), func(ended int64) bool { return ended <= asked })
+}
 
 // Which models a limit covers: a family, or "" for all of them. One that
 // nobody knows is named after the model it refused.
@@ -105,7 +148,7 @@ func (e *claudeEvidence) closed(now int64) []string {
 	var names []string
 	unworded := now-e.offAt > wordHolds
 	for _, l := range e.limits {
-		if l.left() == 0 || now < l.restUntil || unworded && l.left() <= unwordedRest {
+		if l.left() == 0 || now < l.restUntil || unworded && l.besides(now) <= unwordedRest {
 			names = append(names, l.name)
 		}
 	}
@@ -114,6 +157,17 @@ func (e *claudeEvidence) closed(now int64) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// reshut notes which limits keep somebody out now and reports a change.
+func (e *claudeEvidence) reshut(now int64) bool {
+	by := e.closed(now)
+	if slices.Equal(by, e.shutBy) {
+		return false
+	}
+	e.shutBy = by
+	e.turns++
+	return true
 }
 
 // clear forgets everything, as for a new sign-in. It may ask the page at once.
@@ -127,12 +181,27 @@ func (e *claudeEvidence) clear() {
 }
 
 func (e *claudeEvidence) forgetLocked() {
+	if e.page.out != nil {
+		// Its answer will be about the sign-in before, so nobody waits for it.
+		close(e.page.out)
+	}
 	e.claudeState = claudeState{page: pageClock{pace: e.page.pace}, generation: e.generation + 1, turns: e.turns + 1}
 }
 
 // roll ends the periods that are over. A limit is whole then and has no date
 // until its next use, as the page itself shows it.
 func (e *claudeEvidence) roll(now int64) {
+	if now < e.latest-clockSlackMs {
+		// The clock was set back. Times ahead of it would close the account.
+		for _, at := range []*int64{&e.figureAt, &e.offAt, &e.heardAt, &e.paidAt} {
+			*at = min(*at, now)
+		}
+		for i := range e.limits {
+			e.limits[i].heardAt = min(e.limits[i].heardAt, now)
+		}
+		e.turns++
+	}
+	e.latest = now
 	for i := range e.limits {
 		l := &e.limits[i]
 		if l.ResetAt == 0 && l.overBy == 0 && l.left() <= unwordedRest {
@@ -145,14 +214,22 @@ func (e *claudeEvidence) roll(now int64) {
 		if l.left() == 0 {
 			l.restUntil = end + endSlackMs
 		}
-		l.Remaining, l.ResetAt, l.unnamed, l.overBy = l.Limit, 0, 0, 0
+		l.Remaining, l.ResetAt, l.unnamed, l.overBy, l.open = l.Limit, 0, 0, 0, nil
 		e.turns++
 	}
-	for name, until := range e.held {
-		if until+endSlackMs <= now {
+	for name, h := range e.held {
+		if h.until+endSlackMs <= now {
 			delete(e.held, name)
 		}
 	}
+}
+
+// why is the word the reports have for it.
+func (s endedSignIn) why() string {
+	if s.denied {
+		return deniedSignIn
+	}
+	return refusedSignIn
 }
 
 // standing is the reading as it stands now. False if the page never answered.
@@ -168,11 +245,8 @@ func (e *claudeEvidence) standing(version string, notRotated bool, now int64, ca
 func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int64, capture bool) (reading, bool) {
 	r := reading{version: version, Connected: true, notRotated: notRotated, madeAt: now, turn: e.turns, Windows: []window{}}
 	switch {
-	case e.ended.page != nil:
-		r.Connected, r.denied, r.why = false, e.ended.page.denied, e.ended.page.why
-		return r, true
-	case e.ended.is && !e.mayRetry(now):
-		r.Connected, r.why = false, refusedSignIn
+	case e.ended.is && !e.mayRetry(e.ended.retryAt, now):
+		r.Connected, r.denied, r.why = false, e.ended.denied, e.ended.why()
 		return r, true
 	case e.paid:
 		// Closes a reading that another key of the subscription still holds.
@@ -182,7 +256,7 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 			r.blocked.flags |= extraDisputed
 		}
 		return r, true
-	case e.odd != nil:
+	case e.odd != nil && !e.mayRetry(e.oddUntil, now):
 		r.blocked, r.closedAt = e.odd.blocked, now
 		if r.blocked.all {
 			r.ObservedAt = now
@@ -192,6 +266,7 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 		return r, false
 	}
 	e.roll(now)
+	e.reshut(now)
 	r.turn = e.turns
 	at := max(e.figureAt, now-figureStandsMs)
 	if capture {
@@ -199,22 +274,30 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 	}
 	r.Healthy, r.ObservedAt = true, at
 	r.NoSession, r.NoWeek = e.plan.NoSession, e.plan.NoWeek
-	r.blocked = e.plan.blocked
+	r.blocked = e.plan.blocked.after(now)
 	r.blocked.session = sessionZero{}
-	r.blocked.models, r.blocked.held = slices.Clone(r.blocked.models), slices.Clone(r.blocked.held)
-	closed := e.closed(now)
 	for _, l := range e.limits {
 		w := l.window
 		w.Remaining, w.ObservedAt = l.left(), at
+		// A capture keeps what was measured. An inventory leaves room for one
+		// request at least, since only an answer can tell how much is left.
+		if !capture && w.Remaining > 0 {
+			w.Remaining = max(min(w.Remaining, unnamedCost), l.besides(at))
+		}
+		if w.ResetAt-at > w.PeriodMs+resetLeadMs {
+			// Only a clock that was set back shows this. Such a date would
+			// make the whole reading invalid, and a capture with it.
+			w.ResetAt = 0
+		}
 		r.Windows = append(r.Windows, w)
 		// A limit at zero says so itself, and may leave a last resort.
-		if w.Remaining > 0 && slices.Contains(closed, l.name) {
+		if w.Remaining > 0 && slices.Contains(e.shutBy, l.name) {
 			r.blocked.shut(limitScope(l.name))
 		}
 	}
-	for name, until := range e.held {
+	for name, h := range e.held {
 		r.blocked.shut(limitScope(name))
-		r.blocked.held = append(r.blocked.held, heldLimit{scope: limitScope(name), until: until})
+		r.blocked.held = append(r.blocked.held, heldLimit{scope: limitScope(name), until: h.until, estimated: h.estimated})
 	}
 	return r, true
 }
@@ -224,7 +307,7 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 // the page can lag. It must not open an account that was closed a moment ago.
 func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 	e.roll(now)
-	before := e.limits
+	before, contradicted := e.limits, false
 	e.limits = make([]claudeLimit, 0, len(r.Windows))
 	for _, w := range r.Windows {
 		l := claudeLimit{window: w, name: w.Bucket[strings.LastIndex(w.Bucket, "-")+1:]}
@@ -233,18 +316,27 @@ func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 				switch {
 				case samePeriod(o.ResetAt, w.ResetAt):
 					l.Remaining, l.unnamed, l.heardAt = min(w.Remaining, o.Remaining), o.unnamed, o.heardAt
+					l.ResetAt, l.overBy = cmp.Or(w.ResetAt, o.ResetAt), o.overBy
+					// Closed against the page's word, so do not wait long for the next.
+					contradicted = contradicted || l.left() == 0 && w.Remaining > 0
 				case o.ResetAt > w.ResetAt:
 					l = o
 				}
 			}
+			l.open = before[i].open
+			l.covered(askedAt - pageLagMs)
 			before = slices.Delete(before, i, i+1)
 		}
-		delete(e.held, l.name)
+		// One that an answer closed while the page was asked, or just before,
+		// is news to the page.
+		if e.held[l.name].heardAt < askedAt-pageLagMs {
+			delete(e.held, l.name)
+		}
 		e.limits = append(e.limits, l)
 	}
 	// The page was asked after these had ended, and still does not list them.
-	for name, until := range e.held {
-		if until <= askedAt {
+	for name, h := range e.held {
+		if h.until <= askedAt {
 			delete(e.held, name)
 		}
 	}
@@ -256,10 +348,10 @@ func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 			alone = r.NoSession
 		}
 		if alone && o.left() == 0 && o.ResetAt > now {
-			e.hold(o.name, o.ResetAt)
+			e.hold(o.name, heldUntil{until: o.ResetAt})
 		}
 	}
-	e.plan, e.known, e.odd, e.ended = r, true, nil, endedSignIn{}
+	e.plan, e.known, e.odd, e.ended, e.forbidden = r, true, nil, endedSignIn{}, 0
 	e.figureAt, e.offAt, e.heardAt = now, now, now
 	e.turns++
 	// An answer said that extra usage can be spent, and the page says that it
@@ -270,13 +362,28 @@ func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 		e.doubted = !e.pagePaid
 		e.paid, e.pagePaid = false, false
 	}
+	// Blocks without an end wait for the page alone.
+	endless := len(r.blocked.after(math.MaxInt64-endSlackMs).models) > 0
+	if contradicted || endless || e.paid && !e.disputed {
+		e.page.sooner(time.UnixMilli(now))
+	}
 }
 
-func (e *claudeEvidence) hold(name string, until int64) {
+func (e *claudeEvidence) hold(name string, h heldUntil) {
 	if e.held == nil {
-		e.held = map[string]int64{}
+		e.held = map[string]heldUntil{}
 	}
-	e.held[name] = max(e.held[name], until)
+	if h.until > e.held[name].until {
+		e.held[name] = h
+	}
+}
+
+// end takes the account out for a refused sign-in or access.
+func (e *claudeEvidence) end(denied bool, now int64) {
+	e.ended.is, e.ended.denied = true, denied
+	e.ended.retryAt = now + int64(min(time.Hour, endedRetry<<min(e.ended.tries, 3))/time.Millisecond)
+	e.ended.tries++
+	e.turns++
 }
 
 // Dates of one period differ by at most this, and one without a date can be
@@ -285,44 +392,59 @@ func samePeriod(a, b int64) bool {
 	return a == 0 || b == 0 || max(a, b)-min(a, b) <= resetLeadMs
 }
 
-// hear takes over what an answer to a request says. It reports whether the
-// account, or one of its limits, is closed now.
-func (e *claudeEvidence) hear(generation uint64, model string, status int, h http.Header, at time.Time) bool {
+// hear takes over what an answer says to a request that was sent at a time. It
+// reports whether the account, or one of its limits, was closed by it, and which
+// limits the request used and the answer named.
+func (e *claudeEvidence) hear(generation uint64, model string, status int, h http.Header, sent int64, at time.Time) (closed bool, used []string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if generation != e.generation || !e.known {
-		return false
+		return false, nil
 	}
 	now := at.UnixMilli()
 	e.scout = nil
 	e.roll(now)
-	before := e.closed(now)
+	e.reshut(now)
 	switch status {
 	case http.StatusUnauthorized:
-		e.ended.is = true
-		e.ended.retryAt = now + int64(min(time.Hour, endedRetry<<min(e.ended.tries, 3))/time.Millisecond)
-		e.ended.tries++
-		e.turns++
+		e.end(false, now)
 		e.page.sooner(at)
-		return true
+		return true, nil
 	case http.StatusForbidden:
 		e.page.sooner(at)
+		if e.forbidden++; e.forbidden >= forbiddenFrom {
+			e.end(true, now)
+			return true, nil
+		}
 	case http.StatusOK:
+		e.forbidden = 0
 		if e.ended.is {
 			e.ended = endedSignIn{}
+			e.turns++
+		}
+		// One that was already out when the page said so decides nothing.
+		if e.odd != nil && now >= e.oddUntil {
+			e.odd = nil
 			e.turns++
 		}
 	}
 	words := readClaudeWords(h, model)
 	for name, word := range words.limits {
-		e.take(name, word, now)
+		if !e.take(name, word, sent, now) {
+			// Its date cannot be right, so it says nothing about the limit.
+			delete(words.limits, name)
+		}
 	}
 	if status == http.StatusOK {
 		for i := range e.limits {
 			l := &e.limits[i]
-			if word, named := words.limits[l.name]; (!named || word.remaining < 0) && claudeBinds(model, l.name) {
+			switch {
+			case !claudeBinds(model, l.name):
+			case words.leavesOut(l.name):
 				l.unnamed++
 				e.figureAt = now
+			default:
+				used = append(used, l.name)
 			}
 		}
 	}
@@ -331,45 +453,63 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 	}
 	switch words.extra {
 	case extraOff:
-		e.offAt = now
+		e.offAt, e.doubted = now, false
 	case extraPossible:
 		e.disputed = e.disputed || e.doubted
 		e.paid, e.paidAt = true, now
 		e.turns++
 		e.page.sooner(at)
-		return true
+		return true, used
 	}
 	// What just became empty without a date ends a full period from now.
 	e.roll(now)
-	after := e.closed(now)
-	if slices.Equal(before, after) {
-		return false
+	return e.reshut(now), used
+}
+
+// over notes the end of a request that an answer had begun for.
+func (e *claudeEvidence) over(generation uint64, used []string, at int64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if generation != e.generation {
+		return
 	}
-	e.turns++
-	return true
+	for i := range e.limits {
+		if l := &e.limits[i]; slices.Contains(used, l.name) {
+			l.open = append(slices.Clone(l.open), at)
+		}
+	}
 }
 
 // Within a period a figure only ever goes down here. Answers overlap, and one
-// can arrive late or be behind.
-func (e *claudeEvidence) take(name string, word limitWord, now int64) {
+// can arrive late or be behind. It reports false for a word that cannot be right.
+func (e *claudeEvidence) take(name string, word limitWord, sent, now int64) bool {
 	i := slices.IndexFunc(e.limits, func(l claudeLimit) bool { return l.name == name })
 	period := weekMs
 	if name == "five_hour" {
 		period = sessionMs
 	}
-	if word.remaining < 0 || word.resetAt != 0 && word.resetAt <= now || word.resetAt-now > period+resetLeadMs {
-		return
+	if word.remaining < 0 || word.resetAt != 0 && word.resetAt <= now {
+		return true
+	}
+	if word.resetAt-now > period+resetLeadMs {
+		if word.remaining == 0 {
+			e.hold(name, heldUntil{until: now + period, heardAt: now, estimated: true})
+		}
+		return word.remaining == 0
 	}
 	if i < 0 {
 		// The page lists no such limit. That matters once it is empty.
 		if word.remaining == 0 {
-			until := word.resetAt
-			if until == 0 {
-				until = now + period
+			h := heldUntil{until: word.resetAt, heardAt: now}
+			if h.until == 0 {
+				h = heldUntil{until: now + period, heardAt: now, estimated: true}
+				if limitScope(name) == name {
+					h.until = now + unknownHoldMs
+				}
 			}
-			e.hold(name, until)
+			e.hold(name, h)
 		}
-		return
+		return true
 	}
 	l := &e.limits[i]
 	switch {
@@ -384,18 +524,30 @@ func (e *claudeEvidence) take(name string, word limitWord, now int64) {
 		e.turns++
 	case word.remaining == 0:
 		// A refusal counts, whatever its date says.
-		e.hold(name, word.resetAt)
-		return
+		e.hold(name, heldUntil{until: word.resetAt, heardAt: now})
+		return true
 	default:
-		return
+		return false
 	}
 	l.unnamed, l.heardAt = 0, now
+	l.covered(sent)
 	e.figureAt = now
+	return true
 }
 
-// A sign-in that Claude refused, while the page cannot say whether it is over.
-func (e *claudeEvidence) mayRetry(now int64) bool {
-	return e.known && now >= e.ended.retryAt && time.UnixMilli(now).Before(e.page.refused)
+// refuses reports whether what is known now closes the account for a model. A
+// reading from a moment ago may not show it yet.
+func (e *claudeEvidence) refuses(model string, now int64) bool {
+	r, _ := e.standing("", false, now, false)
+	return !r.Healthy || r.blocked.denies(model) || slices.ContainsFunc(r.Windows, func(w window) bool {
+		return w.Remaining <= 0 && claudeBinds(model, w.Bucket[strings.LastIndex(w.Bucket, "-")+1:])
+	})
+}
+
+// Whether a request may try what closed the account, since the page gave its
+// last question no answer. It must have known the account before.
+func (e *claudeEvidence) mayRetry(from, now int64) bool {
+	return e.known && e.page.mute && now >= from
 }
 
 // alone lets one request go first where nobody knows how the account stands:
@@ -405,7 +557,7 @@ func (e *claudeEvidence) mayRetry(now int64) bool {
 func (e *claudeEvidence) alone(now int64) (generation uint64, done func(), ok bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if !e.known || now-e.heardAt <= wordHolds && !e.ended.is {
+	if !e.known || now-e.heardAt <= wordHolds && !e.ended.is && e.odd == nil {
 		return e.generation, func() {}, true
 	}
 	if e.scout != nil {

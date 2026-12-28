@@ -113,6 +113,10 @@ func (a *slot) admitRequest(ctx context.Context, end context.CancelCauseFunc, mo
 	a.gate.mu.Lock()
 	stale := a.gate.fallbackStale
 	a.gate.mu.Unlock()
+	if e := a.quota.evidence(); e != nil && e.refuses(model, a.clock.time().UnixMilli()) {
+		// Something closed it after that reading was handed out.
+		return credential{}, nil, unavailable
+	}
 	if err != nil || stale || version != a.reading.version || !a.fallbackMatches(a.reading, a.clock.time().UnixMilli(), model, proofs[0]) {
 		return credential{}, nil, unavailable
 	}

@@ -118,6 +118,18 @@ func (m *quotaMember) forget() {
 	m.fenced = m.begin()
 	m.signedIn = m.fenced
 	delete(m.group.weeks, m.index)
+	m.withdrawEvidence()
+}
+
+// A new or missing sign-in may be another account, so nothing known counts for
+// it. While another key of the subscription still has a reading, what is known
+// is that key's as well. Call it with group.mu held.
+func (m *quotaMember) withdrawEvidence() {
+	for i, c := range *m.group.view.Load() {
+		if i != m.index && slices.ContainsFunc(c.active, func(s quotaSample) bool { return !s.veto }) {
+			return
+		}
+	}
 	m.group.claude.clear()
 }
 
@@ -140,10 +152,7 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 	m.signedIn = max(m.signedIn, order)
 	delete(m.group.weeks, m.index)
 	prior := (*m.group.view.Load())[m.index]
-	// A key that was vacant before says nothing about its peers.
-	if len(prior.active) > 0 || len(*m.group.view.Load()) == 1 {
-		m.group.claude.clear()
-	}
+	m.withdrawEvidence()
 	if len(prior.active) == 0 {
 		return
 	}

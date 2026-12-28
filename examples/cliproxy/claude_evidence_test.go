@@ -179,7 +179,8 @@ func TestAnUnnamedLimitIsCounted(t *testing.T) {
 		c.set(func() { c.silentAnswers = false })
 		f.send(t, a, sonnetModel)
 		time.Sleep(time.Minute)
-		if got := left(f.row(t, sonnetModel).reading, "five_hour"); got != 6000 {
+		// The figure is from before that request, which counts beside it.
+		if got := left(f.row(t, sonnetModel).reading, "five_hour"); got != 5900 {
 			t.Errorf("%d left once it is named", got)
 		}
 		// It can end the account, never open it.

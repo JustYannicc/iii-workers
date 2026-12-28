@@ -36,6 +36,8 @@ type strictClaude struct {
 	silentAnswers           bool   // answers carry no limits at all
 	status                  int    // answer every request with this
 	pageStatus              int    // answer every question with this
+	oddOnce                 string // answer one question with this, or this status, then refuse
+	listsApps               bool   // the page lists a week that no answer names
 	tokens                  int
 	posts, paid, sentEmpty  int
 	pageHeaders, sentHeader []string
@@ -94,6 +96,15 @@ func (c *strictClaude) page(w http.ResponseWriter, now time.Time) {
 		io.WriteString(w, `{"error":{"type":"rate_limit_error","message":"Rate limited. Please try again later."}}`)
 		return
 	}
+	if odd := c.oddOnce; odd != "" {
+		c.oddOnce, c.refusing = "", now.Add(24*time.Hour)
+		if status, err := strconv.Atoi(odd); err == nil {
+			w.WriteHeader(status)
+			return
+		}
+		io.WriteString(w, odd)
+		return
+	}
 	if c.pageStatus != 0 {
 		w.WriteHeader(c.pageStatus)
 		return
@@ -112,8 +123,12 @@ func (c *strictClaude) page(w http.ResponseWriter, now time.Time) {
 	if c.showsFable {
 		fable = limit(c.fable, c.weekEnd)
 	}
-	fmt.Fprintf(w, `{"five_hour":%s,"seven_day":%s,"seven_day_fable":%s,"extra_usage":{"is_enabled":%t}}`,
-		session, limit(c.week, c.weekEnd), fable, c.extra && !c.pageHidesExtra)
+	apps := "null"
+	if c.listsApps {
+		apps = limit(3, c.weekEnd)
+	}
+	fmt.Fprintf(w, `{"five_hour":%s,"seven_day":%s,"seven_day_fable":%s,"seven_day_oauth_apps":%s,"extra_usage":{"is_enabled":%t}}`,
+		session, limit(c.week, c.weekEnd), fable, apps, c.extra && !c.pageHidesExtra)
 }
 
 func (c *strictClaude) answer(w http.ResponseWriter, r *http.Request, now time.Time) {

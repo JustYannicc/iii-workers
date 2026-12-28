@@ -33,6 +33,25 @@ type claudeWords struct {
 	extra  extraWord
 }
 
+// Whether an answer used a limit without saying how much is left of it. Some
+// weeks have no header that anybody has seen. They count only beside an answer
+// that names no limit at all, or they would close a busy account for nothing.
+func (w claudeWords) leavesOut(name string) bool {
+	if word, named := w.limits[name]; named && word.remaining >= 0 {
+		return false
+	}
+	switch name {
+	case "five_hour", "seven_day", "seven_day_fable":
+		return true
+	}
+	for _, word := range w.limits {
+		if word.remaining >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // Claude names a limit's window, never the models it covers. The week of a
 // single family is only on answers to that family, so the request says which.
 func claudeLimitName(window, model string) string {
@@ -95,7 +114,40 @@ func readClaudeWords(h http.Header, model string) claudeWords {
 		}
 		words.limits[name] = word
 	}
+	words.addClaim(h, model)
 	return words
+}
+
+// addClaim takes a refusal that names its limit only as the claim it stands for.
+func (w claudeWords) addClaim(h http.Header, model string) {
+	get := func(name string) string { return strings.ToLower(strings.TrimSpace(h.Get(unifiedPrefix + name))) }
+	if get("Status") != "rejected" {
+		return
+	}
+	for _, word := range w.limits {
+		if word.remaining == 0 {
+			return
+		}
+	}
+	name := get("Representative-Claim")
+	switch name {
+	case "five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet":
+	case "seven_day_overage_included":
+		if name = claudeLimitName("7d_oi", model); name == "" {
+			return
+		}
+	default:
+		// The claim "overage" ends with the month, and is no limit of the plan.
+		return
+	}
+	word := w.limits[name]
+	word.remaining = 0
+	if word.resetAt == 0 {
+		if seconds, err := strconv.ParseInt(get("Reset"), 10, 64); err == nil && seconds > 0 && seconds < 1<<40 {
+			word.resetAt = evenReset(time.Unix(seconds, 0))
+		}
+	}
+	w.limits[name] = word
 }
 
 func readExtraWord(h http.Header) extraWord {

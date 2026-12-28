@@ -38,7 +38,11 @@ type attempt struct {
 	model      string
 	// The sign-in this request goes out on (claude_evidence.go).
 	generation uint64
-	retry      atomic.Int64
+	// When it left, the limits it used, and whether it has ended.
+	sent  int64
+	used  atomic.Pointer[[]string]
+	left  atomic.Bool
+	retry atomic.Int64
 }
 
 // An attempt's request is here until the provider's transport gets it, or until
@@ -101,6 +105,7 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.Header.Del(fallbackHeader)
+	t.sent = time.Now().UnixMilli()
 	res, err := t.send(req)
 	if res != nil {
 		res.Request = original
@@ -225,6 +230,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 		selected = &auth.Auth{ID: a.Account, Provider: a.Provider, Metadata: metadata, Status: auth.StatusActive}
 	}
 	turn := &attempt{account: a, credential: c, model: model, generation: generation}
+	defer turn.over()
 	fail := func(err error) { turn.failure(w, errors.Join(err, context.Cause(ctx))) }
 	ctx = context.WithValue(ctx, "cliproxy.roundtripper", http.RoundTripper(turn))
 	// A conversation hint or shared subscription is never a replay scope.
