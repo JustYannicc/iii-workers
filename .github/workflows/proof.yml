@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 2594d4c99b6d0b645ec9dea8c425e9541dc4583e, scenarios: "INT-087", more: "" }
+          - { commit: e536423f687590f4da3fcf4b9ab03ed0ad9a9574, scenarios: "INT-087", more: "" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
@@ -88,7 +88,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: 2594d4c99b6d0b645ec9dea8c425e9541dc4583e
+      COMMIT: e536423f687590f4da3fcf4b9ab03ed0ad9a9574
       SKIP_UI_BUILD: "1"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -114,7 +114,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 2594d4c99b6d0b645ec9dea8c425e9541dc4583e
+      COMMIT: e536423f687590f4da3fcf4b9ab03ed0ad9a9574
       III_ENGINE_URL: ws://127.0.0.1:9
       III_CONSOLE_URL: http://127.0.0.1:9
     steps:
