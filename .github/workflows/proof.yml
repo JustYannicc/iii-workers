@@ -1,7 +1,7 @@
 name: A new chat in a worktree of its own
 on:
   push:
-    branches: ["proof/new-chat-10"]
+    branches: ["proof/new-chat-11"]
 permissions:
   contents: read
   actions: read
@@ -16,10 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "no project, types and lint", commit: 34ef23412cd9466176e6262f80886b88212e98ab, kind: lint }
-          - { name: "no project, all tests 1", commit: 34ef23412cd9466176e6262f80886b88212e98ab, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "no project, all tests 2", commit: 34ef23412cd9466176e6262f80886b88212e98ab, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "no project, all tests 3", commit: 34ef23412cd9466176e6262f80886b88212e98ab, kind: test, tests: "--shard=3/3", times: 1 }
+          - { name: "worktree, types and lint", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67, kind: lint }
+          - { name: "worktree, all tests 1", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67, kind: test, tests: "--shard=1/3", times: 1 }
+          - { name: "worktree, all tests 2", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67, kind: test, tests: "--shard=2/3", times: 1 }
+          - { name: "worktree, all tests 3", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67, kind: test, tests: "--shard=3/3", times: 1 }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -33,7 +33,7 @@ jobs:
       - name: Lint of what changed
         if: always() && matrix.kind == 'lint'
         working-directory: ade/web
-        run: git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8f1d8dd079224836bd99b46a212d2b3b9d7c7e32 && git diff --name-only --relative --diff-filter=AM FETCH_HEAD HEAD -- src e2e | grep -E '\.(tsx?|css)$' | xargs pnpm exec biome check && pnpm lint:design
+        run: git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7f3f6e909edb475fc54f625f49248c12a333eae0 && git diff --name-only --relative --diff-filter=AM FETCH_HEAD HEAD -- src e2e | grep -E '\.(tsx?|css)$' | xargs pnpm exec biome check && pnpm lint:design
       - name: Tests
         if: always() && matrix.kind == 'test'
         working-directory: ade/web
@@ -43,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: worktree, on: "worktrees, all scenes", commit: 7f3f6e909edb475fc54f625f49248c12a333eae0 }
+          - { kind: worktree, on: "worktrees, all scenes", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67 }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

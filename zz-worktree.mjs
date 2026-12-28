@@ -83,7 +83,8 @@ await Promise.all(['desktop', 'phone'].map(async (size) => {
     const row = s.page.locator('.composer-context-row'), choice = row.locator('[data-new-chat-worktree] button')
     await choice.waitFor(); s.is(`the row says "${from}"`, (await choice.innerText()).includes(from), await choice.innerText())
     await (s.phone ? choice.tap() : choice.click()); await s.page.waitForTimeout(500); await s.shot(`choice-${to.replace(' ', '-')}`)
-    const option = s.page.getByRole('option', { name: new RegExp(to) }).or(s.page.getByRole('radio', { name: new RegExp(to) })).or(s.page.getByRole('dialog').getByText(to, { exact: true })).first()
+    // On a phone each choice is a label, with a radio only a screen reader sees.
+    const option = s.phone ? s.page.locator('label:has(input[type="radio"])').filter({ hasText: to }) : s.page.getByRole('option', { name: new RegExp(to) })
     await (s.phone ? option.tap() : option.click()); await s.until(async () => (await choice.innerText()).includes(to)); await s.page.waitForTimeout(500)
     s.is(`and "${to}" once picked`, (await choice.innerText()).includes(to), await choice.innerText())
     const branch = row.locator('[data-project-controls] button').first()
@@ -105,6 +106,9 @@ await Promise.all(['desktop', 'phone'].map(async (size) => {
     await s.send('Keep my words'); await s.until(async () => (await s.words()).includes('disk is full'))
     s.is('says why, and sends nothing', (await s.words()).includes('nothing was sent') && s.sends.length === 0, await s.words())
     s.is('the words are back, the row is gone', (await s.box()).includes('Keep my words') && (await s.rows.count()) === 0, [await s.box(), await s.rows.count()]); await s.shot('failed')
+    const again = s.page.locator('.composer-tray [data-new-chat-worktree]')
+    s.is('the choice is there, to go without one', (await again.count()) === 1 && (await again.innerText()).includes('New worktree'), await s.words())
+    s.is('and no branch of the folder', !(await s.page.locator('.composer-tray [data-project-controls] button').first().isVisible().catch(() => false)), await s.words()); await s.page.waitForTimeout(900); await s.shot('failed-later')
   })
   await scene(size, 'being made', { mode: 'wait' }, async (s) => {
     await s.send('Waits for its tree'); await s.until(() => s.creates.length === 1); await s.page.waitForTimeout(900); await s.shot('waiting')
@@ -120,6 +124,9 @@ await Promise.all(['desktop', 'phone'].map(async (size) => {
     const stop = s.page.getByRole('button', { name: 'stop generating' }).first(); s.phone ? await stop.tap() : await stop.click()
     await s.until(async () => (await s.box()).includes('Not after all'))
     s.is('Stop gives it back and takes the row away', (await s.box()).includes('Not after all') && (await s.rows.count()) === 0 && s.sends.length === 0, [await s.box(), await s.rows.count(), s.sends.length]); await s.shot('stopped')
+    const again = s.page.locator('.composer-tray [data-new-chat-worktree]')
+    s.is('the choice is there, to go without one', (await again.count()) === 1 && (await again.innerText()).includes('New worktree'), await s.words())
+    s.is('and no branch of the folder', !(await s.page.locator('.composer-tray [data-project-controls] button').first().isVisible().catch(() => false)), await s.words()); await s.page.waitForTimeout(900); await s.shot('stopped-later')
   })
   await scene(size, 'reloaded', { mode: 'wait' }, async (s) => {
     await s.send('Outlives a reload'); await s.until(() => s.creates.length === 1); await s.page.waitForTimeout(400)
