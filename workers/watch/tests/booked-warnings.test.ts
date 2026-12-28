@@ -8,7 +8,7 @@ import type { Reading } from "../src/readings.ts";
 import { estimateBurn, forecast } from "../src/runway.ts";
 import { bookedPool } from "./booked-pools.ts";
 import type { BookedPool } from "./booked-pools.ts";
-import { minute, start } from "./claude-data.ts";
+import { minute, route, sample, start } from "./claude-data.ts";
 
 const hour = 60 * minute;
 const day = 24 * hour;
@@ -238,29 +238,46 @@ test("bookings neither hide the dial’s speed nor make a usual hour look fast",
   assert.equal(speed(missing(history(false, 100), 8)), undefined);
 });
 
-test("a limit that ends between an old answer and its capture costs no warning", () => {
-  const rows = bookedPool({
-    accounts: 4,
-    ages: [45_000, 71_000],
-    booked: 0,
-    busy: 0.5,
-    provider: "claude",
-    real: 20,
-    weeks: 1,
+test("a limit that ends between an old answer and its capture costs no hour of the rate", () => {
+  // Three accounts, answers 70 seconds old. The five hours of the first one end
+  // five seconds before a capture. That minute and the next lack its balance, and
+  // the last one before them is 130 seconds old by then.
+  const lacks = 90;
+  const ends = start + lacks * minute - 5000;
+  const rows = Array.from({ length: lacks + 40 }, (_, i) => {
+    const at = start + i * minute;
+    const seen = at - 70_000;
+    return sample(
+      at,
+      ["a", "b", "c"].map((account) => {
+        const over = account === "a" && seen >= ends;
+        const own = route(
+          seen,
+          [over ? 0 : 3000 + i, 1000 + i],
+          account,
+          "one"
+        );
+        if (account !== "a") {
+          return own;
+        }
+        const dated = own.windows.map((w, n) =>
+          n === 0 ? { ...w, resetAt: over ? null : ends } : w
+        );
+        return seen < ends && at >= ends
+          ? { ...own, healthy: false, unavailable: true as const, windows: [] }
+          : { ...own, windows: dated };
+      })
+    );
   });
-  // The minutes after one that lacks a balance still have a rate for the hour.
-  const lacks = rows.map((row) =>
-    row.routes.some((r) => r.windows.length === 0)
+  assert.deepEqual(
+    rows.flatMap((row, i) =>
+      row.routes.some((r) => r.windows.length === 0) ? [i] : []
+    ),
+    [lacks, lacks + 1]
   );
-  const missing = rows.flatMap((_row, i) =>
-    i > 24 * 60 && lacks[i] === true ? [i] : []
-  );
-  assert.ok(missing.length > 10, `${missing.length}`);
-  for (const i of missing) {
-    for (const later of [1, 2, 5, 30]) {
-      const end = rows[i + later]?.at ?? 0;
-      const { state } = forecast("claude", liveAt(rows, end), end);
-      assert.notEqual(state, "learning", `${i} + ${later}`);
-    }
+  for (const later of [2, 3, 5, 10, 30]) {
+    const end = rows[lacks + later]?.at ?? 0;
+    const { state } = forecast("claude", liveAt(rows, end), end);
+    assert.equal(state, "healthy", `${later} minutes later`);
   }
 });

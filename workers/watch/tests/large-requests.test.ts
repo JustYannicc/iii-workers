@@ -240,8 +240,8 @@ test("Claude keeps its exact number beside such a pool", () => {
 const muddled = (history: readonly Reading[]) =>
   history.map((row, i) =>
     i % 60 === 0
-      ? withBalances(row, ({ key }, remaining) =>
-          key.includes("primary")
+      ? withBalances(row, ({ periodMs }, remaining) =>
+          periodMs === session
             ? Math.min(limit, remaining + (3 * limit) / 10)
             : remaining
         )
