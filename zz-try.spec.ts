@@ -222,11 +222,21 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       await expect(viewer).toHaveCount(0)
       expect(await page.evaluate(() => document.activeElement?.textContent)).toContain('chart.png')
     })
+    await step('18 a file that is gone says so', async () => {
+      rmSync(archive)
+      await link('the archive').click()
+      await menu.getByRole('menuitem', { name: 'Download' }).click()
+      const alert = page.getByRole('alert').filter({ hasText: /\S/ }).first()
+      await expect(alert).toBeVisible({ timeout: 15_000 })
+      say('alert', await alert.textContent())
+    })
     await step('20 the pictures of a message, one after the other', async () => {
       const blue = (await page.screenshot({ clip: { x: 0, y: 0, width: 400, height: 300 } })).toString('base64')
       const green = (await page.screenshot({ clip: { x: 0, y: 300, width: 300, height: 400 } })).toString('base64')
-      say('pictures', await call('session::append', { session_id, message: { role: 'user', content: [{ type: 'text', text: 'Three views of it.' }, ...[blue, green, RED].map((data) => ({ type: 'image', mime: 'image/png', data }))], timestamp: Date.now() } }))
-      await page.reload()
+      // The scenario ends with a person's message in its own chat.
+      const made = await call('session::create', { title: 'Three views' })
+      say('pictures', await call('session::append', { session_id: made.session_id, message: { role: 'user', content: [{ type: 'text', text: 'Three views of it.' }, ...[blue, green, RED].map((data) => ({ type: 'image', mime: 'image/png', data }))], timestamp: Date.now() } }))
+      await page.getByRole('button', { name: 'open Three views', exact: true }).getByText('Three views', { exact: true }).click({ position: { x: 4, y: 4 }, timeout: 30_000 })
       const chips = page.locator('[data-user-attachments] button[aria-label^="View "]')
       await expect(chips).toHaveCount(3, { timeout: 30_000 })
       await page.waitForTimeout(1_500)
@@ -247,14 +257,6 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.emulateMedia({ colorScheme: 'light' })
       await page.keyboard.press('Escape')
-    })
-    await step('18 a file that is gone says so', async () => {
-      rmSync(archive)
-      await link('the archive').click()
-      await menu.getByRole('menuitem', { name: 'Download' }).click()
-      const alert = page.getByRole('alert').filter({ hasText: /\S/ }).first()
-      await expect(alert).toBeVisible({ timeout: 15_000 })
-      say('alert', await alert.textContent())
     })
     expect(failed).toEqual([])
   } finally {
