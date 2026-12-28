@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 60
     env: { RUST_TEST_NOCAPTURE: "1", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7380438c7cb77d7ff59c908ea388d22aac3a822 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 59260a02d7740aa6f47740ed3908d8af0c40354f && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
       - run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
@@ -29,9 +29,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "servers: tmux", commit: 6ce6ca13d734ed765432d966905b0c8a4989541b, dir: tmux, args: "" }
-          - { what: "servers: code-runner", commit: 6ce6ca13d734ed765432d966905b0c8a4989541b, dir: code-runner, args: "" }
-          - { what: "servers: ide", commit: 6ce6ca13d734ed765432d966905b0c8a4989541b, dir: ide, args: "--bin ide" }
+          - { what: "servers: tmux", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0, dir: tmux, args: "" }
+          - { what: "servers: code-runner", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0, dir: code-runner, args: "" }
+          - { what: "servers: ide", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0, dir: ide, args: "--bin ide" }
           - { what: "limits: scenarios", commit: c32898ae42780b868600303f245011091f68d8bc, dir: harness/tests/integration, args: "--lib" }
           - { what: "limits: accounts", commit: c32898ae42780b868600303f245011091f68d8bc, dir: harness, args: "--lib accounts" }
           - { what: "github", commit: 932535014459704143597c3d9ef869141ea7fa9d, dir: github, args: "" }
