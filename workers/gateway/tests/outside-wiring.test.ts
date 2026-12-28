@@ -126,37 +126,56 @@ test("a running writer at the store's limit is ready for 25 hours and then names
   );
 });
 
+// What PostgreSQL then says to each regular pass over the usage records.
+const refuseUsage = Effect.gen(function* refuseDeletes() {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE insufficient_privilege; END $$`;
+  yield* sql`CREATE TRIGGER refuse BEFORE DELETE ON gateway_outbox
+    FOR EACH STATEMENT EXECUTE FUNCTION refuse()`;
+});
+
+// A writer that also survives a pause of its database, with looks five seconds apart.
+const patient = Effect.gen(function* startPatient() {
+  const writer = yield* startWith({
+    ttlMs: 30_000,
+    renewMs: 5000,
+    pauseMs: 10_000,
+  });
+  const { elapsed, scheduler, probe } = writer;
+  // Five seconds on, in which the writer renews its lease. Whatever a look
+  // then waits for, also a heartbeat that has to be tried again, gets the
+  // time it needs. Nothing here may wait for a clock that stands still.
+  const look = Effect.gen(function* lookLater() {
+    yield* elapsed.adjust("5 seconds");
+    yield* scheduler.adjust("5 seconds");
+    const looking = yield* Effect.forkChild(probe, {
+      startImmediately: true,
+    });
+    while (looking.pollUnsafe() === undefined) {
+      yield* Effect.promise(async () => {
+        await setTimeout(5);
+      });
+      yield* scheduler.adjust("50 millis");
+    }
+    return yield* Fiber.join(looking);
+  });
+  const until = (reason: string | undefined) =>
+    look.pipe(
+      Effect.repeat({ until: (found) => found === reason, times: 20 }),
+      Effect.tap((found) =>
+        Effect.sync(() => {
+          assert.equal(found, reason);
+        })
+      )
+    );
+  return { ...writer, look, until };
+});
+
 test("a running writer at the store's limit names it as soon as no access is left", async () => {
   await Effect.runPromise(
     Effect.gen(function* exercise() {
-      const { told, proxy, vault, elapsed, scheduler, probe } =
-        yield* startWith({ ttlMs: 30_000, renewMs: 5000, pauseMs: 10_000 });
-      // Five seconds on, in which the writer renews its lease. Whatever a look
-      // then waits for, also a heartbeat that has to be tried again, gets the
-      // time it needs. Nothing here may wait for a clock that stands still.
-      const look = Effect.gen(function* lookLater() {
-        yield* elapsed.adjust("5 seconds");
-        yield* scheduler.adjust("5 seconds");
-        const looking = yield* Effect.forkChild(probe, {
-          startImmediately: true,
-        });
-        while (looking.pollUnsafe() === undefined) {
-          yield* Effect.promise(async () => {
-            await setTimeout(5);
-          });
-          yield* scheduler.adjust("50 millis");
-        }
-        return yield* Fiber.join(looking);
-      });
-      const until = (reason: string | undefined) =>
-        look.pipe(
-          Effect.repeat({ until: (found) => found === reason, times: 20 }),
-          Effect.tap((found) =>
-            Effect.sync(() => {
-              assert.equal(found, reason);
-            })
-          )
-        );
+      const { told, proxy, vault, look, until } = yield* patient;
       proxy.readRecords();
       // Past its start.
       yield* Effect.repeat(look, { times: 121 });
@@ -254,6 +273,72 @@ test("a running writer names the store only while nothing of the pool's own is w
       );
       assert.equal(yield* probe, undefined);
       assert.equal(told.at(-1), undefined);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test("a running writer names what is wrong with its usage records and serves again after the repair", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* exercise() {
+      const { told, vault, elapsed, scheduler, probe } = yield* started;
+      const sql = yield* SqlClient.SqlClient;
+      yield* scheduler.adjust("1 second");
+      assert.equal(yield* probe, undefined);
+      yield* refuseUsage;
+      const settle = (wanted: string | undefined) =>
+        scheduler
+          .adjust("5 seconds")
+          .pipe(
+            Effect.andThen(probe),
+            Effect.repeat({ until: (reason) => reason === wanted, times: 50 })
+          );
+      assert.equal(yield* settle("ledger_unavailable"), "ledger_unavailable");
+      assert.equal(told.at(-1), "usage_database");
+      // The records are looked at first, so a line that goes too changes nothing.
+      vault.route.up = false;
+      assert.equal(yield* probe, "ledger_unavailable");
+      assert.equal(told.at(-1), "usage_database");
+      vault.route.up = true;
+      yield* elapsed.adjust("3 seconds");
+      yield* sql`DROP TRIGGER refuse ON gateway_outbox`;
+      assert.equal(yield* settle(undefined), undefined);
+      assert.equal(told.at(-1), undefined);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test("a writer whose records are repaired names the store next if no access is left, and then serves", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* exercise() {
+      const { told, proxy, vault, look, until } = yield* patient;
+      const sql = yield* SqlClient.SqlClient;
+      proxy.readRecords();
+      // Past its start.
+      yield* Effect.repeat(look, { times: 121 });
+      yield* until(undefined);
+      told.length = 0;
+      yield* refuseUsage;
+      yield* until("ledger_unavailable");
+      assert.equal(told.at(-1), "usage_database");
+      // Meanwhile the store takes no renewals, and every access ends.
+      vault.limit(true);
+      proxy.endAccess(true);
+      yield* Effect.repeat(look, { times: 5 });
+      assert.equal(told.at(-1), "usage_database");
+      yield* sql`DROP TRIGGER refuse ON gateway_outbox`;
+      yield* until("starting");
+      assert.equal(told.at(-1), "secret_store");
+      proxy.endAccess(false);
+      yield* until(undefined);
+      assert.equal(told.at(-1), undefined);
+      // One after the other, and neither comes back.
+      const words = told.filter((word, at) => word !== told[at - 1]);
+      assert.deepEqual(words, [
+        "usage_database",
+        undefined,
+        "secret_store",
+        undefined,
+      ]);
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
 });

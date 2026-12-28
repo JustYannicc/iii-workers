@@ -56,6 +56,8 @@ import { outsideReport } from "./outside-report.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
 import { reportedRenewals } from "./renewal-holds.ts";
 import { UsageStorageMismatch } from "./usage-storage.ts";
+import { usageTrouble } from "./usage-trouble.ts";
+import type { UsageTrouble } from "./usage-trouble.ts";
 import { WriterSignals } from "./writer-signals.ts";
 import type { WriterCondition } from "./writer-signals.ts";
 
@@ -98,16 +100,20 @@ export const usageMaintenance = (
   >,
   file?: string,
   loggers?: Loggers,
-  fresh?: () => boolean
+  fresh?: () => boolean,
+  tell?: (trouble: UsageTrouble | undefined) => void
 ) => {
   const ledger = { healthy: false };
+  let closing = false;
   const report = usageReporter(outbox.expiredPending, file, fresh);
   // A tick can still be running when the gate empties. Serialize the
   // entire pass, including publication of the expiry reading.
   const serial = Semaphore.makeUnsafe(1);
   const pass = Effect.gen(function* maintainUsage() {
+    closing = false;
     const delivered = yield* outbox.flush;
     yield* report;
+    closing = true;
     const advanced = yield* outbox.certify;
     return advanced || delivered > 0;
   }).pipe(serial.withPermits(1), privateSql);
@@ -146,7 +152,10 @@ export const usageMaintenance = (
     ),
     Effect.asVoid
   );
-  const next = nextPass();
+  let trouble: UsageTrouble | undefined;
+  const next = nextPass((failed) => {
+    tell?.(failed ? trouble : undefined);
+  });
   const tick = pass.pipe(
     Effect.matchCauseEffect({
       onSuccess: () => {
@@ -155,6 +164,7 @@ export const usageMaintenance = (
       },
       onFailure: (cause) => {
         ledger.healthy = false;
+        trouble = usageTrouble(cause, closing);
         return next.afterFailure(cause);
       },
     }),
@@ -408,7 +418,8 @@ export const recover = (
       outbox,
       config.usageHealth,
       loggers,
-      fresh
+      fresh,
+      report.usage
     );
     const probe = Effect.suspend(() =>
       ledger.healthy

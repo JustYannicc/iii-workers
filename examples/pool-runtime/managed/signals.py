@@ -470,13 +470,15 @@ def _accounts_out(directory, uid, snapshot, report, now):
     return sorted(out, key=lambda row: (row.get("until", MAX_SAFE_INTEGER), row["position"]))
 
 
-OUTSIDE_STATES = frozenset("office_route address_check secret_store checking".split())
+OUTSIDE_STATES = frozenset("""
+    office_route address_check secret_store checking usage_record usage_quarter usage_database
+""".split())
 # The writer publishes every five seconds. Two missed ones prove nothing about now.
 OUTSIDE_MAX_AGE_MS = 12_000
 
 
 def outside(directory, launch, *, expected_uid=WRITER_UID):
-    """What the writer of exactly this launch says is away outside the pool.
+    """What the writer of exactly this launch says the pool waits for.
 
     Its age is read from the kernel's monotonic clock, which every container on
     the host shares and no time service sets."""
@@ -613,6 +615,11 @@ def check_host(directory, *, now_ms=None):
         if key in host_schema.OUTSIDE.values():
             event["explanation"] = (
                 "Something outside the pool is away. Requests are refused until it returns. Nothing needs a restart."
+            )
+        if key in host_schema.RECORDS.values():
+            event["explanation"] = (
+                "The pool cannot keep usage records. Requests are refused until that is repaired. Delete nothing. "
+                "See \"Wait for the usage records\" in the supervisor guide."
             )
         if key in host_schema.MISSING:
             event["worker"] = host_schema.MISSING[key]

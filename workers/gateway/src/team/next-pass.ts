@@ -60,21 +60,36 @@ const untilBack = Effect.gen(function* waitForDatabase() {
   return { answer, wasAway: asked > 0 };
 });
 
-/** Waits until the next pass may start. One per writer. */
-export const nextPass = () => {
+/** Waits until the next pass may start. One per writer. `tell` hears that a pass
+ * went well, or that one failed and the database answers. That one may need a
+ * repair. Right after an outage the next pass shows it, but it can take long to
+ * fail again. A database that is away or silent takes nothing back: whoever
+ * waits for the repair looks at the database too. */
+export const nextPass = (tell: (failed: boolean) => void) => {
   // Passes that started without the pause since the last one that went well.
   let early = 0;
   return {
     afterSuccess: Effect.suspend(() => {
       early = 0;
+      tell(false);
       return Effect.sleep(1000);
     }),
     afterFailure: (cause: Cause.Cause<unknown>) =>
       Effect.gen(function* waitForNext() {
-        if (early >= maxEarly || !unexplained(cause)) {
+        if (!unexplained(cause)) {
+          tell(true);
+          return yield* pause;
+        }
+        if (early >= maxEarly) {
+          if ((yield* ask) === "answers") {
+            tell(true);
+          }
           return yield* pause;
         }
         const { answer, wasAway } = yield* untilBack;
+        if (answer === "answers") {
+          tell(true);
+        }
         if (answer === "silent") {
           return;
         }

@@ -14,6 +14,10 @@ REFILL = 4
 # The route worker needs up to 15 seconds to find that a line swallows everything.
 # Not spent from the grace while its answer is still to come, and never given back.
 ANSWER_SECONDS = 15
+# A lock, a right or a missing table can stop Ledger as well as the writer. Ledger tries again within five minutes,
+# or only at its next quarter hour. So long the wait goes on after the last look that found both.
+WITH_LEDGER = ("usage_quarter", "usage_database")
+LEDGER_SECONDS = 16 * 60
 
 
 class Failed(Exception):
@@ -47,7 +51,8 @@ class Serving:
         self.paused_at = None
         self.waiting = None
         self.cause = None, 0
-        self.starting = self.only_pools = False
+        self.starting = self.records = self.only_pools = self.ledger_down = False
+        self.with_ledger = None, 0
         # What failed to answer or was missing since the pool last served: (cause, stage, service).
         self.unanswered = set()
         # What this look found wrong, in the order it looks, as (words for the terminal, row for the history),
@@ -140,6 +145,7 @@ class Serving:
         if role == "ledger":
             require(value in ({"state": "ready"}, {"state": "unavailable"}), "invalid Ledger status")
             if value["state"] == "unavailable":
+                self.ledger_down = True
                 self.found.append(("Ledger is unavailable", ("readiness_lost", "detection", role)))
             return value["state"] == "ready"
         require(isinstance(value, dict) and type(value.get("ready")) is bool, "invalid readiness")
@@ -154,6 +160,7 @@ class Serving:
                         value["reason"] in ("starting", "access_unavailable", "ledger_unavailable"),
                         "Pools stopped or invalid status")
                 self.starting = value["reason"] == "starting"
+                self.records = value["reason"] == "ledger_unavailable"
         if not value["ready"]:
             reason = f" ({value['reason']})" if "reason" in value else ""
             self.found.append((f"{name} is not ready{reason}", ("readiness_lost", "detection", role)))
@@ -168,8 +175,7 @@ class Serving:
         return self.driver.generation(twice=not self.paused and left >= LEASE_SECONDS)
 
     def observe(self):
-        self.starting = False
-        self.only_pools = False
+        self.starting = self.records = self.only_pools = self.ledger_down = False
         self.unverified = False
         self.found, self.cut = [], None
         if not self.live():
@@ -186,7 +192,7 @@ class Serving:
         for role in ("pools", "ledger", "access"):
             if role not in gone and not self.status(role):
                 healthy = False
-                others = others and role == "pools"
+                others = others and (role == "pools" or role == "ledger" and self.ledger_down)
                 self.pause()
         # Only a positive connection failure on this final check can identify
         # database unavailability. No evidence carries across attempts.
@@ -205,8 +211,24 @@ class Serving:
         return healthy, False
 
     def outside(self):
-        """Name what is away, once this look has found everything else in order."""
-        return self.driver.outside() if self.only_pools and self.starting else None
+        """Name what the pool waits for, once this look has found everything else in order.
+
+        The writer looks at its usage records first and stops there, so its word has to fit its reason."""
+        if not self.only_pools:
+            return None
+        away = self.driver.outside() if self.starting or self.records else None
+        if (away in host_schema.RECORDS) is not self.records:
+            return None
+        now = time.monotonic()
+        if not self.ledger_down:
+            # What Ledger says from here on is a fault of its own.
+            self.with_ledger = None, 0
+            return away
+        if away in WITH_LEDGER:
+            self.with_ledger = away, now + LEDGER_SECONDS
+        word, until = self.with_ledger
+        # Another word beside it doesn't explain Ledger, and without one only the end of such a wait does.
+        return word if away in (None, word) and not self.starting and now < until else None
 
     def wait_outside(self, away):
         """Record the wait as soon as the ordinary grace would have ended, and another cause once it has held as long."""
@@ -216,10 +238,12 @@ class Serving:
         if away == self.waiting or now - (self.cause[1] if self.waiting else self.paused_at) < SERVING_GRACE:
             return
         self.waiting = away
-        self.record(*host_schema.OUTSIDE[away])
-        say(f"Waiting for something outside the pool: {away}. Admission stays closed.")
+        self.record(*host_schema.WAITS[away])
+        what = "the usage records" if away in host_schema.RECORDS else "something outside the pool"
+        say(f"Waiting for {what}: {away}. Admission stays closed.")
 
     def resumed(self):
+        self.with_ledger = None, 0
         if self.unanswered or self.said:
             say("Every serving check answers again.")
         if self.waiting or self.unanswered or self.said:
@@ -290,7 +314,9 @@ class Serving:
                     self.expired(unavailable and now < deadline)
                 if away:
                     self.wait_outside(away)
-                self.stopping.wait(WAITING_SECONDS if away else min(1, left))
+                # A word about the usage records can be over in a moment, right after an outage.
+                patient = away and (self.waiting or away not in host_schema.RECORDS)
+                self.stopping.wait(WAITING_SECONDS if patient else min(1, left))
                 if self.stopping.is_set():
                     return
                 if not away and time.monotonic() - start >= left:

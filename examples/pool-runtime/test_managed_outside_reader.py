@@ -387,7 +387,7 @@ class OutsideReader(unittest.TestCase):
         self.expect("waiting", "recovered")
 
     def wait_for(self, name):
-        self.observer.record(*host_schema.OUTSIDE[name])
+        self.observer.record(*host_schema.WAITS[name])
         self.publish()
 
     def said(self):
@@ -396,8 +396,8 @@ class OutsideReader(unittest.TestCase):
         self.sent.clear()
         return [next(name for name, sentence in rules.SENTENCES.items() if sentence == text) for text in texts]
 
-    def test_a_wait_for_the_outside_is_said_reminded_and_cleared(self):
-        for name in host_schema.OUTSIDE:
+    def test_every_wait_is_said_reminded_and_cleared(self):
+        for name in host_schema.WAITS:
             with self.subTest(name=name):
                 self.start()
                 self.ready()
@@ -469,6 +469,69 @@ class OutsideReader(unittest.TestCase):
             self.pass_time(30)
             self.wait_for(name)
             self.pass_time(70)
+        self.expect()
+
+    def test_a_wait_that_turns_into_another_job_for_a_person_is_said_again(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.wait_for("office_route")
+        self.pass_time(60)
+        self.assertEqual(self.said(), ["office_route"])
+        for name in ("usage_database", "usage_record"):
+            self.wait_for(name)
+            self.pass_time(10)
+            self.assertEqual(self.said(), [name])
+        # Back and forth is still the same outage, also for a reader that was restarted.
+        self.reader = self.fresh()
+        for name in ("office_route", "usage_database", "usage_record") * 3:
+            self.wait_for(name)
+            self.pass_time(60)
+        self.expect()
+        self.ready()
+        self.pass_time(600)
+        self.expect("cleared")
+
+    def test_the_store_that_is_away_after_the_repair_is_said_once_too(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        for name in ("usage_database", "secret_store"):
+            self.wait_for(name)
+            self.pass_time(900)
+            self.assertEqual(self.said(), [name])
+        self.ready()
+        self.pass_time(600)
+        self.expect("cleared")
+
+    def test_waits_that_take_turns_are_not_silent(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        for name in ("usage_database", "office_route") * 4:
+            self.wait_for(name)
+            self.pass_time(30)
+        self.assertEqual(self.said(), ["office_route", "usage_database"])
+
+    def test_a_limit_of_the_store_is_said_once_also_around_usage_records(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        report = {"secretStore": {"state": "not_understood_limited", "since": START}}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            for name in ("secret_store", "usage_record", "secret_store"):
+                self.wait_for(name)
+                self.pass_time(90)
+            self.assertEqual(self.said(), ["secret_store_unclear_limited", "usage_record"])
+
+    def test_a_table_that_is_locked_for_a_while_is_no_message(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        self.wait_for("usage_database")
+        self.pass_time(15)
+        self.ready()
+        self.pass_time(600)
         self.expect()
 
     def test_a_wait_for_a_store_whose_refusal_nobody_understood_has_its_own_sentence(self):
@@ -1296,6 +1359,8 @@ class Guide(unittest.TestCase):
         self.assertIn('"Restart by hand after a crash"', rules.GUIDE)
         self.assertIn("\n### Wait for something outside the pool\n", (release.HERE / "supervisor.md").read_text())
         self.assertIn('"Wait for something outside the pool"', rules.WAIT)
+        self.assertIn("\n### Wait for the usage records\n", (release.HERE / "supervisor.md").read_text())
+        self.assertIn('"Wait for the usage records"', rules.REPAIR)
 
     def test_restart_steps_stop_when_docker_cannot_list_what_is_left(self):
         text = (release.HERE / "supervisor.md").read_text().split("### Restart by hand after a crash", 1)[1]

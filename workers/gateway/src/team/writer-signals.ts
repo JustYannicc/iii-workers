@@ -8,6 +8,7 @@ import type { LeftOut } from "../proxy/left-out.ts";
 import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { UsageCheck } from "../proxy/usage-shape.ts";
 import type { StoreState } from "../proxy/vault-marks.ts";
+import type { UsageTrouble } from "./usage-trouble.ts";
 
 export const writerFaults = [
   "admission_unknown",
@@ -98,8 +99,13 @@ export interface TeamAvailability {
   readonly until: number;
 }
 
-/** What is away outside the pool. `checking`: nobody has answered yet. */
-export type OutsideWord = RouteAway | "secret_store" | "checking";
+/** What the pool waits for, closed: something away outside it, or usage records
+ * that need a repair. `checking`: nobody has answered yet. */
+export type OutsideWord =
+  | RouteAway
+  | "secret_store"
+  | "checking"
+  | UsageTrouble;
 
 export interface WriterRecorder {
   readonly availabilityEntry?: URL;
@@ -130,7 +136,7 @@ export interface WriterRecorder {
   readonly accountsOut?: (
     accounts: readonly AccountOut[] | null | undefined
   ) => void;
-  /** What outside the pool the last readiness check missed, if anything. */
+  /** What the pool has to wait for by the last readiness check, if anything. */
   readonly outside?: (what: OutsideWord | undefined) => void;
 }
 

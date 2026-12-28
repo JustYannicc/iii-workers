@@ -72,3 +72,29 @@ test("a route that fails for a reason of the pool's own takes the store's name b
   report.finished("starting");
   assert.deepEqual(told, ["secret_store", undefined]);
 });
+
+test("trouble with the usage records stays named while the status says so", () => {
+  const { told, report } = recorded();
+  report.usage(undefined);
+  report.vault(true);
+  report.usage("usage_record");
+  // A request that was already in finds the route away, or its page slow.
+  report.route("office_route");
+  report.finished("ledger_unavailable");
+  report.route("slow");
+  report.finished("ledger_unavailable");
+  assert.deepEqual(told, [
+    "secret_store",
+    "usage_record",
+    "office_route",
+    "usage_record",
+    "usage_record",
+  ]);
+  report.usage(undefined);
+  report.usage(undefined);
+  assert.deepEqual(told.slice(5), [undefined]);
+  // Now the checks that come after the records have the word again.
+  report.route("office_route");
+  report.finished("starting");
+  assert.deepEqual(told.slice(6), ["office_route"]);
+});
