@@ -125,7 +125,7 @@ test("a dial is reused while the seat beside it rests", () => {
   const last = rows.at(-1);
   assert.ok(last);
   const live = [{ ...last, regular: true }];
-  const plan = gaugePlan(view, context, live[0]);
+  const plan = gaugePlan(view, context, prepared.captured);
   const reused = reuseGauges(plan, context, live, null);
   const [before] = view.providers;
   const [after] = reused?.providers ?? [];
