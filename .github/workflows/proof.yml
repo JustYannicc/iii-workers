@@ -47,9 +47,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: provider away cron tests, commit: a155e775e73a8dd950c8968b36effbcc107e247c, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: provider away page, commit: 065d927c2cf1f3c509f9f2e6ebb9e656884f5c0c, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: provider away cron lint, commit: a155e775e73a8dd950c8968b36effbcc107e247c, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: provider away cron tests, commit: 6459dadda4539d41fe6fc479948a13dd8dc6aec5, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: provider away page, commit: a85fb5dc545afb28b4ab5a313697e317fd6b005c, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: provider away cron lint, commit: 6459dadda4539d41fe6fc479948a13dd8dc6aec5, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
