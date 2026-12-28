@@ -21,6 +21,16 @@ jobs:
             folder: provider-claude-code
             run: |
               cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: project hooks with main, tests
+            commit: a35522ab8a3d6760d9b9a4206de15f5b8c73a420
+            folder: provider-claude-code
+            run: |
+              cargo test --locked --all-features --no-fail-fast
+          - name: project hooks with main, Clippy and format
+            commit: a35522ab8a3d6760d9b9a4206de15f5b8c73a420
+            folder: provider-claude-code
+            run: |
+              cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
