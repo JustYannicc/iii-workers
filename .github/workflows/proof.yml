@@ -10,12 +10,12 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   tui:
-    name: The follow-up to 2717, tests and Clippy, and the new tests without the change
+    name: The follow-up to 2717, tests and Clippy, and the new test without the change
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ae908c56382aa62258911e8a04766661e8899d27 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9ade8875e87c3fe131319d337cb47dd5eea42f81 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Tests, format and Clippy
         working-directory: harness-tui
         run: |
@@ -24,10 +24,10 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
-      - name: The new tests fail without the change
+      - name: The new test fails without the change
         working-directory: harness-tui
         run: |
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 23679fb4498f9cd0c9f6e2da3c8cd1aab9b6c618
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ed674246d073097154ff5a5fcf7e1048e347f259
           git show FETCH_HEAD:harness-tui/src/ui.rs > src/ui.rs
-          cargo test --locked --all-features -- the_suggestion_list_does_not_cover_a_card the_hint_names_the_keys_the_card_takes 2>&1 | tee out.txt || true
-          grep -q "0 passed; 2 failed" out.txt
+          cargo test --locked --all-features -- the_hint_names_the_keys_the_card_takes 2>&1 | tee out.txt || true
+          grep -q "0 passed; 1 failed" out.txt
