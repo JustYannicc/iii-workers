@@ -470,3 +470,94 @@ test.describe('key', () => {
     expect(failed).toEqual([])
   })
 })
+
+test.describe('like T3', () => {
+  test.use({ colorScheme: 'dark' })
+  const heading = (page: Page) => page.locator('.chat-welcome-heading h1')
+  const row = (page: Page) => page.locator('.composer-context-row')
+  const says = async (page: Page) => {
+    const card = await page.locator('.composer-card').first().boundingBox()
+    const head = await heading(page).boundingBox()
+    say('box', await page.locator('.composer-shell').first().getAttribute('data-composer'), 'row', await row(page).innerText().catch(() => 'none'), 'card', card, 'heading', head)
+  }
+  const alone = async (page: Page) => {
+    const traces = page.getByRole('region', { name: 'panel 2 of 2' })
+    if (await traces.count()) await traces.getByRole('button', { name: 'close panel' }).click()
+    await page.getByRole('button', { name: /^New chat/ }).first().click().catch(() => undefined)
+    await page.waitForTimeout(1_500)
+  }
+
+  test.describe('big', () => {
+    test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+    test('like T3, desktop', async ({ page, stack }) => {
+      await start(page, stack)
+      const { failed, picture, step } = steps(page, 'desk')
+      await startReady(page, stack, say, () => picture('no-model'))
+      await alone(page)
+      await step('new', async () => {
+        await says(page)
+        await picture('1-new')
+        await expect(heading(page)).toContainText('What should we build in')
+        await expect(row(page)).toBeVisible()
+        await expect(page.locator('.composer-tray')).toHaveCount(0)
+        await expect(row(page).locator('[data-new-chat-permissions]')).toBeVisible()
+      })
+      await step('the name says it is a choice', async () => {
+        await heading(page).getByRole('button').first().hover()
+        await page.waitForTimeout(900)
+        await picture('2-hovered')
+      })
+      await step('and opens the projects', async () => {
+        await heading(page).getByRole('button').first().click()
+        await expect(page.getByRole('dialog', { name: 'Choose a folder' })).toBeVisible()
+        await picture('3-picker')
+        await page.getByText('No project').first().click()
+        await expect(heading(page)).toHaveText(/What should we work on/)
+        await picture('4-no-project')
+        await heading(page).getByRole('button').first().click()
+        await page.getByRole('dialog').getByText('shop', { exact: true }).first().click()
+        await expect(heading(page)).toContainText('shop')
+      })
+      await step('the branch', async () => {
+        await row(page).locator('[data-project-controls] button').first().click()
+        await page.waitForTimeout(700)
+        await picture('5-branch')
+        await page.keyboard.press('Escape')
+      })
+      await step('light', async () => {
+        await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+        await page.waitForTimeout(300)
+        await picture('6-light')
+        await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+      })
+      await step('the first message takes the row away', async () => {
+        await openSession(page, stack)
+        const done = stack.waitForTurnCompleted()
+        await stack.send()
+        await done
+        await expect(row(page)).toHaveCount(0)
+        await picture('7-started')
+      })
+      expect(failed).toEqual([])
+    })
+  })
+
+  test('like T3, other sizes', async ({ page, stack }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    // Another machine is known, so the row names this one.
+    await page.addInitScript(() => localStorage.setItem('iii-engines', JSON.stringify([{ id: 'studio', name: 'studio', url: 'ws://studio.example:49134' }])))
+    await start(page, stack)
+    const { failed, picture, step } = steps(page, 'sizes')
+    await startReady(page, stack, say, () => picture('no-model'))
+    await alone(page)
+    for (const [name, width, height] of [['machine', 1440, 900], ['narrow', 760, 800], ['low', 1280, 520], ['phone', 390, 844]] as const)
+      await step(name, async () => {
+        await page.setViewportSize({ width, height })
+        await page.waitForTimeout(900)
+        await says(page)
+        await picture(name)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThan(1)
+      })
+    expect(failed).toEqual([])
+  })
+})

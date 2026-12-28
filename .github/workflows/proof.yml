@@ -1,7 +1,7 @@
-name: The key of a chat without a project, and main merged
+name: A new chat like T3 Code
 on:
   push:
-    branches: ["proof/new-chat-4"]
+    branches: ["proof/new-chat-5"]
 permissions:
   contents: read
   actions: read
@@ -11,37 +11,15 @@ env:
   III_CONSOLE_URL: http://127.0.0.1:9
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        worker: [session-manager, harness]
-    name: status since on main, ${{ matrix.worker }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 25c687f4acd5ed0ae2ccf04b26ddf92cb8bdb08d && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: if [ -d ${{ matrix.worker }}/ui ]; then pnpm --dir ${{ matrix.worker }}/ui build; fi
-      - working-directory: ${{ matrix.worker }}
-        run: rustup show active-toolchain || rustup toolchain install; rustup component add rustfmt clippy; cargo fmt --all -- --check
-      - name: Tests
-        if: always()
-        working-directory: ${{ matrix.worker }}
-        run: cargo test --locked --all-features
-      - name: Clippy
-        if: always()
-        working-directory: ${{ matrix.worker }}
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
   check:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "follow-up, types and lint", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba, kind: lint }
-          - { name: "follow-up, all tests 1", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "follow-up, all tests 2", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "follow-up, all tests 3", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba, kind: test, tests: "--shard=3/3", times: 1 }
+          - { name: "like T3, types and lint", commit: b26005956581226c3449364868b917aa48ee5dd4, kind: lint }
+          - { name: "like T3, all tests 1", commit: b26005956581226c3449364868b917aa48ee5dd4, kind: test, tests: "--shard=1/3", times: 1 }
+          - { name: "like T3, all tests 2", commit: b26005956581226c3449364868b917aa48ee5dd4, kind: test, tests: "--shard=2/3", times: 1 }
+          - { name: "like T3, all tests 3", commit: b26005956581226c3449364868b917aa48ee5dd4, kind: test, tests: "--shard=3/3", times: 1 }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -65,8 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: key, on: "with a project", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba }
-          - { kind: key, on: "no project yet", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba }
+          - { kind: like, on: "like T3, desktop", commit: b26005956581226c3449364868b917aa48ee5dd4 }
+          - { kind: like, on: "like T3, other sizes", commit: b26005956581226c3449364868b917aa48ee5dd4 }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
