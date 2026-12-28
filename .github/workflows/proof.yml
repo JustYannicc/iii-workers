@@ -1,0 +1,41 @@
+name: Whether the count of made-up Claude pools can go red
+on:
+  push:
+    branches: ["proof/release-pass-claude-number-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  check:
+    name: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { what: dates that move, run: "node --max-old-space-size=3500 tests/claude-dates.ts" }
+          - { what: an account that waits, run: "node --max-old-space-size=3500 tests/claude-waits.ts" }
+          - { what: pools with waits and moving dates, run: "for g in waits moving; do for n in 0 1; do GROUP=$g node --max-old-space-size=3500 tests/claude-sweep.ts $((9101 + n * 4)) 4 & done; done; wait" }
+          - { what: one account fewer, run: "for n in 0 1 2 3; do TIGHT=1 node --max-old-space-size=3500 tests/claude-sweep.ts $((9001 + n * 6)) 6 & done; wait" }
+          - { what: the plan sees less, run: "for n in 0 1 2 3; do SEES=0.7 node --max-old-space-size=3500 tests/claude-sweep.ts $((9101 + n * 4)) 4 & done; wait" }
+          - { what: the same pools in full, run: "for n in 0 1 2 3; do node --max-old-space-size=3500 tests/claude-sweep.ts $((9101 + n * 4)) 4 & done; wait" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Run and print
+        working-directory: workers/watch
+        run: |
+          set +e
+          { ${{ matrix.run }}; } 2>&1 | tee "$RUNNER_TEMP/out"
+          ! grep -q -E 'Error|heap' "$RUNNER_TEMP/out"
