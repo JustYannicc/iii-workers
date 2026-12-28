@@ -5,16 +5,22 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 7a799f9d2bbc0899b307ff6a5c975e0503b55bc6
+  COMMIT: 5c6c651875c652f996a72f19cb141c209770aa92
   III_TELEMETRY_ENABLED: "false"
-  FILES: e2e/tool-switches-harness/backend.js e2e/tool-switches-harness/main.jsx e2e/tool-switches-harness/mock-iii.js e2e/tool-switches-harness/playwright.config.ts e2e/tool-switches-harness/vite.config.ts e2e/tool-switches.spec.ts playwright.config.ts src/components/projects/ProjectDialog.tools.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectToolsSection.tsx src/components/projects/ToolSwitchList.tsx src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/hooks/use-tool-catalog.ts src/lib/backend/mcp-servers.ts src/lib/backend/projects.test.ts src/lib/backend/projects.ts src/lib/errors.test.ts src/lib/errors.ts src/lib/tool-switches.test.ts src/lib/tool-switches.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/settings-search.test.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ToolSwitchesRow.test.tsx src/pages/Configuration/tabs/ToolSwitchesRow.tsx 
+  FILES: e2e/tool-switches-harness/backend.js e2e/tool-switches-harness/main.jsx e2e/tool-switches-harness/mock-iii.js e2e/tool-switches-harness/playwright.config.ts e2e/tool-switches-harness/vite.config.ts e2e/tool-switches.spec.ts playwright.config.ts src/components/projects/ProjectDialog.tools.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectToolsSection.tsx src/components/projects/ToolSwitchList.tsx src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/hooks/use-tool-catalog.ts src/lib/backend/mcp-servers.ts src/lib/backend/projects.test.ts src/lib/backend/projects.ts src/lib/errors.test.ts src/lib/errors.ts src/lib/tool-switches.test.ts src/lib/tool-switches.ts src/lib/harnesses.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/settings-search.test.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ToolSwitchesRow.test.tsx src/pages/Configuration/tabs/ToolSwitchesRow.tsx 
 jobs:
   browser:
-    name: the table in a browser, with pictures
+    name: ${{ matrix.what }} in a browser, with pictures
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: the project dialog, id: project, commit: 7a799f9d2bbc0899b307ff6a5c975e0503b55bc6 }
+          - { what: who goes by the switches, id: who, commit: 5c6c651875c652f996a72f19cb141c209770aa92 }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: |
@@ -24,4 +30,54 @@ jobs:
           pnpm test:e2e:tool-switches --reporter=line
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: pictures, path: "target/*-e2e/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "pictures-${{ matrix.id }}", path: "target/*-e2e/", retention-days: 3, if-no-files-found: ignore }
+  page:
+    name: the settings, their tests, types and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec biome check $FILES
+          pnpm exec vitest run src/pages/Configuration src/components/projects src/hooks src/lib
+          pnpm lint:design
+          pnpm exec tsc -b --noEmit
+          pnpm exec tsc -p tsconfig.e2e.json
+  harness:
+    name: the harness passes it on, tests, Clippy and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui; do [ ! -d "harness/$p" ] || pnpm --dir "harness/$p" build; done
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - working-directory: harness
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; form=$?
+          cargo test --locked --all-features --no-run || exit 1
+          cargo test --locked --all-features --no-fail-fast --lib --bins > "$RUNNER_TEMP/unit.log" 2>&1 & unit=$!
+          cargo test --locked --all-features --no-fail-fast --test '*' > "$RUNNER_TEMP/integration.log" 2>&1 & integration=$!
+          wait $unit; unit=$?; wait $integration; integration=$?
+          for log in unit integration; do echo "== $log"; grep -E '^(test result|failures:|    [a-z_:]+$|error)|FAILED|panicked' "$RUNNER_TEMP/$log.log" | head -200; done
+          cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
+          echo "formatting $form, unit $unit, integration $integration, Clippy $lint"
+          if [ $((unit + integration)) != 0 ]; then cat "$RUNNER_TEMP/unit.log" "$RUNNER_TEMP/integration.log"; fi
+          exit $((form + unit + integration + lint))
