@@ -1,7 +1,7 @@
 name: A new chat like T3 Code
 on:
   push:
-    branches: ["proof/new-chat-5"]
+    branches: ["proof/new-chat-6"]
 permissions:
   contents: read
   actions: read
@@ -16,10 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "like T3, types and lint", commit: 1514c86f373bd91a14ecdffc7ad2d00d553a58ed, kind: lint }
-          - { name: "like T3, all tests 1", commit: 1514c86f373bd91a14ecdffc7ad2d00d553a58ed, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "like T3, all tests 2", commit: 1514c86f373bd91a14ecdffc7ad2d00d553a58ed, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "like T3, all tests 3", commit: 1514c86f373bd91a14ecdffc7ad2d00d553a58ed, kind: test, tests: "--shard=3/3", times: 1 }
+          - { name: "like T3, types and lint", commit: ecd74414bc80f485480c3e1b71f0a9fc6f8e7368, kind: lint }
+          - { name: "like T3, all tests 1", commit: ecd74414bc80f485480c3e1b71f0a9fc6f8e7368, kind: test, tests: "--shard=1/3", times: 1 }
+          - { name: "like T3, all tests 2", commit: ecd74414bc80f485480c3e1b71f0a9fc6f8e7368, kind: test, tests: "--shard=2/3", times: 1 }
+          - { name: "like T3, all tests 3", commit: ecd74414bc80f485480c3e1b71f0a9fc6f8e7368, kind: test, tests: "--shard=3/3", times: 1 }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -33,7 +33,7 @@ jobs:
       - name: Lint of what changed
         if: always() && matrix.kind == 'lint'
         working-directory: ade/web
-        run: git diff --name-only --relative --diff-filter=AM HEAD^ HEAD -- src e2e | grep -E '\.(tsx?|css)$' | xargs pnpm exec biome check && pnpm lint:design
+        run: git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00d44e85020ce1187d8816258b485c11dcad7f90 && git diff --name-only --relative --diff-filter=AM FETCH_HEAD HEAD -- src e2e | grep -E '\.(tsx?|css)$' | xargs pnpm exec biome check && pnpm lint:design
       - name: Tests
         if: always() && matrix.kind == 'test'
         working-directory: ade/web
@@ -43,9 +43,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: like, on: "like T3, desktop", commit: 1514c86f373bd91a14ecdffc7ad2d00d553a58ed }
-          - { kind: like, on: "like T3, other sizes", commit: 1514c86f373bd91a14ecdffc7ad2d00d553a58ed }
-          - { kind: like, on: "like T3, a phone", commit: 1514c86f373bd91a14ecdffc7ad2d00d553a58ed }
+          - { kind: like, on: "like T3, desktop", commit: ecd74414bc80f485480c3e1b71f0a9fc6f8e7368 }
+          - { kind: like, on: "like T3, other sizes", commit: ecd74414bc80f485480c3e1b71f0a9fc6f8e7368 }
+          - { kind: like, on: "like T3, a phone", commit: ecd74414bc80f485480c3e1b71f0a9fc6f8e7368 }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
