@@ -165,15 +165,19 @@ const saidOf = (now: ForecastProviderView, added: ForecastProviderView) => {
 
 test("missing minutes say that they end by themselves, and speak of no refusal", () => {
   const ends =
-    "It ends by itself, at the latest four weeks after the last week with such a gap.";
+    "The usual number is back by itself four to five weeks after the last missing minute.";
   assert.deepEqual(saidOf(gapRow(3), gapRow(5)), [
     { minimum: "3" },
     `${missingMinutes}, so this is a minimum. ${ends}`,
   ]);
-  // This lasts as long as an account can't be read, so nothing ends by itself.
+  // This lasts as long as an account can't be read, so nothing is back by itself.
   assert.deepEqual(saidOf({ ...gapRow(3), healthy: 2 }, gapRow(5)), [
     { minimum: "3" },
-    `${missingMinutes}, so this is a minimum. 1 of 3 accounts can't be read now. It ends at the latest four weeks after the last week with such a gap.`,
+    `${missingMinutes}, so this is a minimum. 1 of 3 accounts can't be read now. Once it can be read again, the usual number is back after four to five weeks.`,
+  ]);
+  assert.deepEqual(saidOf({ ...gapRow(3), healthy: 1 }, gapRow(5)), [
+    { minimum: "3" },
+    `${missingMinutes}, so this is a minimum. 2 of 3 accounts can't be read now. Once they can be read again, the usual number is back after four to five weeks.`,
   ]);
   assert.deepEqual(saidOf(gapRow(), gapRow(5)), [
     null,

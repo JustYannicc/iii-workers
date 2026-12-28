@@ -98,9 +98,14 @@ const refused = "Blocked work is not quantified";
 export const missed =
   "Some requests were refused or may be missing from the record";
 
-const latest = "at the latest four weeks after the last week with such a gap.";
-/** When a figure held back by missing minutes is whole again. */
-export const gapEnds = `It ends by itself, ${latest}`;
+/** When a figure held back by missing minutes is whole again: the week of the last
+ * one has to close, and four complete ones have to follow. */
+export const gapEnds =
+  "The usual number is back by itself four to five weeks after the last missing minute.";
+
+// Such an account can need somebody's help.
+const unreadNow = (unread: number, paid: number) =>
+  `${unread} of ${plural(paid, "account", "accounts")} can't be read now. Once ${unread === 1 ? "it" : "they"} can be read again, the usual number is back after four to five weeks.`;
 
 // Only a minimum can be known then, and why.
 const causeOf = ({ healthy, paid, reason }: ForecastProviderView) => {
@@ -110,11 +115,7 @@ const causeOf = ({ healthy, paid, reason }: ForecastProviderView) => {
   if (reason !== missingMinutes) {
     return;
   }
-  // Such an account can need somebody's help.
-  const ends =
-    healthy < paid
-      ? `${paid - healthy} of ${plural(paid, "account", "accounts")} can't be read now. It ends ${latest}`
-      : gapEnds;
+  const ends = healthy < paid ? unreadNow(paid - healthy, paid) : gapEnds;
   return { ends: ` ${ends}`, text: missingMinutes };
 };
 

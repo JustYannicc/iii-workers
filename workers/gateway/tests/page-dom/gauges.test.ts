@@ -569,7 +569,10 @@ test("a bound names missing minutes where nothing was refused", () => {
   const gap = render({ ...bound, gap: true });
   assert.match(gap, /At most 37%/u);
   assert.match(gap, /Some minutes of the last four weeks are missing/u);
-  assert.match(gap, /It ends by itself, at the latest four weeks after/u);
+  assert.match(
+    gap,
+    /The usual number is back by itself four to five weeks after/u
+  );
   assert.doesNotMatch(gap, /refused/u);
   assert.match(render(bound), /requests were refused or may be missing/u);
 });
