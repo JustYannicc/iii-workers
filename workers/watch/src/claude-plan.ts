@@ -4,7 +4,6 @@ import { replayClaude } from "./claude-replay.ts";
 import type { StartsWithUse } from "./claude-replay.ts";
 import { measureUsage } from "./claude-usage.ts";
 import type { Step, UnreadPlan } from "./claude-usage.ts";
-import { trackHolds } from "./held-accounts.ts";
 import { enrollmentExposure } from "./history.ts";
 import type { HistoryAggregate, EnrollmentTimeline } from "./history.ts";
 import {
@@ -54,12 +53,18 @@ const firstMiss = (
   steps: readonly Step[],
   trial: ProjectionReplayRequest,
   template: number,
-  clocks: Clocks
+  clocks: Clocks,
+  waits: boolean
 ) => {
+  // Work that has fewer accounts to go to is placed differently, and now and
+  // then that takes fewer accounts. So it has to fit without the waits too.
+  const ways = waits ? [false, true] : [false];
   for (const clock of clocks) {
-    const miss = replayClaude(steps, trial, template, clock);
-    if (miss) {
-      return miss;
+    for (const ignoresWaits of ways) {
+      const miss = replayClaude(steps, trial, template, clock, ignoresWaits);
+      if (miss) {
+        return miss;
+      }
     }
   }
   return null;
@@ -75,6 +80,7 @@ const replayFor = (
   const slots = frames[0]?.slots ?? [];
   const template = slots.findIndex((s) => s.account === reference);
   const models = slots[template]?.models;
+  const waits = frames.some((frame) => frame.waits !== undefined);
   return (trial) => {
     const extra = trial.accountCount - provider.paid;
     const weeklyGap =
@@ -118,7 +124,7 @@ const replayFor = (
         ? { ...result, blocked: "template" }
         : result;
     }
-    const miss = firstMiss(usage.steps, trial, template, clocks);
+    const miss = firstMiss(usage.steps, trial, template, clocks, waits);
     const result = {
       feasible: miss === null,
       weeklyGap,
@@ -193,7 +199,6 @@ export const claudePlan = (
     return decline(now);
   }
   const frames: Frame[] = [];
-  const heldTooLong = trackHolds();
   for (const sample of samples) {
     const enrolled = enrolledAt(sample.at);
     if (!Number.isSafeInteger(enrolled) || enrolled <= 0) {
@@ -202,9 +207,6 @@ export const claudePlan = (
     const frame = inspect(sample, enrolled);
     if ("reason" in frame) {
       return decline(frame);
-    }
-    if (heldTooLong(frame)) {
-      return decline(refusal.model);
     }
     frames.push(frame);
   }

@@ -2,6 +2,7 @@ import { quotaReasons } from "health-contract/forecast-view";
 import { RESET_LEAD_MS } from "pool-routing/claude-windows";
 
 import { compactCapture } from "./capture-format.ts";
+import { accountKey } from "./capture-layout.ts";
 import type { ClaudeWindow } from "./contracts.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, LONGEST_CARRIED_MS } from "./readings.ts";
 import type { Reading, WindowReading } from "./readings.ts";
@@ -42,8 +43,6 @@ export interface Slot {
   readonly counters: readonly Counter[];
   readonly offset: number;
   readonly maxStreams: number;
-  /** The account waited after a refusal and served nothing. */
-  readonly held: boolean;
 }
 
 /** Which limit this is. A stored Codex limit has no name, only its length. */
@@ -96,22 +95,9 @@ const countersFor = (
   return counters;
 };
 
-const modelsFor = (
-  pattern: Pattern,
-  at: number,
-  count: number,
-  held: boolean
-) => {
+const modelsFor = (pattern: Pattern, at: number, count: number) => {
   const seen = new Set<string>();
   const models = new Map<string, number>();
-  // An account can wait after a refusal. What it had left and what it used is
-  // still known then, only not that it can serve now.
-  const waits =
-    held &&
-    pattern.links.every(
-      (link) =>
-        link.windowsAt !== at || pattern.entries[link.at]?.s.healthy !== true
-    );
   let active: Pattern["entries"][number] | undefined;
   for (const [i, link] of pattern.links.entries()) {
     if (link.windowsAt !== at) {
@@ -135,7 +121,7 @@ const modelsFor = (
     ) {
       return refusal.unknown;
     }
-    if (route.s.healthy || waits) {
+    if (route.s.healthy) {
       // Two distinct live states cannot establish a common stream count.
       if (active && active !== route) {
         return refusal.model;
@@ -147,7 +133,7 @@ const modelsFor = (
   if (!active) {
     return refusal.model;
   }
-  return { models, active, held: waits };
+  return { models, active };
 };
 
 export const hasSession = ({ counters }: Pick<Slot, "counters">) =>
@@ -156,7 +142,7 @@ export const hasSession = ({ counters }: Pick<Slot, "counters">) =>
 const weeks = ({ counters }: Slot) =>
   counters.flatMap((w) => (w.name === "five_hour" ? [] : [w.name])).join(" ");
 
-const layout = (pattern: Pattern, provider: string, held: boolean) => {
+const layout = (pattern: Pattern, provider: string) => {
   const slots: Slot[] = [];
   const aliases = new Set<string>();
   const accounts = new Set<string>();
@@ -177,11 +163,11 @@ const layout = (pattern: Pattern, provider: string, held: boolean) => {
     if ("reason" in counters) {
       return counters;
     }
-    const routes = modelsFor(pattern, at, counters.length, held);
+    const routes = modelsFor(pattern, at, counters.length);
     if ("reason" in routes) {
       return routes;
     }
-    const { models, active, held: waiting } = routes;
+    const { models, active } = routes;
     slots.push({
       start: aliases.size - counters.length,
       account: s.account,
@@ -190,7 +176,6 @@ const layout = (pattern: Pattern, provider: string, held: boolean) => {
       counters: counters.toSorted((a, b) => a.name.localeCompare(b.name)),
       offset: active.offset,
       maxStreams: active.s.maxStreams,
-      held: waiting,
     });
   }
   if (!slots.length) {
@@ -232,6 +217,8 @@ export interface Frame {
   readonly values: readonly number[];
   readonly order: readonly number[];
   readonly enrolled: number;
+  /** Which slots took no new request, if any. */
+  readonly waits?: readonly boolean[] | undefined;
 }
 
 export const valueAt = (values: ArrayLike<number>, index: number) => {
@@ -242,6 +229,17 @@ export const valueAt = (values: ArrayLike<number>, index: number) => {
   return value;
 };
 
+const waitsIn = (
+  slots: readonly Slot[],
+  provider: string,
+  waits: Capture["waits"]
+) => {
+  const own =
+    waits &&
+    slots.map(({ account }) => waits.has(accountKey({ account, provider })));
+  return own?.includes(true) === true ? own : undefined;
+};
+
 // Verify the layout once per distinct capture pattern. A new layout for a
 // different provider may move the columns without changing these accounts.
 export const inventory = (latest: Reading, provider = "claude") => {
@@ -249,7 +247,7 @@ export const inventory = (latest: Reading, provider = "claude") => {
   if (!current) {
     return refusal.unknown;
   }
-  const expected = layout(current.pattern, provider, false);
+  const expected = layout(current.pattern, provider);
   if ("reason" in expected) {
     return expected;
   }
@@ -262,7 +260,7 @@ export const inventory = (latest: Reading, provider = "claude") => {
     const { pattern, values, order } = capture;
     let plan = cache.get(pattern);
     if (!plan) {
-      const candidate = layout(pattern, provider, true);
+      const candidate = layout(pattern, provider);
       if ("reason" in candidate) {
         return candidate;
       }
@@ -302,6 +300,14 @@ export const inventory = (latest: Reading, provider = "claude") => {
         }
       }
     }
-    return { at: row.at, slots: plan.slots, values, order, enrolled };
+    const { slots } = plan;
+    return {
+      at: row.at,
+      slots,
+      values,
+      order,
+      enrolled,
+      waits: waitsIn(slots, provider, capture.waits),
+    };
   };
 };

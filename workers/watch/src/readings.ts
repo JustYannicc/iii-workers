@@ -34,6 +34,9 @@ export interface RouteReading {
   readonly model: string;
   readonly connected: boolean;
   readonly healthy: boolean;
+  /** Only in the plan's own readings: after a refusal the account takes no new
+   * request in this minute. */
+  readonly waits?: true;
   readonly observedAt: number;
   readonly maxStreams: number;
   readonly streams: number;
