@@ -26,6 +26,8 @@ export interface Pool {
   readonly moved?: (index: number, place: number) => number;
   /** When in its minute a capture is taken, second 1 unless given. */
   readonly captured?: number;
+  /** When the proxy asks, from the start of the minute before a capture. */
+  readonly asked?: number;
   /** Which accounts a minute cannot read. */
   readonly unread?: (index: number, account: number) => boolean;
   /** The first account opens a session here. */
@@ -186,7 +188,7 @@ export const readPool = (pool: Pool) => {
 
   for (let i = 0; i < count; i += 1) {
     const at = first + i * minute;
-    const seen = at - captured - minute + askedAt;
+    const seen = at - captured - minute + (pool.asked ?? askedAt);
     const left = new Set<number>();
     const values: number[] = [];
     for (const [a, account] of accounts.entries()) {
