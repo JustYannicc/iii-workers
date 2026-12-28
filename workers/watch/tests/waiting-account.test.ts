@@ -5,10 +5,12 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { recapture } from "../src/capture-format.ts";
+import type { LayoutCache } from "../src/capture-layout.ts";
 import { inventory, session, week } from "../src/claude-inventory.ts";
 import { replayClaude } from "../src/claude-replay.ts";
 import { measureUsage } from "../src/claude-usage.ts";
 import { gaugeView } from "../src/gauge-projection.ts";
+import { planReadings } from "../src/plan-readings.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "../src/projection.ts";
 import type { Reading } from "../src/readings.ts";
@@ -190,6 +192,7 @@ test.each(names)(
 // one waits in the last minute.
 const waitsLast = (used: readonly (readonly [number, number])[]) => {
   const rows = markWaiting(
+    ["claude"],
     used.map(([a, b], i) => {
       const at = start + i * minute;
       const healthy = i < used.length - 1;
@@ -250,7 +253,7 @@ test("a waiting account keeps the work that still ran on it", () => {
 });
 
 // Contradicting balances also leave every account of the provider unhealthy.
-test("accounts that claim the same limit are not taken for waiting", () => {
+test("accounts that claim the same limit still get no number", () => {
   const own = pools.Claude;
   const history = bookedPool(own);
   const last = history.at(-1);
@@ -270,4 +273,101 @@ test("accounts that claim the same limit are not taken for waiting", () => {
   const { request, verify } = prepareCapacity(evidence, [], false, true);
   const [stage] = projectCapacity(request, verify, "exhausted").stages;
   assert.equal(stage?.providers[0]?.required, null);
+});
+
+// Two models, one of which every provider refuses for as long as this lasts.
+const refusing = (row: Reading, cache: LayoutCache) =>
+  recapture(
+    row,
+    row.routes.map((r) =>
+      r.model === "claude-sonnet-5-6" ? { ...r, healthy: false } : r
+    ),
+    cache
+  );
+
+test.each([
+  ["in a closed week", noon],
+  ["in the newest minute", start + 2 * week + 28 * minute],
+])(
+  "a model that every account refuses stays out while one waits %s",
+  (_when, from) => {
+    const own = { ...pools.Claude, models: 2 };
+    const cache: LayoutCache = new Map();
+    const before = bookedPool(own).map((row) => refusing(row, cache));
+    const now = bookedPool({ ...own, waits: lasting(from, hour, 1) }).map(
+      (row) => refusing(row, cache)
+    );
+    const usualFigures = figuresOf(before, own);
+    const figures = figuresOf(now, own);
+    assert.ok(figures.count >= usualFigures.count);
+    assert.ok(figures.count <= usualFigures.count + 1);
+  }
+);
+
+test("a provider whose limits are not counted one by one keeps its own rule", () => {
+  const rows = bookedPool({ ...pools.Claude, waits: lasting(noon, hour, 1) });
+  const other = rows.map((row) => ({
+    at: row.at,
+    regular: true,
+    routes: row.routes.map((r) => ({ ...r, provider: "other" })),
+  }));
+  const { rows: read } = planReadings(other);
+  const stored = other.flatMap((row) => row.routes.filter((r) => !r.healthy));
+  assert.ok(stored.length > 0);
+  assert.equal(
+    read.flatMap((row) => row.routes.filter((r) => !r.healthy)).length,
+    stored.length
+  );
+});
+
+const waitingSince = (name: Name, length: number) => {
+  const last = start + 2 * week + 30 * minute;
+  return { ...pools[name], waits: lasting(last - length, week, 1) };
+};
+const forecastOf = (history: readonly Reading[], own: BookedPool) => {
+  const evidence = evidenceFor(history, own.accounts, own.provider, "slot-0");
+  const { request, verify } = prepareCapacity(evidence, [], false, true);
+  const [stage] = projectCapacity(request, verify, "exhausted").stages;
+  return stage?.providers[0];
+};
+
+test.each(names)(
+  "%s: an account that has taken nothing for a day although it had room is no supply",
+  (name) => {
+    const hours = waitingSince(name, 20 * hour);
+    figuresOf(bookedPool(hours), hours);
+    const days = waitingSince(name, 26 * hour);
+    const row = forecastOf(bookedPool(days), days);
+    assert.equal(
+      row?.reason,
+      "Restore disconnected accounts before sizing more capacity"
+    );
+  }
+);
+
+test("an account with an empty limit counts however long it waits", () => {
+  const own = waitingSince("Claude", 26 * hour);
+  const cache: LayoutCache = new Map();
+  // Its week is used up in all that time.
+  const history = bookedPool(own).map((row) =>
+    recapture(
+      row,
+      row.routes.map((r) =>
+        r.healthy || r.windows.length === 0
+          ? r
+          : {
+              ...r,
+              windows: r.windows.map((w) =>
+                w.periodMs === week ? { ...w, remaining: 0, reserved: 0 } : w
+              ),
+            }
+      ),
+      cache
+    )
+  );
+  const [row] = [forecastOf(history, own)];
+  assert.notEqual(
+    row?.reason,
+    "Restore disconnected accounts before sizing more capacity"
+  );
 });
