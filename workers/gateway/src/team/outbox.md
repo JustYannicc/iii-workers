@@ -34,7 +34,7 @@ Run `node tests/live-booking-restart.ts` with `LEASE_PG_BIN` set to a folder of 
 
 Run `node tests/live-quarter-close.ts` the same way. It stops a server before, inside and right after the COMMIT that closes a quarter, and once more during the look that follows. Then it breaks only the line, so the old session saves its COMMIT late. Each quarter has to be sealed once and the writer has to go on. CI runs it as part of `live-usage.ts` too.
 
-Run `node tests/live-ledger-pause.ts` the same way. It restarts and crashes a server under the regular passes, and ends the writer's session inside Ledger's insert. The pool has to be able to serve within a second after the database answers again. A pass that PostgreSQL refuses keeps its five seconds. CI runs it as part of `live-usage.ts` too.
+Run `node tests/live-ledger-pause.ts` the same way. It restarts and crashes a server under the regular passes, and ends the writer's session inside Ledger's insert. The pool has to be able to serve within three seconds after the database answers again, so without the five-second pause. A pass that PostgreSQL refuses keeps its five seconds. CI runs it as part of `live-usage.ts` too.
 
 For the PostgreSQL check, run `node tests/live-usage.ts` from the Gateway folder with `OUTBOX_TEST_PORT` and `OUTBOX_TEST_PASSWORD` set for an empty disposable database on a random loopback port. The check uses the postgres database and role and leaves its tables there. Discard the database afterwards.
 
