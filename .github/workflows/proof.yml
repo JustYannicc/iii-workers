@@ -12,21 +12,10 @@ jobs:
       max-parallel: 3
       matrix:
         run:
-          - cargo test --locked -p iii --no-fail-fast
-          # Clippy, held against the commit this one builds on: newer lints already report a few lines there.
-          - |
-            set -o pipefail
-            lint() { cargo clippy --locked -p iii --lib --tests --no-deps --message-format json | jq -r 'select(.reason == "compiler-message" and .message.code != null) | .message | "\(.level) \(.code.code) \(.spans[0].file_name) \(.message)"' | sort > "$1"; }
-            lint "$RUNNER_TEMP/this"
-            git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BASE" && git checkout -q FETCH_HEAD && git log --oneline -1
-            lint "$RUNNER_TEMP/base"
-            echo "findings here: $(wc -l < "$RUNNER_TEMP/this"), at the base: $(wc -l < "$RUNNER_TEMP/base")"; cat "$RUNNER_TEMP/base"
-            comm -23 "$RUNNER_TEMP/this" "$RUNNER_TEMP/base" > "$RUNNER_TEMP/new"; echo "only here:"; cat "$RUNNER_TEMP/new"
-            [ ! -s "$RUNNER_TEMP/new" ]
-          - cargo fmt --all -- --check && cargo test --locked -p iii-helpers --all-features --no-fail-fast && cargo clippy --locked -p iii-helpers --all-targets --all-features -- -D warnings
-          - pnpm --filter @iii-dev/observability build && pnpm --filter @iii-dev/helpers build && pnpm --filter @iii-dev/helpers type-check && pnpm --filter @iii-dev/helpers test && pnpm --filter iii-browser-sdk exec tsc --noEmit
-          - pipx install uv && cd sdk/packages/python/helpers && uv sync --frozen --all-extras && uv run --no-sync pytest -q
-          - cd sdk/packages/go/iii && go vet ./helpers/... && go test ./helpers/...
+          # The whole engine suite in parts. The other five jobs passed on this commit in run 52217864614.
+          - cargo test --locked -p iii --no-fail-fast --lib --bins
+          - cargo test --locked -p iii --no-fail-fast --test '*'
+          - cargo test --locked -p iii --no-fail-fast --doc
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
