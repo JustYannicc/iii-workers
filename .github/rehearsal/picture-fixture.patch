@@ -1,0 +1,24 @@
+diff --git a/workers/gateway/ui/fixtures/team.ts b/workers/gateway/ui/fixtures/team.ts
+index 5a648264be..1d8be02265 100644
+--- a/workers/gateway/ui/fixtures/team.ts
++++ b/workers/gateway/ui/fixtures/team.ts
+@@ -271,6 +271,19 @@ const tools = (now: number, scene: TeamScene) => {
+ };
+ 
+ const forecast = (now: number, scene: TeamScene): ForecastView => {
++  const one = forecastNow(now, scene);
++  const [stage] = one.stages;
++  if (!stage || scene === "young" || scene === "failed") return one;
++  const more = (p: ForecastProviderView, required: number) => ({ ...p, required, additional: required - p.paid });
++  if (scene === "warning") {
++    const least = (minimumAccounts: number) => ({ ...provider0(stage.providers[1]!), minimumAccounts });
++    const claude = { ...stage.providers[0]!, required: 4, additional: 0 };
++    return { ...one, stages: [{ ...stage, providers: [claude, least(2)] }, { ...stage, headcount: 24, providers: [more(claude, 9), least(3)] }] };
++  }
++  return { ...one, stages: [stage, { ...stage, headcount: 24, monthEndUsd: 2600, providers: [more(stage.providers[0]!, 9), more(stage.providers[1]!, 4)] }] };
++};
++const provider0 = (p: ForecastProviderView): ForecastProviderView => ({ ...p, healthy: 5, exactNotComputed: true, quality: "review", required: null, additional: null, monthlyUsd: null, reason: "This is what the week alone needs. Large requests within five hours can need more accounts, so watch the dial" });
++const forecastNow = (now: number, scene: TeamScene): ForecastView => {
+   const provider = (
+     name: string,
+     paid: number,

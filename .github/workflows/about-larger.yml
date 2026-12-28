@@ -1,0 +1,94 @@
+name: The forecast for more people on Claude
+on:
+  push:
+    branches: ["proof/release-pass-about-larger-tests-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  page:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: new page
+            before: "true"
+          - part: old page, has to fail
+            before: git checkout ebba73e20a9a6a35786d75c98f23cda092cf78a5 -- workers/gateway/ui/src/team
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: ${{ matrix.before }}
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - run: pnpm -C workers/gateway exec vitest run --config vitest.gateway.config.ts tests/ui-team tests/team- tests/page-dom
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - name: The console's own parts
+        run: |
+          mkdir "$RUNNER_TEMP/console" && cd "$RUNNER_TEMP/console"
+          git init -q && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2
+          git checkout -q FETCH_HEAD
+          pnpm install --frozen-lockfile --filter "./ade/web..." --reporter=append-only | tail -5
+      - run: |
+          git apply .github/rehearsal/picture-fixture.patch
+          node workers/gateway/ui/fixtures/preview.mjs "$RUNNER_TEMP/console/ade/web" "$RUNNER_TEMP/out/page"
+          pnpm exec playwright install --with-deps chromium-headless-shell > /dev/null
+      - run: |
+          cat > "$RUNNER_TEMP/picture.mjs" <<'JS'
+          // Pictures of the forecast with made-up figures: node picture.mjs CHECKOUT PAGE-FOLDER
+          import { createServer } from "node:http";
+          import { readFile } from "node:fs/promises";
+          import { createRequire } from "node:module";
+          import path from "node:path";
+          const [checkout, folder] = process.argv.slice(2);
+          const { chromium } = createRequire(path.join(checkout, "package.json"))("playwright");
+          const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+          const server = createServer(async (q, s) => {
+            try { const f = path.basename(q.url.split("?")[0]); s.setHeader("content-type", types[path.extname(f)] ?? "application/octet-stream"); s.end(await readFile(path.join(folder, f))); }
+            catch { s.statusCode = 404; s.end(); }
+          }).listen(0, "127.0.0.1");
+          await new Promise((r) => server.once("listening", r));
+          const browser = await chromium.launch();
+          try {
+            for (const [name, width, theme, scene] of [["about", 1280, "light", "figures"], ["at-least", 1280, "dark", "warning"], ["phone", 390, "light", "figures"]]) {
+              const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+              page.setDefaultTimeout(15000);
+              await page.goto(`http://127.0.0.1:${server.address().port}/port.html?state=team&scene=${scene}&theme=${theme}`);
+              await page.getByRole("button", { name: "Show forecast" }).click();
+              const panel = page.locator('[data-gateway-team="forecast"]');
+              await panel.getByText("about 9 accounts").waitFor();
+              await panel.screenshot({ path: path.join(folder, `../forecast-${name}.png`) });
+              console.log(name, theme, "sideways", await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), await panel.innerText().then((t) => t.replaceAll("\n", " | ")));
+              await page.close();
+            }
+          } finally { await browser.close(); server.close(); }
+          JS
+          node "$RUNNER_TEMP/picture.mjs" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/out/page"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/out/*.png
