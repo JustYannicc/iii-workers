@@ -337,6 +337,8 @@ func TestFinishedRequestsThatNoFigureShows(t *testing.T) {
 				t.Errorf("%s: %d left, serves=%t, want %d and %t", what, got, serves(row, time.Now()), want, open)
 			}
 		}
+		// Let the first reading grow old, since one is used for 45 seconds.
+		time.Sleep(time.Minute)
 		round(3, "0.92", "rejected")
 		check("still booked by the Gateway", 800, true)
 		time.Sleep(46 * time.Second)
@@ -348,6 +350,7 @@ func TestFinishedRequestsThatNoFigureShows(t *testing.T) {
 		time.Sleep(46 * time.Second)
 		check("an answer that left too early", 400, true)
 		ran(a, sonnetModel, time.Now(), say("0.94", "rejected"))
+		time.Sleep(46 * time.Second)
 		check("a later one includes them", 600, true)
 		// What is only counted never closes it. One at a time may find out.
 		round(9, "0.95", "rejected")
