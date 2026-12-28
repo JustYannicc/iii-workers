@@ -5556,6 +5556,12 @@ const WebReadiness = {
     })
   ),
   homes: Schema.optionalKey(Schema.Array(Schema.String)),
+  own_hosts: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "The hosts whose cookies make up a sign-in the person can bring from their own browser. Left out where they cannot.",
+    })
+  ),
   apps: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -5658,6 +5664,135 @@ export const webSignInFn = defineFunction({
       })
     ),
   }),
+  visibility: ["app"],
+});
+
+/** A cookie of the person's own browser, as the page read it. Never kept, logged or answered. */
+export const OwnCookie = Schema.Struct({
+  domain: Schema.NonEmptyString,
+  expires: Schema.optionalKey(Schema.Finite),
+  host_only: Schema.Boolean,
+  http_only: Schema.optionalKey(Schema.Boolean),
+  name: Schema.NonEmptyString,
+  path: Schema.optionalKey(Schema.String),
+  same_site: Schema.optionalKey(Schema.String),
+  secure: Schema.optionalKey(Schema.Boolean),
+  value: Schema.String,
+});
+
+/** Why a sign-in the person brought was not taken, as a code the page has words for. */
+export const OwnSignInWhy = Schema.Literals([
+  "asks_more",
+  "no_cookies",
+  "not_checked",
+  "signed_out",
+]);
+
+/**
+ * `connect::accounts::own-sign-in`: takes over the sign-in the person has in their own browser, for a
+ * site that refuses a new one in iii's. web-sessions tries it once. Nothing is made, changed or ended
+ * before `connect::accounts::own-sign-in-yes`. The cookies pass through and are kept nowhere here.
+ */
+export const ownSignInFn = defineFunction({
+  callers: "app",
+  description:
+    "Tries a website sign-in the person brought from their own browser, from connect's page: the site is asked once, and the answer says whose account it is, for the person to confirm. Nothing is connected yet. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::own-sign-in",
+  input: Schema.Struct({
+    app_account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description: "The app account a new website account goes with.",
+      })
+    ),
+    account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "The account it is for: one that is there, or a new one's name. Left out only for a service's first account, never for its default.",
+      })
+    ),
+    // iii's SDK blanks a field with `secret` in its name wherever it does record inputs.
+    secret_cookies: Schema.Array(OwnCookie).check(Schema.isMaxLength(400)),
+    origin: Schema.optionalKey(Schema.String),
+    service: ServiceId,
+  }),
+  internal: true,
+  // A cookie works as a sign-in for as long as it lives.
+  observable: false,
+  // The person's own sign-in, into their own account here; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      account: AccountLabel,
+      before: Schema.Literals(["new", "same", "other", "unknown"]).annotate({
+        description:
+          "Whose the account was until now: new, never signed in; same or other, by the names the site gave; unknown, one of them is missing.",
+      }),
+      expires_at: Schema.String,
+      name: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Whose account it is, as the site itself says.",
+        })
+      ),
+      outcome: Schema.Literal("ask"),
+      sign_in: Schema.String.annotate({
+        description: "What own-sign-in-yes or own-sign-in-no answers.",
+      }),
+    }),
+    Schema.Struct({ outcome: Schema.Literal("refused"), why: OwnSignInWhy }),
+  ]),
+  visibility: ["app"],
+});
+
+const OwnAsked = {
+  account: AccountLabel,
+  service: ServiceId,
+  sign_in: Schema.NonEmptyString,
+};
+
+/** `connect::accounts::own-sign-in-yes`: the person says that a brought sign-in's account is theirs. */
+export const ownSignInYesFn = defineFunction({
+  callers: "app",
+  description:
+    "The person's yes to whose account a sign-in from their own browser is: the account is connected with it, and one it has open in a tab ends. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::own-sign-in-yes",
+  input: Schema.Struct({
+    ...OwnAsked,
+    app_account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description: "The app account to link a new website account to.",
+      })
+    ),
+    named: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description: "The new account's name was asked for, not connect's own.",
+      })
+    ),
+  }),
+  internal: true,
+  // The person's own sign-in, into their own account here; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    connected: Schema.Boolean.annotate({
+      description: "False when it no longer waits: bring it again.",
+    }),
+  }),
+  visibility: ["app"],
+});
+
+/** `connect::accounts::own-sign-in-no`: a no, or the page that asked is gone: it is forgotten. */
+export const ownSignInNoFn = defineFunction({
+  callers: "app",
+  description:
+    "The person's no to whose account a sign-in from their own browser is: it is forgotten, and everything stays as it was. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::own-sign-in-no",
+  input: Schema.Struct(OwnAsked),
+  internal: true,
+  // Forgets what the person just handed over; nothing of it was saved.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ dropped: Schema.Boolean }),
   visibility: ["app"],
 });
 
@@ -6638,6 +6773,18 @@ export const StepShown = Schema.Union([
     }),
   }),
   Schema.Struct({
+    account: AccountLabel,
+    whose: Schema.Struct({
+      name: Schema.String.annotate({
+        description:
+          "Whose account it is, as the network says it; empty when that could not be shown.",
+      }),
+    }),
+  }).annotate({
+    description:
+      "The network took the sign-in of the person's own browser. Nobody uses the account before connect::steps::confirm says that it is theirs.",
+  }),
+  Schema.Struct({
     ended: Schema.Struct({
       why: Why(
         "Why connect has no such sign-in for this page any more, in connect's words."
@@ -6712,6 +6859,26 @@ export const stepsList = defineFunction({
         }),
         id: ServiceId,
         name: Schema.String,
+        own_hosts: Schema.optionalKey(
+          Schema.Array(Schema.String).annotate({
+            description:
+              "The hosts whose cookies make up a sign-in the person can bring from their own browser. Left out where they cannot.",
+          })
+        ),
+        unconfirmed: Schema.optionalKey(
+          Schema.Array(
+            Schema.Struct({
+              account: AccountLabel,
+              name: Schema.String,
+              sign_in: Schema.String.annotate({
+                description: "Which one it is, for connect::steps::confirm.",
+              }),
+            })
+          ).annotate({
+            description:
+              "The accounts signed in from the person's own browser that wait for their yes. Nobody uses one before.",
+          })
+        ),
         note: Schema.optionalKey(
           Schema.String.annotate({
             description:
@@ -6742,6 +6909,100 @@ export const stepsList = defineFunction({
     ),
   }),
   readOnly: true,
+  visibility: ["app"],
+});
+
+/** What a step function answers where nothing came of it. */
+const NOTHING = [
+  Schema.Struct({ refused: Schema.Struct({ why: Schema.String }) }),
+  Schema.Struct({ unavailable: Schema.Struct({ why: Schema.String }) }),
+] as const;
+
+/** `connect::steps::bring`: the sign-in of the person's own browser, for the next step that starts one. */
+export const stepsBring = defineFunction({
+  callers: "app",
+  description:
+    "Hands a service's own worker the cookies of a sign-in the person has in their own browser, from connect's page: the next sign-in of the service uses them in place of a new one. For connect's own page.",
+  error: UnknownService,
+  id: "connect::steps::bring",
+  input: Schema.Struct({
+    // iii's SDK blanks a field with `secret` in its name wherever it does record inputs.
+    secret_cookies: Schema.Array(OwnCookie).check(Schema.isMaxLength(400)),
+    service: ServiceId,
+  }),
+  internal: true,
+  // A cookie works as a sign-in for as long as it lives.
+  observable: false,
+  // The person's own sign-in, on the machine; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      brought: Schema.Literal(true),
+      mark: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Which one it is, for connect::steps::drop-brought: a keyed fingerprint, nothing of the cookies.",
+        })
+      ),
+    }),
+    ...NOTHING,
+  ]),
+  visibility: ["app"],
+});
+
+/** `connect::steps::drop-brought`: a brought sign-in nobody waits for, before anything used it. */
+export const stepsDropBrought = defineFunction({
+  callers: "app",
+  description:
+    "Has a service's own worker forget the cookies connect::steps::bring gave it, when the person left before they were used. A newer one stays. For connect's own page.",
+  error: UnknownService,
+  id: "connect::steps::drop-brought",
+  input: Schema.Struct({
+    mark: Schema.NonEmptyString.annotate({
+      description: "What connect::steps::bring answered",
+    }),
+    service: ServiceId,
+  }),
+  internal: true,
+  keeps:
+    "Only this machine's unused copy goes: the person's own browser stays signed in, and they can hand it over again.",
+  // The person's own sign-in, on the machine; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ dropped: Schema.Boolean }),
+  visibility: ["app"],
+});
+
+/** `connect::steps::confirm`: whether an account brought from the person's own browser is theirs. */
+export const stepsConfirm = defineFunction({
+  callers: "app",
+  description:
+    "The person's answer to whose account a sign-in from their own browser is. A yes connects it. A no signs it out at the service, in the browser it came from too. For connect's own page.",
+  error: UnknownService,
+  id: "connect::steps::confirm",
+  input: Schema.Struct({
+    account: AccountLabel,
+    service: ServiceId,
+    sign_in: Schema.NonEmptyString.annotate({
+      description:
+        "Which one the person saw, from the list. An answer to one that waits no more is over and changes nothing.",
+    }),
+    yes: Schema.Boolean,
+  }),
+  internal: true,
+  // The person's own sign-in, on the machine; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      account: AccountLabel,
+      done: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
+    }),
+    Schema.Struct({
+      over: Schema.Literal(true).annotate({
+        description: "It waits no more: ended by the no, or gone before it.",
+      }),
+    }),
+    ...NOTHING,
+  ]),
   visibility: ["app"],
 });
 
