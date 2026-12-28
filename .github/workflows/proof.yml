@@ -1,0 +1,30 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n57-you-have"]
+permissions:
+  contents: read
+jobs:
+  console:
+    name: the console's types, lint and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      III_TELEMETRY_ENABLED: "false"
+      FILES: src/components/engine/AddEngineDialog.tsx src/components/engine/AddEngineDialog.test.tsx src/lib/engine-checks.ts src/lib/engine-ids.ts src/lib/engine-proof.ts src/lib/engine-proof.test.ts src/lib/engine-switch.ts src/lib/engine-switch.test.ts src/lib/engines.ts
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 55520b864762e2e500cdc2125970b7d389c41b89 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node --version
+      - name: Types
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm typecheck
+      - name: Format and lint
+        if: success() || failure()
+        working-directory: ade/web
+        run: pnpm exec biome check $FILES && pnpm exec eslint $FILES
+      - name: Every test of the console
+        if: success() || failure()
+        working-directory: ade/web
+        run: pnpm test
