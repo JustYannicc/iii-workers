@@ -43,16 +43,14 @@ const isWithin = (entries: readonly string[], others: readonly string[]) =>
   entries.every((entry) => others.includes(entry));
 
 /**
- * Whether `now` is what `before` was. The same words keep their time. In other words it is the next thing
- * once something it hung on (an observer, a timer) is through and something else has come: the agent then
- * waits for that.
+ * Whether `now` is what `before` was. The same words keep their time. In other words it still hangs on all
+ * it hung on at first (an observer, a timer): once one of those is through, it may be the next thing, and
+ * one message too many beats one that never comes.
  */
 const isSame = (before: Need, now: Need) =>
   before.id === now.id &&
   (before.since === now.since ||
-    (before.gone === undefined &&
-      (isWithin(before.entries, now.entries) ||
-        isWithin(now.entries, before.entries))));
+    (before.gone === undefined && isWithin(before.entries, now.entries)));
 
 const isAmong = (needs: readonly Need[], need: Need) =>
   needs.some((each) => isSame(each, need));
@@ -66,7 +64,12 @@ const carried = (
   needs.flatMap((need): readonly Need[] => {
     const next = current.find(({ id }) => id === need.id);
     if (next !== undefined) {
-      return isSame(need, next) ? [next] : [];
+      if (!isSame(need, next)) {
+        return [];
+      }
+      // What came to it later may go again without making it something new.
+      const isWider = isWithin(need.entries, next.entries);
+      return [isWider ? { ...next, entries: need.entries } : next];
     }
     if (!isWhole) {
       return [need];

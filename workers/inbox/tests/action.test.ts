@@ -94,6 +94,22 @@ test("the next thing to do is told of, though the card never went away", async (
   assert.equal(messages(), 2);
 });
 
+test("the next thing is told of too when the last one already hung on what it waits for", async () => {
+  const { at, notices, run } = chats();
+  await run(
+    Effect.gen(function* prepared() {
+      // Both observers are set before the first thing is said, or the second one joins it later.
+      yield* at(HOUR, action(HOUR, { on: ["mac", "phone"] }));
+      yield* at(3 * HOUR, action(3 * HOUR, { on: ["phone"] }));
+      assert.equal(notices.length, 2);
+      yield* at(5 * HOUR, action(5 * HOUR, { on: ["phone", "key"] }));
+      assert.equal(notices.length, 2);
+      yield* at(7 * HOUR, action(7 * HOUR, { on: ["key"] }));
+    })
+  );
+  assert.equal(notices.length, 3);
+});
+
 test("ten things to do in a row are one message an hour", async () => {
   const { at, notices, run } = chats();
   await run(
