@@ -14,7 +14,7 @@ jobs:
         include:
           - { what: "servers", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0 }
           - { what: "iii main", commit: ed674246d073097154ff5a5fcf7e1048e347f259 }
-          - { what: "one configuration", commit: 7cd8960adb76e2fff47d554272697a4e5c763879 }
+          - { what: "one configuration", commit: f89340b7972655c9cede9e02d26c1ff1637fe79b }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7cd8960adb76e2fff47d554272697a4e5c763879 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f89340b7972655c9cede9e02d26c1ff1637fe79b && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p tmux/ui/dist; touch tmux/ui/dist/page.js tmux/ui/dist/styles.css tmux/ui/dist/xterm.js
       - run: |
