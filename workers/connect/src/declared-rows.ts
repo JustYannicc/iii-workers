@@ -252,72 +252,93 @@ const holderOfCopy = Effect.fnUntraced(function* holderOfCopy(
   )?.account;
 });
 
-/** How a declared service's row is drawn: never a worker's or a secret's name. */
-export const declaredRow = Effect.fn("connect.declaredRow")(
-  function* declaredRow(
-    service: Service,
-    declared: Taken,
-    owner: "running" | "not_running" | "unknown"
-  ) {
-    const { entry, handover } = declared;
-    const kind = entry.kind ?? "key";
-    // A logo service-logos knows, else none: the row wears its own id's.
-    const logo =
-      Predicate.isString(entry.logo) && Object.hasOwn(SERVICES, entry.logo)
-        ? { logo: entry.logo }
-        : {};
-    const drawn =
-      entry.setup_only === true
-        ? { ...logo, setup_only: entry.setup_only }
-        : logo;
-    if (handover === undefined) {
-      return { kind, owner, readers: "no_copy" as const, ...drawn };
-    }
-    const readers =
-      handover.readers.length === 0 ? ("none" as const) : ("owner" as const);
-    const perAccount = perAccountCopy(handover);
-    const kept: Partial<DeclaredShown> = perAccount
-      ? {}
-      : yield* nameShown(service, handover.secret, entry);
-    const { again, review, unchecked, unreadable, waiting } =
-      kind === "key"
-        ? yield* accountStates(service, handover, kept.kept_elsewhere === true)
-        : { again: [], review: [], unchecked: [], unreadable: [], waiting: [] };
-    const given =
-      kind === "one_time" ? yield* givenAt(service.id) : Option.none();
-    const row: DeclaredShown = { kind, owner, readers, ...drawn };
-    if (kind === "key" && !perAccount) {
-      if (handover.account === undefined) {
-        row.one_copy = true;
-        const holder = yield* holderOfCopy(service);
-        if (holder !== undefined) {
-          row.kept_for = holder;
-        }
-      } else {
-        row.copy_account = handover.account;
+/** What connect's own records say of a declared service: nothing is asked of the secret store. */
+const recordedRow = Effect.fnUntraced(function* recordedRow(
+  service: Service,
+  { entry, handover }: Taken,
+  owner: "running" | "not_running" | "unknown"
+) {
+  const kind = entry.kind ?? "key";
+  if (handover === undefined) {
+    const row: DeclaredShown = { kind, owner, readers: "no_copy" };
+    return row;
+  }
+  const readers = handover.readers.length === 0 ? "none" : "owner";
+  const row: DeclaredShown = { kind, owner, readers };
+  if (kind === "key" && !perAccountCopy(handover)) {
+    if (handover.account === undefined) {
+      row.one_copy = true;
+      const holder = yield* holderOfCopy(service);
+      if (holder !== undefined) {
+        row.kept_for = holder;
       }
+    } else {
+      row.copy_account = handover.account;
     }
-    if (handover.onAllow === true) {
-      row.on_allow = true;
-    }
-    Object.assign(row, kept);
-    const lists = {
-      kept_elsewhere_accounts: waiting,
-      kept_unreadable_accounts: unreadable,
-      review_unknown_accounts: unchecked,
-      sign_in_again_accounts: again,
-    };
-    for (const [name, accounts] of Object.entries(lists)) {
-      if (accounts.length > 0) {
-        Object.assign(row, { [name]: accounts });
-      }
-    }
-    if (review.length > 0) {
-      row.review_accounts = yield* reviewsOf(service.id, review);
-    }
+  }
+  if (handover.onAllow === true) {
+    row.on_allow = true;
+  }
+  return row;
+});
+
+/** What the secret store says of a declared service's copies. */
+const storedRow = Effect.fnUntraced(function* storedRow(
+  service: Service,
+  entry: Taken["entry"],
+  handover: Handover
+) {
+  const row: Partial<DeclaredShown> = perAccountCopy(handover)
+    ? {}
+    : { ...(yield* nameShown(service, handover.secret, entry)) };
+  if (entry.kind === "one_time") {
+    const given = yield* givenAt(service.id);
     if (Option.isSome(given)) {
       row.given_at = given.value;
     }
     return row;
+  }
+  const { again, review, unchecked, unreadable, waiting } =
+    yield* accountStates(service, handover, row.kept_elsewhere === true);
+  const lists = {
+    kept_elsewhere_accounts: waiting,
+    kept_unreadable_accounts: unreadable,
+    review_unknown_accounts: unchecked,
+    sign_in_again_accounts: again,
+  };
+  for (const [name, accounts] of Object.entries(lists)) {
+    if (accounts.length > 0) {
+      Object.assign(row, { [name]: accounts });
+    }
+  }
+  if (review.length > 0) {
+    row.review_accounts = yield* reviewsOf(service.id, review);
+  }
+  return row;
+});
+
+/**
+ * How a declared service's row is drawn: never a worker's or a secret's name. Without `stored` it
+ * says only what connect's own records do, and asks the secret store nothing.
+ */
+export const declaredRow = Effect.fn("connect.declaredRow")(
+  function* declaredRow(
+    service: Service,
+    declared: Taken,
+    owner: "running" | "not_running" | "unknown",
+    stored: boolean
+  ) {
+    const { entry, handover } = declared;
+    const row = yield* recordedRow(service, declared, owner);
+    // A logo service-logos knows, else none: the row wears its own id's.
+    if (Predicate.isString(entry.logo) && Object.hasOwn(SERVICES, entry.logo)) {
+      row.logo = entry.logo;
+    }
+    if (entry.setup_only === true) {
+      row.setup_only = entry.setup_only;
+    }
+    return handover === undefined || !stored
+      ? row
+      : { ...row, ...(yield* storedRow(service, entry, handover)) };
   }
 );

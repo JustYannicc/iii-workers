@@ -232,7 +232,7 @@ A refusal, and a limit with no more left than the setting `limit_warning_percent
 
 | Function | For |
 | --- | --- |
-| `connect::services::list` | Services with their sign-in details in `services`, plus an optional `unserved` list of stored descriptions and, for the app, `refused_registrations` |
+| `connect::services::list` | Services with their sign-in details in `services`, plus an optional `unserved` list of stored descriptions and, for the app, `refused_registrations`. Set `delivery` to false to ask the secret store nothing, for a caller that asks often |
 | `connect::accounts::list` | Accounts including worker-driven sign-ins, optionally filtered by `service`. Set `needs_person` to true for accounts needing a sign-in, and `delivery` to false to skip confirming deliveries in the secret store. It cannot be observed |
 | `connect::accounts::attempt` | Read one sign-in by its attempt id on the Connections page (`callers: "app"`, denied to agents) |
 | `connect::accounts::sign-in` | The attempt id and link a person opens to connect, reconnect, or turn a service on; for service workers and the console, denied to agents |

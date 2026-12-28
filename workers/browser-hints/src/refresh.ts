@@ -13,7 +13,7 @@ import { settings } from "./settings.ts";
 export const services = defineFunction({
   id: "connect::services::list",
   description: "Services currently offered on Connections.",
-  input: Schema.Struct({}),
+  input: Schema.Struct({ delivery: Schema.Literal(false) }),
   output: Schema.Struct({
     services: Schema.Array(
       Schema.Struct({
@@ -50,7 +50,8 @@ export const refresh = Effect.gen(function* refreshCatalog() {
     [
       call(functions, { only: "all" }),
       call(installed, { include_internal: false }),
-      call(services, {}).pipe(
+      // Without delivery, Connect asks the secret store nothing for these two lists.
+      call(services, { delivery: false }).pipe(
         Effect.timeout("2 seconds"),
         // Swallowed on purpose: Connect is optional. Only the site registry and function descriptions remain.
         Effect.orElseSucceed(() => ({ services: [] }))
@@ -60,7 +61,6 @@ export const refresh = Effect.gen(function* refreshCatalog() {
         // Swallowed on purpose: web-sessions is optional. Never retain its old hosts on failure.
         Effect.orElseSucceed(() => ({ sites: [] }))
       ),
-      // Without delivery, Connect reads nothing from the secret store for this list.
       call(accounts, { delivery: false }).pipe(
         Effect.timeout("2 seconds"),
         Effect.map(ordinaryOf),
@@ -95,7 +95,7 @@ export const refresh = Effect.gen(function* refreshCatalog() {
     ),
   }));
   const { extra_sites } = yield* settings.get;
-  const extra = yield* confirmedSites(extra_sites, fresh);
+  const extra = confirmedSites(extra_sites, fresh, known);
   return buildCatalog(rows, fresh, web.sites, "default", guard.mode, extra);
 }).pipe(
   Effect.timeout("8 seconds"),

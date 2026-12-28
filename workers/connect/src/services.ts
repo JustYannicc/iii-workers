@@ -1185,7 +1185,7 @@ const connectingOf = (
   return { connecting: sameWorker ? connecting : rest };
 };
 
-export const listServicesLive = implement(listServices, () =>
+export const listServicesLive = implement(listServices, ({ delivery }) =>
   Effect.gen(function* listServicesHandler() {
     const base = yield* publicUrl;
     const records = yield* accountsOf();
@@ -1229,6 +1229,7 @@ export const listServicesLive = implement(listServices, () =>
     const saved = new Map<string, boolean>();
     for (const service of known) {
       const unconnected =
+        delivery !== false &&
         service.auth.type === "api_key" &&
         !records.some((record) => record.service === suiteOf(service));
       const kept = unconnected
@@ -1261,7 +1262,12 @@ export const listServicesLive = implement(listServices, () =>
         workers ??= yield* listedWorkers;
         declaredRows.set(
           service.id,
-          yield* declaredRow(service, declared, ownerState(declared, workers))
+          yield* declaredRow(
+            service,
+            declared,
+            ownerState(declared, workers),
+            delivery !== false
+          )
         );
       } else if (yield* heldBack(service.id)) {
         // Refused, or declared before a file that did not read: kept, and said so.
