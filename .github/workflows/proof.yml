@@ -168,3 +168,28 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
           echo "formatting $form, tests $tests, Clippy $lint"
           exit $((form + tests + lint))
+  writing-engine:
+    name: titles on a real engine, ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: alone, commit: a3ea54fe54ad636ea9883b6b63aaa67dfd7213e4 }
+          - { what: with drafts, commit: 3ee826f1dd26c0162fd5316b95f1b3c92e4c857b }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd writing && cargo fmt --check && SKIP_UI_BUILD=1 cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: bash writing/tests/e2e/run-tests.sh
