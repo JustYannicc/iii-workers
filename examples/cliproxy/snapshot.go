@@ -24,13 +24,14 @@ type snapshot struct {
 func (p *pool) publishSnapshot() {
 	observed := make(map[string]reading, len(p.slots))
 	times := make(map[string]int64, len(p.slots))
+	at := time.Now()
 	for name, a := range p.slots {
 		a.gate.mu.Lock()
 		e := a.gate.observer.latest
 		a.gate.mu.Unlock()
+		e = a.captured(e, at)
 		observed[name], times[name] = e.reading, e.at
 	}
-	at := time.Now()
 	rows := p.routes(observed, at)
 	reply := snapshot{Inventory: rows}
 	// Report the status at observation. The consumer checks age at capture.

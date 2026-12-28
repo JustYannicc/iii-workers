@@ -24,6 +24,9 @@ const (
 	creditsUnclear
 	noLimits
 	weekUnclear
+	// The page and the answers contradict each other about it. Never a code of
+	// its own, only the reason beside extraEnabled.
+	extraDisputed
 )
 
 // A complete answer that keeps the account out, whatever the plan has left.
@@ -84,6 +87,9 @@ func leftOutHeader(rows []route) string {
 		if paid&extraEnabled != 0 {
 			reason = "extra_usage_enabled"
 		}
+		if r.blocked.flags&extraDisputed != 0 {
+			reason = "extra_usage_unclear"
+		}
 		parts = append(parts, r.Account+"="+reason)
 	}
 	return strings.Join(parts, ";")
@@ -96,15 +102,18 @@ const accountsOutName = "X-Pool-Accounts-Out"
 const headersAtMost = 15000
 
 func nameAccountsOut(header http.Header, rows []route) {
-	list := accountsOutHeader(rows)
-	size := len(accountsOutName) + len(list)
+	nameList(header, accountsOutName, accountsOutHeader(rows))
+}
+
+func nameList(header http.Header, own, list string) {
+	size := len(own) + len(list)
 	for name, values := range header {
 		for _, value := range values {
 			size += len(name) + len(value)
 		}
 	}
 	if size <= headersAtMost {
-		header.Set(accountsOutName, list)
+		header.Set(own, list)
 	}
 }
 

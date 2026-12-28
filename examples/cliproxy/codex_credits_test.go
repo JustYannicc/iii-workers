@@ -114,6 +114,12 @@ func TestPaidUsageIsReused(t *testing.T) {
 					}
 					fmt.Fprint(w, strings.TrimSuffix(quotaBody(tc.provider, 10), "}")+tc.fields+"}")
 				})
+				pause := func() time.Duration {
+					if e := a.quota.evidence(); e != nil {
+						return e.page.backoff
+					}
+					return a.usage.backoff
+				}
 				check := func(want int32) {
 					t.Helper()
 					rows := f.inventory(t.Context())
@@ -133,14 +139,14 @@ func TestPaidUsageIsReused(t *testing.T) {
 				time.Sleep(time.Minute)
 				limited = true
 				f.inventory(t.Context())
-				if a.usage.backoff == 0 || reads.Load() != 3 {
-					t.Fatalf("no pause after a 429: %v, %d reads", a.usage.backoff, reads.Load())
+				if pause() == 0 || reads.Load() != 3 {
+					t.Fatalf("no pause after a 429: %v, %d reads", pause(), reads.Load())
 				}
 				limited = false
 				time.Sleep(3 * time.Minute)
 				check(4)
-				if a.usage.backoff != 0 {
-					t.Fatalf("still pausing for %v", a.usage.backoff)
+				if pause() != 0 {
+					t.Fatalf("still pausing for %v", pause())
 				}
 			})
 		})
@@ -200,9 +206,14 @@ func TestPaidUsageIsNamed(t *testing.T) {
 					t.Fatalf("asked %d times within reuse", got)
 				}
 				// A failed read says nothing about paid use, whatever was said before.
+				// Claude's page fails for hours, so what it said still holds then.
 				status = 500
 				time.Sleep(time.Minute)
-				check("unknown_quota", "v1")
+				if tc.provider == "claude" {
+					check("paid_usage", out)
+				} else {
+					check("unknown_quota", "v1")
+				}
 				status = 200
 				time.Sleep(time.Minute)
 				check("paid_usage", out)

@@ -181,10 +181,12 @@ func TestNoClaudeAnswerCountsForThePeriodAfterItsOwn(t *testing.T) {
 		checkAdmission(t, a, true)
 		time.Sleep(600 * time.Millisecond)
 		checkAdmission(t, a, false)
-		if r := a.probe(ctx); r.Healthy {
+		// An answer about the period before says nothing. The end has passed, so
+		// the limit is whole and has no date until its next use.
+		if r := a.probe(ctx); !r.Healthy || left(r, "five_hour") != 10000 || r.Windows[0].ResetAt != 0 {
 			t.Errorf("an answer about the period before was taken: %+v", r)
 		}
-		checkAdmission(t, a, false)
+		checkAdmission(t, a, true)
 		time.Sleep(time.Minute)
 		body = fmt.Sprintf(answer, 0, "null", stamp(week))
 		a.probe(ctx)

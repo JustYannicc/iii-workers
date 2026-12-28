@@ -163,8 +163,9 @@ func TestARefusedSignInSaysSo(t *testing.T) {
 				status = 403
 				check("403", "denied")
 				// Neither a fault nor a limit of the provider says anything of the sign-in.
+				// What Claude said before still holds then.
 				status = 500
-				check("500", "")
+				check("500", map[string]string{"claude": "denied"}[provider])
 				status = 200
 				check("connected again", "")
 				if provider == "claude" {

@@ -20,8 +20,12 @@ const resetLeadMs int64 = 60000
 // Only exhaustion is portable across unknown limits. Keep it off the wire
 // and out of the capture, without inventing a balance for a common window.
 type usageBlocks struct {
-	flags     usageFlags
-	all       bool
+	flags usageFlags
+	all   bool
+	// Every model is out, but the balances are known and shown.
+	shutAll bool
+	// Models that are out by themselves, without others whose names begin alike.
+	single    []string
 	models    []string
 	noSession bool
 	noWeek    bool
@@ -37,6 +41,8 @@ type heldLimit struct {
 	until int64
 	// The provider gave no reset, so this is the end of a full period.
 	estimated bool
+	// The scope is this one model.
+	single bool
 }
 
 // The held limit that keeps a model out the longest, or none.
@@ -45,6 +51,9 @@ func (b usageBlocks) heldFor(model string) heldLimit {
 	for _, h := range b.held {
 		var own usageBlocks
 		own.refuseFamily(h.scope)
+		if h.single {
+			own = usageBlocks{single: []string{h.scope}}
+		}
 		if h.until > last.until && own.denies(model) {
 			last = h
 		}
@@ -52,8 +61,37 @@ func (b usageBlocks) heldFor(model string) heldLimit {
 	return last
 }
 
+// after leaves out what held limits refused that have ended since.
+func (b usageBlocks) after(now int64) usageBlocks {
+	var over usageBlocks
+	b.models, b.held = slices.Clone(b.models), slices.Clone(b.held)
+	b.held = slices.DeleteFunc(b.held, func(h heldLimit) bool {
+		if h.until+endSlackMs > now {
+			return false
+		}
+		over.refuseFamily(h.scope)
+		return true
+	})
+	b.models = slices.DeleteFunc(b.models, func(name string) bool { return slices.Contains(over.models, name) })
+	return b
+}
+
+// closedUntil says, by our own clock, from when on a request may try an account
+// that an unusable answer closed. An answer that says so for a limit without an
+// end, or that could mean that every request is paid, is never tried.
+func (b usageBlocks) closedUntil(at moment) int64 {
+	var until int64
+	for _, h := range b.held {
+		until = max(until, h.until+endSlackMs-at.wall+at.run)
+	}
+	if until == 0 && (b.all || b.flags&(noLimits|weekUnclear|unknownExhausted) != 0) {
+		return neverTried
+	}
+	return until
+}
+
 func (b usageBlocks) denies(model string) bool {
-	if b.all || model == "" && len(b.models) > 0 {
+	if b.all || b.shutAll || model == "" && len(b.models)+len(b.single) > 0 || slices.Contains(b.single, model) {
 		return true
 	}
 	id := strings.ToLower(model)
@@ -71,6 +109,15 @@ func (b *usageBlocks) refuse(name string) {
 		return
 	}
 	b.models = append(b.models, name)
+}
+
+// shut keeps the models of a scope out beside balances that are still shown.
+func (b *usageBlocks) shut(scope string) {
+	if scope == "" {
+		b.shutAll = true
+		return
+	}
+	b.refuseFamily(scope)
 }
 
 type usageWindows struct {
