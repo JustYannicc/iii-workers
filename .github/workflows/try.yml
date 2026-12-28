@@ -1,0 +1,87 @@
+name: Voice, seen in a console
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  pages:
+    name: ${{ matrix.name }} page tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: light, commit: 8c5b1389c0cacfa7c0a0608acae124cfd0cffb9e }
+          - { name: button, commit: 7d0a1f3f4f7c4ec1f01095685bda3ef3c7c4f907 }
+          - { name: player, commit: 16a20b036cec0d8ed30b3a39417abe1846d9443c }
+          - { name: settings, commit: b0cafdecb2934cbefb21fc2436759d380b559323 }
+          - { name: switches, commit: 42d81905923bb1fded2bc7954d9f84de3ea8997a }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - if: always()
+        run: pnpm --dir voice/ui test
+  console:
+    name: the console's own part
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 42d81905923bb1fded2bc7954d9f84de3ea8997a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web exec tsc -b --noEmit
+      - if: always()
+        run: pnpm --dir ade/web exec vitest run src/lib/voice-setup.test.ts src/components/chat/MessageList src/components/chat/tail-scroll
+  try:
+    name: ${{ matrix.what }} in the console${{ matrix.lost && ', lost on main' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: words, commit: 42d81905923bb1fded2bc7954d9f84de3ea8997a, voice: "" }
+          - { what: under, commit: 1c0b2722af18ccfc5d7335ee3f77dc9813327d93, voice: "42d81905923bb1fded2bc7954d9f84de3ea8997a" }
+          - { what: settings, commit: 42d81905923bb1fded2bc7954d9f84de3ea8997a, voice: "" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      WHAT: ${{ matrix.what }}
+      VOICE: ${{ matrix.voice }}
+      WHO: ${{ matrix.what == 'rec' && '1' || '' }}
+      LOST: ${{ matrix.lost }}
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          [ -z "$VOICE" ] || { git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$VOICE" && git checkout -q FETCH_HEAD -- voice; }
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git archive FETCH_HEAD try | tar x
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The page
+        run: pnpm --dir voice/ui build
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          [ "$WHAT" != taps ] || timeout 900 pnpm exec playwright install --with-deps webkit
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Try
+        run: bash try/on-runner.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pictures ${{ matrix.what }}${{ matrix.lost && ' main' || '' }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
