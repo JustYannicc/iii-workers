@@ -1,4 +1,4 @@
-name: Proof of a public commit
+name: Proof of public commits
 on:
   push:
     branches: ["proof/phrases-in-commands-1"]
@@ -42,3 +42,46 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pictures, path: target/console-e2e/, retention-days: 3, if-no-files-found: ignore }
+  writing:
+    name: titles and drafts, tests, Clippy, formatting and a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "693b9b928cf91ed80b1b8e011921520036a6aba3" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bad=0
+          for w in writing fp; do
+            cd "$GITHUB_WORKSPACE/$w"
+            cargo fmt --check || { echo "$w: formatting"; bad=1; }
+            cargo clippy --locked --all-targets --all-features -- -D warnings || { echo "$w: Clippy"; bad=1; }
+            SKIP_UI_BUILD=1 cargo test --locked --all-features --no-fail-fast || { echo "$w: tests"; bad=1; }
+          done
+          exit $bad
+      - name: a title on a real engine
+        if: always()
+        run: bash writing/tests/e2e/run-tests.sh
+  commit-box:
+    name: the commit box, tests and types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "693b9b928cf91ed80b1b8e011921520036a6aba3" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ide/ui
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm exec vitest run
