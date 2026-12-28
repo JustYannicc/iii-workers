@@ -1,0 +1,204 @@
+// An account that waits after its provider refused a request. Its use and limits
+// are still read, so it costs the pool no figures.
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import { recapture } from "../src/capture-format.ts";
+import { session, week } from "../src/claude-inventory.ts";
+import { gaugeView } from "../src/gauge-projection.ts";
+import { prepareCapacity } from "../src/prepare-capacity.ts";
+import { growthBreach, projectCapacity } from "../src/projection.ts";
+import type { Reading } from "../src/readings.ts";
+import { bookedPool, capturedPool } from "./booked-pools.ts";
+import type { BookedPool } from "./booked-pools.ts";
+import { minute, start } from "./claude-data.ts";
+import { evidenceFor } from "./session-pools.ts";
+
+const hour = 60 * minute;
+const day = 24 * hour;
+
+const pool = {
+  accounts: 4,
+  booked: 30,
+  busy: 0.25,
+  real: 20,
+  running: 2,
+  weekEnds: 11 * hour + 2000,
+  weeks: 2,
+} as const;
+const pools = {
+  Claude: { ...pool, provider: "claude" },
+  "Codex with five hours": { ...pool, joined: true, provider: "codex" },
+  "Codex with a week alone": { ...pool, provider: "codex", weekOnly: true },
+} as const satisfies Record<string, BookedPool>;
+type Name = keyof typeof pools;
+const names: readonly Name[] = [
+  "Claude",
+  "Codex with five hours",
+  "Codex with a week alone",
+];
+
+const figuresOf = (
+  history: readonly Reading[],
+  { accounts, provider }: BookedPool,
+  named = "slot-0"
+) => {
+  // The recorder without a database names an account as it is.
+  const evidence = evidenceFor(history, accounts, provider, named);
+  const { request, verify } = prepareCapacity(evidence, [], false, true);
+  const [stage] = projectCapacity(request, verify, "exhausted").stages;
+  const row = stage?.providers[0];
+  const count = row?.required ?? row?.minimumAccounts;
+  assert.ok(count !== undefined && count !== null, row?.reason ?? "no figures");
+  const [dial] = gaugeView(prepareCapacity(evidence, [], true)).providers;
+  assert.ok(dial && "sparePercent" in dial, JSON.stringify(dial));
+  return {
+    breach: growthBreach(request, provider, verify)?.breach,
+    count,
+    spare: dial.sparePercent,
+  };
+};
+
+const usual = new Map<Name, ReturnType<typeof figuresOf>>();
+const withoutWaits = (name: Name) => {
+  const known =
+    usual.get(name) ?? figuresOf(bookedPool(pools[name]), pools[name]);
+  usual.set(name, known);
+  return known;
+};
+
+// The second Tuesday of the closed weeks, during the working day.
+const noon = start + 8 * day + 12 * hour;
+const lasting =
+  (from: number, length: number, ...accounts: readonly number[]) =>
+  (at: number, account: number) =>
+    accounts.includes(account) && at >= from && at < from + length;
+
+const waits = {
+  "for one minute": { at: lasting(noon, minute, 1), together: 1 },
+  "for a minute several times a day": {
+    at: (at: number, account: number) =>
+      account === 1 && (at - start) % (2 * hour) < minute,
+    together: 1,
+  },
+  "for three hours": { at: lasting(noon, 3 * hour, 1), together: 1 },
+  "for three hours, being the one that the prices name": {
+    at: lasting(noon, 3 * hour, 0),
+    together: 1,
+  },
+  "in the last hour of every five": {
+    at: (at: number, account: number) =>
+      account === 1 && (at - start) % session >= session - hour,
+    together: 1,
+  },
+  "together with another": {
+    at: lasting(noon, 20 * minute, 1, 2),
+    together: 2,
+  },
+} as const;
+
+for (const name of names) {
+  test.each(Object.entries(waits))(
+    `${name}: an account that waits %s costs no figures`,
+    (_when, { at, together }) => {
+      const before = withoutWaits(name);
+      const now = figuresOf(
+        bookedPool({ ...pools[name], waits: at }),
+        pools[name]
+      );
+      // Never fewer accounts, nor more than waited at the same time.
+      assert.ok(
+        now.count >= before.count && now.count <= before.count + together,
+        `${now.count} for ${before.count}`
+      );
+      // A wait is no spare room. One point is what whole percents can move.
+      assert.ok(
+        now.spare <= before.spare + 1,
+        `${now.spare} for ${before.spare}`
+      );
+    }
+  );
+
+  test(`${name}: all accounts can wait at once`, () => {
+    const before = withoutWaits(name);
+    const at = lasting(noon, 3 * minute, 0, 1, 2, 3);
+    const now = figuresOf(
+      bookedPool({ ...pools[name], waits: at }),
+      pools[name]
+    );
+    assert.ok(now.count >= before.count, `${now.count} for ${before.count}`);
+    assert.ok(now.count <= before.count + 4);
+  });
+
+  test.each([
+    ["the one that the prices name", [0]],
+    ["another", [1]],
+    ["every one", [0, 1, 2, 3]],
+  ])(`${name}: %s can wait in the newest minute`, (_who, accounts) => {
+    const last = start + 2 * week + 28 * minute;
+    const own = {
+      ...pools[name],
+      waits: lasting(last, hour, ...accounts),
+    };
+    const history = bookedPool(own);
+    const latest = history.at(-1);
+    assert.equal(
+      latest?.routes.filter((r) => !r.healthy).length,
+      accounts.length
+    );
+    assert.deepEqual(figuresOf(history, own), withoutWaits(name));
+  });
+}
+
+test("a pool that runs short still warns while an account waits now and then", () => {
+  const short: BookedPool = { ...pools.Claude, accounts: 2, busy: 1.1 };
+  const before = figuresOf(bookedPool(short), short);
+  assert.equal(before.breach, true);
+  const waiting = { ...short, waits: lasting(noon, 5 * minute, 1) };
+  assert.equal(figuresOf(bookedPool(waiting), short).breach, true);
+});
+
+// The capture replaces the names of accounts and limits.
+const withoutNames = (row: Reading) =>
+  row.routes.map((r) => [
+    r.connected,
+    r.healthy,
+    r.unavailable,
+    r.windows.map((w) => [w.remaining, w.reserved, w.resetAt]),
+  ]);
+
+test.each(names)(
+  "%s: the real capture stores a wait as the made-up one",
+  async (name) => {
+    const own = { ...pools[name], waits: lasting(start + hour, 5 * minute, 1) };
+    const stored = await capturedPool(own, 90);
+    const made = bookedPool(own).slice(0, stored.length);
+    assert.deepEqual(stored.map(withoutNames), made.map(withoutNames));
+    const waiting = stored.filter((row) => row.routes.some((r) => !r.healthy));
+    assert.equal(waiting.length, 5);
+  }
+);
+
+// Contradicting balances also leave every account of the provider unhealthy.
+test("accounts that claim the same limit are not taken for waiting", () => {
+  const own = pools.Claude;
+  const history = bookedPool(own);
+  const last = history.at(-1);
+  assert.ok(last);
+  const claimed = last.routes[0]?.windows;
+  const conflicting = recapture(
+    last,
+    last.routes.map((r) => ({
+      ...r,
+      healthy: false,
+      windows: claimed ?? [],
+    })),
+    new Map()
+  );
+  const rows = [...history.slice(0, -1), conflicting];
+  const evidence = evidenceFor(rows, own.accounts, own.provider, "slot-0");
+  const { request, verify } = prepareCapacity(evidence, [], false, true);
+  const [stage] = projectCapacity(request, verify, "exhausted").stages;
+  assert.equal(stage?.providers[0]?.required, null);
+});
