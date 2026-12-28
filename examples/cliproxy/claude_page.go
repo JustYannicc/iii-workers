@@ -260,9 +260,9 @@ func (t *attempt) hear(res *http.Response) {
 // familyAlone reports whether a refusal is about the week of the model's own
 // family and nothing else, and when that week ends, or zero if nobody said. It
 // goes by what is known after the answer was heard: that family is closed here
-// then, so nobody sends the request again. Without a word that every limit of
-// all models has room, the refusal counts for the whole account.
-func (e *claudeEvidence) familyAlone(generation uint64, model string, h http.Header) (until int64, alone bool) {
+// then, so nobody sends the request again. Without a word that the five hours
+// and the common week have room, the refusal counts for the whole account.
+func (e *claudeEvidence) familyAlone(generation uint64, model string, h http.Header, now time.Time) (until int64, alone bool) {
 	if e == nil {
 		return 0, false
 	}
@@ -276,6 +276,12 @@ func (e *claudeEvidence) familyAlone(generation uint64, model string, h http.Hea
 			return 0, false
 		}
 	}
+	switch strings.ToLower(strings.TrimSpace(h.Get(unifiedPrefix + "Representative-Claim"))) {
+	case "", own, "seven_day_overage_included":
+	default:
+		// It was refused for something else as well.
+		return 0, false
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if generation != e.generation || e.extra.is != spendOff ||
@@ -286,7 +292,12 @@ func (e *claudeEvidence) familyAlone(generation uint64, model string, h http.Hea
 	if i < 0 {
 		return 0, false
 	}
-	return e.limits[i].date(), true
+	l := &e.limits[i]
+	if end := retryTime(h.Get("Retry-After"), now); l.date() == 0 && end.After(now) && end.Sub(now).Milliseconds() <= weekMs {
+		// Nobody else named the end of that week, and this is it.
+		l.ResetAt, l.estimated = evenReset(end), false
+	}
+	return l.date(), true
 }
 
 // over notes that the request has ended.

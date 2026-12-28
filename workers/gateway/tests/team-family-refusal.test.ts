@@ -38,7 +38,7 @@ const proxy = (
     const empty = new Set<string>();
     const observedAt = Date.now() - 100;
     const row = (account: string, model: string) => {
-      // The first account has the larger balance, so it is asked first.
+      // With the larger balance and the week that ends first, one is asked first.
       const r = route(model, account, [], account === "one" ? 9000 : 8000);
       const [, week] = r.windows;
       assert.ok(week);
@@ -228,14 +228,12 @@ test("with every Fable week empty the caller waits for the first to end", async 
         one: 33,
         two: 20,
       });
-      for (const expected of [
-        ["one fable", "two fable"],
-        ["one fable", "two fable"],
-      ]) {
+      // The second time both are known to be empty, and Claude is not asked.
+      for (const _ of [1, 2]) {
         const refused = yield* ask(fable);
         assert.equal(refused.status, 429);
         near(refused.wait, 20);
-        assert.deepEqual(calls, expected);
+        assert.deepEqual(calls.toSorted(), ["one fable", "two fable"]);
       }
       yield* rested;
       assert.equal((yield* ask(opus)).status, 200);

@@ -183,16 +183,16 @@ A refusal on quota evidence happens before any provider byte. It answers `503` w
 
 ### A refusal for one family's week
 
-Claude can refuse a request (429) only because the week of its model's family is used up. The `Retry-After` beside it then names the end of that week, which can be days away. The proxy answers with the time until that end and adds `X-Pool-Rests: family`. The managed writer tells the caller that time, rests the account for one second and offers it to the other families again. The proxy keeps the family itself away from the account until its week ends, as for any empty limit.
+Claude can refuse a request (429) only because the week of its model's family is used up. The `Retry-After` beside it then names the end of that week, which can be days away. The proxy answers with the time until that end and adds `X-Pool-Rests: family`. The managed writer tells the caller that time, rests the account for one second and offers it to the other families again. The proxy keeps the family itself away from the account until its week ends, as for any empty limit. It comes back sooner only if the usage page, asked at least a minute later, shows something left, or after a new sign-in or a restart of the proxy. Then a request may be refused once more.
 
 The header is there only if all of this holds. Otherwise the whole account rests for as long as Claude says:
 
-- The refusal names the family's week as used up, and nothing else.
-- It names every limit that the plan has for all models, and each has something left. If it leaves out the five hours or the common week, nobody can tell whether that one is empty too.
+- The refusal names the family's week as used up, and nothing else, also not as its `representative-claim`.
+- It names the five hours and the common week, as far as the plan has them, and both have something left. If it leaves one out, nobody can tell whether that one is empty too.
 - Extra usage is off. A refusal that says it can be spent closes the account for every model.
 - The proxy has taken the empty week over. A date that has passed closes nothing here, so the same request would go out again.
 
-If neither the refusal nor the page gives a date, the caller hears Claude's `Retry-After`, and the family is out for a full week or until the page shows something left. Keys that share a subscription get no last resort, so a family's empty week that the page lists closes them for every model, as before. A writer that does not know the header rests the whole account. The two can be upgraded in either order.
+If neither the refusal nor the page gives a date for the week, its `Retry-After` counts as the end, up to a week ahead. Without that either, the family is out for a full week. If the page does not list the week at all, the account's row for that family has no usable reading. So once every account is out for it, a later caller gets `inventory_unavailable` with five seconds, not the end of the week. `X-Pool-Accounts-Out` names that end. Keys that share a subscription get no last resort, so a family's empty week that the page lists closes them for every model, as before. A writer that does not know the header rests the whole account. The two can be upgraded in either order.
 
 ### A request that never left
 

@@ -85,6 +85,9 @@ func TestWhatRestsAfterARefusal(t *testing.T) {
 	const said = 40 * time.Hour
 	none := func(*strictClaude) {}
 	unlisted := func(c *strictClaude) { c.showsFable = false }
+	undated := func(c *strictClaude) {
+		c.oddAlways = fmt.Sprintf(`{"five_hour":{"utilization":40,"resets_at":%q},"seven_day":{"utilization":20,"resets_at":%q},"seven_day_fable":{"utilization":0,"resets_at":null},"extra_usage":{"is_enabled":false}}`, stamp(c.sessionEnd), stamp(c.weekEnd))
+	}
 	noSession := func(c *strictClaude) { c.noSession = true }
 	noWeek := func(c *strictClaude) {
 		c.oddAlways = fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%q},"seven_day":null,"limits":[{"kind":"weekly_scoped","percent":50,"resets_at":%q,"scope":{"model":{"display_name":"Fable"}}}],"extra_usage":{"is_enabled":false}}`, stamp(c.sessionEnd), stamp(c.weekEnd))
@@ -104,6 +107,7 @@ func TestWhatRestsAfterARefusal(t *testing.T) {
 		"a date that has passed":     {none, fableModel, func() []string { return append(room, "7d_oi-status", "rejected", "7d_oi-reset", in(-time.Hour)) }, false, said},
 		"not on the page, with date": {unlisted, fableModel, func() []string { return append(room, "7d_oi-status", "rejected", "7d_oi-reset", in(20*time.Hour)) }, true, 20 * time.Hour},
 		"not on the page, no date":   {unlisted, fableModel, func() []string { return append(room, "7d_oi-status", "rejected") }, true, said},
+		"on the page, no date":       {undated, fableModel, func() []string { return append(room, "7d_oi-status", "rejected") }, true, said},
 		"no five hours in the plan":  {noSession, fableModel, func() []string { return []string{"7d-utilization", "0.7", "7d_oi-status", "rejected"} }, true, 33 * time.Hour},
 		"no common week in the plan": {noWeek, fableModel, func() []string { return []string{"5h-utilization", "0.2", "7d_oi-status", "rejected"} }, true, 33 * time.Hour},
 		"Opus' own week": {none, opusModel, func() []string {
@@ -114,6 +118,12 @@ func TestWhatRestsAfterARefusal(t *testing.T) {
 		"the five hours too":         {none, fableModel, func() []string { return append(room, "5h-status", "rejected", "7d_oi-status", "rejected") }, false, said},
 		"the common week too":        {none, fableModel, func() []string { return append(room, "7d-utilization", "1", "7d_oi-status", "rejected") }, false, said},
 		"a limit nobody knows too":   {none, fableModel, func() []string { return append(room, "7d_oi-status", "rejected", "7d_new-status", "rejected") }, false, said},
+		"another limit as its claim": {none, fableModel, func() []string {
+			return append(room, "representative-claim", "five_hour", "5h-utilization", "0.99", "7d_oi-status", "rejected")
+		}, false, said},
+		"a claim nobody knows": {none, fableModel, func() []string {
+			return append(room, "representative-claim", "something_new", "7d_oi-status", "rejected")
+		}, false, said},
 		"its week has room": {none, fableModel, func() []string {
 			return []string{"5h-utilization", "0.2", "7d-utilization", "0.7", "7d_oi-utilization", "0.9"}
 		}, false, said},
@@ -152,6 +162,16 @@ func TestWhatRestsAfterARefusal(t *testing.T) {
 				}
 				if f.send(t, a, sonnetModel, last...); *sent != 2 {
 					t.Error("another family has to wait")
+				}
+				// Whoever comes later hears the same end, and it is kept.
+				end := time.Now().Add(tc.wait)
+				time.Sleep(time.Until(end) - 2*time.Minute)
+				if serves(f.row(t, tc.model), time.Now()) {
+					t.Error("the family came back too early")
+				}
+				time.Sleep(5 * time.Minute)
+				if !serves(f.row(t, tc.model), time.Now()) {
+					t.Error("the family never came back")
 				}
 			})
 		})
