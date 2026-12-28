@@ -129,9 +129,9 @@ func (l claudeLimit) besides(at int64) int {
 	return max(0, left)
 }
 
-// covered drops the requests that a figure asked for at a time includes.
+// covered drops the requests that ended before a figure was asked for.
 func (l *claudeLimit) covered(asked int64) {
-	l.open = slices.DeleteFunc(slices.Clone(l.open), func(ended int64) bool { return ended <= asked })
+	l.open = slices.DeleteFunc(slices.Clone(l.open), func(ended int64) bool { return ended < asked })
 }
 
 // Which models a limit covers: a family, or "" for all of them. One that
@@ -438,13 +438,14 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 	if status == http.StatusOK {
 		for i := range e.limits {
 			l := &e.limits[i]
+			word, named := words.limits[l.name]
 			switch {
 			case !claudeBinds(model, l.name):
+			case named && word.remaining >= 0:
+				used = append(used, l.name)
 			case words.leavesOut(l.name):
 				l.unnamed++
 				e.figureAt = now
-			default:
-				used = append(used, l.name)
 			}
 		}
 	}
