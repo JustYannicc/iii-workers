@@ -164,6 +164,8 @@ export interface BrowserSignIn {
    * site it keeps; this worker runs nothing on the site, so the hand-over never relies on it.
    */
   readonly signedIn: { readonly css: string; readonly path: string };
+  /** The cookies its bridge signs in with, all of them needed: what one brought from elsewhere has. */
+  readonly cookies: readonly string[];
 }
 
 /** A field a bridge's login step asks, as bridgev2 describes it. */
