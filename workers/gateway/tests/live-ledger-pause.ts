@@ -1,5 +1,5 @@
 // A real PostgreSQL restarts under the regular passes over the usage records.
-// Once it answers again the pool may serve within a second. Runs where
+// Once it answers again the pool must not wait out its five seconds. Runs where
 // live-database-restart.ts finds a server.
 import "iii-effect/private";
 import assert from "node:assert/strict";
@@ -23,7 +23,10 @@ import { writerDatabase } from "../src/team/writer-database.ts";
 import { disposableServer } from "./live-database-restart.ts";
 import type { Server } from "./live-database-restart.ts";
 
-const soon = 1000;
+// Well below the five seconds and above what a busy machine adds: a question
+// asked while the server still starts can take a second to be given up, and the
+// next one comes 250 ms later.
+const soon = 3000;
 const patient = { within: "20 seconds" } as const;
 const directory = { directoryRevision: 1, directoryHistory: "a".repeat(64) };
 const usage = {
@@ -82,8 +85,11 @@ const prove = (server: Server, port: number) =>
         if (ms >= soon) {
           late.push(name);
         }
+        const started = passes.flatMap((at) =>
+          at >= began ? [Math.round(at - began)] : []
+        );
         console.log(
-          `${ms < soon ? "PASS" : "LATE"} ${name}: healthy after ${ms} ms`
+          `${ms < soon ? "PASS" : "LATE"} ${name}: healthy after ${ms} ms, passes began at ${started.join(", ") || "none"}`
         );
       });
 
