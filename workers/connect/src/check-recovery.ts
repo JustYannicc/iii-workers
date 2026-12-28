@@ -8,7 +8,7 @@ import { askApisOf, askDueApis } from "./api-states.ts";
 import type { Wake } from "./check-retry.ts";
 import { checkFirst, retryChecks } from "./check.ts";
 import { checksFinished } from "./contracts.ts";
-import { usedAgain } from "./declared-in-use.ts";
+import { followUses } from "./declared-in-use.ts";
 import { nextFirstCheck } from "./first-checks.ts";
 import { TokenStore } from "./token-store.ts";
 
@@ -20,10 +20,8 @@ const retryRound = (wake: Wake) =>
   Effect.gen(function* checkMissed() {
     const { checked, needs_sign_in, unreachable } = yield* retryChecks(wake);
     const switched = yield* askDueApis;
-    const isUsedAgain = yield* usedAgain;
     if (
       switched ||
-      isUsedAgain ||
       checked.length + needs_sign_in.length + unreachable.length > 0
     ) {
       yield* raise(checksFinished, {});
@@ -35,6 +33,15 @@ const retryRound = (wake: Wake) =>
     withLogger("connect.retry-checks")
   );
 
+/** Apart from the checks and after them: it can wait for a worker, and holds up no word of theirs. */
+const followRound = followUses.pipe(
+  Effect.tap((hasGone) => (hasGone ? raise(checksFinished, {}) : Effect.void)),
+  Effect.catchCause(() =>
+    Effect.logWarning("Could not look again whether accounts are in use")
+  ),
+  withLogger("connect.follow-uses")
+);
+
 export const retryMissedChecks = Effect.gen(function* retryMissedChecks() {
   const store = yield* TokenStore;
   yield* retryRound("start");
@@ -43,6 +50,7 @@ export const retryMissedChecks = Effect.gen(function* retryMissedChecks() {
     Effect.flatMap((answer) =>
       retryRound(Option.isSome(answer) ? "store" : "timer")
     ),
+    Effect.andThen(followRound),
     Effect.forever
   );
 });

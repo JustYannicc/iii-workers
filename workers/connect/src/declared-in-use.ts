@@ -10,9 +10,16 @@ import { isServiceAccount } from "./contracts.ts";
 import type { ListedAccount, ServiceAccountRow } from "./contracts.ts";
 import { accountsFor } from "./declared-copies.ts";
 import { acceptedEntries } from "./declared-entries.ts";
-import { askedAgain, InUse, lacking } from "./declared-use-look.ts";
+import {
+  askedAgain,
+  copyOf,
+  InUse,
+  isDue,
+  lacking,
+} from "./declared-use-look.ts";
 import type { AccountUse, Asked, Expected } from "./declared-use-look.ts";
 import { SharedAnswers } from "./shared-answers.ts";
+import { accountsIncludingSteps } from "./steps-accounts.ts";
 
 /** The most a list of accounts waits for all of this. */
 const WITHIN = "4 seconds";
@@ -23,10 +30,12 @@ export type Use = "unknown" | "unused" | "used";
 /** What there is to say of an account's use, and by which worker. */
 export interface UseSaid {
   readonly by: string;
-  /** A second look at it goes on. */
+  /** The worker's last answer lacked it, and nothing was found of that so far. */
   readonly isChecking: boolean;
   /** An unused one: the worker said so again now, while its service takes the sign-in. */
   readonly isConfirmed: boolean;
+  /** The service whose copy that worker reads. */
+  readonly service: string;
   readonly use: Use;
 }
 
@@ -48,25 +57,37 @@ const askedEntries = Effect.map(acceptedEntries(), (entries) =>
   })
 );
 
-/** The accounts an entry's copies are for, each with what is known of its use. */
+/**
+ * The accounts an entry's copies are for, each with what is known of its use. What was known of any
+ * other, such as the default before, is forgotten: it says nothing of the copy it may have later.
+ */
 const expectedOf = Effect.fnUntraced(function* expectedOf({
   handover,
   taken,
 }: Asked) {
   const { accounts } = yield* InUse;
   const { description: service } = taken.entry;
-  return (yield* accountsFor(service, handover)).map((record): Expected => {
+  const expected = new Map<string, Expected>();
+  for (const record of yield* accountsFor(service, handover)) {
     // Tells it from any other account, one that had its name before included.
     const key = `${service.id} ${record.account_id ?? keyOf(record.service, record.account)}`;
     const use: AccountUse = accounts.get(key) ?? {
+      asks: 0,
       found: false,
       handedAt: -Infinity,
+      isMissing: false,
       lookedAt: -Infinity,
       usedAt: -Infinity,
     };
     accounts.set(key, use);
-    return { record, use };
-  });
+    expected.set(key, { record, use });
+  }
+  for (const key of accounts.keys()) {
+    if (key.startsWith(`${service.id} `) && !expected.has(key)) {
+      accounts.delete(key);
+    }
+  }
+  return [...expected.values()];
 });
 
 /**
@@ -87,14 +108,16 @@ const note = (
 ): void => {
   for (const each of rows) {
     const { record, row, use } = each;
-    if (ids.has(record.identity.id)) {
+    use.isMissing = !ids.has(record.identity.id);
+    if (use.isMissing) {
+      each.said = use.found ? "unused" : "unknown";
+      each.isConfirmed = use.found && row.proof === "proved";
+    } else {
+      use.asks = 0;
       use.found = false;
       use.usedAt = now;
       each.said = "used";
       each.isConfirmed = false;
-    } else {
-      each.said = use.found ? "unused" : "unknown";
-      each.isConfirmed = use.found && row.proof === "proved";
     }
   }
 };
@@ -117,10 +140,13 @@ const lookAt = Effect.fnUntraced(function* lookAt(
   if (missing.length === 0) {
     return;
   }
+  // Also without another answer: the look may have let go of what was found.
   const again = yield* askedAgain(asked, missing);
-  if (Option.isSome(again)) {
-    note(rows, again.value, yield* Clock.currentTimeMillis);
-  }
+  note(
+    rows,
+    Option.getOrElse(again, () => first.value),
+    yield* Clock.currentTimeMillis
+  );
 });
 
 /** The listed accounts of an entry's copies, with what their worker says of each. */
@@ -158,19 +184,23 @@ const useOf = Effect.fnUntraced(function* useOf(
       )
     );
   }
-  const look = (yield* InUse).looks.get(asked.taken.id);
   return rows.map(({ isConfirmed, row, said, use }) => ({
     key: keyOf(row.service, row.account),
     said: {
       by: owner,
-      isChecking: said === "unknown" && look?.of.has(use) === true,
+      isChecking:
+        row.status === "connected" && said === "unknown" && use.isMissing,
       isConfirmed,
+      service: service.id,
       use: said,
     } satisfies UseSaid,
   }));
 });
 
 const WORST: readonly Use[] = ["used", "unknown", "unused"];
+/** How much there is to say: of two alike, the one connect knows more of. */
+const weightOf = ({ isChecking, isConfirmed, use }: UseSaid): number =>
+  WORST.indexOf(use) * 2 + (isChecking || isConfirmed ? 1 : 0);
 
 /**
  * Of each listed account that a worker should act as, by keyOf: whether it does, and which worker.
@@ -188,10 +218,7 @@ export const usesOf = Effect.fn("connect.usesOf")(function* usesOf(
   for (const { key, said } of found.flat()) {
     const before = uses.get(key);
     // Of several services of one sign-in, the one that is not in use is what there is to say.
-    if (
-      before === undefined ||
-      WORST.indexOf(said.use) > WORST.indexOf(before.use)
-    ) {
+    if (before === undefined || weightOf(said) > weightOf(before)) {
       uses.set(key, said);
     }
   }
@@ -207,6 +234,7 @@ export const askUseAnew = Effect.fnUntraced(function* askUseAnew(
     if (suiteOf(asked.taken.entry.description) === suite) {
       yield* answers.forgetActing(asked.actsAs);
       for (const { use } of yield* expectedOf(asked)) {
+        use.asks = 0;
         use.lookedAt = -Infinity;
       }
     }
@@ -214,28 +242,28 @@ export const askUseAnew = Effect.fnUntraced(function* askUseAnew(
 });
 
 /**
- * Asks the workers of accounts found not in use whether they act as them by now, and answers whether
- * one does: an open page shows an error until it is told. No service is asked, and nobody while no
- * account is found so.
+ * Looks again, as a list does, where one is not done: at accounts found not in use, since an open page
+ * shows an error until it is told, and at those whose last look came to nothing. Answers whether a
+ * finding went; a new one tells the pages itself.
  */
-export const usedAgain = Effect.gen(function* usedAgain() {
-  const answers = yield* SharedAnswers;
-  let isAny = false;
+export const followUses = Effect.gen(function* followUses() {
+  const now = yield* Clock.currentTimeMillis;
+  const found: AccountUse[] = [];
+  let isOpen = false;
   for (const asked of yield* askedEntries) {
-    const found = (yield* expectedOf(asked)).filter(
-      ({ record, use }) => use.found && record.status === "connected"
-    );
-    if (found.length > 0) {
-      const now = yield* Clock.currentTimeMillis;
-      const ids = yield* answers.acting(asked.taken.owner, asked.actsAs, now);
-      for (const { record, use } of found) {
-        if (Option.exists(ids, (all) => all.has(record.identity.id))) {
-          use.found = false;
-          use.usedAt = now;
-          isAny = true;
-        }
+    for (const each of yield* expectedOf(asked)) {
+      const { record, use } = each;
+      if (record.status === "connected" && use.found) {
+        found.push(use);
+      } else if (record.status === "connected" && use.isMissing) {
+        // One whose copy isn't there has a row, or a next hand-over, for that.
+        isOpen ||= isDue(use, now) && (yield* copyOf(asked, each)) === "held";
       }
     }
   }
-  return isAny;
+  if (found.length === 0 && !isOpen) {
+    return false;
+  }
+  yield* usesOf(yield* accountsIncludingSteps());
+  return found.some((use) => !use.found);
 });
