@@ -1214,18 +1214,24 @@ test("a switch to an account connected somewhere other than this page says it mo
   );
   assert.equal(
     switchSaid(all, kept),
-    "Acme stops working on this server at once, until you sign in to this account again, then review and allow it. Switching back needs a new Allow too."
+    "Acme stops working on this server at once, until you sign in to this account again on this page, then review and allow it. Switching back needs a new Allow too."
   );
   // One sign-in is enough for both, and is asked for once.
   assert.equal(
     switchSaid(all, moves, besideAcme("acme-2", "Files", kept)),
-    "Files stops working on this server at once, until you sign in to this account again, then review and allow it. Acme can stop working too until you have signed in. Switching back needs a new Allow for Files."
+    "Files stops working on this server at once, until you sign in to this account again on this page, then review and allow it. Acme can stop working too until you have signed in. Switching back needs a new Allow for Files."
   );
   // Nothing has moved, so what is not turned on has not stopped yet either.
   assert.equal(
     switchSaid(["acme"], moves, besideAcme("acme-2", "Files", moves)),
     "This account was connected somewhere other than this page. Sign it in again here first. Until then Acme can stop working on this server. Files isn't turned on for this account and can stop working on this server."
   );
+  // Its own copy, from before, is not kept current either; one it may keep is not said to stop.
+  assert.equal(
+    switchSaid(all, { ...moves, kept_for: "work" }),
+    "This account was connected somewhere other than this page. Sign it in again here first. Until then Acme can stop working on this server."
+  );
+  assert.equal(switchSaid(all, { ...COPIED, kept_for: "work" }), undefined);
   // Another account's sign-in says nothing of this one.
   assert.equal(
     switchSaid(all, { ...moves, sign_in_to_switch_accounts: ["other"] }),
@@ -1235,7 +1241,7 @@ test("a switch to an account connected somewhere other than this page says it mo
   const { sign_in_to_switch_accounts: _elsewhere, ...takenOver } = moves;
   assert.equal(
     switchSaid(all, takenOver, besideAcme("acme-2", "Files", kept)),
-    "Files stops working on this server at once, until you sign in to this account again, then review and allow it. Switching back needs a new Allow too."
+    "Files stops working on this server at once, until you sign in to this account again on this page, then review and allow it. Switching back needs a new Allow too."
   );
 });
 
