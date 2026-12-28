@@ -79,7 +79,7 @@ test('the repository settings, for real', async ({ page, stack }) => {
 })
 
 test('a merge without the credit, squashed as it is set', async ({ page, stack }) => {
-  await stack.invoke('harness::chat-settings::set', { repositories: { merge_method: 'squash' } })
+  await stack.invoke('harness::chat-settings::set', { patch: { repositories: { merge_method: 'squash' } } })
   await page.setViewportSize(COMPUTER)
   const merged: object[] = []
   const service = await serve(stack, {

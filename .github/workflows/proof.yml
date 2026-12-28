@@ -1,7 +1,7 @@
 name: Repository settings in a running console
 on:
   push:
-    branches: ["proof/n36-pictures-2"]
+    branches: ["proof/n36-pictures-3"]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,7 @@ jobs:
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9a52a5ef4ae57539b65dc30163676e1bab032f46 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b7c9a994e387fa2a34dac721f5177c7e8ee9bd06 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-settings.spec.ts > ade/web/e2e/zz-settings.spec.ts
       # Every program but the harness as run 52033723629 built it.
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -37,91 +37,3 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: "pics/\ntarget/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
-  check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      matrix:
-        include:
-          - { name: masking, commit: 0edbdb6448cbc305cac16d6c8dcf27da6ce877d9, tests: "src/lib/broadcast src/pages/Configuration" }
-          - { name: list, commit: 71c928a9aa0600c321efd89801385ff4b6d53e88, tests: "src/pages/Items" }
-          - { name: find, commit: 5c0b0612efd5a9ba560ac9eec92763549f32858b, tests: "src/pages/Items" }
-          - { name: read-one, commit: f37a97a9292c9af6cfa5865336706449df948464, tests: "src/pages/Items" }
-          - { name: read-code, commit: fa98db03cafa68db34981a31a3e31e6c53739285, tests: "src/pages/Items" }
-          - { name: act, commit: 5371b8a00fecd590e60a88b9f91dcc39e95d456b, tests: "src/pages/Items" }
-          - { name: comment-on-lines, commit: 9117382bb4d865313356f5bf32c029954098f7f4, tests: "src/pages/Items" }
-          - { name: jira-read, commit: b0d216fc4d0e2660d6b2f72ef32e0edeaed494ab, tests: "src/pages src/lib src/components" }
-          - { name: no-clock, commit: 2a607b2ca6bb8893063bcbd38296bef65775f478, tests: "src/pages/Items" }
-          - { name: beside, commit: a33f2dfad7d0757d5ca69e8ffc59447c8eb37799, tests: "src/pages src/lib src/components" }
-          - { name: start-folded, commit: 74402074e1a011d0bc89893e4d4a7f9baf2c126e, tests: "src/pages/Items" }
-          - { name: hide-tests, commit: 6db313b547947414d28629bb75ebf695183d2f17, tests: "src/pages src/lib src/components" }
-          - { name: linked-words, commit: a13dd3d780d463238d7e31d77d6642139644be87, tests: "src/pages/Items" }
-          - { name: keep-order, commit: 8bfbd0bf5c05ad0a1e6b67db1816a54717aef197, tests: "src/pages/Items" }
-          - { name: artifacts, commit: b06fb106075e2b3c293e4eedbe8fc85e6725fe97, tests: "src/pages src/lib src/components" }
-          - { name: merge-method, commit: 9aa9acdd66fbcfb99647358e6fdb0010e4c71b3b, tests: "src/pages src/lib src/components src/hooks" }
-          - { name: agent-credits, commit: 29627f15d63ca5bcb269285417d76dc32ac2a897, tests: "src/pages src/lib src/components src/hooks" }
-    name: ${{ matrix.name }}
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: types
-        if: always()
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
-        working-directory: ade/web
-      - name: lint of what changed
-        if: always()
-        run: |
-          # A merge of main brings files that aren't ours.
-          git rev-parse -q --verify HEAD^2 || git diff --name-only --relative --diff-filter=AM HEAD^ HEAD -- src e2e | grep -E '\.tsx?$' | grep -v ChatAside.tsx | xargs pnpm exec biome check
-          pnpm lint:design
-        working-directory: ade/web
-      - name: tests
-        if: always()
-        run: pnpm exec vitest run ${{ matrix.tests }}
-        working-directory: ade/web
-      - name: how many tests the pages have
-        if: always() && matrix.name != 'masking'
-        run: echo "PAGES $(pnpm exec vitest list src/pages/Items | grep -c ' > ')"
-        working-directory: ade/web
-      - name: masking in a browser
-        if: always() && matrix.name == 'masking'
-        run: pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/broadcast-mode.spec.ts --reporter=line --workers=2
-        working-directory: ade/web
-      - name: programs of run 52033723629
-        if: always() && matrix.name == 'beside'
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, path: got, run-id: "52033723629", github-token: "${{ github.token }}" }
-      - name: links in a running console
-        if: always() && matrix.name == 'beside'
-        run: |
-          tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/*
-          cd ade/web && pnpm exec playwright install --with-deps chromium && pnpm exec vite build | tail -1
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test e2e/items-beside.spec.ts e2e/items-open.spec.ts --reporter=line --workers=1
-  harness:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        commit: [9aa9acdd66fbcfb99647358e6fdb0010e4c71b3b, 29627f15d63ca5bcb269285417d76dc32ac2a897]
-    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-      - run: |
-          for p in ui native-ui; do [ -d harness/$p ] && mkdir -p harness/$p/dist && touch harness/$p/dist/page.js harness/$p/dist/styles.css; done
-          rustup show active-toolchain || rustup toolchain install
-          cd harness && cargo fmt -- --check
-      - name: Schemas
-        if: always()
-        run: cd harness && cargo test --locked --test schemas
-      - name: Tests
-        if: always()
-        run: cd harness && cargo test --locked --lib
-      - name: Lint
-        if: always()
-        run: cd harness && cargo clippy --locked --lib --tests -- -D warnings
