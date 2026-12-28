@@ -8,7 +8,7 @@ import { markConnected, ownRecord, turnOf } from "./account-of.ts";
 import { checkSession } from "./accounts.ts";
 import { isBusy } from "./app-check.ts";
 import type { Site, Why } from "./contracts.ts";
-import { endStill } from "./expiry.ts";
+import { endStill, lastEnd } from "./expiry.ts";
 import { atSignedIn } from "./origin.ts";
 import type { Account } from "./records.ts";
 import { withSessionLock } from "./session-lock.ts";
@@ -53,8 +53,9 @@ export const checkOwn = (registered: Site, rec: Account) =>
     if (!value) {
       return over(site, "signed_out");
     }
-    // A check that brought no newer token leaves the sign-in ending when it said it would.
-    const endsAt = endStill(site, saved, rec.ends_at);
+    // A check that brought no newer token leaves the sign-in ending when it said it would. One that
+    // did can be the last, when the login behind it was not extended.
+    const endsAt = lastEnd(site, saved) ?? endStill(site, saved, rec.ends_at);
     yield* ownRecord(rec, "save").pipe(
       Effect.flatMap((current) =>
         markConnected(rec, {

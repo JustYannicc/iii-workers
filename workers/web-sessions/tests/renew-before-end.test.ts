@@ -1,8 +1,9 @@
 // An app whose login at its provider ends together with its token: a check that comes shortly before
 // that end lets the app fetch a new token, and one that fails leaves the session that still works.
+// When the login does not go on with the new token, the account says when the sign-in ends.
 import assert from "node:assert/strict";
 
-import { Clock, Effect, Fiber, Predicate } from "effect";
+import { Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -10,7 +11,7 @@ import { test } from "vitest";
 import { check, CONTRACT, listAccounts, register } from "../src/contracts.ts";
 import { saveAccount } from "../src/records.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
-import { harness, missing, sweepNow, until } from "./harness.ts";
+import { harness, sweepNow, until } from "./harness.ts";
 
 const app = "https://app.example.com";
 const login = "https://login.example.com";
@@ -24,7 +25,7 @@ const description = {
       auth: [{ header: "authorization", origin: app, storage: "token" }],
       origin: app,
     },
-    { origin: login },
+    { cookie_path: "/status", login_field: "held", origin: login },
   ],
   contract: CONTRACT,
   endpoints: [],
@@ -60,6 +61,8 @@ type Provider =
   | "refused";
 
 interface Scenario {
+  /** Whether the provider's login goes on when the app gets a new token. */
+  readonly extends?: boolean;
   readonly hoursLeft: number;
   readonly operation?: "check" | "sweep";
   readonly provider?: Provider;
@@ -67,6 +70,7 @@ interface Scenario {
 }
 
 const run = async ({
+  extends: goesOn = false,
   hoursLeft,
   operation = "check",
   provider = "held",
@@ -74,6 +78,7 @@ const run = async ({
 }: Scenario) => {
   let old = "";
   let fresh = "";
+  let freshUntil = 0;
   let asked = 0;
   const checks: string[] = [];
   const browser = fakeBrowser({
@@ -102,6 +107,15 @@ const run = async ({
         const works = sent === old || provider !== "refused";
         return Response.json({}, { status: works ? 200 : 401 });
       }
+      if (url.pathname === "/status") {
+        const later = new Date(freshUntil).toUTCString();
+        return Response.json(
+          { held: true },
+          goesOn && asked > 0
+            ? { headers: { "set-cookie": `login=2; Path=/; Expires=${later}` } }
+            : {}
+        );
+      }
       if (url.pathname === "/over") {
         return new Response('<button class="login">Sign in</button>');
       }
@@ -114,12 +128,25 @@ const run = async ({
   const h = harness({ browser, settings: { pace_ms: 250 }, testClock: true });
   const result = await h.run(
     Effect.gen(function* exercise() {
-      const now = yield* Clock.currentTimeMillis;
-      old = tokenUntil(now + hoursLeft * HOUR);
-      fresh = tokenUntil(now + 12 * HOUR);
+      // Whole seconds, as tokens and cookies count them.
+      const now = Math.floor(Date.now() / 1000) * 1000;
+      yield* TestClock.setTime(now);
+      const oldUntil = now + hoursLeft * HOUR;
+      freshUntil = now + 12 * HOUR;
+      old = tokenUntil(oldUntil);
+      fresh = tokenUntil(freshUntil);
       yield* call(register, site);
       h.kept.set(key, {
-        cookies: [],
+        // The login at the provider ends with the token of the sign-in.
+        cookies: [
+          {
+            domain: "login.example.com",
+            expires: oldUntil / 1000,
+            name: "login",
+            path: "/",
+            value: "1",
+          },
+        ],
         hosts: [app, login],
         saved_at: "",
         storage: { [app]: { theme: "dark", token: old } },
@@ -153,11 +180,14 @@ const run = async ({
   assert.ok(!JSON.stringify(h.events).includes(old));
   assert.ok(!JSON.stringify(h.events).includes(fresh));
   const token = h.kept.get(key)?.storage[app]?.token;
+  const ends = result.success.account?.ends_at;
   return {
     asked,
     checks,
+    // Said only for the token held last: whether it is that one's end.
+    ends: ends === undefined ? "open" : Date.parse(ends) - freshUntil,
     said,
-    state: missing(result.success.account)?.state,
+    state: result.success.account?.state,
     token: new Map([
       [old, "old"],
       [fresh, "new"],
@@ -170,6 +200,7 @@ for (const operation of ["check", "sweep"] as const) {
     assert.deepEqual(await run({ hoursLeft: 1, operation }), {
       asked: 1,
       checks: ["old", "new"],
+      ends: 0,
       said: [true],
       state: "connected",
       token: "new",
@@ -178,7 +209,13 @@ for (const operation of ["check", "sweep"] as const) {
 }
 
 test("a check long before the end leaves the token, and the hourly job does not look", async () => {
-  const kept = { asked: 0, said: [], state: "connected", token: "old" };
+  const kept = {
+    asked: 0,
+    ends: "open",
+    said: [],
+    state: "connected",
+    token: "old",
+  };
   assert.deepEqual(await run({ hoursLeft: 3 }), { ...kept, checks: ["old"] });
   assert.deepEqual(await run({ hoursLeft: 3, operation: "sweep" }), {
     ...kept,
@@ -189,7 +226,13 @@ test("a check long before the end leaves the token, and the hourly job does not 
 test("a site that does not ask for it keeps its token to the end", async () => {
   const { endpoint, signed_out } = description.signed_in;
   const site = { ...description, signed_in: { endpoint, signed_out } };
-  const kept = { asked: 0, said: [], state: "connected", token: "old" };
+  const kept = {
+    asked: 0,
+    ends: "open",
+    said: [],
+    state: "connected",
+    token: "old",
+  };
   assert.deepEqual(await run({ hoursLeft: 1, site }), {
     ...kept,
     checks: ["old"],
@@ -205,8 +248,16 @@ for (const provider of ["over", "puzzle", "silent", "refused"] as const) {
     const r = await run({ hoursLeft: 1, provider });
     assert.ok(r.asked > 0);
     assert.deepEqual(
-      { said: r.said, state: r.state, token: r.token },
-      { said: [false], state: "connected", token: "old" }
+      { ends: r.ends, said: r.said, state: r.state, token: r.token },
+      { ends: "open", said: [false], state: "connected", token: "old" }
     );
   });
 }
+
+test("a login that goes on with the new token has no end to tell", async () => {
+  const r = await run({ extends: true, hoursLeft: 1 });
+  assert.deepEqual(
+    { ends: r.ends, said: r.said, token: r.token },
+    { ends: "open", said: [true], token: "new" }
+  );
+});
