@@ -166,8 +166,14 @@ func TestWhatRestsAfterARefusal(t *testing.T) {
 				// Whoever comes later hears the same end, and it is kept.
 				end := time.Now().Add(tc.wait)
 				time.Sleep(time.Until(end) - 2*time.Minute)
-				if serves(f.row(t, tc.model), time.Now()) {
+				row = f.row(t, tc.model)
+				if serves(row, time.Now()) {
 					t.Error("the family came back too early")
+				}
+				for _, w := range row.Windows {
+					if strings.HasSuffix(w.Bucket, "-seven_day_fable") && w.Remaining == 0 && !about(time.Until(time.UnixMilli(w.ResetAt)), 2*time.Minute) {
+						t.Errorf("told %s, two minutes before the end", time.Until(time.UnixMilli(w.ResetAt)))
+					}
 				}
 				time.Sleep(5 * time.Minute)
 				if !serves(f.row(t, tc.model), time.Now()) {

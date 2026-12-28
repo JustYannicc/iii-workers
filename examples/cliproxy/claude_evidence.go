@@ -152,6 +152,9 @@ type claudeLimit struct {
 	// Nobody gave its end. ResetAt is a full period after it was nearly empty,
 	// by our own clock, and never shown as its date.
 	estimated bool
+	// While estimated: a refusal said how long to wait, and ResetAt is the end
+	// of that. It may be shown, but any date of the limit itself replaces it.
+	said bool
 	// When an answer to a request last gave its figure.
 	heardAt int64
 	// When requests that used it ended, for as long as its figure cannot
@@ -265,7 +268,7 @@ func (e *claudeEvidence) roll(at moment) {
 	limits := make([]claudeLimit, 0, len(e.limits))
 	for _, l := range e.limits {
 		if l.ResetAt == 0 && l.counted() <= unwordedRest {
-			l.ResetAt, l.estimated = at.run+l.PeriodMs, true
+			l.ResetAt, l.estimated, l.said = at.run+l.PeriodMs, true, false
 		}
 		if l.Remaining > 0 && l.over(at, 0) || l.over(at, endSlackMs) {
 			l.Remaining, l.ResetAt, l.estimated, l.open = l.Limit, 0, false, nil
@@ -325,6 +328,10 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, at mome
 		}
 		w := l.window
 		w.ObservedAt, w.ResetAt = at.wall, l.date()
+		if l.estimated && l.said {
+			// To the next whole minute, so that it stays the same between readings.
+			w.ResetAt = time.UnixMilli(l.ResetAt + at.wall - at.run + 59999).Truncate(time.Minute).UnixMilli()
+		}
 		if !capture {
 			w.Remaining = l.counted()
 		}
@@ -372,7 +379,7 @@ func (b *usageBlocks) hold(l claudeLimit, at moment) {
 	} else {
 		b.shut(scope)
 	}
-	b.held = append(b.held, heldLimit{scope: scope, single: single, until: until, estimated: l.estimated})
+	b.held = append(b.held, heldLimit{scope: scope, single: single, until: until, estimated: l.estimated && !l.said})
 }
 
 // leave takes the account out on a word from a time. The newest reason is the
@@ -468,14 +475,14 @@ func (l *claudeLimit) keep(o claudeLimit) bool {
 	switch {
 	case o.Remaining == 0:
 		// Empty, whatever the page's date says.
-		l.Remaining, l.ResetAt, l.estimated = 0, o.ResetAt, o.estimated
+		l.Remaining, l.ResetAt, l.estimated, l.said = 0, o.ResetAt, o.estimated, o.said
 		if o.date() == 0 && date != 0 {
 			l.ResetAt, l.estimated = date, false
 		}
 	case samePeriod(o.date(), date):
 		l.Remaining = min(l.Remaining, o.Remaining)
 		if date == 0 {
-			l.ResetAt, l.estimated = o.ResetAt, o.estimated
+			l.ResetAt, l.estimated, l.said = o.ResetAt, o.estimated, o.said
 		}
 	case o.date() > date:
 		l.Remaining, l.ResetAt = o.Remaining, o.ResetAt
