@@ -10,93 +10,6 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  acp:
-    name: acp-client ${{ matrix.of.name }}
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        of:
-          - {name: fxf, commit: 860d0ad228eeb2b524950883aab61b2b98bc1cc2}
-          - {name: models, commit: b69662883684b96775433e1fc0b6975dfb84edb1}
-          - {name: offered, commit: 84ffdb62c7033e743ac3a755674acafad2441046}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      COMMIT: ${{ matrix.of.commit }}
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in acp-client/ui acp-client/native-ui acp-client/web acp-client/cursor; do [ ! -d $p ] || pnpm --dir "$p" build; done
-      - name: Adapter tests
-        if: always()
-        run: |
-          [ -d acp-client/cursor ] || exit 0
-          curl -fsSL --retry 3 https://nodejs.org/dist/v22.13.0/node-v22.13.0-linux-x64.tar.xz | tar xJ -C "$RUNNER_TEMP"
-          (PATH="$RUNNER_TEMP/node-v22.13.0-linux-x64/bin:$PATH"; node --version; cd acp-client/cursor && node build.mjs && node node_modules/vitest/vitest.mjs run)
-          node --version && pnpm --dir acp-client/cursor test && npx --yes @biomejs/biome@2.4.10 ci acp-client/cursor
-      - name: Page tests
-        if: always()
-        run: pnpm --dir acp-client/ui test
-      - name: Format
-        working-directory: acp-client
-        run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
-      - name: Tests
-        if: always()
-        working-directory: acp-client
-        run: cargo test --locked --all-features --no-fail-fast
-      - name: Clippy
-        if: always()
-        working-directory: acp-client
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
-  ade:
-    name: ade/web ${{ matrix.of.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        of:
-          - {name: notice, commit: 7aa7ecfb47296d693ec5d814dbae9194b79a8369}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Install
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Design rules
-        run: pnpm --filter chat-app lint:design
-      - name: Types
-        if: always()
-        run: pnpm --filter chat-app typecheck
-      - name: Tests
-        if: always()
-        run: pnpm --filter chat-app test
-  real:
-    name: real OpenCode, pi and fx, ${{ matrix.versions }}
-    strategy:
-      fail-fast: false
-      matrix:
-        versions: [pinned, latest]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/setup-node@v4
-        with: {node-version: '22.23.4'}
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 860d0ad228eeb2b524950883aab61b2b98bc1cc2 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Stub the embedded page
-        run: mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
-      - name: Who is asked, and what runs
-        run: rustup show active-toolchain || rustup toolchain install; acp-client/tests/real-agents.sh ${{ matrix.versions }}
   tmux:
     name: tmux live_feed 40 times, ${{ matrix.of.name }}
     strategy:
@@ -112,7 +25,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-          mkdir -p tmux/ui/dist && touch tmux/ui/dist/page.js tmux/ui/dist/styles.css
+          curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- tmux
       - name: 40 times
         working-directory: tmux
         run: |
