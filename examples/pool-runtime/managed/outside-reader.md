@@ -68,7 +68,7 @@ Start it before the pool and leave it running across planned stops, replacements
 | The pool leaves out an account | A provider's answer says that use beyond the plan of an account would be paid, so the pool does not use it. Said once per account, also across restarts. Read `leftOut` in the [operator report](supervisor.md#monitor-the-task-and-stop-it). |
 | An account that was left out because of paid use is used again | Its readings have been in order for three minutes. Its plan can still be used up. An account that was signed out or removed meanwhile gets no such message. |
 | An account's usage page at Claude has given no complete answer for six hours | The account serves on. Said once, and no fault. Read `usagePages` in the [operator report](supervisor.md#monitor-the-task-and-stop-it). |
-| The usage pages at Claude answer again for every account | No account's page has been silent for six hours any more. |
+| The usage pages at Claude answer again for every account | No account's page has been silent for six hours any more, and none still waits for its first answer after a restart or a new sign-in. |
 | Nobody can use Claude now | At least one Claude account is left out like that, and no other one has been read for four minutes. Said once. |
 | Nobody can use Codex now | The same for Codex. |
 | An account serves Claude again | Three minutes with an account that has something left, after the message above. |
