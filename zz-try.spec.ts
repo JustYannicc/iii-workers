@@ -135,9 +135,15 @@ test('panels: beside the sub-agent, and in another chat', async ({ page, stack }
       chat_panels: { screen: string; tabs?: string[] }[]
     }
     expect(own.chat_panels.flatMap((panel) => [panel.screen, ...(panel.tabs ?? [])]).sort()).toEqual(['ext:browser', 'ext:ide'])
-    if ((await browserPage(page).count()) === 0) await page.getByRole('tab', { name: /browser/i }).first().click()
-    await expect(strip(page)).toHaveText(['Sub notes'])
-    await expect(page.locator('.br-ui-tab-part')).toHaveCount(0)
+    // The chat is still on screen, and its own browser with it. The sub-agent's stands behind its IDE.
+    await expect(browserPage(page)).toHaveCount(1)
+    await page.locator('[data-workspace-pane-id]').filter({ hasText: 'What are we working on?' }).getByText('browser', { exact: true }).first().click()
+    await expect(browserPage(page)).toHaveCount(2)
+    const strips = await browserPage(page).evaluateAll((all) =>
+      all.map((one) => [...one.querySelectorAll('.br-ui-tab')].map((tab) => `${tab.textContent?.trim()}${tab.querySelector('.br-ui-tab-part') ? ' (part)' : ''}`)),
+    )
+    console.log('TRY strips', JSON.stringify(strips))
+    expect(strips).toEqual([['Sub notes (part)', 'Own page'], ['Sub notes']])
     await shot('2-its-browser')
   })
   await step('3 another chat has none of it', async () => {

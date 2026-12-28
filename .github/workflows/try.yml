@@ -14,7 +14,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cda3493468364bb22ee80a93ec26e338739d7bfa && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4f181101c854d66a9d200de3b39fdf46b2776251 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
@@ -53,7 +53,7 @@ jobs:
       III_URL: ws://127.0.0.1:9
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 74d83acffc16a36b1b29a382c993330eaba02c3c 0cd4f9f4d025ca698681bf6e405632049774f0b2 && git checkout -q 74d83acffc16a36b1b29a382c993330eaba02c3c && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 608f5e5dd4cf6b1b85faf060762c0de584cef204 0cd4f9f4d025ca698681bf6e405632049774f0b2 && git checkout -q 608f5e5dd4cf6b1b85faf060762c0de584cef204 && git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types
@@ -70,27 +70,3 @@ jobs:
           B=0cd4f9f4d025ca698681bf6e405632049774f0b2
           (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d $B HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F)
           (cd packages/traces-ui && ../../ade/web/node_modules/.bin/biome check --diagnostic-level=error src)
-  phone-test:
-    name: "a page opened by its address on a phone: fails without the fix, passes with it"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      III_ENGINE_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" 30e7aeb7bb814d100740f6078a138a22297aa84d 804d403ef44304a73e4edc5e3790481fbcccd362 && git checkout -q 30e7aeb7bb814d100740f6078a138a22297aa84d && git log --oneline -1
-      - name: Install
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Without the fix the test must fail
-        working-directory: ade/web
-        run: |
-          git show 804d403ef44304a73e4edc5e3790481fbcccd362:ade/web/src/App.tsx > src/App.tsx
-          NO_COLOR=1 pnpm exec vitest run src/App.address-on-a-phone.test.tsx 2>&1 | tee out.txt || true
-          grep -q "Tests  2 failed | 1 passed" out.txt && [ "$(grep -c '^AssertionError' out.txt)" = 2 ] || { echo "not the two failures expected without the fix"; exit 1; }
-          rm out.txt
-          git checkout src/App.tsx
-      - name: Types, lint and every test
-        if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: git checkout src/App.tsx && pnpm exec tsc -b --noEmit && pnpm exec biome check --diagnostic-level=error src/App.tsx src/App.address-on-a-phone.test.tsx src/lib/workspace-tabs.ts src/lib/workspace-tabs.test.ts && pnpm exec eslint src/App.tsx src/App.address-on-a-phone.test.tsx src/lib/workspace-tabs.ts src/lib/workspace-tabs.test.ts && pnpm exec vitest run
