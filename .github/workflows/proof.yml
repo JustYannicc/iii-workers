@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 01362934258cd53ac9949afcff8408571c952925
+  COMMIT: c12e988f774b95019bbda8606dc907230f90795e
 jobs:
   check:
     strategy:
