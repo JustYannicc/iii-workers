@@ -18,7 +18,7 @@ jobs:
       matrix:
         of:
           - {name: fields, commit: e2db3325c11d7eab8ee937221ac782218658829b}
-          - {name: offered, commit: 5b292e5ec468fa8b7c0eb116696b4dcc471410ce}
+          - {name: offered, commit: e3a037c034e9a7cc85a22ac4e75a5716bdedcb12}
           - {name: single, commit: e4f141330fb28d597aea4675c777e80f21d754cc}
           - {name: card, commit: caf6a569841b12d4278693c9f01fa1ccce8c726f}
           - {name: kiro, commit: 017e0e3a1d59a53287f0dea6fb19ce633479a9f9}
@@ -160,7 +160,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      COMMIT: 5847f557197c9154bb7a274f7ff5f65cf690270b
+      COMMIT: 484d2ca8b027f0420fba8db9c7a0a5f4cb5ded5b
       SKIP_UI_BUILD: "1"
       STORYBOOK_DISABLE_TELEMETRY: "1"
     steps:
@@ -183,7 +183,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      COMMIT: 5847f557197c9154bb7a274f7ff5f65cf690270b
+      COMMIT: 484d2ca8b027f0420fba8db9c7a0a5f4cb5ded5b
       SKIP_UI_BUILD: "1"
       STORYBOOK_DISABLE_TELEMETRY: "1"
     steps:
