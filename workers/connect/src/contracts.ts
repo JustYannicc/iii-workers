@@ -2377,6 +2377,21 @@ export const DeclaredEntry = Schema.Struct({
         "key (the default): an account connect keeps and checks, with a copy. one_time: a key its owner uses once, such as an auth key: only the copy is kept, never checked.",
     })
   ),
+  acts_as: Schema.optionalKey(
+    Schema.Struct({
+      read: Schema.String.check(Schema.isMaxLength(200)).annotate({
+        description:
+          "A function of the owner's own that takes no input, changes nothing and says who the owner acts as with the copies it reads, such as slack::config-status.",
+      }),
+      people: Schema.String.check(Schema.isMaxLength(200)).annotate({
+        description:
+          "Where its answer has the ids of those people, as the description's identity has them: field names joined by dots, * for each element of a list, such as workspaces.*.user.user_id. An element without one acts as nobody.",
+      }),
+    }).annotate({
+      description:
+        "How connect tells whether the owner uses the copies: an account whose id is not among them is shown as not in use, though the service takes its sign-in. Only with an identity and a copy the owner reads.",
+    })
+  ),
   takes_kept: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
@@ -2413,6 +2428,10 @@ export const DeclaredReason = Schema.Literals([
   "one_time_identity",
   "one_time_per_account",
   "takes_kept_unfit",
+  "acts_as_not_owner",
+  "acts_as_path",
+  "acts_as_without_identity",
+  "acts_as_without_copy",
   "on_allow_reader_not_owner",
   "on_allow_with_copy",
   "on_allow_one_time",
@@ -3055,6 +3074,12 @@ const ServiceAccountRow = Schema.Struct({
         "The default is chosen but connect has not confirmed the switch for every fixed-name copy. The next check tries again.",
     })
   ),
+  not_used_by: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "For connect's own page: the worker this account's copy is for, which does not act as the account though its service takes the sign-in (a declared entry's acts_as). Left out while the worker acts as it, and while connect cannot tell.",
+    })
+  ),
 });
 export type ServiceAccountRow = typeof ServiceAccountRow.Type;
 
@@ -3089,7 +3114,7 @@ export const isServiceAccount = (
 
 export const listAccounts = defineFunction({
   callerBound: {
-    no: "Only connect's own page is also told which sign-ins are open and which app account a website belongs to; everyone else gets the same accounts.",
+    no: "Only connect's own page is also told which sign-ins are open, which app account a website belongs to and which account its worker does not use; everyone else gets the same accounts.",
   },
   description:
     "Lists accounts, including sign-ins a worker manages through its own steps. A call names one by its account, which always works, or by its title, except for an account signed in on a website, one its worker signs in, or a title that was another account's before. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",
