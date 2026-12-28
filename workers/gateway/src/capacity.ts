@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 
 import { present } from "./fields.ts";
 import { SpeedSample } from "./personal-speed.ts";
+import { isSameWindow } from "./same-reset.ts";
 
 const QuotaWindow = Schema.Struct({
   minutes: Schema.optionalKey(Schema.Finite),
@@ -77,7 +78,7 @@ const growth = (
   if (
     before?.usedPercent === undefined ||
     after.usedPercent === undefined ||
-    before.resetsAt !== after.resetsAt
+    !isSameWindow(before.resetsAt, after.resetsAt)
   ) {
     return 0;
   }

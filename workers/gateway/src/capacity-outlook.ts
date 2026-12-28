@@ -2,12 +2,13 @@ import type { NoOutlook } from "./capacity-contract.ts";
 // Whether a kind of account runs out within three days, and between when and when. One pace is a
 // poor guess of the days to come: a burst or a quiet night bends it. So the longest limit is played
 // forward by three of them, and only where all agree is it said that the accounts run out. Pure.
-import { isSameReset, quotaRunway } from "./capacity-quota.ts";
+import { quotaRunway } from "./capacity-quota.ts";
 import type { KnownUse } from "./capacity-quota.ts";
 import { pointOf } from "./capacity-trail.ts";
 import type { TrailPoint } from "./capacity-trail.ts";
 import type { CapacitySample } from "./capacity.ts";
 import { present } from "./fields.ts";
+import { isSameWindow } from "./same-reset.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -77,10 +78,7 @@ const paceOver = (
       }
       covered += Math.max(0, at - Math.max(coveredTo, before.at));
       coveredTo = Math.max(coveredTo, at);
-      if (
-        before.resetsAt === account.resetsAt ||
-        isSameReset(before.resetsAt, account.resetsAt)
-      ) {
+      if (isSameWindow(before.resetsAt, account.resetsAt)) {
         grown += Math.max(0, account.used - before.used);
       }
     }

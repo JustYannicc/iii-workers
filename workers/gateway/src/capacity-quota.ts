@@ -9,6 +9,7 @@ import type { Account } from "./contracts.ts";
 import { present } from "./fields.ts";
 import { QUOTA_REASONS } from "./limits-recovery.ts";
 import { isSpent } from "./limits-windows.ts";
+import { SAME_RESET_MS, isSameReset } from "./same-reset.ts";
 
 type AccountReading = typeof Account.Type;
 type Quota = NonNullable<SampledAccount["quota"]>;
@@ -18,8 +19,6 @@ type VendorWindow = AccountReading["limits"]["windows"][number];
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const SESSION_MINUTES = 300;
-/** Resets that differ by less are one: some services answer with the seconds that are left. */
-const SAME_RESET_MS = 5 * MINUTE_MS;
 /**
  * The longest the proxy pauses an account by itself, after a refusal without a time
  * (CLIProxyAPI's quotaBackoffMax): no limit need be spent then.
@@ -65,14 +64,6 @@ const heldUntil = ({ available, cooldowns }: AccountReading) => {
       );
   return times.length === 0 ? undefined : Math.max(...times);
 };
-
-export const isSameReset = (
-  one: string | undefined,
-  other: string | undefined
-) =>
-  one !== undefined &&
-  other !== undefined &&
-  Math.abs(Date.parse(one) - Date.parse(other)) <= SAME_RESET_MS;
 
 /**
  * The limit a hold belongs to: the one that renews when it ends, by this reading or the last one,
@@ -215,7 +206,9 @@ export const lastQuotas = (
   return known;
 };
 
-const isSameWindow = (one: Window | undefined, other: Window | undefined) =>
+// Exactly the same, on purpose: a reset that moved, even by a second, shows a new answer. One that
+// did not proves nothing.
+const isSameAnswer = (one: Window | undefined, other: Window | undefined) =>
   one?.usedPercent === other?.usedPercent && one?.resetsAt === other?.resetsAt;
 
 /** The accounts of a kind that somebody can use, as last read. */
@@ -233,8 +226,8 @@ const usableNow = (samples: readonly CapacitySample[], kind: string) => {
     const before = lastQuotas(samples.slice(0, wasOut + 1)).get(index);
     const isOld =
       before !== undefined &&
-      isSameWindow(before.long, quota.long) &&
-      isSameWindow(before.session, quota.session);
+      isSameAnswer(before.long, quota.long) &&
+      isSameAnswer(before.session, quota.session);
     return [{ ...account, isOld, quota }];
   });
 };

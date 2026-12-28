@@ -1,6 +1,7 @@
 import { allowanceOf, perAllowance } from "../../../src/limits-allowances.ts";
 import type { Figure } from "../../../src/limits-allowances.ts";
 import { isSpent } from "../../../src/limits-windows.ts";
+import { isSameResetTime } from "../../../src/same-reset.ts";
 import { isServing } from "../account-state.ts";
 import { leftShare, limitsRead, restOf, windowKind } from "../limits.ts";
 import type { Reading, Rest } from "../limits.ts";
@@ -176,7 +177,9 @@ const pool = (
             percent: average((v) => v.percent),
             timePercent: average((v) => v.timePercent),
             reset: first,
-            restored: average((v) => (v.reset === first ? 100 - v.percent : 0)),
+            restored: average((v) =>
+              isSameResetTime(v.reset, first) ? 100 - v.percent : 0
+            ),
           },
   };
 };
