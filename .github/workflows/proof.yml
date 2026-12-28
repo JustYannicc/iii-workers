@@ -11,10 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { crate: slack, part: follow, commit: ee1b9ea9cba83b546caa4e66b240a1facaa7da98 }
-          - { crate: slack, part: on-message, commit: 6f002ca1d4c4afc5c5e412b593360e7a116ef41b }
-          - { crate: slack, part: again-1, commit: ee1b9ea9cba83b546caa4e66b240a1facaa7da98 }
-          - { crate: slack, part: again-2, commit: ee1b9ea9cba83b546caa4e66b240a1facaa7da98 }
+          - { crate: slack, part: follow, commit: 9993681c25995d1b0f411ab599383e91de02af2f }
+          - { crate: slack, part: on-message, commit: e8911a8061b5e6adf09e9fe9dbfedd745f58388b }
+          - { crate: slack, part: again-1, commit: 9993681c25995d1b0f411ab599383e91de02af2f }
+          - { crate: slack, part: again-2, commit: 9993681c25995d1b0f411ab599383e91de02af2f }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -90,8 +90,10 @@ jobs:
             echo "$1 -> $code: $(grep -cE '^test .*FAILED' /tmp/mut.out) failed, $(grep -cE '^error' /tmp/mut.out) errors"; grep -E '^error' -A4 /tmp/mut.out | head -8
             [ $code != 0 ] && grep -qE '^test .*FAILED' /tmp/mut.out || survived=1; git checkout -q -- .
           }
-          mut default-read-though-ruled-out src/messages/poll.rs 'asked.is_empty() && !rules_out(filters, "input.workspace", default)' 'asked.is_empty()'
-          mut or-not-looked-into src/messages/poll.rs '.is_some_and(|all| all.iter().all(' '.is_some_and(|all| false && all.iter().all('
+          mut read-though-ruled-out src/messages/poll.rs ' && passes(filters, name) != Some(false)' ''
+          mut or-not-looked-into src/messages/poll.rs 'not(all(&each(rule).into_iter().map(not).collect::<Vec<_>>()))' 'None'
+          mut not-not-looked-into src/messages/poll.rs 'not(passes(rule, workspace))' 'None'
+          mut half-the-advice src/messages/poll.rs 'false => format!(" and turn on {}", ws.field("observe_as_person"))' 'false => String::new()'
           mut nothing-named-not-said src/messages/poll.rs 'if has_events(&ws, cfg) || named.iter().any(|place| place.workspace() == name)' 'if true || has_events(&ws, cfg) || named.iter().any(|place| place.workspace() == name)'
           mut search-off-always-the-bot src/messages/poll.rs 'if has_channel || has_events(&ws, cfg)' 'if true || has_channel || has_events(&ws, cfg)'
           mut events-promised-everywhere src/messages/poll.rs 'if !has_events(&ws, cfg) => Some' 'if false && !has_events(&ws, cfg) => Some'
