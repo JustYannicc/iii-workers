@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n46-main-1228-2"]
+    branches: ["proof/saved-chat-pages"]
 permissions:
   contents: read
 env:
@@ -16,10 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "day note: harness tests", at: 915f201b448a1c1f5d899ad56ed0752dc567eadc, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "day note: harness clippy, eval compiles", also: "eval", at: 915f201b448a1c1f5d899ad56ed0752dc567eadc, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && (cd ../eval && cargo check --locked --tests)" }
-          - { name: "3009 and 3006: page tests", at: 260a0806c49ac2e5503665d884d5dade23f83e38, folder: ade/web, run: "pnpm --dir ../ui build && pnpm test" }
-          - { name: "3009 and 3006: types, format, console-ui", at: 260a0806c49ac2e5503665d884d5dade23f83e38, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check e2e/long-results.spec.ts e2e/running-answer.spec.ts src/components/chat/ChatView.tsx src/components/chat/MessageList.interaction.test.tsx src/components/chat/MessageList.tsx src/components/function-call/FunctionCallCard.tsx src/components/function-call/renderer-row-summary.test.tsx src/hooks/use-conversations.loading.test.tsx src/hooks/use-conversations.test.ts src/hooks/use-conversations.ts src/lib/chat-aside.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/late-delivery.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts src/lib/sessions/brief-rows.test.ts src/lib/sessions/brief-rows.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/events.test.ts src/lib/sessions/events.ts src/lib/sessions/streamed.test.ts src/lib/sessions/streamed.ts src/lib/sessions/types.ts src/lib/token-estimate.ts src/lib/ui-slots.ts src/types/chat.ts src/types/injectable-ui.ts && cd ../../packages/console-ui && node --test *.test.mjs" }
+          - { name: "the saved chat: pages", at: 6793069d85053fa4591965d688808fe30c972901, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/cold-start-stack.ts e2e/stress/saved-chat-list.spec.ts src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/MessageList.tsx src/components/chat/SavedChat.test.tsx src/components/chat/SavedChat.tsx src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chats.test.tsx src/hooks/use-saved-chats.ts src/lib/conversation-import.ts src/lib/conversations-context.tsx src/lib/saved-copy/chat.test.ts src/lib/saved-copy/chat.ts src/lib/saved-copy/current.ts src/lib/saved-copy/memory-idb.ts src/lib/saved-copy/store.test.ts src/lib/saved-copy/store.ts src/lib/sessions/entry-mapper.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts && pnpm exec eslint src && pnpm test" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
