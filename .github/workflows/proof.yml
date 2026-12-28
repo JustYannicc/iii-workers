@@ -11,19 +11,19 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - commit: 60ab11471c87c175fa20c92c88444521526761fb
+          - commit: 3c623a4522c9ae57c2d3067fa1763a5759232aab
             workers: provider-claude-code provider-command-code provider-kimi
-          - commit: 60ab11471c87c175fa20c92c88444521526761fb
+          - commit: 3c623a4522c9ae57c2d3067fa1763a5759232aab
             workers: provider-openai-codex provider-gemini provider-zai
-          - commit: 60ab11471c87c175fa20c92c88444521526761fb
+          - commit: 3c623a4522c9ae57c2d3067fa1763a5759232aab
             workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek
-          - commit: 60ab11471c87c175fa20c92c88444521526761fb
+          - commit: 3c623a4522c9ae57c2d3067fa1763a5759232aab
             workers: provider-opencode-go provider-openrouter provider-github-copilot
-          - commit: 60ab11471c87c175fa20c92c88444521526761fb
+          - commit: 3c623a4522c9ae57c2d3067fa1763a5759232aab
             workers: provider-anthropic provider-xai
-          - commit: 60ab11471c87c175fa20c92c88444521526761fb
+          - commit: 3c623a4522c9ae57c2d3067fa1763a5759232aab
             workers: llm-router
-          - commit: 60ab11471c87c175fa20c92c88444521526761fb
+          - commit: 3c623a4522c9ae57c2d3067fa1763a5759232aab
             workers: provider-openai
     runs-on: ubuntu-24.04
     timeout-minutes: 60
