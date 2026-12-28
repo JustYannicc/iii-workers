@@ -14,10 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [a word for more effort, the project dialog]
+        what: [a word for more effort, the project dialog, /clear and /goal]
         part: [1, 2]
     env:
-      COMMIT: ${{ matrix.what == 'the project dialog' && '9dc90144f83cd9092e0d36df7c554ea2f37f7f06' || '270ff3e1bc11304873db882ea6793731f08f852d' }}
+      COMMIT: ${{ matrix.what == '/clear and /goal' && '710a9d517e1ef0d4e8a4990f7cf6adf82b5ee8d6' || matrix.what == 'the project dialog' && '9dc90144f83cd9092e0d36df7c554ea2f37f7f06' || '270ff3e1bc11304873db882ea6793731f08f852d' }}
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -65,6 +65,33 @@ jobs:
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e120965f75c38edfd42524f2b1eceeba902bf0ea && git checkout -q FETCH_HEAD && git log --oneline -1
       - working-directory: acp-client
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast; b=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          echo "formatting $a, tests $b, Clippy $c"
+          exit $((a + b + c))
+  harness:
+    name: harness with /clear, /goal and the queue's newest head, tests, Clippy and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 710a9d517e1ef0d4e8a4990f7cf6adf82b5ee8d6 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir harness/ui build
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - working-directory: harness
         shell: bash {0}
         run: |
           rustup show active-toolchain || rustup toolchain install
