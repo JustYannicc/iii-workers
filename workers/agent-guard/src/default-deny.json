@@ -13,7 +13,7 @@
   },
   {
     "glob": "onepassword::keys::*",
-    "why": "The keys a person put in their vault, for connect: release answers a key. Both answer only the connect worker anyway; an agent uses connect::vault-keys::find, use and copy-for, which never answer a value. A copy is for the GitHub worker alone, which asks the person before it sends the key anywhere."
+    "why": "The keys a person put in their vault, for connect: release answers a key. Both answer only the connect worker anyway; an agent uses connect::vault-keys::find and use, which never answer a value. Only while the person turned copies on, connect::vault-keys::copy-for copies one for the GitHub worker alone, which asks the person before it sends the key anywhere."
   },
   {
     "glob": "onepassword-app::logins::*",

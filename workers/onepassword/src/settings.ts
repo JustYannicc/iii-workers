@@ -16,7 +16,12 @@ export const settings = defineSettings({
     offer_keys: Schema.Boolean.annotate({
       title: "Let agents find your own keys by name",
       description:
-        "Agents see the names of the API keys and passwords you put in this vault yourself, never a value or a website login, and can connect a service with a key whose item names that service, or have any of these keys copied for the GitHub worker, which asks you before it sends one anywhere.",
+        "Agents see the names of the API keys and passwords you put in this vault yourself, never a value or a website login, and can connect a service with a key whose item names that service.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+    copy_keys: Schema.Boolean.annotate({
+      title: "Let agents copy your own keys for GitHub",
+      description:
+        "Agents that can find your own keys can also have any of them copied for the GitHub worker, whatever service it is for, and that worker asks you before it stores one at GitHub.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     logins_vault: Schema.String.annotate({
       title: "Vault with your website logins",

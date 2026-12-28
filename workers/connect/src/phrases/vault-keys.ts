@@ -31,6 +31,14 @@ export const vaultKeysPhrases = {
     "It is not clear which one part of this server {{service}} belongs to, so its key is only taken from the person. They paste it on the Connections page.",
   "vault-keys.on-the-page":
     "{{service}} is set up by whoever runs this server, so its key is only taken from the person. They paste it on the Connections page.",
+  "vault-keys.copies-off":
+    "Copying a key from the vault for another worker is off. The person turns it on in iii, in the settings of the onepassword worker, beside finding their keys by name, which has to be on too.",
+  "vault-keys.copy-not-found":
+    "No key in the vault this server can open has exactly this name. Look for it with connect::vault-keys::find. Only API Credential and Password items count, never a Login. The person's other vaults cannot be looked into from here: they move the item into this one, or give the key where it is needed themselves.",
+  "vault-keys.copy-no-use":
+    "The worker this copy would be for is not running, or is one from before it could take a copy, so none is made. For the GitHub worker, the function that takes one is github::actions-secret::set.",
+  "vault-keys.copy-engine-silent":
+    "iii did not say just now whether the worker the copy is for can take one, so none is made. Try again in a minute.",
   "vault-keys.copy-title":
     "This item's name cannot name a copy: that takes letters without accents, digits, spaces, dots, dashes and underscores, about a hundred of them at most. The person renames the item in the vault.",
   "vault-keys.copy-taken":

@@ -157,6 +157,7 @@ const run = async <A, E>(
     Layer.provide(
       Layer.mergeAll(
         settings.of({
+          copy_keys: false,
           logins_vault: options.vault ?? "Logins",
           offer_keys: false,
           vault: "",

@@ -31,6 +31,10 @@ export const PROBLEMS = {
     "ONEPASSWORD_UNAVAILABLE",
     "The 1Password Connect server OP_CONNECT_HOST names could not be reached, or answered with an error. The service account is not used in its place.",
   ],
+  copies_not_offered: [
+    "COPIES_NOT_OFFERED",
+    "The onepassword worker's `copy_keys` setting is off.",
+  ],
   create_unconfirmed: [
     "ONEPASSWORD_CREATE_UNCONFIRMED",
     "The 1Password Connect server gave no clear answer to the new item: it may have been made. onepassword::items lists it if it was.",

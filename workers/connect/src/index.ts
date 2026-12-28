@@ -7,6 +7,7 @@ import { FetchHttpClient } from "effect/http";
 import { withLogger } from "evlog/effect";
 import {
   call,
+  configChangeId,
   consolePage,
   defineFunction,
   implement,
@@ -45,6 +46,7 @@ import {
   keeperSettingsChanged,
   mcpAccountsChanged,
   mcpLoginChanged,
+  vaultSettingsChanged,
   webAccountChanged,
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
@@ -190,10 +192,12 @@ import { stockConnectionsLayer } from "./stock-connections.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import { callToolLive } from "./tool-call.ts";
 import { toolCountsLive } from "./tool-counts.ts";
+import { VAULT_APP } from "./vault-app.ts";
 import {
   copyVaultKeyForLive,
   findVaultKeysLive,
   useVaultKeyLive,
+  vaultSettingsChangedLive,
 } from "./vault-keys.ts";
 import { webCancelLive } from "./web-cancel.ts";
 import {
@@ -309,6 +313,7 @@ const functions = serve(
   findVaultKeysLive,
   useVaultKeyLive,
   copyVaultKeyForLive,
+  vaultSettingsChangedLive,
   mcpClientsListLive,
   mcpClientsShownLive,
   mcpClientsRevokeLive,
@@ -492,6 +497,16 @@ const observers = Layer.effectDiscard(
       Effect.catchCause((cause) =>
         Effect.logWarning(
           "changes to the key store settings are not observed",
+          cause
+        )
+      ),
+      Effect.forkScoped
+    );
+    // Once the vault's worker took a change of its settings: a copy goes at once when copying is off.
+    yield* observe(configChangeId(VAULT_APP.worker), vaultSettingsChanged).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "changes to the password vault's settings are not observed",
           cause
         )
       ),

@@ -1,7 +1,7 @@
 // Copies of keys from the person's password vault, each made for a function of one other worker that
 // takes a key by reference. A copy is no account and no delivery: that worker alone can read it and
 // deletes it once it was used, and connect deletes what is left after a day or once the person
-// turned the offer off.
+// turned copying off, or finding their keys with it.
 //
 // Connect remembers each copy it made, never its value, and replaces and deletes only those: the
 // record says which secret it was, so one somebody else keeps under such a name since is left alone.
@@ -95,6 +95,12 @@ const drop = Effect.fnUntraced(function* drop(copy: Copy) {
   yield* vaultCopies.remove(keyOf(copy.secret));
 });
 
+/** What the vault's worker answers while the person has not turned copying on, or no finding at all. */
+export const NOT_OFFERED: ReadonlySet<string> = new Set([
+  "COPIES_NOT_OFFERED",
+  "KEYS_NOT_OFFERED",
+]);
+
 const taken = () => signInFailed("key", say("vault-keys.copy-taken"));
 
 /** Deleted by somebody while it was made. */
@@ -102,18 +108,28 @@ const gone = () =>
   tokenStoreFailed("save a sign-in", say("token-store.no-answer"));
 
 /**
- * Keeps `value` under `secret` for `worker` alone, in place of an earlier copy of connect's. Answers
- * until when it waits. A secret connect did not make is never written over.
+ * Keeps what `read` answers under `secret` for `worker` alone, in place of an earlier copy of connect's.
+ * Answers until when it waits. A secret connect did not make is never written over. The vault is asked
+ * for the value here, where nothing is swept: it refuses once copying is off, so none is made right
+ * after all of them were deleted for that.
  */
-export const makeCopy = Effect.fn("connect.makeVaultCopy")(function* makeCopy(
+export const makeCopy = Effect.fn("connect.makeVaultCopy")(function* makeCopy<
+  E,
+  R,
+>(
   secret: string,
   worker: string,
-  value: Redacted.Redacted
+  read: Effect.Effect<Redacted.Redacted, E, R>
 ) {
   const store = yield* TokenStore;
+  const value = yield* read;
   const before = yield* vaultCopies.get(keyOf(secret));
   if (Option.isSome(before)) {
     yield* drop(before.value);
+  }
+  // The store refuses to write over a secret connect may not read as it refuses any other call.
+  if (Option.isSome(yield* store.markOf(secret))) {
+    return yield* taken();
   }
   const made_at = yield* now;
   const copy = {
@@ -140,10 +156,20 @@ export const makeCopy = Effect.fn("connect.makeVaultCopy")(function* makeCopy(
   return new Date(Date.parse(made_at) + KEPT_FOR_MS).toISOString();
 }, oneAtATime);
 
-/** Whether the person turned the offer off. A vault that does not answer says nothing of it. */
-const isOfferedNoMore = call(listKeys, {}, { timeout: "10 seconds" }).pipe(
-  Effect.map(
-    (answer) => "error" in answer && answer.error.code === "KEYS_NOT_OFFERED"
+/**
+ * Whether the person turned copying off. An answer that does not say it is on is a no, as from a vault's
+ * worker from before that setting; one that does not come, or any other refusal, says nothing.
+ * 1Password is not asked for it.
+ */
+const isOfferedNoMore = call(
+  listKeys,
+  { without_keys: true },
+  { timeout: "10 seconds" }
+).pipe(
+  Effect.map((answer) =>
+    "error" in answer
+      ? NOT_OFFERED.has(answer.error.code)
+      : answer.copies !== true
   )
 );
 
@@ -164,10 +190,13 @@ const isDone = (copy: Copy) => {
     : Effect.succeed(true);
 };
 
+/** What connect's log says works or fails, once for each change. */
+export const DELETING_COPIES = "Deleting copies of vault keys";
+
 /**
  * Forgets the copies that were used, and deletes those that were cut short, those nobody used within
- * a day, and all of them once the person turned the offer off. One that cannot be deleted stops none of the others, and fails the
- * whole at the end.
+ * a day, and all of them once the person turned copying off. One that cannot be deleted stops none of
+ * the others, and fails the whole at the end.
  */
 export const sweepVaultCopies = Effect.gen(function* sweep() {
   const all = yield* vaultCopies.list;
@@ -188,7 +217,7 @@ export const sweepVaultCopies = Effect.gen(function* sweep() {
   const dropped = yield* Effect.exit(
     Effect.validate(over, drop, { discard: true })
   );
-  // Asked only while a copy waits: each look at the vault counts against its limit.
+  // Asked only while a copy waits.
   if (waiting.length > 0 && (yield* isOfferedNoMore)) {
     yield* Effect.validate(waiting, drop, { discard: true });
   }

@@ -3965,17 +3965,19 @@ export class VaultKeysAlike extends Schema.TaggedError<VaultKeysAlike>()(
 }
 
 /**
- * The workers a key of the vault may be copied for. Connect says who they are, never a worker of
- * itself: one of them reads the key.
+ * The workers a key of the vault may be copied for, each with its function that takes a copy. Connect
+ * says who they are, never a worker of itself: one of them reads the key.
  */
-export const COPIED_FOR = ["github"] as const;
+export const COPIED_FOR = {
+  github: "github::actions-secret::set",
+} as const;
 
 export const copyVaultKeyFor = defineFunction({
   callerBound: {
     no: "The copy is made the same whoever asks, and only the worker it is for can read it.",
   },
   description:
-    "Copies a key the person keeps in their password vault, named as connect::vault-keys::find answers it, into a secret that one other worker alone can read, for a function of that worker that takes a key by reference. Answers the reference, never the key. The copy is gone once that worker used it, or after a day. It connects no service: that is connect::vault-keys::use.",
+    "Copies a key the person keeps in their password vault, named as connect::vault-keys::find answers it, into a secret that one other worker alone can read, for a function of that worker that takes a key by reference: github::actions-secret::set. Only while the person allowed copies in the settings of the onepassword worker, and only while the engine has that function. Answers the reference, never the key. The copy is gone once that worker used it, or after a day. It connects no service: that is connect::vault-keys::use.",
   error: Schema.Union([SignInFailed, VaultKeysAlike]),
   id: "connect::vault-keys::copy-for",
   input: Schema.Struct({
@@ -3985,7 +3987,7 @@ export const copyVaultKeyFor = defineFunction({
     ).annotate({
       description: "The item's name, exactly as find answered it.",
     }),
-    worker: Schema.Literals(COPIED_FOR).annotate({
+    worker: Schema.Literals(["github"]).annotate({
       description: "The worker the copy is for.",
     }),
   }),
@@ -4001,6 +4003,20 @@ export const copyVaultKeyFor = defineFunction({
         "The copy, secret://NAME: what that worker's function takes for the value.",
     }),
   }),
+});
+
+export const vaultSettingsChanged = defineFunction({
+  description:
+    "Told by connect's observer of the onepassword worker that its settings changed: connect deletes the copies of vault keys it made once the person turned copying off. Not for agents.",
+  // Deletes only copies connect made, each made again on asking.
+  guard: { facts: () => ({ effect: "write" }) },
+  id: "connect::vault-keys::on-settings-changed",
+  // An observer's target: default listings leave it out.
+  internal: true,
+  // Nothing of the change is read: connect asks what is on now.
+  input: Schema.Struct({}),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({}),
 });
 
 /** A call only one named worker may make. */
