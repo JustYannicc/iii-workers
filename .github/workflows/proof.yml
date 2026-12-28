@@ -15,6 +15,8 @@ jobs:
       matrix:
         include:
           - { name: cached harness tests, folder: harness, commit: 23aab3118cfd2240b4db9319aa4b31cd8defa52c, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: background autocompact tests, folder: harness, commit: 2d7ecd36b76e0b569d4359f62ed21ef87a605e25, run: "cargo fmt --all -- --check && cargo test --locked --all-features --lib --test autocompact" }
+          - { name: background harness clippy, folder: harness, commit: 2d7ecd36b76e0b569d4359f62ed21ef87a605e25, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: cached harness clippy, folder: harness, commit: 23aab3118cfd2240b4db9319aa4b31cd8defa52c, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
