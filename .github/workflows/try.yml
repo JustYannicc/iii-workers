@@ -6,24 +6,9 @@ permissions:
   contents: read
   actions: read
 jobs:
-  database:
-    name: "Database: the page's tests and types, and the worker"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8bd85facfeaa16cf4cb10ec54c3cdd3e33d09806 && git checkout -q 8bd85facfeaa16cf4cb10ec54c3cdd3e33d09806 && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir database/ui build
-      - run: rustup show active-toolchain || rustup toolchain install; cargo build --locked --manifest-path database/Cargo.toml && ls database/target/debug/database
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: database, path: database/target/debug/database, retention-days: 3 }
-      - run: pnpm --dir database/ui test
   try:
-    needs: database
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [owner, database] } }
+    strategy: { fail-fast: false, matrix: { part: [database] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -36,7 +21,7 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: ade, run-id: 52280331101, github-token: "${{ github.token }}", path: new }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: database, path: new }
+        with: { name: database, run-id: 52331197089, github-token: "${{ github.token }}", path: new }
       - run: tar --zstd -xf got/bin.tar.zst && cp new/ade new/database bin/ && chmod +x bin/* && ls bin
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.

@@ -285,10 +285,12 @@ test('database: it comes back as it was left', async ({ page, stack }) => {
     await asLeft()
     await shot('4-after-a-reload')
   })
-  await step('5 the table is gone: the list, no error', async () => {
+  await step('5 the table is gone, so the list and no error', async () => {
     await page.goto('about:blank')
     await sql('drop table orders')
-    await openSession(page, stack)
+    await page.goto(stack.consoleUrl)
+    await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(2_000)
     if (!(await page.locator(`[data-chat-session-id="${root}"]`).first().isVisible())) await pick(page, stack.ready.session.title, root)
     await expect(db).toBeVisible({ timeout: 30_000 })
     await expect(db.locator('button[title="customers"]').first()).toBeVisible({ timeout: 20_000 })
