@@ -12,25 +12,43 @@ jobs:
     timeout-minutes: 15
     env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", NO_COLOR: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b514fd8f47db826690bad496c3e06e21318d4c0d aa68157010ccc7b8cba304f079e9cdc8a5ae44c2 && git checkout -q b514fd8f47db826690bad496c3e06e21318d4c0d && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 802c868d3e6ceec1d67a0b881fdb5be7ea7daf66 aa68157010ccc7b8cba304f079e9cdc8a5ae44c2 && git checkout -q 802c868d3e6ceec1d67a0b881fdb5be7ea7daf66 && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Without the last fix its test must fail
         run: |
           git show aa68157010ccc7b8cba304f079e9cdc8a5ae44c2:database/ui/src/page/index.tsx > database/ui/src/page/index.tsx
           pnpm --dir database/ui exec vitest run src/page/comes-back.test.tsx 2>&1 | tee out.txt || true
           git checkout database/ui/src/page/index.tsx
-          grep -q "Tests  1 failed" out.txt && grep -q "FAIL .*gives the filters to the table they belong to" out.txt
+          grep -q "Tests  2 failed" out.txt && grep -q "FAIL .*gives the filters to the table they belong to" out.txt && grep -q "FAIL .*leaves a pane alone" out.txt
       - if: ${{ !cancelled() }}
         run: pnpm --dir database/ui build
       - if: ${{ !cancelled() }}
         run: pnpm --dir database/ui test
+  state-page:
+    name: "State page: types, build, tests; the new test fails without its fix"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", NO_COLOR: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14f102a1db88a2ac9439bb765d6fffa5f0d23c9e && git checkout -q 14f102a1db88a2ac9439bb765d6fffa5f0d23c9e && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Without the fix its test must fail
+        run: |
+          python3 -c "p='state/ui/src/page/browser.tsx'; b=open(p,'rb').read(); a=b'come.\n      setKeys(null)\n'; assert b.count(a)==1; open(p,'wb').write(b.replace(a,b'come.\n'))"
+          pnpm --dir state/ui exec vitest run 2>&1 | tee out.txt || true
+          git checkout state/ui/src/page/browser.tsx
+          grep -q "Tests  1 failed" out.txt && grep -q "FAIL .*asked for in another scope" out.txt
+      - if: ${{ !cancelled() }}
+        run: pnpm --dir state/ui build
+      - if: ${{ !cancelled() }}
+        run: pnpm --dir state/ui test
   programs:
     name: "Database and State workers with their pages; State's page tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d0cb7d0e7816127988410a46591ef886ed9f102c && git checkout -q d0cb7d0e7816127988410a46591ef886ed9f102c
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git dff5b305173d74c5eef1ee64e8013cef29b55764 && git checkout -q dff5b305173d74c5eef1ee64e8013cef29b55764
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir database/ui build && pnpm --dir state/ui build && node --test --experimental-strip-types state/ui/tests/*.test.ts
       - run: for p in state/native-ui database/native-ui; do [ ! -d $p ] || pnpm --dir $p build; done; rustup show active-toolchain || rustup toolchain install
@@ -46,7 +64,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d0cb7d0e7816127988410a46591ef886ed9f102c && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git dff5b305173d74c5eef1ee64e8013cef29b55764 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
