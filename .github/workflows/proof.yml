@@ -8,18 +8,19 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         run:
           - cargo test --locked -p iii -p iii-sandbox-contract --all-features --no-fail-fast
           - cargo clippy --locked -p iii --all-targets --all-features
           - npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile && pnpm --filter @iii-dev/observability build && pnpm --filter @iii-dev/helpers build && pnpm --filter @iii-dev/helpers type-check && pnpm --filter @iii-dev/helpers test && pnpm --filter iii-browser-sdk exec tsc --noEmit
           - cargo fmt --all -- --check && cargo clippy --locked -p iii-sdk -p iii-helpers --all-targets --all-features -- -D warnings && cargo test --locked -p iii-helpers --all-features && cargo test --locked -p iii-sdk --all-features --no-run
+          - (cd sdk/packages/go/iii && test -z "$(gofmt -l helpers)" && go vet ./helpers/... && go test ./helpers/... && GOEXPERIMENT=jsonv2 go test ./helpers/workerconnection/) && python3 -m pip install -q "./sdk/packages/python/helpers[dev]" && (cd sdk/packages/python/helpers && python3 -m pytest -q tests/test_worker_connection_manager.py && python3 -m ruff check src)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/iii
-      COMMIT: "287e91f207c64095d971b40ddc3f66f95ac52a7b"
+      COMMIT: "51c0194501d405fe3170a79b92efa91af2abb785"
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -34,6 +35,10 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.25", cache: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
       - name: Run it
         run: |
           rustup show active-toolchain || rustup toolchain install stable
