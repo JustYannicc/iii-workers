@@ -75,3 +75,16 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: "pics/\ntarget/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
+  hidden-times:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 52ab50f6f6c81f1fb43d80a1de905c7aa2b9f7b8 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec biome check src/pages/TracesV2 && pnpm lint:design
+        working-directory: ade/web
+      - run: (cd packages/traces-ui && pnpm typecheck && pnpm test) && (cd ade/web && pnpm exec vitest run src/pages/TracesV2)
+      - name: the test is red without the fix
+        run: |
+          git checkout -q HEAD^ -- packages/traces-ui/src/components/timeline/RulerLabels.tsx
+          ! (cd ade/web && pnpm exec vitest run src/pages/TracesV2)
