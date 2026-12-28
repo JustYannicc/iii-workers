@@ -25,6 +25,11 @@ jobs:
           - { name: "wider: console", folder: ade/web, commit: 839545051b2f62aa3249ff983c7612023068b2cb, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/projects src/components/sidebar src/lib" }
           - { name: "file: ide", folder: ide, commit: 98b61a8f696620837e2f0e3f93a778419ed14ad5, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
           - { name: "file: console", folder: ade/web, commit: 98b61a8f696620837e2f0e3f93a778419ed14ad5, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/projects src/components/sidebar src/lib" }
+          - { name: "clone: github", folder: github, commit: 9aa6b51279a692d1b2a5795366ca8b670e153d54, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "clone: ide lint", folder: ide, commit: 9aa6b51279a692d1b2a5795366ca8b670e153d54, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "clone: ide tests", folder: ide, commit: 9aa6b51279a692d1b2a5795366ca8b670e153d54, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "clone: permissions", folder: approval-gate, commit: 9aa6b51279a692d1b2a5795366ca8b670e153d54, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "clone: fp", folder: fp, commit: 9aa6b51279a692d1b2a5795366ca8b670e153d54, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -87,3 +92,16 @@ jobs:
           mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           rustup show active-toolchain || rustup toolchain install
           cd ide && cargo check --locked
+  clone-windows:
+    name: "clone: github and ide compile on Windows"
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: |
+          git config --global core.longpaths true
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9aa6b51279a692d1b2a5795366ca8b670e153d54 && git checkout -q FETCH_HEAD
+          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+          rustup show active-toolchain || rustup toolchain install
+          (cd ide && cargo check --locked) && mkdir -p github/ui/dist && touch github/ui/dist/page.js github/ui/dist/styles.css && mkdir -p github/native-ui/dist && for f in $(sed -nE 's/.*"(\/native-ui\/dist\/[^"]+)".*/\1/p' github/src/native_ui.rs); do touch github$f; done && cd github && cargo check --locked
