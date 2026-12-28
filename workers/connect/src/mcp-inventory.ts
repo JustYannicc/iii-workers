@@ -16,6 +16,7 @@ import {
 import type { McpAccountState, McpManualAction } from "./contracts.ts";
 import { mcpAccounts } from "./mcp-account-records.ts";
 import { guardAnswer, managedSnapshot } from "./mcp-client-calls.ts";
+import { refusesUnnamed } from "./mcp-guard.ts";
 import { stateOf } from "./mcp-names.ts";
 import { originOf } from "./redirects.ts";
 
@@ -59,21 +60,23 @@ const methodOf = (entry: Server): Account["auth"] | undefined => {
   return entry.auth === "none" && challenge ? "oauth" : undefined;
 };
 
-// Accept a deny for every tool of this entry, a whole service prefix, or all MCP tools.
+// Accept a deny for every tool of this entry, a whole service prefix, or all MCP tools, and a guard
+// that refuses what nobody named, as for the accounts connect adds.
 const covered = (guard: Guard, server: string) =>
   Option.exists(
     guard,
-    ({ hooked, deny }) =>
-      hooked &&
-      deny.some(
-        (rule) =>
-          rule === "mcp::*" ||
-          rule === "mcp::*::*" ||
-          rule === `mcp::${server}::*` ||
-          (rule.startsWith("mcp::") &&
-            rule.endsWith("-*::*") &&
-            server.startsWith(rule.slice(5, -4)))
-      )
+    (answer) =>
+      refusesUnnamed(answer) ||
+      (answer.hooked &&
+        answer.deny.some(
+          (rule) =>
+            rule === "mcp::*" ||
+            rule === "mcp::*::*" ||
+            rule === `mcp::${server}::*` ||
+            (rule.startsWith("mcp::") &&
+              rule.endsWith("-*::*") &&
+              server.startsWith(rule.slice(5, -4)))
+        ))
   );
 
 const available = (

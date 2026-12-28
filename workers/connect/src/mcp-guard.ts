@@ -30,6 +30,18 @@ type Guard = Pick<
 >;
 
 /**
+ * Whether agent-guard refuses every MCP tool nobody named, and opens a named one only by its
+ * server's read-only mark or the person's yes. It goes by the server's name: an entry for
+ * `<service>-*` also names one set up by hand under such a name.
+ */
+export const refusesUnnamed = ({
+  hooked,
+  mode,
+  readOnlyOnly,
+}: Omit<Guard, "deny">): boolean =>
+  hooked && mode === "default_deny" && readOnlyOnly.includes(EVERY_MCP_TOOL);
+
+/**
  * Why agent-guard's status does not keep agents from the tools of this service's accounts that
  * nobody opened to them, or none when it does.
  */
@@ -38,10 +50,7 @@ export const guardCovers = (
   service: string
 ): Option.Option<GuardGap> => {
   const glob = guardGlob(service);
-  const onlyNamed =
-    answer.mode === "default_deny" &&
-    answer.readOnlyOnly.includes(EVERY_MCP_TOOL);
-  return answer.hooked && (answer.deny.includes(glob) || onlyNamed)
+  return (answer.hooked && answer.deny.includes(glob)) || refusesUnnamed(answer)
     ? Option.none()
     : Option.some({ code: "guard_missing", glob });
 };
