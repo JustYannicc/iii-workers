@@ -165,6 +165,37 @@ test("a changed entry, missing guard or wrong worker cannot receive the action",
   assert.deepEqual(native.writes, []);
 });
 
+test("a guard that refuses what nobody named lets a new server be signed in to, and nothing less does", async () => {
+  const { list, act, mcp, native } = fixture([server("brand-new")]);
+  const blocked = async () => {
+    const [first] = await list();
+    assert.ok(first);
+    return first.blocked;
+  };
+  assert.equal(await blocked(), "guard_missing");
+  mcp.guardMode = "default_deny";
+  assert.equal(await blocked(), "guard_missing");
+  mcp.readOnlyOnly = ["mcp::brand-new::*"];
+  assert.equal(await blocked(), "guard_missing");
+  mcp.guardMode = "list";
+  mcp.readOnlyOnly = ["mcp::*"];
+  assert.equal(await blocked(), "guard_missing");
+  mcp.guardMode = "default_deny";
+  mcp.hooked = false;
+  assert.equal(await blocked(), "guard_missing");
+  mcp.hooked = true;
+  const [row] = await list();
+  assert.ok(row);
+  assert.equal(row.blocked, undefined);
+  assert.deepEqual(row.actions, ["sign_in"]);
+  assert.ok(Exit.isSuccess(await act(row, "sign_in")));
+  // The guard's setting may change between the list and the press.
+  mcp.readOnlyOnly = [];
+  assert.equal(refusalOf(await act(row, "sign_in")).code, "guard_missing");
+  assert.equal(native.writes.length, 1);
+  assertNothingElse(mcp);
+});
+
 test("only a native OAuth code redirect with the listed callback reaches the page", async () => {
   const { list, act, native } = fixture([server("notes-a")]);
   const [row] = await list();
