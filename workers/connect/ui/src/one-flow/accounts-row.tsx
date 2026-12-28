@@ -104,9 +104,14 @@ export const AccountsRow = ({
   const [main] = entrances;
   const limitsRead = useAtomValue(serviceLimits);
   // The row can't say how old a figure is, so it waits for this visit's. The menu shows the last ones.
-  const limits = useIsOld(serviceLimits)
+  let limits = useIsOld(serviceLimits)
     ? undefined
     : Option.getOrUndefined(AsyncResult.value(limitsRead));
+  if (limits?.daily !== undefined && AsyncResult.isFailure(limitsRead)) {
+    // Keep dated service warnings. A cached daily count can no longer be shown as current.
+    const { daily: _stale, ...vendor } = limits;
+    limits = vendor;
+  }
   /** What this page asked of each account of this way, and what came of it. */
   const askingAt =
     ({ suite }: Entrance): AskingOf =>

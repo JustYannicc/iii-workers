@@ -14,6 +14,8 @@ import { matchesGlob } from "./globs.ts";
 /** Where the counters live in the guard's state scope, beside the person's choices. */
 export const RATE_PREFIX = "rate/";
 
+export const dayKey = (functions: string) => `${RATE_PREFIX}day/${functions}`;
+
 /** One limit as the settings hold it. */
 export interface RateLimit {
   readonly functions: string;
@@ -125,14 +127,13 @@ export const admit = (
     if (limit !== undefined) {
       const { minute, day } = windowsOf(now);
       const minuteKey = `${RATE_PREFIX}minute/${limit.functions}`;
-      const dayKey = `${RATE_PREFIX}day/${limit.functions}`;
+      const daily = dayKey(limit.functions);
       const minuteCounted =
         limit.perMinute === undefined ||
         (yield* take(minuteKey, minute, limit.perMinute));
       if (minuteCounted) {
         const dayCounted =
-          limit.perDay === undefined ||
-          (yield* take(dayKey, day, limit.perDay));
+          limit.perDay === undefined || (yield* take(daily, day, limit.perDay));
         if (!dayCounted) {
           if (limit.perMinute !== undefined) {
             yield* giveBack(minuteKey, minute);

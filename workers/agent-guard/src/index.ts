@@ -5,6 +5,7 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { store } from "./classes.ts";
+import { dailyUsageLive } from "./daily-usage.ts";
 import type { Choice, Registry } from "./decide.ts";
 import { hook, preCallLive, statusLive } from "./guard.ts";
 import { following, refreshLive } from "./registry.ts";
@@ -37,6 +38,7 @@ runMain(
           serve(
             preCallLive(registry, classes),
             statusLive(hooked, registry, classes),
+            dailyUsageLive(registry),
             functionsLive(registry, classes),
             classifyLive(registry, classes, lock),
             refreshLive(registry, classes, lock)

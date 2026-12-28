@@ -15,5 +15,6 @@ rules:
   - "!agent-guard::classify"
   # The target of the guard's observer of the engine's function list.
   - "!agent-guard::registry::refresh"
+  - "!agent-guard::daily-usage"
   - agent-guard::status
   - agent-guard::functions

@@ -288,6 +288,8 @@ export interface AccountRow {
   readonly unsaid?: true;
   /** Its sign-in is not offered for the moment, while one of the row is being checked. */
   readonly settling?: true;
+  /** Enabled service ids stay on the row while a website sign-in hides the earlier status. */
+  readonly onIds?: readonly string[];
   /** The names of the suite's services it has on. */
   readonly on: readonly string[];
   readonly again: Action | undefined;
@@ -945,6 +947,7 @@ const accountRow = (
     needsPerson: account.status === "needs_sign_in",
     siteBlocked: account.site_blocked === true,
     on: on.map((member) => member.name),
+    onIds: on.map((member) => member.id),
     turnOn: members
       .filter(
         (member) =>

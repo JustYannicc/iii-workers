@@ -6,6 +6,7 @@ import { accountsOf, onOf, services } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { listLimits, limitsChanged } from "./contracts.ts";
 import type { LimitReading, Service } from "./contracts.ts";
+import { dailyForServices } from "./daily-limits.ts";
 import { observations } from "./limit-observations.ts";
 import { readingsIn } from "./limit-readings.ts";
 import type { Answered } from "./limit-readings.ts";
@@ -263,8 +264,19 @@ export const listLimitsLive = implement(listLimits, () =>
         readings: observation.readings,
       })
     );
-    (yield* EvlogLogger).set({ connect: { limits: accounts.length } });
-    return { accounts, low_percent: low, services: known.flatMap(silentAs) };
+    const daily = yield* dailyForServices(known);
+    (yield* EvlogLogger).set({
+      connect: {
+        limits: accounts.length,
+        daily: "unavailable" in daily ? daily.unavailable : daily.counts.length,
+      },
+    });
+    return {
+      accounts,
+      daily: "unavailable" in daily ? null : daily,
+      low_percent: low,
+      services: known.flatMap(silentAs),
+    };
   })
 );
 

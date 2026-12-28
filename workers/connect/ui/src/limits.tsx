@@ -2,7 +2,8 @@ import { statusToneClasses } from "console-blocks/blocks/status-label";
 import { useAtomValue, useStanding } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 
-import { changesAt, limitLines, silentWords } from "./limit-words.ts";
+import { callsUsed, dailyFor } from "./daily-limits.ts";
+import { changesAt, limitLines, silentWords, whenSaid } from "./limit-words.ts";
 import { QUIET } from "./look.ts";
 import { useReadWhen } from "./outdated.tsx";
 import { limitsSaid, serviceLimits } from "./state.ts";
@@ -64,7 +65,14 @@ export const AccountLimits = ({
     snapshot?.accounts.filter(
       (entry) => entry.suite === suite.id && entry.account === row.account
     ) ?? [];
-  const now = useNowAt(at, entries.flatMap(changesAt));
+  const daily = snapshot?.daily ?? undefined;
+  const unavailable = snapshot?.daily === null;
+  const times = entries.flatMap(changesAt);
+  if (daily !== undefined) {
+    times.push(daily.resets_at);
+  }
+  const now = useNowAt(at, times);
+  const counts = dailyFor(daily, row, now);
   const readWhen = useReadWhen(serviceLimits, now);
   const several = suite.services.length > 1;
   const lines = suite.services.flatMap((service) => {
@@ -100,11 +108,35 @@ export const AccountLimits = ({
       </span>
     ));
   });
-  return lines.length === 0 ? (
+  return lines.length === 0 && counts.length === 0 && !unavailable ? (
     none
   ) : (
     <span className="flex flex-col gap-1">
-      {lines}
+      {lines.length === 0 ? none : lines}
+      {unavailable && (
+        <span className={QUIET}>Couldn’t check your agents’ daily limits.</span>
+      )}
+      {daily !== undefined && counts.length > 0 && (
+        <>
+          <span>Your agents · Shared across accounts</span>
+          {counts.map((count) => (
+            <span className="break-words" key={count.functions}>
+              {count.functions} · {callsUsed(count)}
+            </span>
+          ))}
+          <span className={QUIET}>
+            Checked {whenSaid(daily.observed_at, now)} · Resets{" "}
+            {whenSaid(daily.resets_at, now)}
+            {" · "}
+            <a
+              className="underline"
+              href={`#/configuration/workers/${encodeURIComponent(daily.configuration_id)}/rateLimits`}
+            >
+              Change limits
+            </a>
+          </span>
+        </>
+      )}
       {kind !== "fresh" && (
         <span className={QUIET}>
           {kind === "updating"
