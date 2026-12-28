@@ -62,11 +62,11 @@ SENTENCES = {
                        "use beyond its plan would be paid. See \"leftOut\" in the operator report for what to do."),
     "unserved_claude_back": "An account serves Claude again.",
     "unserved_codex_back": "An account serves Codex again.",
-    "page": ("Claude's usage page has not answered for an account for six hours. The pool serves on by what Claude's "
+    "page": ("An account's usage page at Claude has not answered for six hours. The pool serves on by what Claude's "
              "answers say. Until the page answers, nobody sees that an owner uses an account outside the pool, changes "
              "its plan or switches on extra usage while the pool does not use it. This is not said again. See "
              "\"usagePages\" in the operator report for which ones."),
-    "page_back": "Claude's usage page answers again for every account.",
+    "page_back": "The usage pages at Claude answer again for every account.",
     "gateway": "The supervised Gateway is not available. The pool behind it still runs.",
     "unrecorded": "The supervisor could not write its record. Automatic replacement is off for this run.",
     "unfound": "The health folders of this run cannot be found. Watch and the writer are not being checked.",

@@ -113,11 +113,11 @@ func TestAFigureNeverFallsThroughAnAnswer(t *testing.T) {
 func TestOnlyALaterPageRaisesAFigure(t *testing.T) {
 	for _, during := range []bool{true, false} {
 		t.Run(fmt.Sprintf("answer while the page is asked=%t", during), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
+			bubble(t, func(t *testing.T) {
 				hold, asked := make(chan struct{}), 0
 				c := newStrictClaude()
 				c.session, c.sessionEnd = 40, time.Now().Add(3*time.Hour)
-				_, a := strictSlot(t, c)
+				_, a := strictSlot(t, c, 1000*time.Hour)
 				inner := a.transport
 				a.transport = transportFunc(func(r *http.Request) (*http.Response, error) {
 					if r.URL.Path == "/api/oauth/usage" {
@@ -295,6 +295,10 @@ func TestClaudeMoney(t *testing.T) {
 				time.Sleep(2 * time.Second)
 				return res, err
 			})
+			// The writer asks for the inventory before every request.
+			if !serves(f.row(t, sonnetModel), time.Now()) {
+				t.Fatal("an idle account went out by itself")
+			}
 			for range 5 {
 				go f.send(t, a, sonnetModel)
 			}
@@ -401,7 +405,8 @@ func TestANewClaudeSignInStartsAnew(t *testing.T) {
 	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
 		f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
 		c.refuseFor(3 * time.Hour)
-		f.live(t, a, sonnetModel, time.Hour, 20*time.Second)
+		// The page is asked once in this time, and not again soon.
+		f.live(t, a, sonnetModel, 40*time.Minute, 20*time.Second)
 		before := len(c.asked)
 		version, old, err := a.read(t.Context())
 		if err != nil {
@@ -500,10 +505,12 @@ func TestLastResortBesideTraffic(t *testing.T) {
 
 // Every key of a subscription goes by one clock and one set of figures.
 func TestSharedClaudeKeysKnowTheSame(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	bubble(t, func(t *testing.T) {
 		c := newStrictClaude()
 		f, a, b := sharedPair(t, "claude", c.ServeHTTP)
 		usualPace(a)
+		signInFor(t, a, 1000*time.Hour)
+		signInFor(t, b, 1000*time.Hour)
 		f.inventory(t.Context())
 		if len(c.asked) != 1 {
 			t.Fatalf("asked %d times for one subscription", len(c.asked))
@@ -617,7 +624,7 @@ func TestALimitEmptiedAheadOfTime(t *testing.T) {
 // it counts, while its page is silent. How long 14 busy accounts last like that,
 // and that somebody can see why.
 func TestFourteenAccountsWithoutAWordOnTheirLimits(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	bubble(t, func(t *testing.T) {
 		byToken := map[string]*strictClaude{}
 		f, seed := quotaSlot(t, "claude", func(w http.ResponseWriter, r *http.Request) {
 			byToken[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")].ServeHTTP(w, r)

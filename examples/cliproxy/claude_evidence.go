@@ -237,6 +237,12 @@ func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 		delete(e.held, l.name)
 		e.limits = append(e.limits, l)
 	}
+	// The page was asked after these had ended, and still does not list them.
+	for name, until := range e.held {
+		if until <= askedAt {
+			delete(e.held, name)
+		}
+	}
 	// Nothing stands behind an empty limit that vanishes from the page.
 	for _, o := range before {
 		if o.left() == 0 && o.ResetAt > now {

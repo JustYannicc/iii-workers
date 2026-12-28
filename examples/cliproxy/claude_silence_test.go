@@ -211,19 +211,35 @@ func (c *strictClaude) refuseFor(d time.Duration) {
 	c.set(func() { c.refusing = time.Now().Add(d) })
 }
 
+// The executor's usage manager starts a lasting goroutine on its first served
+// request. Start it outside the bubbles, once.
+var warmExecutor sync.Once
+
+func bubble(t *testing.T, run func(*testing.T)) {
+	t.Helper()
+	warmExecutor.Do(func() {
+		warm, _ := ordinaryPool(t, false, "one")
+		warm.slots["one"].probe(t.Context())
+		if ordinaryPost(t, warm, "one").Code != 200 {
+			t.Fatal("warm-up request was not served")
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		// Let the watch over the last request finish.
+		defer time.Sleep(15 * time.Second)
+		run(t)
+	})
+}
+
 // strictSlot signs one account in at a made-up Claude, with the pace of a real
 // pool. The account serves once the first inventory has read it.
-func strictSlot(t *testing.T, c *strictClaude) (*lab, *slot) {
+func strictSlot(t *testing.T, c *strictClaude, lasts time.Duration) (*lab, *slot) {
 	t.Helper()
 	f, a := quotaSlot(t, "claude", c.ServeHTTP)
 	usualPace(a)
-	version, _, err := a.read(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.swap(t.Context(), version, credential{Access: "test", Refresh: "test", Subject: "test", Organization: "org", Issued: time.Now(), Expires: time.Now().Add(2 * time.Hour)}, signIn); err != nil {
-		t.Fatal(err)
-	}
+	// Claims of a renewal go through the patient client.
+	a.vault.patient.Transport = a.vault.client.Transport
+	signInFor(t, a, lasts)
 	a.MaxStreams = 3
 	a.watchTimes = defaultWatch
 	a.Models = nil
@@ -234,6 +250,17 @@ func strictSlot(t *testing.T, c *strictClaude) (*lab, *slot) {
 		t.Fatal(err)
 	}
 	return f, a
+}
+
+func signInFor(t *testing.T, a *slot, lasts time.Duration) {
+	t.Helper()
+	version, _, err := a.read(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.swap(t.Context(), version, credential{Access: "test", Refresh: "test", Subject: "test", Organization: "org", Issued: time.Now(), Expires: time.Now().Add(lasts)}, signIn); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f *lab) send(t *testing.T, a *slot, name string, proof ...string) *httptest.ResponseRecorder {
@@ -253,10 +280,11 @@ func (f *lab) send(t *testing.T, a *slot, name string, proof ...string) *httptes
 
 func withStrict(t *testing.T, run func(*testing.T, *strictClaude, *lab, *slot)) {
 	t.Helper()
-	synctest.Test(t, func(t *testing.T) {
+	bubble(t, func(t *testing.T) {
 		c := newStrictClaude()
 		c.session, c.sessionEnd, c.week = 40, time.Now().Add(3*time.Hour).Truncate(10*time.Minute), 20
-		f, a := strictSlot(t, c)
+		// These tests jump ahead, so its sign-in has to last.
+		f, a := strictSlot(t, c, 1000*time.Hour)
 		run(t, c, f, a)
 	})
 }
@@ -345,10 +373,10 @@ func TestClaudeServesAllDayWhileItsPageRefuses(t *testing.T) {
 		"silent page, no word on extras": {func(c *strictClaude) { c.overage = "-" }, 20 * time.Second, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
+			bubble(t, func(t *testing.T) {
 				c := newStrictClaude()
 				tc.change(c)
-				f, a := strictSlot(t, c)
+				f, a := strictSlot(t, c, 2*time.Hour)
 				begin := time.Now()
 				first := f.live(t, a, sonnetModel, 5*time.Minute, tc.every)
 				if tc.silent {
@@ -379,10 +407,10 @@ func TestClaudeServesAllDayWhileItsPageRefuses(t *testing.T) {
 // An empty limit is known from the answers alone. The one request that finds it
 // empty is the only one Claude gets, and the account is back after its end.
 func TestClaudeEmptyLimitWhileItsPageRefuses(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	bubble(t, func(t *testing.T) {
 		c := newStrictClaude()
 		c.cost = 0.4
-		f, a := strictSlot(t, c)
+		f, a := strictSlot(t, c, 2*time.Hour)
 		f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
 		c.refuseFor(24 * time.Hour)
 		got := f.live(t, a, sonnetModel, 3*time.Hour, 20*time.Second)
