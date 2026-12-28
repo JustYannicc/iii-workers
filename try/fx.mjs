@@ -26,6 +26,7 @@ async function chat(name, saved, env, act) {
   child.stderr.on('data', (data) => (err += data))
   const waits = new Map()
   const asked = []
+  const heard = []
   let id = 0
   createInterface({ input: child.stdout }).on('line', (line) => {
     const message = JSON.parse(line)
@@ -33,6 +34,9 @@ async function chat(name, saved, env, act) {
       asked.push({ title: message.params.toolCall?.title, input: message.params.toolCall?.rawInput, options: message.params.options.map((o) => `${o.optionId}/${o.kind}`), made: existsSync(join(cwd, 'made.txt')) })
       const no = message.params.options.find((o) => o.kind.startsWith('reject'))
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { outcome: { outcome: 'selected', optionId: no.optionId } } })}\n`)
+    } else if (message.method === 'session/update') {
+      const u = message.params.update
+      if (['tool_call', 'tool_call_update', 'agent_message_chunk'].includes(u.sessionUpdate)) heard.push([u.sessionUpdate, u.title, u.status, u.content?.text ?? u.content?.[0]?.content?.text].filter(Boolean).join(' ').slice(0, 200))
     } else if (message.id !== undefined && waits.has(message.id)) waits.get(message.id)(message)
   })
   const call = (method, params) => new Promise((resolve) => {
@@ -51,6 +55,7 @@ async function chat(name, saved, env, act) {
     const before = asked.length
     const end = await call('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text: words }] })
     say(`prompt "${words.slice(0, 40)}"`, { end: end.stopReason ?? end, asked: asked.slice(before), made: existsSync(join(cwd, 'made.txt')) })
+    say('heard', heard.splice(0))
   }
   await act({ call, prompt, say, session, options })
   say('saved', JSON.parse(readFileSync(file, 'utf8')).permission_mode ?? null)
@@ -63,6 +68,7 @@ await chat('plain', undefined, {}, ({ prompt }) => prompt(MAKE))
 await chat('plain, FX_PERMISSION_MODE=ask', undefined, { FX_PERMISSION_MODE: 'ask' }, ({ prompt }) => prompt(MAKE))
 await chat('saved auto, env ask', 'auto', { FX_PERMISSION_MODE: 'ask' }, ({ prompt }) => prompt(MAKE))
 await chat('saved full-access, env auto', 'full-access', { FX_PERMISSION_MODE: 'auto' }, ({ prompt }) => prompt(MAKE))
+await chat('saved full-access', 'full-access', {}, ({ prompt }) => prompt(MAKE))
 await chat('saved ask', 'ask', {}, ({ prompt }) => prompt(MAKE))
 await chat('saved auto, set ask', 'auto', {}, async ({ call, session, prompt, say, options }) => {
   const set = await call('session/set_config_option', { sessionId: session.sessionId, configId: 'mode', value: 'ask' })
