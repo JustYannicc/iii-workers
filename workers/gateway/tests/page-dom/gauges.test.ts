@@ -184,11 +184,11 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
   const input = forecast.querySelector<HTMLInputElement>("input");
   assert.ok(input);
   assert.equal(input.placeholder, "1 to 1000");
-  assert.match(forecast.textContent ?? "", /Exact forecasts allow up to 50/u);
+  assert.match(forecast.textContent ?? "", /A full forecast allows up to 50/u);
   assert.match(forecast.textContent ?? "", /requests above 50 and up to 1000/u);
   assert.match(
     forecast.textContent ?? "",
-    /Exact placement and cost are not computed/u
+    /Placement and cost are not computed/u
   );
   assert.equal(
     forecast.querySelector(".pool-chip-short")?.textContent,
@@ -198,7 +198,7 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
   assert.match(forecast.textContent ?? "", /at least 137/u);
   assert.match(
     forecast.textContent ?? "",
-    /Team too large for an exact answer./u
+    /Team too large for a full forecast./u
   );
   assert.doesNotMatch(
     forecast.textContent ?? "",
@@ -233,6 +233,56 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
       },
     ]
   );
+});
+
+test("the page says about for more people on Claude, and one account more", async () => {
+  const row = {
+    provider: "claude",
+    paid: 3,
+    healthy: 3,
+    quality: "ready",
+    reason: null,
+    required: 3,
+    additional: 0,
+    monthlyUsd: 600,
+    baseline: null,
+    demand: null,
+    weeklyGap: null,
+    peakGap: null,
+    bindingAt: null,
+  } as const;
+  const stage = {
+    headcount: 5,
+    monthEndUsd: 600,
+    incrementalMonthlyUsd: 0,
+    annualUsd: 7200,
+    providers: [row],
+  };
+  const { click, container } = await mount(() => ({ providers: [estimate] }), {
+    asOf: at,
+    enrolled: 5,
+    maxAdded: 50,
+    stages: [
+      stage,
+      {
+        ...stage,
+        headcount: 13,
+        monthEndUsd: 1800,
+        providers: [{ ...row, required: 9, additional: 6 }],
+      },
+    ],
+  });
+  await click("Show forecast");
+  const forecast = container.querySelector('[data-gateway-team="forecast"]');
+  const text = forecast?.textContent ?? "";
+  assert.match(text, /Needed now 3 accounts/u);
+  assert.match(text, /At 13 people about 9 accounts \(about 6 more\)/u);
+  assert.match(text, /count at least one account more and look again/u);
+  assert.match(
+    text,
+    /Now: \$600 a month · At 13 people: about \$1,800 a month/u
+  );
+  assert.match(text, /Covered/u);
 });
 
 test("Models reads gauges once, expires the needle in place and only starts the forecast on request", async () => {

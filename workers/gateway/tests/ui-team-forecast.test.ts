@@ -159,7 +159,7 @@ test("the panel's model draws no figure derived from measured usage, whatever th
       [
         "Claude",
         { text: "5 accounts (2 more)" },
-        { text: "9 accounts (6 more)" },
+        { text: "about 9 accounts (about 6 more)" },
       ],
       ["xAI", { text: "Not sized yet" }, { text: "Not sized yet" }],
     ]
@@ -167,13 +167,91 @@ test("the panel's model draws no figure derived from measured usage, whatever th
   assert.equal(model.addedHeadcount, 13);
   assert.equal(model.enrolled, "5 people enrolled");
   assert.equal(model.monthNow, "$175 a month");
-  assert.equal(model.monthAdded, "$300 a month");
+  assert.equal(model.monthAdded, "about $300 a month");
   const now = forecastModel({ ...view, stages: view.stages.slice(0, 1) });
   assert.equal(now.addedHeadcount, null);
   assert.deepEqual(
     now.rows.map((row) => row.added),
     [null, null, null]
   );
+});
+
+const estimate =
+  "The number for more people is an estimate, so count at least one account more and look again once they are there.";
+
+const pair = (
+  now: ForecastProviderView,
+  later: ForecastProviderView,
+  ...others: readonly ForecastProviderView[]
+) => {
+  const [currentStage, addedStage] = view.stages;
+  assert.ok(currentStage);
+  assert.ok(addedStage);
+  return forecastModel({
+    ...view,
+    stages: [
+      { ...currentStage, providers: [now, ...others] },
+      { ...addedStage, providers: [later, ...others] },
+    ],
+  });
+};
+
+test("Claude's number for more people is an estimate, and today's stays exact", () => {
+  const model = pair(
+    provider("claude", "ready", 3, 0),
+    provider("claude", "ready", 3, 0)
+  );
+  const [row] = model.rows;
+  assert.deepEqual(row?.now, { text: "3 accounts" });
+  assert.deepEqual(row.added, { text: "about 3 accounts" });
+  assert.equal(row.note, estimate);
+  assert.equal(row.verdict.text, "3 accounts cover current enrolment.");
+  assert.equal(model.monthNow, "$175 a month");
+  assert.equal(model.monthAdded, "about $300 a month");
+  // Without added people nothing is an estimate.
+  const alone = forecastModel({ ...view, stages: view.stages.slice(0, 1) });
+  assert.doesNotMatch(JSON.stringify(alone), /about|estimate/u);
+});
+
+test("ChatGPT with a weekly limit only keeps its exact number and cost for more people", () => {
+  const model = pair(
+    provider("codex", "ready", 3, 0),
+    provider("codex", "ready", 6, 3)
+  );
+  assert.deepEqual(model.rows[0]?.added, { text: "6 accounts (3 more)" });
+  assert.equal(model.rows[0].note, null);
+  assert.equal(model.monthAdded, "$300 a month");
+});
+
+test("a minimum or a missing number for more people is never about", () => {
+  const least = {
+    ...provider("claude", "review", null, null),
+    exactNotComputed: true as const,
+    minimumAccounts: 7,
+    reason: "Blocked work is not quantified" as const,
+  };
+  const now = provider("claude", "ready", 3, 0);
+  for (const [later, cell] of [
+    [least, { minimum: "7" }],
+    [provider("claude", "learning", null, null), { text: "Not sized yet" }],
+    [provider("claude", "review", null, null), { text: "Not sized yet" }],
+  ] as const) {
+    const model = pair(now, later);
+    assert.deepEqual(model.rows[0]?.added, cell);
+    assert.doesNotMatch(JSON.stringify(model), /about|estimate/u);
+  }
+  // Beside ChatGPT's minimum, Claude's own number keeps its word, and there is no cost.
+  const mixed = pair(now, provider("claude", "ready", 9, 6), {
+    ...least,
+    provider: "codex",
+    reason: largeRequests,
+  });
+  assert.deepEqual(
+    mixed.rows.map((row) => row.added),
+    [{ text: "about 9 accounts (about 6 more)" }, { minimum: "7" }]
+  );
+  assert.equal(mixed.rows[1]?.note, null);
+  assert.equal(mixed.monthAdded, null);
 });
 
 test("an account without a weekly limit is named beside the count it is not in", () => {
@@ -242,7 +320,7 @@ test("an exact-not-computed review shows only its provider's weekly minimum", ()
       null,
       {
         chip: "Review",
-        reason: "Team too large for an exact answer.",
+        reason: "Team too large for a full forecast.",
         short: true,
       },
     ]

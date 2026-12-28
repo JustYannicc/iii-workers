@@ -50,12 +50,12 @@ const AddPeople = ({
       </Button>
       {maximum !== undefined && exactMaximum !== undefined && (
         <output>
-          Exact forecasts allow up to {exactMaximum} additional people.
+          A full forecast allows up to {exactMaximum} additional people.
           {exactMaximum < maximum && (
             <>
               {" "}
               For requests above {exactMaximum} and up to {maximum}, the answer
-              may include weekly minimums only. Exact placement and cost are not
+              may include weekly minimums only. Placement and cost are not
               computed.
             </>
           )}

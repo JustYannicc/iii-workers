@@ -576,7 +576,7 @@ A Codex pool in which any account has a five-hour limit therefore shows:
 
 If the reset times of a pool don't fit together, nothing can be placed. The forecast says so and the dial is unavailable. The alarm then still counts what the weekly balances lost, and fires if the week alone needs more accounts than you have.
 
-A Codex pool in which every plan has only a weekly limit keeps its exact number: nothing has to fit side by side there. In 73 such made-up pools it was never too low, and the whole reserve was left. Claude keeps its exact number too, also in one pool with Codex.
+A Codex pool in which every plan has only a weekly limit keeps its exact number: nothing has to fit side by side there. In 73 such made-up pools it was never too low, and the whole reserve was left. Claude keeps its exact number for today's team, also in one pool with Codex.
 
 While no account of a Codex pool ever rested, the readings don't show how its periods begin, and the dial can be clearly too low because the work has to fit both ways. The first period that runs out and waits for its next use settles it. A Codex pool with shared limits or in another unit is planned like any other provider.
 
@@ -591,6 +591,19 @@ At a known reset or the end of the last closed week, Watch estimates the time si
 In one synthetic week the all-model allowance used 6,040 basis points, including a burst just before its reset. Watch estimated 5,040. The continuing session counter recorded its entire 320-point increase. Its own later reset put the estimated session total two points above the true 2,720. In the reverse case Watch estimated 2,400 of 3,400 session points while recording all 270 weekly points. Watch applies no burst threshold across counters because there is no validated cutoff for distinguishing a burst from normal variation.
 
 An unavailable gauge can carry an optional fixed `reason`. The forecast reports the same explanation for a withheld plan. Reasons travel only in read responses. An older Gateway can reject the entire gauge or forecast reply when a newer Watch supplies an unfamiliar reason or field.
+
+#### Claude's number for a larger team
+
+**For more people the page says "about", and to count at least one account more.** Look again once they are there. In 178 made-up Claude pools of 3 to 40 accounts, the number was held against what the pool's own order of using accounts needs:
+
+| Team                          | Numbers | Right | Too low | Too high |
+| ----------------------------- | ------: | ----: | ------: | -------: |
+| Today's                       |     178 |   169 |       4 |        5 |
+| Twice or three times as large |     316 |   231 |      50 |       35 |
+
+For today's team it was never off by more than one. For the larger ones, one account more was enough in 299 of 316. The worst was seven short, for three times the team. In many of these pools the accounts they already have are enough, which is easy to get right. Where more were needed or named, today's number was right in 20 of 29 and the larger one in 175 of 260.
+
+These pools were read every minute, with at most single failed reads, and had steady reset times and accounts of one plan size. Another 142 pools drawn the same way got no number. With longer gaps, moving times or two plan sizes the numbers can be worse. `watch::forecast` gives the count itself, without "about".
 
 ## PostgreSQL check
 
