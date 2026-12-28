@@ -891,6 +891,35 @@ class OutsideReader(unittest.TestCase):
             self.pass_time(600)
             self.expect()
 
+    def test_a_usage_page_silent_for_six_hours_is_said_once_and_is_no_fault(self):
+        none = self.left_out(read=[(1, True)])
+        report = {"renewals": [], "leftOut": none, "usagePages": []}
+
+        def silent(hours, answered=True):
+            return [{"position": 1, "provider": "claude", "since": self.now - int(hours * 3_600_000),
+                     "answered": answered, "counted": False}]
+
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.start()
+            self.ready()
+            # An account without any answer does not serve. That is Watch's to report.
+            for pages in ([], silent(5.5), silent(30, answered=False), None):
+                report["usagePages"] = pages
+                self.pass_time(300)
+                self.expect()
+            report["usagePages"] = silent(6.1)
+            self.pass_time(120)
+            self.expect("page")
+            # Neither time nor a look without an answer nor a second account says it again.
+            for pages in (silent(20), None, silent(20) + silent(8)):
+                report["usagePages"] = pages
+                self.pass_time(1200)
+                self.expect()
+            report["usagePages"] = []
+            self.pass_time(600)
+            self.expect("page_back")
+            self.end(clean=True)
+
     def test_a_provider_nobody_can_use_is_said_once_and_its_return_only_when_an_account_has_something_left(self):
         report = {"renewals": [], "leftOut": self.left_out(1)}
         with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):

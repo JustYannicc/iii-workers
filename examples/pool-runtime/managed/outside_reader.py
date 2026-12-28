@@ -270,7 +270,12 @@ class Reader:
             found.add("renewal")
         if task["gateway"] and rules.gateway_down(front, snapshot, now, since):
             found.add("gateway")
-        return {"problems": found, "judged": judged, **self.left(report.get("leftOut"))}
+        told = self.left(report.get("leftOut"))
+        pages = report.get("usagePages")
+        if told and pages is not None:
+            silent = any(now - row["since"] >= rules.PAGE_MS for row in pages if row["answered"])
+            told["left" if silent else "back"] |= {"page"}
+        return {"problems": found, "judged": judged, **told}
 
     def left(self, report):
         """What the writer says is left out because of paid use. An account that merely can't be read is not back."""
