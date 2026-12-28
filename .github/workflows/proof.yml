@@ -1,67 +1,39 @@
-name: Schedules beside a chat, on their page, and timers after a sleep
+name: A schedule waits for its limit, end to end
 on:
   push:
-    branches: ["proof/schedules-11"]
+    branches: ["proof/schedules-12"]
 permissions:
   contents: read
 jobs:
-  test:
+  prove:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: one function cron tests, commit: 1247c906bed1160b6f88f1ba9774cbc0d8866d00, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: one function cron lint, commit: 1247c906bed1160b6f88f1ba9774cbc0d8866d00, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-    name: ${{ matrix.name }}
+          - { name: "scenarios", dir: harness, also: "queue iii-directory session-manager context-manager cron state database", run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked -p harness-integration --all-targets -- -D warnings; b=$?; cargo test --locked -p harness-integration; d=$?; make integration-build INTEGRATION_PROFILE=debug; for s in INT-090 INT-060 INT-075; do make integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s III_BIN=$III_ENGINE_BIN; d=$((d + $?)); done; exit $((a + b + d))" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      COMMIT: ${{ matrix.commit }}
-      FOLDER: ${{ matrix.folder }}
-      ALSO: ${{ matrix.also }}
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Install the packages, and build the pages of everything that is compiled
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b2500c47cbba647a716d48c1e68f88edd7b38884 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages the workers embed
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          [ "${{ matrix.pages }}" != only ] || exit 0
-          need="$FOLDER $ALSO"; seen=
-          while set -- $need; [ $# -gt 0 ]; do
-            w=$1; shift; need="$*"
-            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
-            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
-          done
-          for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null || true; done | xargs -r -n1 dirname > pages.txt
-          echo "compiled:$seen"; cat pages.txt
-          while read -r p; do pnpm --dir "$p" build; done < pages.txt
-      - name: Get the engine some tests start
-        if: matrix.pages != 'only'
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
+          for w in ${{ matrix.dir }} ${{ matrix.also }}; do for page in ui native-ui; do if [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi; done; done
+      - name: Get the engine
         run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Build the programs the tests start
-        if: matrix.also != ''
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
       - name: Run it
-        working-directory: ${{ matrix.folder }}
-        run: |
-          [ "${{ matrix.pages }}" = only ] || rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
-      - name: Keep the program
-        if: matrix.keep != ''
+        working-directory: ${{ matrix.dir }}
+        shell: bash {0}
+        run: ${{ matrix.run }}
+      - name: Keep what a red scenario wrote
+        if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "${{ matrix.keep }}", path: "${{ matrix.folder }}/target/release/${{ matrix.keep }}", retention-days: 7, if-no-files-found: error }
+        with: { name: scenarios, path: "harness/target/integration*/**", retention-days: 3, if-no-files-found: ignore }
