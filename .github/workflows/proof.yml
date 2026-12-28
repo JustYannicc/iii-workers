@@ -1,0 +1,43 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { name: chat tests 1, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=1/3" }
+          - { name: chat tests 2, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=2/3" }
+          - { name: chat tests 3, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=3/3" }
+          - { name: other tests, run: "node node_modules/vitest/vitest.mjs run --exclude 'src/components/**' --exclude 'src/hooks/**'" }
+          - name: lint of the changed files, types
+            run: |
+              node_modules/.bin/biome check $(git diff --name-only --relative --diff-filter=d "$BASE" HEAD)
+              node_modules/.bin/tsc -b --noEmit
+          - name: the new tests fail on the old code
+            run: |
+              T="src/components/function-call/row-link.test.tsx src/hooks/use-conversations.test.ts"
+              for f in src/components/function-call/FunctionCallCard.tsx src/components/function-call/RowTitle.tsx src/components/function-call/row-link.ts src/hooks/use-conversations.ts src/lib/sessions/entry-mapper.ts; do git show "$BASE:ade/web/$f" > "$f"; done
+              if node node_modules/vitest/vitest.mjs run $T > out.txt 2>&1; then cat out.txt; echo "they pass without the fix"; exit 1; fi
+              grep -E "×|FAIL|Tests |Error:" out.txt
+              for t in "keeps a failure to the thing" "named by way of the IDE" "plain text where the chat opens none" "stays a call of another machine" "replaces an elided page entry"; do grep -E "(×|FAIL).*$t" out.txt > /dev/null || { echo "passes on the old code: $t"; exit 1; }; done
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ad49c198fc268f312afef61ec74343d13e96ebb8
+      BASE: 6ed77db92ea42ad6704ec0e07e5d7c677e40a8e6
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 5 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
