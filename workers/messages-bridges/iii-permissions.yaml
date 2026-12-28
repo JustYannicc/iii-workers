@@ -44,6 +44,9 @@ rules:
   - "!messages-bridges::events::look"
   # Connect drives a sign-in through these; nobody else calls them.
   - "!messages-bridges::sign-in::step"
+  - "!messages-bridges::sign-in::bring"
+  - "!messages-bridges::sign-in::confirm"
+  - "!messages-bridges::sign-in::drop-brought"
   - "!messages-bridges::sign-in::cancel"
   - "!messages-bridges::sign-in::forget"
   - "!messages-bridges::sign-in::available"

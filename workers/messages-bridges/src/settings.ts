@@ -52,13 +52,6 @@ export const settings = defineSettings({
       "Browser sign-in cleanup limit (hours)",
       "How long to keep trying to end a browser sign-in that a restart interrupted before giving up on it."
     ),
-    ownSignInHours: between(
-      1,
-      168,
-      24,
-      "Unused browser sign-ins kept for (hours)",
-      "How long a sign-in sent from your own browser waits for you to press Connect before it is deleted."
-    ),
     healthMinutes: between(
       1,
       MOST_HEALTH_MINUTES,

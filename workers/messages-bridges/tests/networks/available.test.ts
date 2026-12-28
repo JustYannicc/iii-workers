@@ -218,7 +218,11 @@ test("a session an earlier sign-in left at X is said on either answer, and one o
 
 test("X's sign-in can start when its bridge answers and web-sessions, iii's browser and X's site are there", async () => {
   const { answer } = await ask({});
-  assert.deepEqual(answer, { available: true, removing: REMOVING });
+  assert.deepEqual(answer, {
+    available: true,
+    brings: ["x.com"],
+    removing: REMOVING,
+  });
 });
 
 for (const [world, words] of [
@@ -289,7 +293,11 @@ const noBrowser = {
 test("a sign-in from the person's own browser can start without iii's, but not without the bridge", async () => {
   const waiting = { ...noBrowser, ownReaders: ["messages-bridges"] };
   const started = await ask(waiting);
-  assert.deepEqual(started.answer, { available: true, removing: REMOVING });
+  assert.deepEqual(started.answer, {
+    available: true,
+    brings: ["x.com"],
+    removing: REMOVING,
+  });
   const { answer } = await ask({ ...waiting, bridge: "refuses" });
   assert.match(why(answer), /try again in a moment/u);
 });

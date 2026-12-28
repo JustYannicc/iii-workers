@@ -31,6 +31,7 @@ import { Machine } from "./machine.ts";
 import { accountId, endsAtOf, signInAt } from "./portals.ts";
 import { withoutReceiver, wouldShareRooms } from "./receivers.ts";
 import { settings } from "./settings.ts";
+import { isUnconfirmed } from "./sign-in-unconfirmed.ts";
 import { bindOwner, matchesOwner } from "./unbound.ts";
 
 /**
@@ -321,7 +322,11 @@ export const logOutUnkept = (
   heldHere: number
 ) =>
   Effect.gen(function* loggingOut() {
-    if ((yield* keepers(kept)) > heldHere) {
+    if (
+      (yield* keepers(kept)) > heldHere ||
+      // Another sign-in's, which waits for the person's yes: only their no ends it.
+      (yield* isUnconfirmed(kept.network, kept.login))
+    ) {
       return false;
     }
     return yield* logoutAt(bridge, kept.login);

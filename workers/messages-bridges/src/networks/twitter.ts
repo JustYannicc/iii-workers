@@ -23,6 +23,7 @@ const retryLabel = (instructions: string) => {
 
 export const twitter: NetworkModule = {
   browserSignIn: {
+    cookies: ["auth_token", "ct0"],
     done: "https://x.com/home",
     origins: ["https://x.com"],
     pages: ["/i/flow/**", "/home"],

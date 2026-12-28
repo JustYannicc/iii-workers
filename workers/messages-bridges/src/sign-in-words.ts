@@ -276,3 +276,31 @@ export const ownRefusal = (
 
 /** The statuses a refusal has words of its own for; any other is said generally. */
 export const STATUSES_SAID = [...BY_STATUS.keys()];
+
+/** Why a sign-in does not start, or a finished one is not kept, in the network's name. */
+export const NOT_KEPT: Record<
+  "changed" | "live" | "held" | "not_split" | "history" | "ended",
+  (network: Network) => string
+> = {
+  history: ({ label }) => ENDS.history(label),
+  ended: ({ label }) => ENDS.loginEnded(label),
+  changed: ({ label }) => ENDS.changed(label),
+  held: ({ label }) => ENDS.heldBack(label),
+  live: ({ label }) => ENDS.live(label),
+  not_split: secondAccount,
+};
+
+/** Why a finished sign-in is not kept: a live login of the name stays, one another keeps is theirs. */
+export const notKept = (
+  network: Network,
+  kept:
+    | { readonly holder: string; readonly why: "same_login" }
+    | { readonly why: keyof typeof NOT_KEPT }
+): string => {
+  if (kept.why === "same_login") {
+    return sameLogin(network, kept.holder);
+  }
+  return kept.why === "live"
+    ? otherLogin(network)
+    : NOT_KEPT[kept.why](network);
+};

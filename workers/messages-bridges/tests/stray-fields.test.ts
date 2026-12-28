@@ -55,7 +55,20 @@ test("a write refuses a field it does not take, and says which", () => {
         "messages-bridges::react": { ...inMessage, reaction: "👍" },
         "messages-bridges::report": inChat,
         "messages-bridges::send": { ...inChat, text: "Hello" },
+        "messages-bridges::sign-in::bring": {
+          secret_cookies: [{ name: "ct0", value: "made up" }],
+          service: signIn.service,
+        },
         "messages-bridges::sign-in::cancel": { ...signIn, sign_in_id: "s1" },
+        "messages-bridges::sign-in::confirm": {
+          ...signIn,
+          sign_in: "b1",
+          yes: true,
+        },
+        "messages-bridges::sign-in::drop-brought": {
+          mark: "m1",
+          service: signIn.service,
+        },
         "messages-bridges::sign-in::forget": signIn,
         "messages-bridges::sign-in::step": signIn,
         "messages-bridges::stories::post": {
@@ -72,7 +85,13 @@ test("a write refuses a field it does not take, and says which", () => {
       takesMore: {
         "messages-bridges::events::look":
           "Only this worker calls it, by its contract.",
+        "messages-bridges::sign-in::bring":
+          "Connect's own contract, which every worker with sign-in steps serves.",
         "messages-bridges::sign-in::cancel":
+          "Connect's own contract, which every worker with sign-in steps serves.",
+        "messages-bridges::sign-in::confirm":
+          "Connect's own contract, which every worker with sign-in steps serves.",
+        "messages-bridges::sign-in::drop-brought":
           "Connect's own contract, which every worker with sign-in steps serves.",
         "messages-bridges::sign-in::forget":
           "Connect's own contract, which every worker with sign-in steps serves.",

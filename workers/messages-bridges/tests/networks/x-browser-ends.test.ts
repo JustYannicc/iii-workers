@@ -352,18 +352,21 @@ test("fresh settings give abandoned hand-overs 24 hours", () => {
   assert.equal(Schema.decodeUnknownSync(settings.schema)({}).handOverHours, 24);
 });
 
-/** Build the real startup layer and wait until the first sweep has finished. */
-const firstSweep = (worker: typeof running) =>
+/** Build one of the real startup layers and wait until its first round is over and it sleeps. */
+const firstRound = (
+  layer: typeof running.sweeping | typeof running.watchingTabs,
+  minutes: number
+) =>
   Effect.scoped(
     Effect.gen(function* start() {
       const clock = yield* TestClock.testClockWith(Effect.succeed);
-      yield* Layer.build(worker.sweeping);
+      yield* Layer.build(layer);
       yield* Effect.promise(async () => {
         await vi.waitFor(
           () => {
             const { sleeps, timestamp } = clock.stateUnsafe();
             assert.ok(
-              sleeps.some(([until]) => until === timestamp + 30 * 60 * 1000)
+              sleeps.some(([until]) => until === timestamp + minutes * 60_000)
             );
           },
           { timeout: 10_000 }
@@ -372,21 +375,27 @@ const firstSweep = (worker: typeof running) =>
     })
   ).pipe(Effect.provide(TestClock.layer()));
 
-test("the startup sweep deletes a sign-in from the person's browser that waited too long, and leaves a new one", async () => {
-  // The sweep reads the real clock's hours: written at the epoch is far past them.
+const firstSweep = (worker: typeof running) => firstRound(worker.sweeping, 30);
+/** The look every few minutes, which also deletes what waits unused. */
+const firstLook = firstRound(running.watchingTabs, 5);
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+
+test("a sign-in from the person's browser that nobody used is deleted within the hour, and a newer one stays", async () => {
+  // Its age is read against the real clock, as iii's secrets says when it was written.
   const { deleted, run, send } = await xBrowser();
-  send("made up");
-  await run(firstSweep(running));
+  send("made up", minutesAgo(45));
+  await run(firstLook);
   assert.deepEqual(deleted, []);
-  send("made up", new Date(0));
-  await run(firstSweep(running));
+  send("made up", minutesAgo(55));
+  await run(firstLook);
   assert.deepEqual(deleted, [JSON.stringify({ name: OWN })]);
 });
 
-test("the startup sweep looks for no such sign-in on a network without a browser sign-in", async () => {
+test("no such sign-in is looked for on a network without a browser sign-in", async () => {
   const { deleted, run, send } = await xBrowser({ network: "whatsapp" });
   send("made up", new Date(0));
-  await run(firstSweep(running));
+  await run(firstLook);
   assert.deepEqual(deleted, []);
 });
 
