@@ -267,6 +267,7 @@ A signal of the moment is not such an event and carries no `event_id`. `watching
 - `_tag` is `ServiceFailed` (with `code`, `reason`, `service`, optional `sign_in_url`), `NotOffered` (`capability`, `reason`, `route`, `service`) or `NotPossible` (`capability`, `reason`, `service`).
 - `code` matches `^[a-z][a-z0-9_]*$`: one of the layer's (`sign_in_required`, `account_not_found`, `refused`, `unavailable`, `unexpected`, `not_found`) or one of the service's own, such as `quota_exceeded`, which reaches the caller as it is.
 - The layer's own problem codes (`not_offered`, `not_possible`, `timed_out`, `backend_outdated`, `layer_outdated`, `cut_short`, `skipped`) are reserved: a service sending one is passed on as `unexpected`.
+- A lists answer may carry `incomplete`, a code and a reason, when only a part of the service could be read: the lists it gives stand, and the layer adds the problem beside them. What is wrong with the account itself (`sign_in_required`, `account_not_found`) fails the call instead, so its link is not lost.
 - A releases answer may carry `skipped`, the number of sources (channels, feeds) the service would not show and left out; above 0, the layer adds a `skipped` problem for that service.
 - Any other failure, or a message that is not this JSON, reaches the caller as the service being `unavailable`.
 

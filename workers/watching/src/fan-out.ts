@@ -63,6 +63,20 @@ export const asProblem = (source: Source, failure: unknown): Problem => {
   };
 };
 
+/** What a source left out of its lists, as a problem beside those it gave. */
+export const incompleteProblems = (
+  source: Source,
+  incomplete: Pick<ServiceFailed, "code" | "reason"> | undefined
+): Problem[] =>
+  incomplete === undefined
+    ? []
+    : [
+        asProblem(
+          source,
+          new ServiceFailed({ ...incomplete, service: source.service })
+        ),
+      ];
+
 /** The sources a call asks: each service that serves the operation, once per account named. */
 const sourcesOf = (
   serving: readonly string[],

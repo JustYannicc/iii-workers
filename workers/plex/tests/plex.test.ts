@@ -4,13 +4,16 @@
 import assert from "node:assert/strict";
 
 import {
+  AccountNotFound,
   getAccount,
   request as connectRequest,
+  ServiceUnavailable,
   SignInRequired,
 } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
-import { Effect, Layer, Predicate } from "effect";
+import { Clock, Effect, Layer, Predicate } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
@@ -22,6 +25,7 @@ import {
   ServiceFailed,
 } from "watching/contracts";
 import type { Play } from "watching/contracts";
+import { untilSettled } from "watching/testing";
 
 import { checkPlays, onPlay } from "../src/contracts.ts";
 import type { PlayEvent } from "../src/contracts.ts";
@@ -168,6 +172,80 @@ test("lists On Deck, the watchlist and the server's video playlists", async () =
   );
   // The default account is named too, so (service, account, id) says which thing each answer is.
   assert.equal(result.success.account, "work");
+});
+
+test("a server that cannot be reached leaves the watchlist, and why the rest is missing", async () => {
+  const { run } = standIn((sent) =>
+    sent.target === undefined
+      ? { body: {}, status: 200 }
+      : new ServiceUnavailable({
+          reason: "no address of it may carry its token",
+          service: "plex-tv",
+        })
+  );
+  const result = await run(call(plex.lists, {}));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { account, incomplete, lists, next_cursor } = result.success;
+  assert.deepEqual(
+    [account, lists.map(({ id }) => id), next_cursor, incomplete?.code],
+    ["work", ["watchlist"], null, "unavailable"]
+  );
+  assert.match(incomplete?.reason ?? "", /On Deck.*no address of it/u);
+  // A later page holds nothing but the server's.
+  const later = await run(Effect.flip(call(plex.lists, { cursor: "50" })));
+  assert.ok(later._tag === "Success" && later.success instanceof ServiceFailed);
+});
+
+test("a server that stays silent leaves the watchlist, long before the layer gives up", async () => {
+  const { run } = withConnect(
+    // Under the worker, whose own waiting is what is measured.
+    worker().pipe(Layer.provideMerge(TestClock.layer())),
+    reaching(() => ({ body: {}, status: 200 })),
+    {
+      intercept: ({ functionId, payload }, proceed) =>
+        functionId === connectRequest.id &&
+        Predicate.hasProperty(payload, "target")
+          ? Effect.never
+          : proceed,
+      service: plexTv.service,
+    }
+  );
+  const result = await run(
+    Effect.gen(function* waiting() {
+      const startMs = yield* Clock.currentTimeMillis;
+      const { incomplete, lists } = yield* call(plex.lists, {});
+      const endMs = yield* Clock.currentTimeMillis;
+      return { incomplete, lists, waitedMs: endMs - startMs };
+    }).pipe(untilSettled)
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { incomplete, lists, waitedMs } = result.success;
+  assert.deepEqual(
+    [lists.map(({ id }) => id), incomplete?.code],
+    [["watchlist"], "unavailable"]
+  );
+  assert.ok(waitedMs >= 8000 && waitedMs < 10_000, String(waitedMs));
+});
+
+test("an account nobody connected gets no watchlist, but the link to connect it", async () => {
+  const sign_in_url = "http://127.0.0.1:3111/connect/start?service=plex";
+  const { run } = standIn(
+    new AccountNotFound({
+      account: "typo",
+      available: ["home"],
+      service: "plex",
+      sign_in_url,
+    })
+  );
+  const result = await run(Effect.flip(call(plex.lists, { account: "typo" })));
+  assert.ok(
+    result._tag === "Success" && result.success instanceof ServiceFailed,
+    JSON.stringify(result)
+  );
+  assert.deepEqual(
+    [result.success.code, result.success.sign_in_url],
+    ["account_not_found", sign_in_url]
+  );
 });
 
 test("On Deck items carry show, season, episode, external ids and a link into Plex", async () => {
