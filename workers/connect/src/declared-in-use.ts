@@ -16,6 +16,7 @@ import {
   InUse,
   isDue,
   lacking,
+  letGo,
 } from "./declared-use-look.ts";
 import type { AccountUse, Asked, Expected } from "./declared-use-look.ts";
 import { SharedAnswers } from "./shared-answers.ts";
@@ -75,6 +76,7 @@ const expectedOf = Effect.fnUntraced(function* expectedOf({
       asks: 0,
       found: false,
       handedAt: -Infinity,
+      hasGone: false,
       isMissing: false,
       lookedAt: -Infinity,
       usedAt: -Infinity,
@@ -114,7 +116,7 @@ const note = (
       each.isConfirmed = use.found && row.proof === "proved";
     } else {
       use.asks = 0;
-      use.found = false;
+      letGo(use);
       use.usedAt = now;
       each.said = "used";
       each.isConfirmed = false;
@@ -244,26 +246,30 @@ export const askUseAnew = Effect.fnUntraced(function* askUseAnew(
 /**
  * Looks again, as a list does, where one is not done: at accounts found not in use, since an open page
  * shows an error until it is told, and at those whose last look came to nothing. Answers whether a
- * finding went; a new one tells the pages itself.
+ * finding went since the last time, whoever saw it first; a new one tells the pages itself.
  */
 export const followUses = Effect.gen(function* followUses() {
   const now = yield* Clock.currentTimeMillis;
-  const found: AccountUse[] = [];
+  const uses: AccountUse[] = [];
   let isOpen = false;
   for (const asked of yield* askedEntries) {
     for (const each of yield* expectedOf(asked)) {
       const { record, use } = each;
+      uses.push(use);
       if (record.status === "connected" && use.found) {
-        found.push(use);
+        isOpen = true;
       } else if (record.status === "connected" && use.isMissing) {
         // One whose copy isn't there has a row, or a next hand-over, for that.
         isOpen ||= isDue(use, now) && (yield* copyOf(asked, each)) === "held";
       }
     }
   }
-  if (found.length === 0 && !isOpen) {
-    return false;
+  if (isOpen) {
+    yield* usesOf(yield* accountsIncludingSteps());
   }
-  yield* usesOf(yield* accountsIncludingSteps());
-  return found.some((use) => !use.found);
+  const gone = uses.filter(({ hasGone }) => hasGone);
+  for (const use of gone) {
+    use.hasGone = false;
+  }
+  return gone.length > 0;
 });
