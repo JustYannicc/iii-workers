@@ -130,6 +130,10 @@ Add this entry to the `services` array in the JSON file named by `CONNECT_DESCRI
   "store_as": {
     "secret": "SLACK_{ACCOUNT}_USER_TOKEN",
     "readers": ["slack"]
+  },
+  "acts_as": {
+    "read": "slack::config-status",
+    "people": "workspaces.*.user.user_id"
   }
 }
 ```
@@ -198,6 +202,8 @@ The app asks for nearly everything a person can do in their workspace, so the wo
 1. Open **Connections** in iii's console. In the **Slack** row, choose **Add account**, with the app added as above, and sign in.
 2. In the new tab, choose the workspace and consent at Slack. If Slack asks you to request admin approval, wait for approval and connect again.
 3. Return to **Connections**. The account shows **Connected**, and `slack` has its token.
+
+If the account shows **Error** and says that iii's Slack doesn't use it, the sign-in is fine and signing in again changes nothing. Usually the `slack` settings don't name this account's secret. Compare them with [Before anyone signs in](#before-anyone-signs-in): the secret follows the name Connect gave the account, not the workspace's name or the title you gave it with **Rename**. Then choose **Check now**. Connect finds this out with `acts_as`, which asks `slack` whom it acts as and compares the Slack user ids. An older Connect ignores the field and shows **Connected**.
 
 For another workspace, choose **Add account** again and give that workspace's own app. With another workspace's app, Slack refuses the sign-in.
 
