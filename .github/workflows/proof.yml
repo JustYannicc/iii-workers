@@ -5,61 +5,51 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      max-parallel: 7
-      matrix:
-        include:
-          - commit: 85bc7a85a2783734e7bfe4ac19176044d671042e
-            run: >-
-              cd harness && cargo fmt --all --check && cargo test --locked --all-features --no-fail-fast
-          - commit: 85bc7a85a2783734e7bfe4ac19176044d671042e
-            run: >-
-              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: 7db46e2e34c8434954a42667aa67ea8a09bdae2e
-            run: >-
-              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: e3ea1dcc874c9c3af7608134b129bd1ee3f8a9f3
-            run: >-
-              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: 92e537ec7b2e04db13ae5f60f18220c91a4b668f
-            run: >-
-              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: 4c2dd08dc7504ed9ffe4467fe8eaa2a4983c9e15
-            run: >-
-              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
+  browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 100
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: ${{ matrix.commit }}
-      FOLDER: . # the worker; "." for iii-hq/iii
-      SKIP_UI_BUILD: "1"
+      COMMIT: d3e70ee865ab78a378f549dacd3fefba7b933a7f
       III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages, if it has any
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+      - name: Format and types of the browser tests
         run: |
-          pages=$(ls -d harness/ui acp-client/ui 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+          cd ade/web && pnpm typecheck:e2e && pnpm exec biome check e2e/side-chat-send-on-open.spec.ts
+      - name: Build the stack
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin $(.github/scripts/harness_stack_bundle.sh list)
+          ls target/bin; cd ade/web && pnpm exec playwright install --with-deps chromium
+      - name: The test, nine rounds
+        run: |
+          cat > "$RUNNER_TEMP/env" <<EOF
+          HARNESS_INTEGRATION_BIN=$PWD/target/bin/harness-integration
+          HARNESS_BIN=$PWD/target/bin/harness
+          CONSOLE_BIN=$PWD/target/bin/ade
+          QUEUE_BIN=$PWD/target/bin/queue
+          III_DIRECTORY_BIN=$PWD/target/bin/iii-directory
+          SESSION_MANAGER_BIN=$PWD/target/bin/session-manager
+          CONTEXT_MANAGER_BIN=$PWD/target/bin/context-manager
+          CRON_BIN=$PWD/target/bin/cron
+          STATE_BIN=$PWD/target/bin/state
+          DATABASE_BIN=$PWD/target/bin/database
+          CONSOLE_E2E_ARTIFACTS_DIR=$PWD/target/console-e2e
+          EOF
+          cat "$RUNNER_TEMP/env" >> "$GITHUB_ENV"; set -a; . "$RUNNER_TEMP/env"; set +a
+          cd ade/web && pnpm test:e2e side-chat-send-on-open --repeat-each=3
+      - name: Three rounds more while every core is busy
+        run: |
+          for _ in $(seq "$(nproc)"); do (timeout 900 sh -c 'while :; do :; done' &) ; done
+          cd ade/web && pnpm test:e2e side-chat-send-on-open
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: browser, path: target/console-e2e }
