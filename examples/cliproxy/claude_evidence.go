@@ -76,6 +76,8 @@ const (
 	wordHolds    = int64(time.Hour / time.Millisecond)
 	// How long after an empty limit's end nobody relies on that end.
 	endSlackMs = 60000
+	// The page can show a use this much later than the answers do.
+	pageLagMs = 60000
 	// A figure keeps its own time this long. Then the time moves on with it.
 	figureStandsMs = reuseMs
 	// A reading made of it is reused this long even so.
@@ -205,7 +207,8 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 }
 
 // absorb takes over a complete answer of the page. Only a figure that an answer
-// to a request gave after the page was asked is newer.
+// to a request gave after the page was asked is newer, or just before, since
+// the page can lag. It must not open an account that was closed a moment ago.
 func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 	e.roll(now)
 	before := e.limits
@@ -213,7 +216,7 @@ func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 	for _, w := range r.Windows {
 		l := claudeLimit{window: w, name: w.Bucket[strings.LastIndex(w.Bucket, "-")+1:]}
 		if i := slices.IndexFunc(before, func(o claudeLimit) bool { return o.name == l.name }); i >= 0 {
-			if o := before[i]; o.heardAt >= askedAt {
+			if o := before[i]; o.heardAt >= askedAt-pageLagMs {
 				switch {
 				case samePeriod(o.ResetAt, w.ResetAt):
 					l.Remaining, l.unnamed, l.heardAt = min(w.Remaining, o.Remaining), o.unnamed, o.heardAt

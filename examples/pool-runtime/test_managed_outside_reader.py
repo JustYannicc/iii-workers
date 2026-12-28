@@ -808,7 +808,7 @@ class OutsideReader(unittest.TestCase):
 
         def silent(hours, answered=True):
             return [{"position": 1, "provider": "claude", "since": self.now - int(hours * 3_600_000),
-                     "answered": answered}]
+                     "answered": answered, "counted": False}]
 
         with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
             self.start()
