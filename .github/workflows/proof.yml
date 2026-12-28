@@ -5,18 +5,18 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: caa5dff2fc2ce48cdcafa1d0fa9e4177d7feda0d
+  COMMIT: cee4aaf45a5dce0349f0376f8c74ddc6a33393f8
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "types", commit: caa5dff2fc2ce48cdcafa1d0fa9e4177d7feda0d, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
-          - { name: "design lint", commit: caa5dff2fc2ce48cdcafa1d0fa9e4177d7feda0d, folder: ade/web, run: "pnpm lint:design" }
-          - { name: "console tests 1 of 3", commit: caa5dff2fc2ce48cdcafa1d0fa9e4177d7feda0d, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
-          - { name: "console tests 2 of 3", commit: caa5dff2fc2ce48cdcafa1d0fa9e4177d7feda0d, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
-          - { name: "console tests 3 of 3", commit: caa5dff2fc2ce48cdcafa1d0fa9e4177d7feda0d, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+          - { name: "types", commit: cee4aaf45a5dce0349f0376f8c74ddc6a33393f8, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "design lint", commit: cee4aaf45a5dce0349f0376f8c74ddc6a33393f8, folder: ade/web, run: "pnpm lint:design" }
+          - { name: "console tests 1 of 3", commit: cee4aaf45a5dce0349f0376f8c74ddc6a33393f8, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "console tests 2 of 3", commit: cee4aaf45a5dce0349f0376f8c74ddc6a33393f8, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "console tests 3 of 3", commit: cee4aaf45a5dce0349f0376f8c74ddc6a33393f8, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
