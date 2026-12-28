@@ -663,6 +663,18 @@ export const homeserver = (
     ).event_id,
   });
 
+  const joinedBy = new Map<string, () => void>();
+  /** Settles once this account is in a room, now or by a join to come. */
+  const whenJoined = async (room: string) => {
+    if (!isJoined(room)) {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      joinedBy.set(room, () => {
+        resolve(undefined);
+      });
+      await promise;
+    }
+  };
+
   /** Accepts an invitation, as this account's own member event. */
   const joined = ({ body, found }: Asked): Answer => {
     const room = found.room ?? "";
@@ -685,6 +697,7 @@ export const homeserver = (
     const event = add(room, { ...mine, content, sender: USER }, state);
     // The join is an event of the room as any other, its newest one now.
     timeline.set(room, [...(timeline.get(room) ?? []), event]);
+    joinedBy.get(room)?.();
     return { event_id: event.event_id };
   };
 
@@ -943,6 +956,7 @@ export const homeserver = (
     seenByBridge,
     setMembership,
     timeline,
+    whenJoined,
     setPortal: (room: string, network: string, receiver: string) => {
       const info = stateOf(room).find((each) => each.type === "m.bridge");
       assert.ok(info !== undefined);

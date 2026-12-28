@@ -18,12 +18,16 @@ const FEATURES = {
       caption: 2,
       max_caption_length: 10,
       max_size: 1_500_000,
-      mime_types: { "*/*": 2, "application/x-never": -2 },
+      mime_types: {
+        "*/*": 2,
+        "application/x-lost": -1,
+        "application/x-never": -2,
+      },
     },
     "m.image": {
       caption: 2,
       max_size: 4,
-      mime_types: { "image/gif": -2, "image/png": 1 },
+      mime_types: { "image/gif": -2, "image/png": 1, "image/tiff": -1 },
     },
     "m.video": { mime_types: { "video/*": 1 } },
   },
@@ -127,6 +131,16 @@ for (const [what, sent, end] of [
     "a picture that is too large as one",
     { attachment: file("image/png", 5) },
     "sent as m.file",
+  ],
+  [
+    "a picture of a type that is lost as one",
+    { attachment: file("image/tiff") },
+    "sent as m.file",
+  ],
+  [
+    "a type that is lost in any form",
+    { attachment: file("application/x-lost") },
+    /takes no file of this type/u,
   ],
   [
     "a type refused by name, which the bridge treats the same as a plain file",

@@ -109,7 +109,7 @@ const OneKind = Schema.Struct({
 });
 type FileFeatures = typeof OneKind.Type;
 
-/** L227 there: refused. A level above it may still go, in another form. */
+/** L227-231 there: refused in any form; one above it and below 0 is lost, from 0 on it goes. */
 const REJECTED = -2;
 
 /** How the network takes a type: by its whole name, without what follows, its kind, any. */
@@ -172,11 +172,11 @@ export const goingOut = (
       const features = yield* readAs(OneKind)(said.file?.[sentAs]);
       const level =
         features === undefined ? undefined : levelOf(features, mime);
-      if (features === undefined || level === undefined) {
-        continue;
-      }
-      if (level <= REJECTED) {
+      if (level !== undefined && level <= REJECTED) {
         break;
+      }
+      if (features === undefined || level === undefined || level < 0) {
+        continue;
       }
       const tooLarge = whyTooLarge(features, size);
       if (tooLarge === undefined) {
