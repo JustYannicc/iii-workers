@@ -7,7 +7,7 @@ permissions:
 # iii's main (L0) is merged in from L5 up. L14 (older models) goes on L5, L15 (what really runs) on L9.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
-  L0: 3733715863af42fe71c9b8c57ff4b67536fe18dd
+  L0: ed674246d073097154ff5a5fcf7e1048e347f259
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
@@ -19,7 +19,7 @@ env:
   L9: 15218b52accbd4e340ddf10b1bbb841becd06444
   L10: adf2fc09a1e54d7be947d5e753d30f2fd862320c
   L11: fc0deaf59685ca39e33a091677b709ddbab86110
-  L12: dd680c5bc77001c2cc3aaafb0ca614f782dd257f
+  L12: 1a1b06a410b375ee0b0b3b47221f9d6484e9acf9
   L13: 08f26479134ebcb13359188f66ac13209af938ad
   L14: 4e8def1fd8e95eac290ef10ba5d052becf1aaede
   L15: 0fac96d91c23533c122ab2f89d9a6d521a421072
@@ -35,9 +35,7 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: dead-connections, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: retry-replaces-the-cut-off, layers: "17", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: harness, layers: "5 12 13", kind: units, pages: harness }
+          - { name: harness-tui, layers: "12", kind: merged, crates: harness-tui }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
