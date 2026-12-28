@@ -14,10 +14,10 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: cached harness tests, folder: harness, commit: 23aab3118cfd2240b4db9319aa4b31cd8defa52c, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: background autocompact tests, folder: harness, commit: 2d7ecd36b76e0b569d4359f62ed21ef87a605e25, run: "cargo fmt --all -- --check && cargo test --locked --all-features --lib --test autocompact" }
-          - { name: background harness clippy, folder: harness, commit: 2d7ecd36b76e0b569d4359f62ed21ef87a605e25, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: cached harness clippy, folder: harness, commit: 23aab3118cfd2240b4db9319aa4b31cd8defa52c, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: cached harness tests, folder: harness, commit: 5fd7266c0905e96ceb435d719a5c674f95f039bc, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: background autocompact tests, folder: harness, commit: 3ab6a9522b26f295dfb3639d391dce5cd1fa8c6e, run: "cargo fmt --all -- --check && cargo test --locked --all-features --lib --test autocompact" }
+          - { name: background harness clippy, folder: harness, commit: 3ab6a9522b26f295dfb3639d391dce5cd1fa8c6e, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: cached harness clippy, folder: harness, commit: 5fd7266c0905e96ceb435d719a5c674f95f039bc, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -79,7 +79,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 23aab3118cfd2240b4db9319aa4b31cd8defa52c && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5fd7266c0905e96ceb435d719a5c674f95f039bc && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Run it
         working-directory: ade/web
