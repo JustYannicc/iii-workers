@@ -1,0 +1,77 @@
+name: Voice, seen in a console
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  pages:
+    name: ${{ matrix.name }} page tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: light, commit: 8ce11bd4a4d7ff0493c14c583a206f4c8a2b8004 }
+          - { name: button, commit: 74c1c57eb9fb5ec9c0e756458c3831b8381f9ba8 }
+          - { name: player, commit: 9ada9e3abbb38818e61d120a253a5810f3749079 }
+          - { name: settings, commit: 92ddf2782e9f1196dd3fccc9579d091d826f513d }
+          - { name: switches, commit: 635dd77749a22570b841460a59fc04182dca6d73 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - if: always()
+        run: pnpm --dir voice/ui test
+  try:
+    name: ${{ matrix.what }} in the console${{ matrix.lost && ', lost on main' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: words, commit: 635dd77749a22570b841460a59fc04182dca6d73, voice: "" }
+          - { what: player, commit: 635dd77749a22570b841460a59fc04182dca6d73, voice: "" }
+          - { what: settings, commit: 635dd77749a22570b841460a59fc04182dca6d73, voice: "" }
+          - { what: under, commit: 1c0b2722af18ccfc5d7335ee3f77dc9813327d93, voice: "635dd77749a22570b841460a59fc04182dca6d73" }
+          - { what: here, commit: 6986bcef034241cd70122a7ae6f9a7aede877d92, voice: "635dd77749a22570b841460a59fc04182dca6d73" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      WHAT: ${{ matrix.what }}
+      VOICE: ${{ matrix.voice }}
+      WHO: ${{ matrix.what == 'rec' && '1' || '' }}
+      LOST: ${{ matrix.lost }}
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          [ -z "$VOICE" ] || { git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$VOICE" && git checkout -q FETCH_HEAD -- voice; }
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git archive FETCH_HEAD try | tar x
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The page
+        run: pnpm --dir voice/ui build
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          [ "$WHAT" != taps ] || timeout 900 pnpm exec playwright install --with-deps webkit
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Try
+        run: bash try/on-runner.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pictures ${{ matrix.what }}${{ matrix.lost && ' main' || '' }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
