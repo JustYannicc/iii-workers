@@ -85,6 +85,8 @@ type usageWindows struct {
 	scopeRepeated bool
 	// Buckets that read zero only because another one is full.
 	implied []string
+	// Claude's session end as it was given, before it was evened out.
+	sessionEnd int64
 }
 
 // The order is the one the read took before the provider was asked.
@@ -174,6 +176,22 @@ func knownReset(a, b int64) int64 {
 	return min(a, b)
 }
 
+// How far from a whole minute a Claude date still means that minute. Watch
+// has the same bound: `resetNoiseMs` in workers/watch/src/capture-format.ts.
+const resetNoise = 5 * time.Second
+
+// Claude works the end of a limit out anew for every answer. The date moves by
+// up to about a second while the limit stays the same, and every end we know
+// of lies on a whole minute. Without this, two answers about one period would
+// contradict each other. A date further away stays as it is.
+func evenReset(at time.Time) int64 {
+	whole := at.Round(time.Minute)
+	if at.Sub(whole).Abs() > resetNoise {
+		return at.UnixMilli()
+	}
+	return whole.UnixMilli()
+}
+
 func (u *usageWindows) addClaude(name string, percent *float64, period int64, raw json.RawMessage) bool {
 	var reset int64
 	if len(raw) != 0 && strings.TrimSpace(string(raw)) != "null" {
@@ -181,9 +199,12 @@ func (u *usageWindows) addClaude(name string, percent *float64, period int64, ra
 		if err := json.Unmarshal(raw, &at); err != nil {
 			return false
 		}
-		reset = at.UnixMilli()
+		reset = evenReset(at)
 		if reset == 0 {
 			return false
+		}
+		if period == sessionMs {
+			u.sessionEnd = max(u.sessionEnd, at.UnixMilli())
 		}
 	}
 	return u.addAt(name, percent, period, reset, true)

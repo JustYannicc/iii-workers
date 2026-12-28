@@ -150,7 +150,7 @@ func TestClaudeFallbackTakesAnAcceptedLateReset(t *testing.T) {
 		return fmt.Appendf(nil, `{"five_hour":{"utilization":10,"resets_at":%q},"seven_day":{"utilization":10,"resets_at":%q},"seven_day_opus":{"utilization":100,"resets_at":null}}`,
 			time.UnixMilli(at+sessionMs+late).UTC().Format(time.RFC3339Nano), time.UnixMilli(at+3600000).UTC().Format(time.RFC3339))
 	}
-	for late, want := range map[int64]bool{0: true, 1: true, resetLeadMs: true, resetLeadMs + 1: false} {
+	for late, want := range map[int64]bool{0: true, 1: true, resetLeadMs: true, resetLeadMs + 6000: false} {
 		if windows, _ := a.windows(body(late), at); (len(windows) == 3) != want {
 			t.Errorf("%d ms late: read %d windows", late, len(windows))
 		}

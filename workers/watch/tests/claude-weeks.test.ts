@@ -117,7 +117,7 @@ test("a session dated up to a minute late changes nothing on the page", () => {
   for (const late of [1, 30_000, 60_000]) {
     assert.deepEqual(report(late), onTime);
   }
-  assert.equal(report(60_001)?.incomplete, true);
+  assert.equal(report(66_000)?.incomplete, true);
 });
 
 test("weekly-only Claude history reports its week while a missing week stays incomplete", () => {

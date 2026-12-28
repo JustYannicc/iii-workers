@@ -219,11 +219,13 @@ func listedWeeks(data []byte, now int64) map[string]emptyWeek {
 			week = emptyWeek{until: now + weekMs, estimated: true}
 			var at time.Time
 			if !explicitNull(reset) && json.Unmarshal(reset, &at) == nil {
-				if at.UnixMilli() <= now {
+				// Only its date ends it later on, so take the later of both.
+				end := max(at.UnixMilli(), evenReset(at))
+				if end <= now {
 					return
 				}
-				if at.UnixMilli() <= week.until {
-					week = emptyWeek{until: at.UnixMilli()}
+				if end <= week.until {
+					week = emptyWeek{until: end}
 				}
 			}
 		}

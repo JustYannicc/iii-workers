@@ -228,7 +228,7 @@ test("only a short uncovered interval at a verified reset can be estimated", () 
         ...r,
         windows: r.windows.map((w) => ({
           ...w,
-          resetAt: (w.resetAt ?? 0) - i,
+          resetAt: (w.resetAt ?? 0) - i * 6000,
         })),
       },
     ];

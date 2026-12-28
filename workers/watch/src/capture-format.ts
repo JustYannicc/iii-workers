@@ -154,6 +154,28 @@ const remember = (
   return sample;
 };
 
+const minuteMs = 60_000;
+/** How far from a whole minute a Claude date still means that minute. */
+const resetNoiseMs = 5000;
+
+// Claude works the end of a limit out anew for every answer, so its date moves
+// by up to about a second within one period. The proxy evens that out to the
+// whole minute (`evenReset` in examples/cliproxy). Captures from before it did
+// keep the dates as they came, so they are evened out here for every reader.
+// What is stored does not change.
+const evenReset = (
+  { billing, provider }: Pick<RouteReading, "billing" | "provider">,
+  resetAt: number
+) => {
+  const whole = Math.round(resetAt / minuteMs) * minuteMs;
+  return resetAt !== -1 &&
+    provider === "claude" &&
+    billing === "quota" &&
+    Math.abs(resetAt - whole) <= resetNoiseMs
+    ? whole
+    : resetAt;
+};
+
 export const openCapture = (
   raw: Envelope,
   order: readonly number[],
@@ -192,12 +214,21 @@ export const openCapture = (
     values[time + balance] = numberAt(observedAt, time);
     values[time + balance + 1] = take(0);
     time += 1;
-    for (const _window of s.windows) {
+    for (const { limit } of s.windows) {
       const index = time + balance;
-      values[index] = numberAt(observedAt, time);
-      values[index + 1] = take(0);
-      values[index + 2] = take(0);
-      values[index + 3] = take(-1);
+      const observed = numberAt(observedAt, time);
+      const remaining = take(0);
+      const reserved = take(0);
+      const given = take(-1);
+      const reset = evenReset(s, given);
+      // The proxy accepts no answer after the evened end. So its period was
+      // over in this capture, as in one that lacks the account for that reason
+      // (`bridgeReadings`).
+      const ended = given > meta.at && reset <= meta.at;
+      values[index] = ended ? Math.max(observed, reset) : observed;
+      values[index + 1] = ended ? (limit ?? remaining) : remaining;
+      values[index + 2] = ended ? 0 : reserved;
+      values[index + 3] = ended ? -1 : reset;
       time += 1;
     }
   }
