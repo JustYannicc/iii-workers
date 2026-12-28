@@ -1,0 +1,125 @@
+name: Try a public commit in a running console
+on:
+  push:
+    branches: ["proof/marks-in-the-text-1"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: "page, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative HEAD~1 -- . | grep -E '[.]tsx?$')" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 0f1ad2b6bfaef8333695882b8c931e6356d445fb && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  harness:
+    name: "#3111, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: library tests, run: "cargo test --locked --all-features --lib --no-fail-fast" }
+          - { name: "clippy, format, schemas", run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo test --locked --all-features --test schemas; s=$?; echo format $f, clippy $c, schemas $s; exit $((f + c + s))" }
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2e9dee978a62a2dde827ce5590509b7aee4254fa && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui; do [ ! -f harness/$p/package.json ] || pnpm --dir harness/$p build; done
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - run: ${{ matrix.part.run }}
+        shell: bash {0}
+        working-directory: harness
+  reader:
+    name: "iii's own reader finds our marks"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 3733715863af42fe71c9b8c57ff4b67536fe18dd && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && mkdir -p crates/attachment-names/tests && git show FETCH_HEAD:console.rs > crates/attachment-names/tests/console.rs
+          rustup show active-toolchain || rustup toolchain install
+          cd crates/attachment-names && cargo test --test console
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 3733715863af42fe71c9b8c57ff4b67536fe18dd && git checkout -q FETCH_HEAD
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; mkdir -p bin && cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in harness queue iii-directory session-manager context-manager cron state database; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+      - name: Workers
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in harness queue iii-directory session-manager context-manager cron state database; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
+          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
+          # Our console on top: its program and its page, which writes the marks.
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0f1ad2b6bfaef8333695882b8c931e6356d445fb && git checkout -q -f FETCH_HEAD
+          pnpm install --frozen-lockfile --ignore-scripts
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ATTACHMENT_MARKS=on pnpm exec vite build | tail -1)
+          pnpm --dir ade/ui build
+          cargo build --locked --manifest-path ade/Cargo.toml
+          # A debug build of the console reads its pages from ade/web/dist, so that folder goes along.
+          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
+          ls -la bin; tar --zstd -cf bin.tar.zst bin ade/web/dist
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: bin, path: bin.tar.zst, compression-level: 0, retention-days: 3 }
+  try:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0f1ad2b6bfaef8333695882b8c931e6356d445fb && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 3733715863af42fe71c9b8c57ff4b67536fe18dd && git checkout -q FETCH_HEAD -- ade/web/e2e
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, path: got }
+      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin ade/web/dist/index.html
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
+      # They are only fetched when the browser doesn't start without them.
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
