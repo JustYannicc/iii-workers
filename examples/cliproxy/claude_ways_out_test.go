@@ -693,7 +693,7 @@ func TestWhatIsClosedWhenTheClockIsSetBack(t *testing.T) {
 			e.hear(e.generation, sonnetModel, 401, http.Header{}, momentOf(at).run, at)
 		}, []look{{0, false}, {9 * time.Minute, false}, {11 * time.Minute, true}}},
 		"an answer without sense": {sonnetModel, false, func(e *claudeEvidence, at time.Time) {
-			e.leave(outUnusable, 0, momentOf(at))
+			e.leave(outUnusable, momentOf(at).run, 0, momentOf(at))
 		}, []look{{0, false}, {50 * time.Second, false}, {70 * time.Second, true}}},
 		"an empty limit without a date": {sonnetModel, true, func(e *claudeEvidence, at time.Time) {
 			e.hear(e.generation, sonnetModel, 429, unified("5h-status", "rejected"), momentOf(at).run, at)

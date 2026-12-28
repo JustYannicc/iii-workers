@@ -1,5 +1,5 @@
-// Claude accounts whose usage page was asked and gives no answer, as the proxy
-// names them beside its inventory. Kept with that exact array, as
+// Claude accounts whose usage page was asked and gives no complete answer, as
+// the proxy names them beside its inventory. Kept with that exact array, as
 // usage-shape.ts does, and passed on by position, never by name.
 import type { Route } from "pool-routing";
 
@@ -12,7 +12,7 @@ export interface SilentPage {
   /** The account's place in the deployment's accounts file, from one. */
   readonly position: number;
   readonly provider: string;
-  /** The page's last answer. Without one, the first question that got none. */
+  /** The page's last complete answer. Without one, the first question. */
   readonly since: number;
   /** Whether the page has answered since this sign-in or start. The account
    * serves on after that, and cannot serve before. */

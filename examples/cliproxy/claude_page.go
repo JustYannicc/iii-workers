@@ -38,8 +38,8 @@ type pageClock struct {
 	next, asked time.Time
 	backoff     time.Duration
 	failures    int
-	// The last answer, and the first question since this sign-in. An account
-	// serves on after that answer, and without one it does not serve at all.
+	// The last complete answer, and the first question since this sign-in. An
+	// account serves on after that answer, and without one it does not serve.
 	heard, begun time.Time
 	// Closed when the question that is out has its answer.
 	out chan struct{}
@@ -164,31 +164,36 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 		close(e.page.out)
 		e.page.out = nil
 	}
-	at := momentOf(now)
+	at, asked := momentOf(now), momentOf(askedAt).run
 	switch {
 	case said.status == http.StatusTooManyRequests:
 		e.page.refusedAt(now, said.retryAfter, e.known)
 	case said.status == http.StatusUnauthorized:
 		e.page.failed(now)
-		e.leave(outRefused, at.run+refusedOutMs, at)
+		e.leave(outRefused, asked, at.run+refusedOutMs, at)
 	case said.status == http.StatusForbidden:
 		e.page.failed(now)
-		e.leave(outDenied, at.run+refusedOutMs, at)
+		e.leave(outDenied, asked, at.run+refusedOutMs, at)
 	case said.unread:
 		e.page.failed(now)
 	case r.paidAt != 0:
 		e.page.answered(now)
 		e.page.sooner(now)
-		e.leave(outExtra, neverTried, at)
-		e.extraSaid, e.heardAt = false, at.run
+		e.leave(outExtra, asked, neverTried, at)
+		e.extraSaid, e.heardAt = 0, at.run
 	case !r.Healthy:
 		e.page.failed(now)
-		e.page.heard = now
-		e.leave(outUnusable, r.blocked.closedUntil(at), at)
-		e.out.blocked, e.heardAt = r.blocked, at.run
+		// The same again is no news, or no request would ever try while the page
+		// goes on like that. It moves something only if it closes for longer.
+		if until := r.blocked.closedUntil(at); e.out.why != outUnusable || until > e.out.until {
+			e.leave(outUnusable, asked, until, at)
+		}
+		if e.out.why == outUnusable {
+			e.out.blocked = r.blocked
+		}
 	default:
 		e.page.answered(now)
-		e.absorb(r, momentOf(askedAt).run, at)
+		e.absorb(r, asked, at)
 	}
 	if until := retryTime(said.retryAfter, now); said.status != http.StatusTooManyRequests && until.After(e.page.next) && until.Sub(now) <= longestRefusal {
 		e.page.next = until
@@ -292,9 +297,10 @@ func (a *slot) captured(last evidence, now time.Time) evidence {
 
 const usagePagesName = "X-Pool-Usage-Pages"
 
-// Which Claude accounts have a usage page that was asked and gives no answer,
-// and since when. "never" means that none came since this sign-in or this start
-// of the proxy, so the account does not serve. "counted" means that answers
+// Which Claude accounts have a usage page that was asked and gives no complete
+// answer, and since when. Answers that nobody can use count as none. "never"
+// means that no complete one came since this sign-in or this start of the
+// proxy, so the account does not serve. "counted" means that answers
 // have not named the limit of five hours or the common week for an hour either.
 // The account then closes on what the pool counts.
 func (p *pool) usagePages(now time.Time) string {
