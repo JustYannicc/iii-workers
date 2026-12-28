@@ -1,7 +1,7 @@
 name: Schedules beside a chat, on their page, and timers after a sleep
 on:
   push:
-    branches: ["proof/schedules-6"]
+    branches: ["proof/schedules-7"]
 permissions:
   contents: read
 jobs:
@@ -10,10 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: agents only cron tests, commit: 2877a2ccbeb6714de88d712b611dfd76139e7cc2, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: agents only cron lint, commit: 2877a2ccbeb6714de88d712b611dfd76139e7cc2, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: waits cron tests, commit: 2459450272095c2b923c5b78433876ac0447e7ad, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: waits cron lint, commit: 2459450272095c2b923c5b78433876ac0447e7ad, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: new chat each run page, commit: 649777c373185449ae60d040d49f0ce0e9a97ad5, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: the wait shown page, commit: 28ade2501299ccb7d53e1c485bcb92cffdf5774e, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: the wait shown cron tests, commit: 28ade2501299ccb7d53e1c485bcb92cffdf5774e, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
