@@ -1,0 +1,37 @@
+name: Proof of two public commits
+on:
+  push:
+    branches: ["proof/n37-ide-7"]
+permissions:
+  contents: read
+jobs:
+  ide:
+    name: "${{ matrix.os }}: ${{ matrix.what }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, what: undo, commit: 482a1bdc113b951360a664a86e26d3614d935ca4 }
+          - { os: macos-15, what: undo, commit: 482a1bdc113b951360a664a86e26d3614d935ca4 }
+          - { os: ubuntu-24.04, what: crash, commit: 6bfbd8e44b6381bc39715ae6b9042cc96e12a4b6 }
+          - { os: macos-15, what: crash, commit: 6bfbd8e44b6381bc39715ae6b9042cc96e12a4b6 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+      - name: All tests of the program
+        run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
+      - name: The crash, three times, and the jobs from outside
+        if: matrix.what == 'crash'
+        run: cd ide && for n in 1 2 3; do cargo test --locked --test jobs_after_a_crash || exit 1; done; cargo test --locked --no-fail-fast --test function_handlers --test jobs_lifecycle --test nofile_limit
+      - name: Clippy and format
+        if: runner.os == 'Linux'
+        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Without the mark a file is removed
+        if: matrix.what == 'undo' && runner.os == 'Linux'
+        run: |
+          sed -i 's/if step == RevertStep::Remove \&\& !knows_before {/if step == RevertStep::Remove \&\& !knows_before \&\& false {/' ide/src/turns.rs; test "$(git diff --numstat ide/src/turns.rs | cut -f1)" = 1
+          cd ide; cargo test --locked --bin ide --no-run; if cargo test --locked --bin ide -- in_a_turn_of_an_older_version_no_file; then echo "green without it"; exit 1; fi
