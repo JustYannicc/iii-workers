@@ -14,6 +14,7 @@ jobs:
         include:
           - { name: "step 14: Clippy and the folder test", commit: f7c5773742e7f7d8a4551c78aa26fe499cb73562, dir: harness, run: "cargo test --locked --all-features --test pre_generate_budget; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((t + $?))" }
           - { name: "step 15: Clippy and the folder test", commit: b5bf444606048951ee75df2cbce3dc57b1779caa, dir: harness, run: "cargo test --locked --all-features --test pre_generate_budget; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((t + $?))" }
+          - { name: "the whole stack on iii's main a9f069fdb0", commit: b6b0f33f50489c15c008dea1736d174c53dc2992, dir: harness, run: "cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo check --locked --tests --manifest-path tests/integration/Cargo.toml; exit $((t + c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
