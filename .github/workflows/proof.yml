@@ -19,6 +19,7 @@ jobs:
       - run: |
           rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
       - run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
-      - run: cd ide && for n in 1 2 3; do cargo test --locked --bin ide -- worktree:: || exit 1; done
+      - run: |
+          cd ide && for n in 1 2 3; do cargo test --locked --bin ide -- worktree:: || exit 1; done
       - if: runner.os == 'Linux'
         run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
