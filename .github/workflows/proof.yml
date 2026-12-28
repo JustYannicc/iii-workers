@@ -1,0 +1,27 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  harness:
+    name: "#3111, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: library tests, run: "cargo test --locked --all-features --lib refused_picture" }
+          - { name: "clippy, format, schemas", run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo test --locked --all-features --test schemas; s=$?; echo format $f, clippy $c, schemas $s; exit $((f + c + s))" }
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ed627f0f91df04ebf32982d31696651769d0d902 && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui; do [ ! -f harness/$p/package.json ] || pnpm --dir harness/$p build; done
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - run: ${{ matrix.part.run }}
+        shell: bash {0}
+        working-directory: harness
