@@ -1,8 +1,14 @@
 import { Schema } from "effect";
 
 import { invalidHistory } from "./aliases.ts";
-import { compile, omitAccounts, packCapture } from "./capture-layout.ts";
-import type { CapturedSlot, Envelope, LayoutCache } from "./capture-layout.ts";
+import {
+  accountKey,
+  compile,
+  markAccounts,
+  omitAccounts,
+  packCapture,
+} from "./capture-layout.ts";
+import type { Envelope, LayoutCache, WaitMark } from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { replayPosition, withPosition } from "./reading-order.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -418,45 +424,69 @@ export const withoutAccounts = (
   };
 };
 
-type Restate = <T extends CapturedSlot | RouteReading>(
-  slots: readonly T[]
-) => readonly T[];
-const restated = (pattern: Compact["pattern"], change: Restate) => {
-  const slots = pattern.entries.map(({ s }) => s);
-  const changed = change(slots);
-  return changed === slots
-    ? pattern
-    : {
-        ...pattern,
-        entries: pattern.entries.map((entry, i) => ({
-          ...entry,
-          s: changed[i] ?? entry.s,
-        })),
-      };
+/** What one minute says of an account's model, without a figure. */
+export interface RouteState extends Pick<
+  RouteReading,
+  "billing" | "connected" | "healthy" | "model" | "provider"
+> {
+  /** Names the account across providers. */
+  readonly key: string;
+  readonly hold?: object | undefined;
+  readonly unavailable?: boolean | undefined;
+  /** Whether it has any limit. */
+  readonly read: boolean;
+}
+export const statesIn = (row: Reading): readonly RouteState[] => {
+  const pattern = patternOf(row);
+  if (!pattern) {
+    return row.routes.map((r) => ({
+      ...r,
+      key: accountKey(r),
+      read: r.windows.length > 0,
+    }));
+  }
+  return pattern.links.flatMap(({ at, ids, model }) => {
+    const s = pattern.entries[at]?.s;
+    return s ? [{ ...s, key: accountKey(s), model, read: ids.length > 0 }] : [];
+  });
 };
 
-/** The same minutes with other states of their accounts, never other limits.
- * `change` keeps the order, and returns the same list if nothing changes. */
-export const withSlots = (
-  rows: readonly Reading[],
-  change: Restate
-): readonly Reading[] => {
-  const known = new Map<object, Compact["pattern"]>();
-  return rows.map((row) => {
+/** The same minutes with accounts marked as waiting, each by its key. Their
+ * limits stay as they are. */
+export const withWaiting = () => {
+  const known = new Map<object, Map<string, Compact["pattern"]>>();
+  return (row: Reading, marks: ReadonlyMap<string, WaitMark>): Reading => {
     const source = patterns.get(row);
     if (!source) {
-      const routes = change(row.routes).map((route, i) => {
-        const before = row.routes[i];
-        const rank = before && replayPosition(before);
-        return rank === undefined ? route : withPosition(route, rank);
-      });
-      return { ...row, routes };
+      return {
+        ...row,
+        routes: row.routes.map((route) => {
+          const mark = marks.get(accountKey(route));
+          if (!mark || mark.refused.has(route.model)) {
+            return route;
+          }
+          const marked = {
+            ...route,
+            healthy: mark.serves,
+            waits: true as const,
+          };
+          const rank = replayPosition(route);
+          return rank === undefined ? marked : withPosition(marked, rank);
+        }),
+      };
     }
-    const pattern =
-      known.get(source.pattern) ?? restated(source.pattern, change);
-    known.set(source.pattern, pattern);
-    return pattern === source.pattern
-      ? row
-      : remember(row, { ...source, pattern });
-  });
+    const name = JSON.stringify(
+      [...marks].map(([key, { refused, serves }]) => [
+        key,
+        [...refused],
+        serves,
+      ])
+    );
+    const own =
+      known.get(source.pattern) ?? new Map<string, Compact["pattern"]>();
+    known.set(source.pattern, own);
+    const pattern = own.get(name) ?? markAccounts(source.pattern, marks);
+    own.set(name, pattern);
+    return remember(row, { ...source, pattern });
+  };
 };

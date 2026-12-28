@@ -4,6 +4,8 @@ import { countsCodexLimits, undatedCodex } from "./codex-limits.ts";
 import type { Reading } from "./readings.ts";
 import { markWaiting } from "./waiting-accounts.ts";
 
+const counted = ["claude", "codex"];
+
 /** The recorded minutes as the plan reads them, and a later reuse of its dial.
  * A minute without any Codex account, such as a failed capture, says nothing
  * about how Codex is counted. */
@@ -13,13 +15,13 @@ export const planReadings = (recorded: readonly Reading[]) => {
     return {
       clocks: undefined,
       countsCodex: false,
-      rows: markWaiting(bridgeReadings(recorded)),
+      rows: markWaiting(["claude"], bridgeReadings(recorded)),
     };
   }
   const { clocks, rows } = undatedCodex(recorded);
   return {
     clocks,
     countsCodex: true,
-    rows: markWaiting(bridgeReadings(rows, ["claude", "codex"])),
+    rows: markWaiting(counted, bridgeReadings(rows, counted)),
   };
 };

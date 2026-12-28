@@ -18,6 +18,7 @@ import type { PolicyValues } from "./policy.ts";
 import { replayPosition } from "./reading-order.ts";
 import type { Reading } from "./readings.ts";
 import { unreadAccounts } from "./unread-accounts.ts";
+import { markWaiting } from "./waiting-accounts.ts";
 
 const Stamp = Schema.Struct({
   at: Schema.Int,
@@ -69,13 +70,14 @@ const inventory = (row: Reading) =>
       const {
         observedAt: _time,
         streams: _busy,
-        // What an account can take right now doesn't enter the plan.
-        waits: _waits,
+        waits,
         windows,
         ...route
       } = entry;
       return [
-        route,
+        // What an account can take right now doesn't enter the plan, and a few
+        // minutes don't tell for how long it has waited.
+        { ...route, healthy: route.healthy || waits === true },
         replayPosition(entry),
         windows.map(
           ({
@@ -197,7 +199,8 @@ export const reuseGauges = (
     comparisons === null
       ? undefined
       : gaugeSpeed(
-          keepApart([...comparisons, ...live]).rows,
+          keepApart([...markWaiting(["claude", "codex"], comparisons), ...live])
+            .rows,
           roster,
           policy.zone
         );

@@ -45,7 +45,8 @@ export const modelLimit = (
   return null;
 };
 
-const accountKey = (row: Pick<Route, "provider" | "account">) =>
+/** Names an account across providers. */
+export const accountKey = (row: Pick<Route, "provider" | "account">) =>
   JSON.stringify([row.provider, row.account]);
 
 // Every capture is self-contained. Repeated layout text can be decoded
@@ -189,7 +190,7 @@ export const encodeCapture = (minute: Minute) =>
   JSON.stringify(packCapture(minute));
 
 /** An account's state in one minute, for one or more of its models. */
-export type CapturedSlot = Layout["slots"][number] & {
+type CapturedSlot = Layout["slots"][number] & {
   /** Only the plan sets this, never a capture. */
   readonly waits?: true;
 };
@@ -355,5 +356,45 @@ export const omitAccounts = (
     length: pattern.length,
     privateCounters: privateCounters(entries, links),
   };
+};
+/** What the plan adds to an account that waits. */
+export interface WaitMark {
+  /** Models that stay out, because its provider refuses them anyway. */
+  readonly refused: ReadonlySet<string>;
+  /** Whether the pool can still rely on it. */
+  readonly serves: boolean;
+}
+
+/** The layout with some accounts marked as waiting, by their key. The values of
+ * a capture keep their places. */
+export const markAccounts = (
+  pattern: ReturnType<typeof compile>,
+  marks: ReadonlyMap<string, WaitMark>
+): ReturnType<typeof compile> => {
+  const entries = pattern.entries.map((entry): Entry => {
+    const mark = marks.get(accountKey(entry.s));
+    return mark
+      ? { ...entry, s: { ...entry.s, healthy: mark.serves, waits: true } }
+      : entry;
+  });
+  // A refused model gets a state of its own, as in a minute without a wait. The
+  // first entry of the account still owns the limits.
+  const apart = new Map<number, number>();
+  const links = pattern.links.map((link) => {
+    const entry = pattern.entries[link.at];
+    if (
+      !entry ||
+      marks.get(accountKey(link))?.refused.has(link.model) !== true
+    ) {
+      return link;
+    }
+    const { offset, s } = entry;
+    const at =
+      apart.get(link.at) ??
+      entries.push({ offset, s: { ...s, windows: [] } }) - 1;
+    apart.set(link.at, at);
+    return { ...link, at };
+  });
+  return { ...pattern, entries, links };
 };
 export type LayoutCache = Map<string, ReturnType<typeof compile>>;

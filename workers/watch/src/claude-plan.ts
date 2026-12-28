@@ -141,10 +141,22 @@ const hasFiveHours = ({ routes }: Reading) =>
       r.provider === "codex" && r.windows.some((w) => w.periodMs === session)
   );
 
-// No limit is unknown then. The planner has its own reason for an account that
-// can't serve now.
-const waitsNow = ({ healthy, paid, provider }: ProjectionProvider) =>
-  provider !== "claude" && healthy < paid;
+// Accounts that can't serve now. No limit is unknown then, and the planner has its
+// own reason for them. A Claude account also counts as not healthy while one of
+// its models is refused, so only one that took nothing for a day is meant.
+const absentAccounts = (
+  { healthy, paid, provider }: ProjectionProvider,
+  latest: Reading
+) =>
+  provider === "claude"
+    ? new Set(
+        latest.routes.flatMap((r) =>
+          r.provider === provider && r.waits === true && !r.healthy
+            ? [r.account]
+            : []
+        )
+      ).size
+    : paid - healthy;
 
 export const claudePlan = (
   current: ProjectionProvider,
@@ -186,9 +198,20 @@ export const claudePlan = (
     },
   });
   const inspect = inventory(latest, current.provider);
-  if ("reason" in inspect && waitsNow(current)) {
+  const absent = absentAccounts(current, latest);
+  if ("reason" in inspect && absent > 0) {
+    const known = {
+      incomparable: false,
+      resetsAmbiguous: false,
+    };
     return {
-      provider: { ...current, resetsAmbiguous: false, unknownLimit: false },
+      provider: {
+        ...current,
+        ...known,
+        healthy: current.paid - absent,
+        periods: current.periods.map((period) => ({ ...period, ...known })),
+        unknownLimit: false,
+      },
     };
   }
   if ("reason" in inspect) {
