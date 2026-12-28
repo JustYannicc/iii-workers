@@ -1,0 +1,101 @@
+#!/bin/bash
+# iii's chat from source with the programs given in BUILT, on an engine of its own.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+tree=$(git rev-parse --show-toplevel)
+[[ -f $tree/ade/web/vite.config.ts ]] || { echo "run this inside your worktree of iii-hq-workers" >&2; exit 2; }
+name=$(basename "$tree")
+root=$HOME/scratch
+dir=$root/${name:?}
+iii=${III_BIN:?}
+listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+
+ports() { # a free block of four, kept until `reset`; the folder claims it, so two stacks starting at once can't share one
+  if [[ ! -f $dir/ports ]]; then
+    local n=49300
+    while listening $n || listening $((n + 1)) || listening $((n + 2)) || listening $((n + 3)) ||
+      ! mkdir "$root/.block-$n" 2>/dev/null; do n=$((n + 10)); done
+    printf 'ENGINE_PORT=%s\nCONSOLE_PORT=%s\nMODEL_PORT=%s\nWEB_PORT=%s\n' $n $((n + 1)) $((n + 2)) $((n + 3)) >"$dir/ports"
+  fi
+  . "$dir/ports"
+}
+
+halt() { # stop one process this script started; its pid file is emptied, not removed
+  local file=$dir/$1.pid pid
+  pid=$(cat "$file" 2>/dev/null) || return 0
+  [[ -n $pid ]] || return 0
+  kill -INT "$pid" 2>/dev/null || true
+  for _ in $(seq 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  if kill -0 "$pid" 2>/dev/null; then echo "$1 ($pid) is still running" >&2; return 1; fi
+  : >"$file"
+}
+
+show() {
+  echo "page      http://localhost:$WEB_PORT/   your source, through Vite"
+  echo "released  http://127.0.0.1:$CONSOLE_PORT/   iii's own release, for the before picture"
+  echo "engine    ws://127.0.0.1:$ENGINE_PORT   logs in $dir"
+}
+
+case ${1:-} in
+up)
+  mkdir -p "$PERSON/.iii/compose" "$dir/agents" "$root" "$HOME/.iii/compose/packages"
+  ports
+  listening "$ENGINE_PORT" && { echo "already up"; show; exit 0; }
+  # A home folder of its own: real chats, sign-ins and skills under ~ stay out of the pictures.
+  ln -sfn "$HOME/.iii/compose/packages" "$PERSON/.iii/compose/packages"
+  sed -e "s/@ENGINE_PORT@/$ENGINE_PORT/; s/@CONSOLE_PORT@/$CONSOLE_PORT/; s/@MODEL_PORT@/$MODEL_PORT/; s/@WIZARD@/${WIZARD:-false}/" \
+    "$here/worker-compose.yaml" >"$dir/worker-compose.yaml"
+  for built in ${BUILT:-}; do # NAME=BINARY: your build in place of iii's release, declared as the server declares a fork
+    worker=${built%%=*} binary=${built#*=}
+    mkdir -p "$dir/workers/$worker"; cp "$binary" "$dir/workers/$worker/$worker"
+    W=$worker perl -0pi -e 's{(\n  \Q$ENV{W}\E:\n    worker: )package://\S+\n    version: \S+\n}{$1path://./workers/$ENV{W}\n    working_dir: .\n    scripts:\n      run: workers/$ENV{W}/$ENV{W}\n}' "$dir/worker-compose.yaml"
+    grep -q "path://./workers/$worker\$" "$dir/worker-compose.yaml" || { echo "$worker is not in the stack" >&2; exit 2; }
+  done
+  nohup node "$here/fake-model.mjs" "$MODEL_PORT" >"$dir/model.log" 2>&1 </dev/null & echo $! >"$dir/model.pid"
+  cd "$dir"
+  nohup env -i HOME="$PERSON" PATH="$PATH" TERM=dumb LANG=en_US.UTF-8 TMPDIR="${TMPDIR:-/tmp}" III_TELEMETRY_ENABLED=false \
+    "$iii" compose --up -f worker-compose.yaml >"$dir/compose.log" 2>&1 </dev/null & echo $! >"$dir/compose.pid"
+  for _ in $(seq 240); do
+    kill -0 "$(cat "$dir/compose.pid")" 2>/dev/null || { tail -30 "$dir/compose.log" >&2; exit 1; }
+    "$iii" call --engine "ws://127.0.0.1:$ENGINE_PORT" router::models::list --json '{}' 2>/dev/null | grep -q gpt-6.3-astra &&
+      "$iii" call --engine "ws://127.0.0.1:$ENGINE_PORT" harness::chat-settings::get --json '{}' >/dev/null 2>&1 && { show; exit 0; }
+    sleep 1
+  done
+  echo "not ready after 4 minutes, see $dir/compose.log" >&2; exit 1 ;;
+web) # web [worker…]: Vite, with the pages of the named workers built from this worktree
+  shift; ports; halt web
+  over=${EXTRA_OVER:-}
+  for worker in "$@"; do
+    (cd "$tree/$worker/ui" && node --run build)
+    case $worker in ade) scope=console ;; onboarding) scope=learn-iii ;; *) scope=$worker ;; esac
+    over+="${over:+,}$scope=$tree/$worker/ui/dist"
+  done
+  cd "$tree/ade/web" && node scripts/generate-vendor-shims.mjs
+  III_ENGINE_URL=ws://127.0.0.1:$CONSOLE_PORT/ws III_CONSOLE_URL=http://127.0.0.1:$CONSOLE_PORT III_WORKER_UI_OVERRIDES=$over \
+    nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$WEB_PORT" --strictPort >"$dir/web.log" 2>&1 </dev/null & echo $! >"$dir/web.pid"
+  for _ in $(seq 60); do listening "$WEB_PORT" && { show; exit 0; }; sleep 0.5; done
+  tail -20 "$dir/web.log" >&2; exit 1 ;;
+harnesses) # made-up Codex, Claude Code and a signed-out Grok beside iii, for anything with several harnesses
+  [[ -f $dir/ports ]] || { echo "scratch up first" >&2; exit 1; }
+  ports; halt harnesses
+  sdk=$(ls -d "$tree"/node_modules/.pnpm/iii-sdk@*/node_modules/iii-sdk 2>/dev/null | tail -1)
+  [[ -n $sdk ]] || { echo "install the packages first" >&2; exit 1; }
+  cp "$here/fake-harnesses.mjs" "$(dirname "$sdk")/.fake-harnesses.mjs"
+  nohup node "$(dirname "$sdk")/.fake-harnesses.mjs" "ws://127.0.0.1:$ENGINE_PORT" >"$dir/harnesses.log" 2>&1 </dev/null & echo $! >"$dir/harnesses.pid"
+  sleep 2; cat "$dir/harnesses.log" ;;
+call) # call FUNCTION [JSON]: always this stack's engine
+  ports; json='{}'; [[ $# -lt 3 ]] || json=$3
+  exec "$iii" call --engine "ws://127.0.0.1:$ENGINE_PORT" "$2" --json "$json" ;;
+check) # click through: open, send, switch chats, the page's errors
+  ports; mkdir -p "$dir/shots"
+  cp "$here/click-through.mjs" "$tree/ade/web/node_modules/.click-through.mjs"
+  PAGE_URL=${2:-http://localhost:$WEB_PORT/} SHOTS=$dir/shots node "$tree/ade/web/node_modules/.click-through.mjs" ;;
+status) ports; show; for p in compose model web; do kill -0 "$(cat "$dir/$p.pid" 2>/dev/null)" 2>/dev/null && echo "$p runs" || echo "$p is stopped"; done ;;
+down) halt harnesses; halt web; halt compose; halt model; echo stopped ;;
+reset)
+  [[ -d $dir ]] || { echo "nothing to reset"; exit 0; }
+  ports; halt harnesses; halt web; halt compose; halt model
+  rmdir "$root/.block-$ENGINE_PORT" 2>/dev/null || true
+  rm -rf "${root:?}/${name:?}"; echo "stopped, and its made-up data deleted" ;;
+*) echo "usage: scratch up | web [worker…] | harnesses | check [URL] | call FUNCTION [JSON] | status | down | reset" >&2; exit 2 ;;
+esac

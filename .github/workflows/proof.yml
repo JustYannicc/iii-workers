@@ -1,0 +1,67 @@
+name: The caret and a question
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  REPOSITORY: JustYannicc/workers
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  try:
+    name: in ${{ matrix.browser }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the try and the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" try
+          get() { git init -q "$1" && git -C "$1" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$2" && git -C "$1" checkout -q FETCH_HEAD && git -C "$1" log --oneline -1; }
+          get code e0afa22c458fb86dc4d74cfd00c3436730836d49
+          gh run download 52098540227 -R "$GITHUB_REPOSITORY" -D got
+          mkdir bin; for p in harness secrets ide ade; do mv "got/$p/$p" bin/; done; chmod +x bin/*
+      - name: iii
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Packages and the browser
+        run: |
+          npm install -g pnpm@11.13.1
+          (cd code && pnpm install --frozen-lockfile)
+          (cd code/ade/web && pnpm exec playwright install --with-deps ${{ matrix.browser }})
+      - name: Try it
+        run: |
+          export III_BIN="$(command -v iii)" PERSON="$PWD/person" T="$PWD" B="$PWD/bin"
+          mkdir -p shots person; cd code
+          BUILT="harness=$B/harness secrets=$B/secrets ide=$B/ide ade=$B/ade" "$T/try/kit/scratch" up || { tail -80 "$HOME"/scratch/*/compose.log | cut -c1-300; exit 1; }
+          "$T/try/kit/scratch" web harness | tail -4
+          . "$HOME/scratch/code/ports"
+          timeout 900 node "$T/try/try.mjs" "http://127.0.0.1:$WEB_PORT/" "$T/try/kit/scratch" "$T/shots" "$PWD/ade/web" ${{ matrix.browser }} || bad=1
+          "$T/try/kit/scratch" down || true
+          [ -z "${bad:-}" ] || { tail -40 "$HOME/scratch/code/compose.log" | cut -c1-300; exit 1; }
+      - name: Pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures-${{ matrix.browser }}
+          path: shots
+          retention-days: 7
+  pages:
+    name: types and question tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Types, design, format, tests
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" e0afa22c458fb86dc4d74cfd00c3436730836d49 && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm lint:design && pnpm exec biome ci src/components/chat/questions && pnpm exec vitest run src/lib src/components/chat
