@@ -878,6 +878,26 @@ const notConfirmed = (
   }
 };
 
+/** Notes the part of iii that a sign-in is for and that doesn't use it. */
+const noteUnused = (
+  row: Mutable<AccountRow>,
+  account: Account,
+  members: readonly ServiceEntry[]
+): void => {
+  if (
+    account.not_used_by !== undefined &&
+    // One that is stopped, or can't be told of, is no fault of its setup: its row says that instead.
+    !members.some(
+      ({ declared, id }) =>
+        id === account.not_used_service &&
+        declared !== undefined &&
+        (declared.owner !== "running" || declared.held === true)
+    )
+  ) {
+    row.notUsedBy = account.not_used_by;
+  }
+};
+
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[],
@@ -955,18 +975,7 @@ const accountRow = (
   if (account.app_account !== undefined) {
     row.appAccount = account.app_account;
   }
-  if (
-    account.not_used_by !== undefined &&
-    // One that is stopped, or can't be told of, is no fault of its setup: its row says that instead.
-    !members.some(
-      ({ declared, id }) =>
-        id === account.not_used_service &&
-        declared !== undefined &&
-        (declared.owner !== "running" || declared.held === true)
-    )
-  ) {
-    row.notUsedBy = account.not_used_by;
-  }
+  noteUnused(row, account, members);
   notConfirmed(row, account, on[0]);
   if (waiting !== undefined) {
     row.renewalBlocked = true;
