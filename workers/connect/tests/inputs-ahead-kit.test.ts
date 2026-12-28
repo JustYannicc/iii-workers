@@ -2,7 +2,7 @@
 // workers test with, which refuses what connect refuses.
 import assert from "node:assert/strict";
 
-import { Effect, Result, Schema } from "effect";
+import { Effect, Result, Schema, Struct } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -160,6 +160,56 @@ test("what waits for somebody else is said by the same failure, with why asking 
     assert.ok(result.failure instanceof InputNotGiven, String(result.failure));
     assert.match(result.failure.message, /^Nothing was sent: .*somebody else/u);
     assert.doesNotMatch(result.failure.message, /ask for it first/u);
+  }
+});
+
+/** What a request about Bo that carries `body` is refused with, when another takes `gone` right before it leaves. */
+const anotherTook = async (
+  body: Parameters<typeof send>[0],
+  gone: "inputs" | "inputs_ahead"
+) => {
+  const at = world();
+  const refused = await at.run(
+    Effect.gen(function* twice() {
+      yield* ask(BO);
+      yield* give("the-password", BO.id);
+      yield* give("the-certificate-01234", undefined, "certificate");
+      at.elsewhere.onWrite = () => {
+        at.made.changeAccount("tasks", "main", (stored) =>
+          Struct.omit(stored, [gone])
+        );
+      };
+      return yield* Effect.flip(send(body));
+    })
+  );
+  assert.ok(refused instanceof RequestRefused);
+  return refused;
+};
+
+test("of two requests that carry one person's at the same moment, the second hears to have it asked for again", async () => {
+  const refused = await anotherTook(
+    { password: inputFor("password", BO.id) },
+    "inputs_ahead"
+  );
+  assert.match(refused.reason, /another request took it.*Ask for it again/u);
+  const result = await heardOf(refused);
+  assert.ok(Result.isFailure(result));
+  assert.ok(result.failure instanceof InputNotGiven, String(result.failure));
+});
+
+test("an input for nobody that another request took stays a fault, also beside one person's", async () => {
+  const certificate = { $input: "certificate" };
+  for (const body of [
+    { certificate },
+    { certificate, password: inputFor("password", BO.id) },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one world at a time
+    const refused = await anotherTook(body, "inputs");
+    assert.match(refused.reason, /went with another one.*Try again/u);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const result = await heardOf(refused);
+    assert.ok(Result.isFailure(result));
+    assert.ok(!(result.failure instanceof InputNotGiven));
   }
 });
 

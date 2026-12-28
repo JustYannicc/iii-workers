@@ -541,6 +541,21 @@ const isAsRead = Effect.fnUntraced(function* isAsRead(
   return Option.exists(held, (value) => Redacted.value(value) === sent);
 });
 
+/** Whether an account still says that this input is given, for this very person when it is for one. */
+const isGivenOn = (
+  service: Service,
+  account: AccountRecord,
+  { name, whom }: SentOnce,
+  at: string
+) => {
+  const key = givenKey(service.id, name);
+  if (whom === undefined) {
+    return account.inputs?.includes(key) === true;
+  }
+  const ahead = aheadOf(account, key, at);
+  return ahead?.given === true && ahead.for?.id === whom;
+};
+
 /** Takes inputs off an account, all in one write or none: whether they were there and it was made. */
 const takenOff = Effect.fnUntraced(function* takenOff(
   service: Service,
@@ -551,15 +566,8 @@ const takenOff = Effect.fnUntraced(function* takenOff(
   const keys = once.map(({ name }) => givenKey(service.id, name));
   const written = yield* modifyAccount(account, (current) => {
     const inputs = current.inputs ?? [];
-    const isThere = ({ name, whom }: SentOnce) => {
-      const key = givenKey(service.id, name);
-      if (whom === undefined) {
-        return inputs.includes(key);
-      }
-      const ahead = aheadOf(current, key, at);
-      return ahead?.given === true && ahead.for?.id === whom;
-    };
-    return sameAccount(current, account) && once.every(isThere)
+    return sameAccount(current, account) &&
+      once.every((input) => isGivenOn(service, current, input, at))
       ? Option.some({
           ...withoutAhead(current, keys),
           inputs: inputs.filter((each) => !keys.includes(each)),
@@ -567,6 +575,31 @@ const takenOff = Effect.fnUntraced(function* takenOff(
       : Option.none();
   });
   return Option.isSome(written);
+});
+
+/**
+ * What a request is refused with whose inputs were not there any more right before it left. One for one
+ * person has to be asked for again, by whoever sent the request: that is said when it is what went.
+ */
+const goneMeanwhile = Effect.fnUntraced(function* goneMeanwhile(
+  service: Service,
+  record: AccountRecord,
+  once: readonly SentOnce[]
+) {
+  const at = yield* now;
+  const account = (yield* accountsOf(record.service)).find((stored) =>
+    sameAccount(stored, record)
+  );
+  for (const input of once.filter(({ whom }) => whom !== undefined)) {
+    if (
+      account === undefined ||
+      !isGivenOn(service, account, input, at) ||
+      !(yield* isAsRead(service, account, input))
+    ) {
+      return refuse(service, say("inputs.taken-for-one"));
+    }
+  }
+  return refuse(service, say("inputs.not-as-read"));
 });
 
 /**
@@ -597,7 +630,7 @@ export const takeOnce = Effect.fnUntraced(function* takeOnce(
         )).includes(false) &&
         (yield* takenOff(service, account, once));
       if (!isMine) {
-        return yield* refuse(service, say("inputs.not-as-read"));
+        return yield* yield* goneMeanwhile(service, record, once);
       }
       for (const { name, whom } of once) {
         yield* letGo({

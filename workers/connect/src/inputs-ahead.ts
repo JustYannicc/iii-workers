@@ -165,12 +165,13 @@ export const keptUnder = (account: string, given: string, isForOne = false) => {
 const NOT_THEIRS = new Set<unknown>([
   "inputs.given-for-another",
   "inputs.not-given-for",
+  "inputs.taken-for-one",
 ]);
 
 /**
  * Whether connect refused a request because its input for one person is not given for them
- * (`notGivenFor` in inputs.ts), or what is given waits for somebody else (`givenForAnother`), from what
- * the refusal carries: the phrase inside the sentence that names the service.
+ * (`notGivenFor` in inputs.ts), what is given waits for somebody else (`givenForAnother`), or another
+ * request took it just then (`goneMeanwhile`), from what the refusal carries: the phrase inside the sentence that names the service.
  */
 export const isNotGivenFor = (said: Saying | undefined): boolean => {
   const { reason } = said?.args ?? {};

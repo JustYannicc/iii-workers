@@ -631,7 +631,7 @@ test("a request about one does not take off the account what another connect was
       return { posted: posted(before), row: yield* record, sent };
     })
   );
-  assert.match(saidNo(calls.sent), /went with another one/u);
+  assert.match(saidNo(calls.sent), /another request took it/u);
   assert.deepEqual(calls.posted, []);
   assert.deepEqual(
     calls.row.inputs_ahead?.map(({ for: whom, given }) => [whom?.id, given]),
