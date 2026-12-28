@@ -179,7 +179,7 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 	case r.paidAt != 0:
 		e.page.answered(now)
 		e.page.sooner(now)
-		e.leave(outExtra, never, at)
+		e.leave(outExtra, neverTried, at)
 		e.extraSaid, e.heardAt = false, at.run
 	case !r.Healthy:
 		e.page.failed(now)

@@ -85,7 +85,7 @@ func (b usageBlocks) closedUntil(at moment) int64 {
 		until = max(until, h.until+endSlackMs-at.wall+at.run)
 	}
 	if until == 0 && (b.all || b.flags&(noLimits|weekUnclear|unknownExhausted) != 0) {
-		return never
+		return neverTried
 	}
 	return until
 }

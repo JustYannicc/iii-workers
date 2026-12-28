@@ -73,7 +73,7 @@ const (
 	outExtraUnclear
 )
 
-const never int64 = math.MaxInt64
+const neverTried int64 = math.MaxInt64
 
 // A limit of the plan, or one that is not on the page and was seen empty.
 type claudeLimit struct {
@@ -327,7 +327,7 @@ func (e *claudeEvidence) renewed(now time.Time) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.forbidden = 0
-	if (e.out.why == outRefused || e.out.why == outDenied) && e.out.until != never {
+	if (e.out.why == outRefused || e.out.why == outDenied) && e.out.until != neverTried {
 		e.out.began, e.out.until = momentOf(now).run, 0
 		if !now.Before(e.page.refused) {
 			e.page.next = now
@@ -375,7 +375,7 @@ func (e *claudeEvidence) absorb(r reading, asked int64, at moment) {
 		e.out, e.forbidden = outage{}, 0
 	}
 	// Blocks without an end wait for the page alone.
-	endless := len(r.blocked.after(never-endSlackMs).models) > 0
+	endless := len(r.blocked.after(neverTried-endSlackMs).models) > 0
 	if contradicted || endless || e.out.why != inService && !unclear {
 		e.page.sooner(time.Now())
 	}
@@ -436,7 +436,7 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 		e.forbidden = 0
 	}
 	// Claude names a limit only to somebody whose sign-in it took.
-	if (served || status == http.StatusTooManyRequests && words.anyFigure()) && sent >= e.out.since && e.out.until != never {
+	if (served || status == http.StatusTooManyRequests && words.anyFigure()) && sent >= e.out.since && e.out.until != neverTried {
 		e.out = outage{}
 	}
 	switch status {
@@ -480,7 +480,7 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 			why = outExtraUnclear
 		}
 		e.extraSaid = true
-		e.leave(why, never, at)
+		e.leave(why, neverTried, at)
 		e.page.sooner(now)
 	}
 	return
