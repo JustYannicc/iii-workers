@@ -12,14 +12,10 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "icons-web: harness compiles", folder: harness, commit: 87d350a7f19a22d6b68ff480138f8c8f5d6381e9, also: "", run: "cargo check --locked --all-targets --all-features" }
-          - { name: "found: harness compiles", folder: harness, commit: 619d17a0a8c6761104d41b5c7861d9e3b2003a7e, also: "", run: "cargo check --locked --all-targets --all-features" }
-          - { name: "wider: ide compiles", folder: ide, commit: a908e608c087676f157a1ad1528cd13afa5916c0, also: "", run: "cargo check --locked --all-targets --all-features" }
-          - { name: "file: harness", folder: harness, commit: 5b239939043167896a858dd468fc40e75776532b, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "file: ide", folder: ide, commit: 5b239939043167896a858dd468fc40e75776532b, also: "", run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "own folder: harness", folder: harness, commit: e271c48aefb842b9adc23bd8246044b04d255c16, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "own folder: memory and sessions compile", folder: memory, commit: e271c48aefb842b9adc23bd8246044b04d255c16, also: "", run: "cargo check --locked --all-targets --all-features && cd ../session-manager && cargo check --locked --all-targets --all-features" }
-          - { name: "clone: permissions", folder: approval-gate, commit: 9aa6b51279a692d1b2a5795366ca8b670e153d54, also: "state", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "found: ide", folder: ide, commit: da430dea29b578cd4cedf6038eac95d8e0c77eb6, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "wider: ide", folder: ide, commit: b0c64fb4f3af3ebc5abe0db17f6858d26a0de3da, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "file: ide", folder: ide, commit: 2521f6fb4526f586c2cee6d86538be521d51f35c, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "clone: permissions", folder: approval-gate, commit: 9aa6b51279a692d1b2a5795366ca8b670e153d54, also: "state queue session-manager harness", run: "cargo test --locked --all-features --no-fail-fast" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -69,3 +65,22 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: found, commit: da430dea29b578cd4cedf6038eac95d8e0c77eb6 }
+          - { name: file, commit: 2521f6fb4526f586c2cee6d86538be521d51f35c }
+    name: "${{ matrix.name }}: a swapped link on Windows"
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: |
+          git config --global core.longpaths true
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+          rustup show active-toolchain || rustup toolchain install
+          cd ide && cargo test --locked --lib a_link_that_came_meanwhile_is_not_followed | tee out.txt && grep -q '1 passed' out.txt
