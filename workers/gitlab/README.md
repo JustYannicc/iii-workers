@@ -799,37 +799,3 @@ Reads may be called by agents without approval, and so may `gitlab::todo::done`:
 ## Observability
 
 Each invocation is one wide event in the engine's logs (`engine::logs::list` with the call's trace id), with the project's path, the number of the merge request, issue, pipeline or job, the account and GitLab's status on it, and for `gitlab::api` the method and the entry of its list; never a title, a text, a branch, a file's path or content, what was searched for, or a variable's name or value. The worker also turns off the SDK's copying of every function's input and output into the engine's traces (`III_DISABLE_TRACE_PAYLOADS`), which here would be files, logs and comments; it sets this itself, whatever the environment says.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How GitLab is reached, where its API lives, and what connect withholds where |
-| `src/contracts.ts`, `src/contracts/` | The contracts, by area; `*-changes.ts` hold those that ask, each with the line the person reads |
-| `src/repos.ts`, `src/mrs.ts`, `src/issues.ts`, `src/ci.ts`, `src/search.ts`, `src/files.ts`, `src/file-download.ts`, `src/inbox.ts` | The handlers that read, and `gitlab::todo::done` |
-| `src/*-changes.ts`, `src/held.ts` | The handlers that ask, and the check that a thing is still what the person read |
-| `src/api.ts`, `src/api-table.ts`, `src/api-writes.ts` | The rest of GitLab's API: its handlers, the writes it takes, and how one is checked and read |
-| `src/paths.ts`, `src/credentials.ts`, `src/tokens.ts` | The one form of a path; which reads would reach or carry a credential; tokens inside a text |
-| `src/texts.ts`, `src/words.ts`, `src/said.ts`, `src/describing.ts` | What GitLab reads out of a text, and the lines |
-| `src/mr-watch.ts`, `src/issue-watch.ts`, `src/pipeline-watch.ts` | What each watch reads and what counts as news; `src/watched.ts` holds what they share |
-| `src/planned.ts`, `src/contracts/planned.ts`, `src/contracts/impossible.ts` | What cannot be done: functions that refuse |
-| `src/heads.ts`, `src/posted.ts` | Which diff of a merge request was read, commented or approved; where a comment ended up |
-| `src/mr-review.ts`, `src/drafts.ts` | A review, and the drafts it is sent as |
-| `src/line-place.ts`, `src/line-range.ts` | Where on a diff a comment goes, on one line or several |
-| `src/mr-work.ts`, `src/rebasing.ts` | A set merge stopped; a rebase, and the wait for it |
-| `src/comments.ts` | The account's own comments changed or deleted |
-| `src/editing.ts`, `src/people.ts`, `src/as-it-was.ts` | An edit sent, single people in whole lists, and whether it changes anything |
-| `src/ending.ts` | How a change ended, by when GitLab failed |
-| `src/members.ts`, `src/letting-in.ts`, `src/memberships.ts`, `src/through-groups.ts` | Who is in a project, invitations and requests to get in, what they share, and what a project's groups give somebody |
-| `src/own-merge.ts`, `src/own-edit.ts`, `src/own-work.ts`, `src/one-at-a-time.ts` | When a merge or another change of a merge request runs without asking; merges and edits that wait for each other |
-| `src/checks.ts` | What a merge request's checks say |
-| `src/deploys.ts`, `src/follows-merge.ts` | Where a merge may deploy to; what follows it, in words |
-| `src/branch-protection.ts`, `src/branch-rules.ts` | The rules that protect branches; what several of them allow together |
-| `src/projects.ts` | Projects made, put away, brought back and renamed |
-| `src/refusals.ts` | Why a merge request is not merged or approved, in words |
-| `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
-| `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |
-| `src/items/`, `src/contracts/items*.ts` | What a page of merge requests and issues reads: `list-asked.ts` the question behind a list, `actions.ts` the table of what can be pressed, `looks.ts`, `shown.ts`, `round.ts`, `open.ts` and `on-change.ts` the event. What was read is kept, and several lists become one, in [`item-pages`](https://github.com/JustYannicc/iii-workers/tree/main/packages/item-pages) |
-| `src/changed-since.ts`, `src/service-time.ts` | What changed in any GitLab list since the last look: paging, equal change times, GitLab's clock |
-| `src/settings.ts` | The settings |
-| `tests/` | The handlers against a stand-in for connect, at two GitLab addresses |
