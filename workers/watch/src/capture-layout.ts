@@ -45,7 +45,8 @@ export const modelLimit = (
   return null;
 };
 
-const accountKey = (row: Pick<Route, "provider" | "account">) =>
+/** Names an account across providers. */
+export const accountKey = (row: Pick<Route, "provider" | "account">) =>
   JSON.stringify([row.provider, row.account]);
 
 // Every capture is self-contained. Repeated layout text can be decoded
@@ -188,8 +189,13 @@ export const packCapture = ({ routes, ...minute }: Minute): Envelope => {
 export const encodeCapture = (minute: Minute) =>
   JSON.stringify(packCapture(minute));
 
+/** An account's state in one minute, for one or more of its models. */
+type CapturedSlot = Layout["slots"][number] & {
+  /** Only the plan sets this, never a capture. */
+  readonly waits?: true;
+};
 interface Entry {
-  readonly s: Layout["slots"][number];
+  readonly s: CapturedSlot;
   readonly offset: number;
 }
 interface Link {
@@ -305,7 +311,7 @@ export const compile = (text: string) => {
     throw invalidHistory();
   }
   return {
-    entries: entries.map(({ s, offset }) => ({ s, offset })),
+    entries: entries.map(({ s, offset }): Entry => ({ s, offset })),
     links,
     providers,
     accounts: accounts.size,
@@ -350,5 +356,34 @@ export const omitAccounts = (
     length: pattern.length,
     privateCounters: privateCounters(entries, links),
   };
+};
+/** The layout with some accounts marked as waiting, by their key. Each has the
+ * models that stay out, because its provider refuses them anyway. The values of a
+ * capture keep their places. */
+export const markAccounts = (
+  pattern: ReturnType<typeof compile>,
+  marks: ReadonlyMap<string, ReadonlySet<string>>
+): ReturnType<typeof compile> => {
+  const entries = pattern.entries.map((entry): Entry =>
+    marks.has(accountKey(entry.s))
+      ? { ...entry, s: { ...entry.s, healthy: true, waits: true } }
+      : entry
+  );
+  // A refused model gets a state of its own, as in a minute without a wait. The
+  // first entry of the account still owns the limits.
+  const apart = new Map<number, number>();
+  const links = pattern.links.map((link) => {
+    const entry = pattern.entries[link.at];
+    if (!entry || marks.get(accountKey(link))?.has(link.model) !== true) {
+      return link;
+    }
+    const { offset, s } = entry;
+    const at =
+      apart.get(link.at) ??
+      entries.push({ offset, s: { ...s, windows: [] } }) - 1;
+    apart.set(link.at, at);
+    return { ...link, at };
+  });
+  return { ...pattern, entries, links };
 };
 export type LayoutCache = Map<string, ReturnType<typeof compile>>;

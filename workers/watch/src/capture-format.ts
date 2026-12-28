@@ -1,7 +1,13 @@
 import { Schema } from "effect";
 
 import { invalidHistory } from "./aliases.ts";
-import { compile, omitAccounts, packCapture } from "./capture-layout.ts";
+import {
+  accountKey,
+  compile,
+  markAccounts,
+  omitAccounts,
+  packCapture,
+} from "./capture-layout.ts";
 import type { Envelope, LayoutCache } from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { replayPosition, withPosition } from "./reading-order.ts";
@@ -446,5 +452,102 @@ export const withoutAccounts = (
       values: source.values,
       order: pattern.kept.map((i) => numberAt(source.order, i)),
     });
+  };
+};
+
+/** What one minute says of an account's model, without a figure. */
+export interface RouteState extends Pick<
+  RouteReading,
+  "billing" | "connected" | "healthy" | "model" | "provider"
+> {
+  /** Names the account across providers. */
+  readonly key: string;
+  readonly hold?: object | undefined;
+  readonly unavailable?: boolean | undefined;
+  /** Whether it has any limit. */
+  readonly read: boolean;
+}
+export const statesIn = (row: Reading): readonly RouteState[] => {
+  const pattern = patternOf(row);
+  if (!pattern) {
+    return row.routes.map((r) => ({
+      ...r,
+      key: accountKey(r),
+      read: r.windows.length > 0,
+    }));
+  }
+  return pattern.links.flatMap(({ at, ids, model }) => {
+    const s = pattern.entries[at]?.s;
+    return s ? [{ ...s, key: accountKey(s), model, read: ids.length > 0 }] : [];
+  });
+};
+
+// Where the limits of each account are, once per layout.
+const owners = new WeakMap<
+  object,
+  ReadonlyMap<string, Compact["pattern"]["entries"][number]>
+>();
+/** What is left of each limit of one account. It builds no route, since a month asks for it very often. */
+export const leftIn = (row: Reading, key: string) => {
+  const source = patterns.get(row);
+  if (!source) {
+    const own = row.routes.find(
+      (r) => r.windows.length > 0 && accountKey(r) === key
+    );
+    return (own?.windows ?? []).map(({ bucket, limit, remaining }) => ({
+      bucket,
+      limit,
+      remaining,
+    }));
+  }
+  const { pattern, values } = source;
+  const entries =
+    owners.get(pattern) ??
+    new Map(
+      pattern.entries
+        .filter(({ s }) => s.windows.length > 0)
+        .map((entry) => [accountKey(entry.s), entry])
+    );
+  owners.set(pattern, entries);
+  const entry = entries.get(key);
+  return (entry?.s.windows ?? []).map(({ bucket, limit }, i) => ({
+    bucket,
+    limit,
+    remaining: numberAt(values, (entry?.offset ?? 0) + 3 + i * 4),
+  }));
+};
+
+/** The same minutes with accounts marked as waiting, each by its key. Their
+ * limits stay as they are. */
+export const withWaiting = () => {
+  const known = new Map<object, Map<string, Compact["pattern"]>>();
+  return (
+    row: Reading,
+    marks: ReadonlyMap<string, ReadonlySet<string>>
+  ): Reading => {
+    const source = patterns.get(row);
+    if (!source) {
+      return {
+        ...row,
+        routes: row.routes.map((route) => {
+          const refused = marks.get(accountKey(route));
+          if (!refused || refused.has(route.model)) {
+            return route;
+          }
+          const marked = { ...route, healthy: true, waits: true as const };
+          const rank = replayPosition(route);
+          return rank === undefined ? marked : withPosition(marked, rank);
+        }),
+      };
+    }
+    const name = JSON.stringify(
+      [...marks].map(([key, refused]) => [key, [...refused]])
+    );
+    const own =
+      known.get(source.pattern) ?? new Map<string, Compact["pattern"]>();
+    known.set(source.pattern, own);
+    const pattern = own.get(name) ?? markAccounts(source.pattern, marks);
+    own.set(name, pattern);
+    return remember(row, { ...source, pattern });
   };
 };
