@@ -1,7 +1,7 @@
-name: The empty new chat, two commits and a try
+name: The key of a chat without a project, and main merged
 on:
   push:
-    branches: ["proof/new-chat-3"]
+    branches: ["proof/new-chat-4"]
 permissions:
   contents: read
   actions: read
@@ -11,20 +11,37 @@ env:
   III_CONSOLE_URL: http://127.0.0.1:9
   III_TELEMETRY_ENABLED: "false"
 jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [session-manager, harness]
+    name: status since on main, ${{ matrix.worker }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 25c687f4acd5ed0ae2ccf04b26ddf92cb8bdb08d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: if [ -d ${{ matrix.worker }}/ui ]; then pnpm --dir ${{ matrix.worker }}/ui build; fi
+      - working-directory: ${{ matrix.worker }}
+        run: rustup show active-toolchain || rustup toolchain install; rustup component add rustfmt clippy; cargo fmt --all -- --check
+      - name: Tests
+        if: always()
+        working-directory: ${{ matrix.worker }}
+        run: cargo test --locked --all-features
+      - name: Clippy
+        if: always()
+        working-directory: ${{ matrix.worker }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
   check:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "2 headline, its test thirty times", commit: 719d8034431573cea9d4080c26853c9a8f1c9d11, kind: test, tests: "src/components/chat/EmptyState.test.tsx", times: 30 }
-          - { name: "6 pull requests, types and lint", commit: e46ec5627f612c7bcff7a67aa10d056283c99722, kind: lint }
-          - { name: "6 pull requests, all tests 1", commit: e46ec5627f612c7bcff7a67aa10d056283c99722, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "6 pull requests, all tests 2", commit: e46ec5627f612c7bcff7a67aa10d056283c99722, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "6 pull requests, all tests 3", commit: e46ec5627f612c7bcff7a67aa10d056283c99722, kind: test, tests: "--shard=3/3", times: 1 }
-          - { name: "7 suggestions, types and lint", commit: 5bf8962a2f70c749777c74d9df4739d249306dec, kind: lint }
-          - { name: "7 suggestions, all tests 1", commit: 5bf8962a2f70c749777c74d9df4739d249306dec, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "7 suggestions, all tests 2", commit: 5bf8962a2f70c749777c74d9df4739d249306dec, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "7 suggestions, all tests 3", commit: 5bf8962a2f70c749777c74d9df4739d249306dec, kind: test, tests: "--shard=3/3", times: 1 }
+          - { name: "follow-up, types and lint", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba, kind: lint }
+          - { name: "follow-up, all tests 1", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba, kind: test, tests: "--shard=1/3", times: 1 }
+          - { name: "follow-up, all tests 2", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba, kind: test, tests: "--shard=2/3", times: 1 }
+          - { name: "follow-up, all tests 3", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba, kind: test, tests: "--shard=3/3", times: 1 }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -48,7 +65,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: rows, on: pulls, commit: 5015ddd736e4a5451a797700e2fabb0f00ca7de9 }
+          - { kind: key, on: "with a project", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba }
+          - { kind: key, on: "no project yet", commit: bb1c0c71191690913a5726f73b2992a77bf6ffba }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -79,7 +97,7 @@ jobs:
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics TRY_KIND=${{ matrix.kind }}
-          pnpm exec playwright test e2e/zz-new.spec.ts -g "^.*${{ matrix.on }}" --browser=chromium --reporter=line --workers=1
+          pnpm exec playwright test e2e/zz-new.spec.ts -g "${{ matrix.on }}" --browser=chromium --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-${{ matrix.kind }}-${{ matrix.on }}", path: "pics/\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: warn }
+        with: { name: "pics-${{ matrix.on }}", path: "pics/\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: warn }

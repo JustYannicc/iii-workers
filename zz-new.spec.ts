@@ -20,7 +20,7 @@ let pulls: unknown[] = []
 const asked: unknown[] = []
 
 /** The stack with a folder worker, a model and one project "shop"; the page is on an empty new chat. */
-async function start(page: Page, stack: HarnessStack) {
+async function start(page: Page, stack: HarnessStack, project = true) {
   page.on('pageerror', (error) => say('PAGE ERROR', String(error.stack ?? error).slice(0, 900)))
   mkdirSync(PICS, { recursive: true })
   const dir = realpathSync(mkdtempSync('/tmp/new-'))
@@ -47,8 +47,10 @@ async function start(page: Page, stack: HarnessStack) {
   await expect
     .poll(async () => ((await stack.invoke('shell::exec', { command: 'git', args: ['--version'], cwd: shop }).catch(() => ({}))) as { exit_code?: number }).exit_code, { timeout: 60_000 })
     .toBe(0)
-  await stack.invoke('harness::projects::create', { name: 'Shop', color: 'teal', folders: [shop] })
-  await stack.invoke('harness::folders::upsert', { path: shop })
+  if (project) {
+    await stack.invoke('harness::projects::create', { name: 'Shop', color: 'teal', folders: [shop] })
+    await stack.invoke('harness::folders::upsert', { path: shop })
+  }
   await page.waitForTimeout(5_000)
   await page.goto(stack.consoleUrl)
   await expect(page.getByLabel('message composer').first()).toBeVisible({ timeout: 45_000 })
@@ -393,6 +395,77 @@ test.describe('help', () => {
       await page.keyboard.press('Enter')
       await expect.poll(() => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('iii-asked-again') ?? '{}')).length)).toBe(2)
       expect(await page.evaluate(() => localStorage.getItem('iii-asked-again'))).not.toContain('backup')
+    })
+    expect(failed).toEqual([])
+  })
+})
+
+test.describe('key', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  const headline = (page: Page) => page.locator('.chat-welcome-heading h1')
+  const link = (page: Page) => page.getByRole('button', { name: 'or start without a project' })
+
+  test('a chat with a project: the link shows its key', async ({ page, stack }) => {
+    await start(page, stack)
+    const { failed, picture, step } = steps(page, 'key')
+    await startReady(page, stack, say, () => picture('no-model'))
+    await step('the tooltip names the key', async () => {
+      await expect(headline(page)).toContainText('What should we build in')
+      say('title', await link(page).getAttribute('title'))
+      await expect(link(page)).toHaveAttribute('title', /^Start without a project \(.+\)$/)
+      await picture('1-project')
+    })
+    await step('the link starts without one', async () => {
+      await link(page).click()
+      await expect(headline(page)).toHaveText(/What should we work on\?/)
+      await expect(link(page)).toHaveCount(0)
+      await picture('2-without')
+    })
+    await step('a chat put in Shop by name', async () => {
+      await page.getByRole('button', { name: /^New chat/ }).first().click()
+      await page.waitForTimeout(1_000)
+      await picture('3-asked')
+      await page.getByRole('option', { name: /Shop/ }).first().click()
+      await expect(headline(page)).toContainText('What should we build in')
+      await picture('4-in-shop')
+    })
+    await step('the key does what the link does', async () => {
+      await page.keyboard.press('Alt+Shift+N')
+      await expect(headline(page)).toHaveText(/What should we work on\?/)
+      await picture('5-by-key')
+    })
+    expect(failed).toEqual([])
+  })
+
+  test('no project yet: their screen over my composer', async ({ page, stack }) => {
+    await start(page, stack, false)
+    const { failed, picture, step } = steps(page, 'none')
+    await startReady(page, stack, say, () => picture('no-model'))
+    await step('it stands in the middle', async () => {
+      say('headline', await headline(page).innerText())
+      await picture('1-empty')
+      const add = page.getByRole('button', { name: 'Add project', exact: true })
+      await expect(add).toBeVisible()
+      const box = await page.locator('.composer-card').first().boundingBox()
+      const h = await headline(page).boundingBox()
+      if (!box || !h) throw new Error('not drawn')
+      say('middles', h.x + h.width / 2, box.x + box.width / 2)
+      expect(Math.abs(h.x + h.width / 2 - box.x - box.width / 2)).toBeLessThan(3)
+    })
+    await step('narrow and light', async () => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.waitForTimeout(500)
+      await picture('2-narrow')
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+      await page.waitForTimeout(300)
+      await picture('3-light')
+    })
+    await step('without a project', async () => {
+      await page.getByRole('button', { name: 'Start without a project' }).click()
+      await expect(headline(page)).toHaveText(/What should we work on\?/)
+      await expect(page.getByRole('button', { name: 'Add project', exact: true })).toHaveCount(0)
+      await picture('4-without')
     })
     expect(failed).toEqual([])
   })
