@@ -21,9 +21,17 @@ export const KEPT_MS = 60 * 60 * 1000;
 export const untilFrom = (at: string) =>
   new Date(Date.parse(at) + KEPT_MS).toISOString();
 
-/** Whether a time that was noted has come. */
-export const isPast = (until: string, at: string) =>
-  Date.parse(until) <= Date.parse(at);
+/** What a clock that is set right moves by without anything being wrong. */
+export const SLACK_MS = 60 * 1000;
+
+/**
+ * Whether a time that was noted has come. One further away than anything is kept was noted by a clock
+ * that was ahead, and counts as over: the hour of it would last as long as that clock was wrong.
+ */
+export const isPast = (until: string, at: string) => {
+  const left = Date.parse(until) - Date.parse(at);
+  return left <= 0 || left > KEPT_MS + SLACK_MS;
+};
 
 /** The longest id and name taken of whom an input is for. */
 const MOST_ID = 512;
@@ -93,6 +101,13 @@ export const forOneOf = ({
   inputs_ahead: all = [],
 }: Pick<AccountRecord, "inputs_ahead">) =>
   all.filter(({ for: whom }) => whom !== undefined);
+
+/** The account without what is for one person, as it gets another key. */
+export const withoutTheirs = (current: AccountRecord): AccountRecord =>
+  withoutAhead(
+    current,
+    forOneOf(current).map(({ input }) => input)
+  );
 
 /** The account with this in place of what stood for the input: one at a time. */
 export const withAhead = (

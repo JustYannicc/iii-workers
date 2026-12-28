@@ -7,6 +7,8 @@ export const testingPhrases = {
   "testing.input-signed":
     "an input goes only in a request sent with the account's token",
   "testing.refused": "{{service}}: {{reason}}",
+  "testing.asked-for-other":
+    "the request names another id than the input was asked for with (askInput), so connect would never send it: take one id for the ask, the marker and the request",
   "testing.no-site":
     "{{service}} sends every request to its own address; it takes no site",
   "testing.not-a-store":

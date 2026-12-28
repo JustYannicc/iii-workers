@@ -54,20 +54,19 @@ const change = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Unknown,
 });
-const { run, sent } = withConnect(
-  serve(
-    implement(askFor, (whom) =>
-      tasks.askInput({ for: whom, input: "password" })
-    ),
-    implement(change, ({ given_for: id, user }) =>
-      tasks.send({
-        body: { password: inputFor("password", id) },
-        method: "POST",
-        params: { user },
-        path: "/api/users/{user}",
-      })
-    )
-  ),
+const working = serve(
+  implement(askFor, (whom) => tasks.askInput({ for: whom, input: "password" })),
+  implement(change, ({ given_for: id, user }) =>
+    tasks.send({
+      body: { password: inputFor("password", id) },
+      method: "POST",
+      params: { user },
+      path: "/api/users/{user}",
+    })
+  )
+);
+const { run } = withConnect(
+  working,
   { body: {}, status: 200 },
   { service: tasks.service }
 );
@@ -96,12 +95,39 @@ test("an address with an apostrophe is asked for, and what cannot be taken is re
   }
 });
 
+test("a worker that takes two ids for one person finds out in its own tests, once it asked", async () => {
+  const { run: runs, sent: went } = withConnect(
+    working,
+    { body: {}, status: 200 },
+    { service: tasks.service }
+  );
+  const bo = "bo@example.com";
+  const sends = async (id: string) =>
+    await runs(call(change, { given_for: id, user: id }));
+  assert.ok(Result.isSuccess(await sends(bo)));
+  await runs(call(askFor, BO));
+  const other = await sends(bo);
+  assert.ok(Result.isFailure(other));
+  assert.match(other.failure.message, /another id than the input was asked/u);
+  assert.ok(Result.isSuccess(await sends(BO.id)));
+  await runs(call(askFor, { ...BO, id: bo }));
+  assert.ok(Result.isSuccess(await sends(bo)));
+  assert.equal(went.length, 4);
+});
+
 test("a worker that gives one person's password to another finds out in its own tests", async () => {
-  const other = await run(call(change, { given_for: BO.id, user: ADA.id }));
+  const { run: runs, sent } = withConnect(
+    working,
+    { body: {}, status: 200 },
+    { service: tasks.service }
+  );
+  const other = await runs(call(change, { given_for: BO.id, user: ADA.id }));
   assert.ok(Result.isFailure(other));
   assert.match(other.failure.message, /the request is for another/u);
   assert.ok(
-    Result.isSuccess(await run(call(change, { given_for: BO.id, user: BO.id })))
+    Result.isSuccess(
+      await runs(call(change, { given_for: BO.id, user: BO.id }))
+    )
   );
   assert.equal(sent.map(wentTo).at(-1), `POST /api/users/${BO.id}`);
 });

@@ -11,10 +11,11 @@ import { askInput, NotOwner } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { inputRefused, unavailable } from "./failures.ts";
 import { resolveInput } from "./input-functions.ts";
-import { dropLater, dropPastHeld } from "./input-over.ts";
+import { dropLater, dropOfAnotherKey, dropPastHeld } from "./input-over.ts";
 import { aheadOf, untilFrom, whyNotWhom, withAhead } from "./inputs-ahead.ts";
 import type { Ahead } from "./inputs-ahead.ts";
 import { letGo } from "./inputs-kept.ts";
+import { keyMarkOf } from "./inputs-key.ts";
 import {
   givenKey,
   keptValue,
@@ -73,16 +74,20 @@ const takenFor = (standing: Ahead): Answer => {
   return taken;
 };
 
-/** A new ask, for an hour from now. */
+/** A new ask, for an hour from now, with the mark of the key the account has. */
 const newAsk = (
   key: string,
   at: string,
   whom: Ahead["for"],
+  mark: string | undefined,
   isRefused: boolean
 ): Ahead => {
   const ahead: Types.Mutable<Ahead> = { input: key, until: untilFrom(at) };
   if (whom !== undefined) {
     ahead.for = whom;
+    if (mark !== undefined) {
+      ahead.key = mark;
+    }
   }
   if (isRefused) {
     ahead.refused = true;
@@ -101,6 +106,7 @@ const decide = (
     readonly isLost: boolean;
     readonly isRefused: boolean;
     readonly key: string;
+    readonly mark: string | undefined;
     readonly whom: Ahead["for"];
   }
 ): Decided => {
@@ -125,7 +131,7 @@ const decide = (
   if (isAsked && (standing.refused === true) === isRefused) {
     return { answer: { status: "asked", until: standing.until } };
   }
-  const ahead = newAsk(key, at, whom, isRefused);
+  const ahead = newAsk(key, at, whom, asked.mark, isRefused);
   const next = withAhead(withoutAsked(current, key), ahead);
   return {
     answer: { status: "asked", until: ahead.until },
@@ -148,6 +154,14 @@ const ask = Effect.fnUntraced(function* ask(input: Asked) {
   }
   // What is over goes first, its value with it: this ask may take its place on the account.
   yield* dropPastHeld(record);
+  const mark = isForOne
+    ? yield* keyMarkOf(record).pipe(
+        Effect.catchTag("TokenStoreFailed", () =>
+          unavailable(service.id, say("input-functions.store-silent"))
+        )
+      )
+    : undefined;
+  yield* dropOfAnotherKey(record, mark);
   const key = givenKey(service.id, declared.name);
   const at = yield* now;
   const lost = yield* isLost(service, record, declared.name, whom?.id, at);
@@ -163,6 +177,7 @@ const ask = Effect.fnUntraced(function* ask(input: Asked) {
       isLost: lost,
       isRefused: input.refused === true,
       key,
+      mark,
       whom,
     });
     decided.push(one);

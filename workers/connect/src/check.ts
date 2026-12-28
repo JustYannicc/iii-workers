@@ -70,6 +70,9 @@ import { fromSaid } from "./failures.ts";
 import type { Named } from "./first-checks.ts";
 import { PENDING_SETTLES_AFTER_MS } from "./grant.ts";
 import { withNamedPlaceholder } from "./identity-repair.ts";
+import { withoutTheirs } from "./inputs-ahead.ts";
+import { whileHeld } from "./inputs-kept.ts";
+import { letGoOfTheirs } from "./inputs.ts";
 import { markIfOrphaned } from "./keep-renewal.ts";
 import { asksKeyEnd, noteKeyEnd } from "./key-end.ts";
 import { beginObservation } from "./limits.ts";
@@ -959,7 +962,8 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
         }
         const at = yield* now;
         // Built on the account as it is stored when written, and only while it still waits for
-        // this key: nothing written meanwhile, an input given among it, is put back as it was.
+        // this key: nothing written meanwhile, an input given among it, is put back as it was. What
+        // is for one person goes: this is another key, whoever the service says it belongs to.
         const revived = yield* modifyAccount(record, (current) => {
           if (
             current.status !== "needs_sign_in" ||
@@ -983,9 +987,19 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
           };
           // One that did not say either way is connected, and checked again soon.
           return Option.some(
-            shown === "proved" ? workedNow(back, service.value, at) : back
+            withoutTheirs(
+              shown === "proved" ? workedNow(back, service.value, at) : back
+            )
           );
-        });
+        }).pipe(
+          Effect.tap((written) =>
+            Option.isSome(written)
+              ? letGoOfTheirs(written.value.before)
+              : Effect.void
+          ),
+          // Not between a value being given for one person and the account saying so.
+          whileHeld(record.service)
+        );
         if (Option.isSome(revived)) {
           yield* announceConnected(
             suiteName(service.value),

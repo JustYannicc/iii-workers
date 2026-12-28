@@ -194,9 +194,9 @@ export const listAccountsLive = implement(listAccounts, (input) =>
     const aheads = new Map(
       (yield* accountsOf()).map((record) => [
         `${record.service}/${record.account}`,
-        (record.inputs_ahead ?? []).filter(
-          ({ until }) => !isPast(until, at_now)
-        ),
+        (record.inputs_ahead ?? [])
+          .filter(({ until }) => !isPast(until, at_now))
+          .map((ahead) => Struct.omit(ahead, ["key"])),
       ])
     );
     return {
