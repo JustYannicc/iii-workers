@@ -20,7 +20,7 @@ import { copies, isFor, nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover, Taken } from "./declared-entries.ts";
 import { fitsValue, keyInTheWay } from "./declared-gate.ts";
-import { permissionFor } from "./declared-permission.ts";
+import { mayBeCopied, permissionFor } from "./declared-permission.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { allowPlace } from "./place.ts";
 import { RUNNING } from "./service-owners.ts";
@@ -252,6 +252,25 @@ const holderOfCopy = Effect.fnUntraced(function* holderOfCopy(
   )?.account;
 });
 
+/**
+ * The accounts beside the one a copy of one name follows whose credential would not be copied if one
+ * of them were chosen: each is signed in on connect's page first.
+ */
+const signInToSwitch = Effect.fnUntraced(function* signInToSwitch(
+  service: Service,
+  handover: Handover
+) {
+  const followed = new Set(
+    (yield* accountsFor(service, handover)).map(({ account }) => account)
+  );
+  return (yield* accountsOf(suiteOf(service)))
+    .filter(
+      (record) =>
+        !(followed.has(record.account) || mayBeCopied(handover, record))
+    )
+    .map(({ account }) => account);
+});
+
 /** What connect's own records say of a declared service: nothing is asked of the secret store. */
 const recordedRow = Effect.fnUntraced(function* recordedRow(
   service: Service,
@@ -271,6 +290,10 @@ const recordedRow = Effect.fnUntraced(function* recordedRow(
       const holder = yield* holderOfCopy(service);
       if (holder !== undefined) {
         row.kept_for = holder;
+      }
+      const elsewhere = yield* signInToSwitch(service, handover);
+      if (elsewhere.length > 0) {
+        row.sign_in_to_switch_accounts = elsewhere;
       }
     } else {
       row.copy_account = handover.account;

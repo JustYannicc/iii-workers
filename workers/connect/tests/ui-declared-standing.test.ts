@@ -1176,6 +1176,69 @@ test("on a row of several services, a switch names each one that stops, and why"
   );
 });
 
+test("a switch that ends Allows beside other services says which need a new one", () => {
+  const moves = { ...COPIED, kept_for: "home" } as const;
+  const kept = { ...moves, on_allow: true } as const;
+  assert.equal(
+    switchSaid(
+      ["acme-3"],
+      kept,
+      besideAcme("acme-2", "Files", kept),
+      besideAcme("acme-3", "Mail", moves),
+      besideAcme("acme-4", "Notes", moves)
+    ),
+    "Acme, Files and Notes aren't turned on for this account, so they stop working on this server. Switching back needs a new Allow for Acme and Files."
+  );
+  assert.equal(
+    switchSaid(
+      ["acme-2", "acme-3"],
+      moves,
+      besideAcme("acme-2", "Files", kept),
+      besideAcme("acme-3", "Mail", moves)
+    ),
+    "Files stops working on this server at once, until you review and allow it for this account. Acme isn't turned on for this account, so it stops working on this server. Switching back needs a new Allow for Files."
+  );
+});
+
+test("a switch to an account connected somewhere other than this page says it moves nothing to it yet", () => {
+  const moves = {
+    ...COPIED,
+    kept_for: "home",
+    sign_in_to_switch_accounts: ["work"],
+  } as const;
+  const kept = { ...moves, on_allow: true } as const;
+  const all = ["acme", "acme-2"];
+  assert.equal(
+    switchSaid(all, moves),
+    "This account was connected somewhere other than this page. Sign it in again here first. Until then Acme can stop working on this server."
+  );
+  assert.equal(
+    switchSaid(all, kept),
+    "Acme stops working on this server at once, until you sign in to this account again, then review and allow it. Switching back needs a new Allow too."
+  );
+  // One sign-in is enough for both, and is asked for once.
+  assert.equal(
+    switchSaid(all, moves, besideAcme("acme-2", "Files", kept)),
+    "Files stops working on this server at once, until you sign in to this account again, then review and allow it. Acme can stop working too until you have signed in. Switching back needs a new Allow for Files."
+  );
+  // Nothing has moved, so what is not turned on has not stopped yet either.
+  assert.equal(
+    switchSaid(["acme"], moves, besideAcme("acme-2", "Files", moves)),
+    "This account was connected somewhere other than this page. Sign it in again here first. Until then Acme can stop working on this server. Files isn't turned on for this account and can stop working on this server."
+  );
+  // Another account's sign-in says nothing of this one.
+  assert.equal(
+    switchSaid(all, { ...moves, sign_in_to_switch_accounts: ["other"] }),
+    undefined
+  );
+  // A key connect took over moves by itself, and still waits for a sign-in where an Allow is asked.
+  const { sign_in_to_switch_accounts: _elsewhere, ...takenOver } = moves;
+  assert.equal(
+    switchSaid(all, takenOver, besideAcme("acme-2", "Files", kept)),
+    "Files stops working on this server at once, until you sign in to this account again, then review and allow it. Switching back needs a new Allow too."
+  );
+});
+
 /** What the page says before work, which needs a sign-in, becomes the default. */
 const signedOutSaid = (
   declared: NonNullable<ServiceEntry["declared"]>,
@@ -1203,6 +1266,11 @@ test("a switch to an account that needs a sign-in says so, and what may stop unt
   assert.equal(
     signedOutSaid(kept),
     "Acme stops working on this server at once, until you sign in to this account again, then review and allow it. Switching back needs a new Allow too."
+  );
+  // An Allow ends whatever the others do.
+  assert.equal(
+    signedOutSaid(moves, besideAcme("acme-2", "Files", kept)),
+    "This account needs a sign-in first. Until then Acme can stop working on this server. Files isn't turned on for this account, so it stops working on this server. Switching back needs a new Allow for Files."
   );
   // Nothing has switched before the sign-in, so what is not turned on has not stopped yet either.
   assert.equal(

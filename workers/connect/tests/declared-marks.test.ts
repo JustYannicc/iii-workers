@@ -1941,6 +1941,51 @@ test("a delivery is handed over as it is kept then: with what a check wrote sinc
   assert.deepEqual(left, []);
 });
 
+test("a delivery cut off while it was written is handed over as written now, never at the time of the value before", async () => {
+  const { made, run } = world();
+  const LONG_AGO = "2026-01-01T00:00:00.000Z";
+  const handover = { readers: ["slack"], secret: "SLACK_{ACCOUNT}_SECOND" };
+  const exit = await run(
+    Effect.gen(function* cutOff() {
+      const [before, landed] = yield* Effect.all([
+        fingerprintOf(Redacted.make("before")),
+        fingerprintOf(Redacted.make("landed")),
+      ]);
+      const delivery: AllowedDelivery = {
+        account: "work",
+        bindings: [],
+        confirmed_at: LONG_AGO,
+        key: "slack:work",
+        // Noted ahead of the write, whose answer never came.
+        others: [
+          { secret: "SLACK_WORK_SECOND", worker: "slack", written: landed },
+        ],
+        secret: "SLACK_WORK_SECOND",
+        service: "slack",
+        suite: "slack",
+        worker: "slack",
+        written: before,
+        written_at: LONG_AGO,
+      };
+      const handedOver = Effect.fnUntraced(function* handedOver(value: string) {
+        made.secrets.set("SLACK_WORK_SECOND", value);
+        yield* deliveries.set(delivery.key, delivery);
+        yield* takeOverDeliveries("slack", handover, [delivery]);
+        const [copy] = yield* copies.list;
+        assert.ok(copy !== undefined);
+        yield* copies.remove(copy.key);
+        return copy;
+      });
+      const kept = yield* handedOver("before");
+      assert.deepEqual([kept.written, kept.at], [before, LONG_AGO]);
+      const cut = yield* handedOver("landed");
+      assert.equal(cut.written, landed);
+      assert.ok(cut.at > LONG_AGO, cut.at);
+    }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_SECOND")))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 test("a hand-over onto a copy record under another name keeps that name as one left behind, and it is deleted", async () => {
   provider.person = { email: "eli@example.com", id: "u-eli" };
   const { made, run } = world();

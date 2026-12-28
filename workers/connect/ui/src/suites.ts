@@ -318,8 +318,10 @@ export interface SwitchStops {
   readonly notOnYetKept: readonly string[];
   /** Turned on, and left the same way until the chosen account is signed in. */
   readonly untilSignedIn: readonly string[];
-  /** How many of the person's Allows end, which switching back does not bring back. */
-  readonly allowsEnded: number;
+  /** Those whose Allow ends, which switching back does not bring back. */
+  readonly allowsEnded: readonly string[];
+  /** The chosen account was signed in somewhere other than this page, which moves no copy to it. */
+  readonly fromElsewhere?: true;
 }
 
 /** Who an account is at the service, when the service said: never connect's placeholder. */
@@ -1277,19 +1279,30 @@ const switchStopsOf = (
   if (kept.length === 0) {
     return undefined;
   }
+  const elsewhere = ({ declared }: ServiceEntry) =>
+    declared?.sign_in_to_switch_accounts?.some(
+      (each) => each === account?.account
+    ) === true;
+  const signedIn = (member: ServiceEntry) =>
+    account?.status !== "needs_sign_in" && !elsewhere(member);
   // Once one copy has moved by itself, those left with another account are taken back. Until then
   // all keep the account they have, renewed no more. An Allow ends whatever the others do.
-  const signedIn = account?.status !== "needs_sign_in";
-  const moves =
-    signedIn && follows.some((each) => isOn(each) && !onAllow(each));
+  const moves = follows.some(
+    (each) => isOn(each) && !onAllow(each) && signedIn(each)
+  );
   const named = (which: (member: ServiceEntry) => boolean) =>
     kept.flatMap((each) => (which(each) ? [each.name] : []));
   return {
-    allowsEnded: kept.filter(onAllow).length,
+    ...(kept.some((each) => isOn(each) && elsewhere(each))
+      ? { fromElsewhere: true }
+      : {}),
+    allowsEnded: named(onAllow),
     notOn: named((each) => !isOn(each) && (onAllow(each) || moves)),
     notOnYetKept: named((each) => !(isOn(each) || onAllow(each) || moves)),
     untilAllowed: named((each) => isOn(each) && onAllow(each)),
-    untilSignedIn: named((each) => isOn(each) && !onAllow(each) && !signedIn),
+    untilSignedIn: named(
+      (each) => isOn(each) && !onAllow(each) && !signedIn(each)
+    ),
   };
 };
 

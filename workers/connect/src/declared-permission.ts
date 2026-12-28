@@ -39,16 +39,23 @@ export const matchesReview = Effect.fnUntraced(function* matchesReview(
   );
 });
 
+/**
+ * Whether the account's credential may be copied for this declaration at all: it began on connect's
+ * page, or, without a person's Allow to wait for, it is the key connect took over.
+ */
+export const mayBeCopied = (
+  { onAllow }: Pick<Handover, "onAllow">,
+  record: Pick<AccountRecord, "begun_on_page" | "secret" | "taken_over">
+): boolean =>
+  record.begun_on_page === true || (onAllow !== true && holdsTakenOver(record));
+
 /** Carry the original decision to the write, even when getting a token renews it. */
 export const permissionFor = Effect.fnUntraced(function* permissionFor(
   service: Service,
   handover: Handover,
   record: AccountRecord
 ) {
-  if (
-    !handover.onAllow &&
-    (record.begun_on_page === true || holdsTakenOver(record))
-  ) {
+  if (!handover.onAllow && mayBeCopied(handover, record)) {
     return "declared" as const;
   }
   const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
