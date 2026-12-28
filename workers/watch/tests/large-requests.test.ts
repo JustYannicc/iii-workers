@@ -2,7 +2,7 @@
 // without a number of accounts, and an alarm that names none either.
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { largeRequests, notVerified } from "health-contract/forecast-view";
 import { forGaugeReader } from "health-contract/gauges";
@@ -13,16 +13,19 @@ import { test } from "vitest";
 
 import { alerts, pausedRecoveries } from "../src/alarms.ts";
 import { published } from "../src/capacity-forecast.ts";
-import { recapture, withResets } from "../src/capture-format.ts";
+import { openCapture, withBalances } from "../src/capture-format.ts";
+import { packCapture } from "../src/capture-layout.ts";
 import type { LayoutCache } from "../src/capture-layout.ts";
 import { limit, session, week } from "../src/claude-inventory.ts";
 import { undatedCodex } from "../src/codex-limits.ts";
+import { RecordedMinute } from "../src/contracts.ts";
 import { gaugeView, reserveByDial } from "../src/gauge-projection.ts";
 import { evaluate, initialize, openIncidents } from "../src/incidents.ts";
 import { admittedPlan } from "../src/monitor-plan.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "../src/projection.ts";
+import { ranks } from "../src/reading-order.ts";
 import type { Reading } from "../src/readings.ts";
 import { weekAlone } from "../src/week-alone.ts";
 import { bookedPool } from "./booked-pools.ts";
@@ -92,27 +95,36 @@ const warningOf = (evidence: Evidence) => {
   };
 };
 
-// Two accounts. Each one loses `five` of its five hours every morning, and an
-// eighteenth of that from its week.
-const mornings = (five: number): readonly Reading[] =>
-  Array.from({ length: (14 * day) / minute + 5 }, (_, i) => {
+// Two accounts. Each one loses `five` of its five hours once a day, and a
+// twentieth of that from its week. The second week starts two hours later, so both
+// limits are seen to wait for their first use.
+const mornings = (five: number): readonly Reading[] => {
+  const opens = (index: number, today: number) =>
+    start + index * week + today * day + (10 + 2 * index) * hour;
+  return Array.from({ length: (14 * day) / minute + 5 }, (_, i) => {
     const at = start + i * minute;
     const today = Math.floor((at - start) / day);
-    const from = start + today * day + 10 * hour;
-    const used = at >= from && at < from + session ? five : 0;
-    const past = Math.floor((at - start) / week) * 7;
-    const worked = today - past + (at >= from ? 1 : 0);
+    const from = opens(Math.floor(today / 7), today % 7);
+    const used = at >= from && at < from + session;
+    const period = [1, 0].find(
+      (index) => at >= opens(index, 0) && at < opens(index, 0) + week
+    );
+    const worked =
+      period === undefined
+        ? 0
+        : [0, 1, 2, 3, 4, 5, 6].filter((d) => at >= opens(period, d)).length;
     const ends = [
-      used > 0 ? from + session : at + session,
-      start + (past / 7 + 1) * week,
+      used ? from + session : at + session,
+      period === undefined ? at + week : opens(period, 0) + week,
     ] as const;
     return sample(
       at,
       ["a", "b"].map((account) =>
-        codex(at, account, [used, (worked * five) / 18], ends)
+        codex(at, account, [used ? five : 0, (worked * five) / 20], ends)
       )
     );
   });
+};
 
 test("the row names the least the week needs, and no exact number", () => {
   const { projection, row } = read(
@@ -193,11 +205,23 @@ test("Claude keeps its exact number beside such a pool", () => {
   });
   const other = bookedPool(pool);
   const cache: LayoutCache = new Map();
-  const both = own.map((row, i) =>
-    recapture(row, [...row.routes, ...(other[i]?.routes ?? [])], cache)
-  );
+  const minuteOf = Schema.decodeUnknownSync(RecordedMinute);
+  const both = own.map((row, i) => {
+    const routes = [...row.routes, ...(other[i]?.routes ?? [])];
+    return openCapture(
+      packCapture(minuteOf({ at: row.at, regular: true, routes })),
+      ranks(routes),
+      cache
+    );
+  });
   const alone = read(evidenceFor(own, people, "claude", "slot-0"));
-  const mixed = read(evidenceFor(both, people, "claude", "slot-0"));
+  const evidence = evidenceFor(both, people, "claude", "slot-0");
+  const { policy } = evidence;
+  const prices = policy.prices.flatMap((price) => [
+    price,
+    { ...price, provider: "codex" },
+  ]);
+  const mixed = read({ ...evidence, policy: { ...policy, prices } });
   assert.equal(mixed.row("claude")?.quality, "ready");
   assert.equal(mixed.row("claude")?.required, alone.row("claude")?.required);
   assert.equal(mixed.row("codex")?.reason, largeRequests);
@@ -211,13 +235,15 @@ test("Claude keeps its exact number beside such a pool", () => {
   assert.ok(claude && !("largeRequests" in claude));
 });
 
-// Every third answer dates the five hours two minutes later, so no period can be
-// followed.
+// Once an hour an answer shows three tenths more of the five hours than the ones
+// around it, so no period can be followed.
 const muddled = (history: readonly Reading[]) =>
   history.map((row, i) =>
-    i % 3 === 0
-      ? withResets(row, "codex", (bucket, resetAt) =>
-          bucket.endsWith("primary") ? resetAt + 2 * minute : resetAt
+    i % 60 === 0
+      ? withBalances(row, ({ key }, remaining) =>
+          key.includes("primary")
+            ? Math.min(limit, remaining + (3 * limit) / 10)
+            : remaining
         )
       : row
   );
@@ -230,7 +256,7 @@ const muddledPool = (busy: number) =>
     "slot-0"
   );
 
-test("a pool whose dates don't fit together still warns by its week", () => {
+test("a pool whose readings don't fit together still warns by its week", () => {
   const heavy = muddledPool(0.9);
   assert.equal(
     read(heavy).row("codex")?.reason,
@@ -333,15 +359,14 @@ test("a pool whose week is right at the edge warns all day or not at all", () =>
     return warningOf({ ...evidence, policy }).details !== undefined;
   };
   // Only closed weeks count, and those don't change while the next one runs.
-  for (const [kept, expected] of [
-    [-1, false],
-    [100, true],
-  ] as const) {
-    assert.deepEqual(
-      [0, 1, 5, 12].map((hours) => warns(kept, hours)),
-      [expected, expected, expected, expected]
-    );
-  }
+  const answers = [-1500, -300, -200, -100, 0, 100, 200, 500].map((kept) => {
+    const seen = new Set([0, 1, 5, 12].map((hours) => warns(kept, hours)));
+    assert.equal(seen.size, 1, `${kept}`);
+    return seen.has(true);
+  });
+  // The edge lies between two of them.
+  assert.deepEqual([answers.at(0), answers.at(-1)], [false, true]);
+  assert.ok(answers.lastIndexOf(false) < answers.indexOf(true));
 });
 
 test("a dial below the reserve warns after a quarter of an hour, and ends clearly above it", async () => {
@@ -361,6 +386,7 @@ test("a dial below the reserve warns after a quarter of an hour, and ends clearl
   // above it for hours, and clearly above it.
   const looks = [
     ...Array.from({ length: 20 }, (_, i) => (i % 5 === 0 ? "near" : "below")),
+    "near",
     ...Array.from({ length: 15 }, () => "below"),
     ...Array.from({ length: 120 }, () => "near"),
     ...Array.from({ length: 3 }, () => "clear"),
@@ -390,9 +416,9 @@ test("a dial below the reserve warns after a quarter of an hour, and ends clearl
     }).pipe(Effect.provide(live))
   );
   // It opens once, at the fifteenth look in a row, and closes once.
-  assert.equal(open.indexOf(1), 20 + 15 - 1);
+  assert.equal(open.indexOf(1), 21 + 15 - 1);
   assert.equal(open.lastIndexOf(1), looks.length - 2);
-  assert.ok(open.slice(34, -1).every((count) => count === 1));
+  assert.ok(open.slice(35, -1).every((count) => count === 1));
 });
 
 const sourceOf = (history: readonly Reading[]) => {

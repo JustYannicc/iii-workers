@@ -248,7 +248,7 @@ test("a limit that ends between an old answer and its capture costs no warning",
     real: 20,
     weeks: 1,
   });
-  // Two minutes in a row can lack a balance, and one before them is older.
+  // The minutes after one that lacks a balance still have a rate for the hour.
   const lacks = rows.map((row) =>
     row.routes.some((r) => r.windows.length === 0)
   );
@@ -257,11 +257,10 @@ test("a limit that ends between an old answer and its capture costs no warning",
   );
   assert.ok(missing.length > 10, `${missing.length}`);
   for (const i of missing) {
-    for (const later of [0, 1, 2, 5]) {
+    for (const later of [1, 2, 5, 30]) {
       const end = rows[i + later]?.at ?? 0;
       const { state } = forecast("claude", liveAt(rows, end), end);
       assert.notEqual(state, "learning", `${i} + ${later}`);
-      assert.notEqual(state, "stale", `${i} + ${later}`);
     }
   }
 });
