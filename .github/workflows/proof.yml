@@ -10,12 +10,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { folder: voice, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: voice, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+          - { folder: home, run: "cargo test --locked --lib --test permissions" }
+          - { folder: .github/scripts/tests, run: "pip install --quiet pytest pyyaml && pytest -q test_rust_ci_workflows.py" }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 9e54a412d17778507ded670f532fdf3b3095b136
+      COMMIT: 2261a19cb488ea10b50e9137723a709c1fa8c968
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
