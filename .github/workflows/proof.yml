@@ -17,11 +17,9 @@ jobs:
       max-parallel: 8
       matrix:
         of:
-          - {name: muse, commit: bf51ddde38970d1d7a5a5861553ea803c15853f5}
-          - {name: more, commit: 5fbbd09715df2d9c4dad6ae89a0daced8f7287be}
-          - {name: single, commit: e65cb2fcd1c032f0b217d1dc3ae6a591776214bd}
-          - {name: fxf, commit: 12efa9d52bcbbbff6e680f3a04b015363a796185}
-          - {name: offered, commit: 927bac42cef9874303add061827252a0f36d3562}
+          - {name: fxf, commit: 860d0ad228eeb2b524950883aab61b2b98bc1cc2}
+          - {name: models, commit: 9697e1b44dc91c751e04de9d8cf87bce5107c857}
+          - {name: offered, commit: 916d256413b4693650259ecf6e13b644222c250f}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -56,119 +54,13 @@ jobs:
         if: always()
         working-directory: acp-client
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
-  harness:
-    name: harness ${{ matrix.of.name }}, ${{ matrix.part }}
-    strategy:
-      fail-fast: false
-      matrix:
-        of:
-          - {name: card, commit: fc35240a924a4164cfcd0a4079fe5b37bd344f37}
-          - {name: fields, commit: badd50b4da2af76cf56b985e78d75189a81d9110}
-          - {name: no-description, commit: 1ba386ac075ff818ebfb758116aa3eeb5169872a}
-        part: [unit, integration, style]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      COMMIT: ${{ matrix.of.commit }}
-      SKIP_UI_BUILD: "1"
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in ui native-ui web; do [ ! -d harness/$p ] || pnpm --dir "harness/$p" build; done
-          cd harness && rustup show active-toolchain || rustup toolchain install
-      - name: Engine for its tests
-        if: matrix.part != 'style'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          III_RELEASE_TAG: iii/v0.28.0
-        run: |
-          set -euo pipefail
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
-          sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-          iii --version
-      - name: Unit tests
-        if: matrix.part == 'unit'
-        working-directory: harness
-        run: cargo test --locked --all-features --no-fail-fast --lib --bins && cargo test --locked --all-features --doc
-      - name: Integration tests
-        if: matrix.part == 'integration'
-        working-directory: harness
-        run: cargo test --locked --all-features --no-fail-fast --test '*'
-      - name: Format and Clippy
-        if: matrix.part == 'style'
-        working-directory: harness
-        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Scenario lists
-        if: matrix.part == 'style' && !cancelled()
-        working-directory: harness/tests/integration
-        run: cargo test --locked --lib --bins -- fixtures scenarios
-  tmux:
-    name: tmux starting-process
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4a431eb0a83fcf6d213ee08aefdfde8521f0b7ac && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in ui native-ui web; do [ ! -d tmux/$p ] || pnpm --dir "tmux/$p" build; done
-          sudo apt-get install -y tmux
-      - name: Tests
-        working-directory: tmux
-        run: rustup show active-toolchain || rustup toolchain install; cargo test --locked --all-features --no-fail-fast
-      - name: Clippy
-        if: always()
-        working-directory: tmux
-        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-  claude:
-    name: provider-claude-code each-block-once
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 368ca3232997fc18701a2114a1e0d325b3dc58cf && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in ui native-ui web; do [ ! -d provider-claude-code/$p ] || pnpm --dir "provider-claude-code/$p" build; done
-      - name: Tests
-        working-directory: provider-claude-code
-        run: rustup show active-toolchain || rustup toolchain install; cargo test --locked --all-features --no-fail-fast
-  home:
-    name: home's list of functions, no-description
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1ba386ac075ff818ebfb758116aa3eeb5169872a && git checkout -q FETCH_HEAD
-      - name: Build its page
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in ui native-ui web; do [ ! -d home/$p ] || pnpm --dir "home/$p" build; done
-      - name: Tests
-        working-directory: home
-        run: rustup show active-toolchain || rustup toolchain install; cargo test --locked --all-features --lib lines
   ade:
     name: ade/web ${{ matrix.of.name }}
     strategy:
       fail-fast: false
       matrix:
         of:
-          - {name: install, commit: 416b8db0816c264026a55725555efcf833a73118}
-          - {name: quiet-replies, commit: db3d8c154cc42a3f152b69cfbe94c1f5e92fbcdc}
+          - {name: notice, commit: 7aa7ecfb47296d693ec5d814dbae9194b79a8369}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -186,3 +78,44 @@ jobs:
       - name: Tests
         if: always()
         run: pnpm --filter chat-app test
+  real:
+    name: real OpenCode, pi and fx, ${{ matrix.versions }}
+    strategy:
+      fail-fast: false
+      matrix:
+        versions: [pinned, latest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.23.4'}
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 860d0ad228eeb2b524950883aab61b2b98bc1cc2 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Stub the embedded page
+        run: mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
+      - name: Who is asked, and what runs
+        run: rustup show active-toolchain || rustup toolchain install; acp-client/tests/real-agents.sh ${{ matrix.versions }}
+  tmux:
+    name: tmux live_feed 40 times, ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: main, commit: e46818dde338548e075036470f7d433d3a71bccd}
+          - {name: ours, commit: 4a431eb0a83fcf6d213ee08aefdfde8521f0b7ac}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          mkdir -p tmux/ui/dist && touch tmux/ui/dist/page.js tmux/ui/dist/styles.css
+      - name: 40 times
+        working-directory: tmux
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --test live_feed --no-run
+          bad=0; for i in $(seq 40); do cargo test --locked --all-features --test live_feed > out 2>&1 || { bad=$((bad+1)); [ $bad -gt 1 ] || cat out; }; done; echo "RED $bad of 40"
