@@ -1,0 +1,45 @@
+name: A question wakes a snoozed chat
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  scenario:
+    name: "2902: snoozed-wakes, ten times, then without the wake"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", INTEGRATION_PROFILE: debug }
+    steps:
+      - name: Get the commit and the engine
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14cba50e0b28c50d1dd5dfcd41e78c6095c6ab6d && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+          for ui in queue iii-directory session-manager context-manager cron state database harness; do if [ -d $ui/ui ]; then pnpm --dir $ui/ui build | tail -2; fi; done
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Format, lints and the runner's own tests
+        working-directory: harness/tests/integration
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build the workers
+        run: make -C harness integration-build
+      - name: Ten times
+        run: |
+          for i in $(seq 10); do make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/run-$i; done
+      - name: Without the wake it has to fail
+        run: |
+          grep -c 'crate::snooze::wake(deps, &conversation, since);' harness/src/needs_you.rs
+          sed -i 's/crate::snooze::wake(deps, &conversation, since);/let _ = (conversation, since);/' harness/src/needs_you.rs
+          make -C harness integration-build
+          if make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/broken; then echo "green without the wake"; exit 1; else echo "red without the wake, as it should be"; fi
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: evidence, path: "${{ runner.temp }}/run-1\n${{ runner.temp }}/broken", if-no-files-found: ignore }
