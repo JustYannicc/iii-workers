@@ -1,0 +1,51 @@
+name: Proof of a public commit of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  prove:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - { name: "gate, listing commands, its own tests", commit: e9abe03dfd45c1e658a80c49916f4c5b7bf9674b, dir: approval-gate, run: "cargo test --locked --all-features --lib shell_judge 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; grep -qE '^test result: ok\\. [1-9]' /tmp/tests; b=$?; cargo fmt --all -- --check; exit $((a + b + $?))" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
+      - name: Install the packages and build the pages the worker embeds
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.dir }} ${{ matrix.dir == 'approval-gate' && '' || '' }} ${{ matrix.dir != 'harness' && 'harness' || '' }}; do
+            for page in ui native-ui; do
+              if [ "$w" != ade/web ] && [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi
+            done
+          done
+      - name: Get the engine the tests start
+        if: matrix.dir != 'ade/web'
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine || '0.28.1' }}/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Rust
+        if: matrix.dir != 'ade/web'
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        shell: bash {0}
+        run: ${{ matrix.run }}
