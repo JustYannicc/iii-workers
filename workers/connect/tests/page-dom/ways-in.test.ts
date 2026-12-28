@@ -267,6 +267,22 @@ test("a website connect ties to no account offers what still works: to remove it
   assert.deepEqual(calledWith("connect::accounts::web-sign-in"), []);
 });
 
+test("a website tied to no account that ends soon is listed at the top without a sign-in", async () => {
+  const at = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  const { page } = await draw({
+    accounts: [
+      account("shop-app", "home"),
+      { ...account("shop", "old"), ends: { at, latest: false, soon: true } },
+    ],
+    ready: { apps: [{ account: "home" }], ready: true },
+  });
+  assert.match(
+    page.container.textContent,
+    /Shop website \(old\): it isn't tied to an account here/u
+  );
+  assert.throws(() => page.button("Sign in again: Shop website (old)"));
+});
+
 test("without an account of the app, a website that isn't tied to one says to sign in there first", async () => {
   const { list } = await draw({
     accounts: [account("shop", "old")],

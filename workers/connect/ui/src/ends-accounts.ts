@@ -90,7 +90,11 @@ const apisWanted = ({
  * gone is listed too: nothing but the secret renews it, so it stops by itself.
  */
 const wantsOf = (suite: SuiteRow, row: AccountRow): Wants | undefined => {
-  if (row.untied !== undefined && row.needsPerson) {
+  // Also while it works and ends soon: no sign-in of it starts either way.
+  if (
+    row.untied !== undefined &&
+    (row.needsPerson || row.ends?.soon === true)
+  ) {
     return { said: row.untied, what: "untied" };
   }
   const place = secretPlace(suite, row);
