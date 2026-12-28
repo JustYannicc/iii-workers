@@ -316,6 +316,39 @@ test("two instances at one proxy count together, whatever they are called", asyn
   assert.equal(mostCounted(at), 3);
 });
 
+test("two proxies at one host count apart: a wrong key at one neither gets forgotten by the other's successes nor holds its key back", async () => {
+  const refused: number[] = [];
+  let good = 0;
+  let minute = 0;
+  const other = { ...instance, name: "second", url: `${instance.url}/second` };
+  const { run } = harness(
+    { "auth-files": { body: { files: [] } } },
+    {
+      instances: [instance, other],
+      respond: ({ url }) => {
+        if (!url.pathname.includes("/second/")) {
+          good += 1;
+          return;
+        }
+        refused.push(minute);
+        return refusedKey;
+      },
+    }
+  );
+  const result = await run(
+    Effect.gen(function* allDay() {
+      for (minute = 0; minute < 24 * 60; minute += 5) {
+        yield* call(accountsList, { instance: instance.name });
+        yield* Effect.flip(call(accountsList, { instance: other.name }));
+        yield* TestClock.adjust("5 minutes");
+      }
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(good, 288);
+  assert.equal(mostCounted(refused), 3);
+});
+
 test("a success that was on its way when the key was refused does not open the way for it", async () => {
   let refuses = false;
   const at: number[] = [];

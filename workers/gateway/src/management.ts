@@ -101,7 +101,8 @@ export class ManagementKeys extends Context.Service<
     const refusals = new Map<string, { count: number; last: number }>();
     return {
       guard: ({ instance, url }, key, send) => {
-        const proxy = URL.canParse(url) ? new URL(url).origin : url;
+        // With its path: one host can serve several proxies.
+        const proxy = URL.canParse(url) ? managementBase(url, "v0") : url;
         const id = `${proxy}\u0000${createHash("sha256").update(key).digest("hex")}`;
         const state = keys.get(id) ?? {
           accepted: false,

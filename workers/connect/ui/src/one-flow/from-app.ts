@@ -31,6 +31,10 @@ const givenInSettings = ({ needs, settings }: Installation): boolean =>
     );
   });
 
+/** Whether its settings only name where its key is kept, so that nobody can give it there. */
+const keyElsewhere = (app: Installation): boolean =>
+  app.needs.some(inSettings) && !givenInSettings(app);
+
 const needLine = (need: Need, name: string): string => {
   if (need === "sign_in_by_hand") {
     return `Sign in by hand on the ${name} page.`;
@@ -59,7 +63,7 @@ const setUpLine = (app: Installation, name: string): string => {
   if (settingsOf(app) === undefined) {
     return needsLine(app, name) || `${name} is set up on the server.`;
   }
-  if (app.needs.some(inSettings) && !givenInSettings(app)) {
+  if (keyElsewhere(app)) {
     return `${name}'s key is kept on the server. Whoever runs the server can put a new one there.`;
   }
   return app.needs.some(onServer) && !app.needs.some(inSettings)
@@ -95,7 +99,7 @@ const whyNotOf = (
   name: string
 ): NonNullable<Account["whyNot"]> => {
   const why =
-    settingsOf(app) === undefined || !givenInSettings(app)
+    settingsOf(app) === undefined || keyElsewhere(app)
       ? `${name} is set up on the server.`
       : `This is up to ${name}'s settings.`;
   return Object.fromEntries(CANNOT.map((entry) => [entry, why]));
