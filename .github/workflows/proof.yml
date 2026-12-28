@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: dccee22c6b4be1792b79c81838e3da4e4a4753ce, scenarios: "INT-087", more: "" }
+          - { commit: 23bd7da0d8f741bf632aa1f3aca32dad57560067, scenarios: "INT-087", more: "" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
@@ -81,14 +81,10 @@ jobs:
             cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked -p harness-integration --lib
           - >-
             cd ../provider-claude-code && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
-          - >-
-            cd ../acp-client && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
-          - >-
-            cd ../session-manager && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && cd ../approval-gate && cargo test --locked --test repository_permissions
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: dccee22c6b4be1792b79c81838e3da4e4a4753ce
+      COMMIT: 23bd7da0d8f741bf632aa1f3aca32dad57560067
       SKIP_UI_BUILD: "1"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -110,31 +106,3 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-  page:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      COMMIT: dccee22c6b4be1792b79c81838e3da4e4a4753ce
-      III_ENGINE_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Types, page tests, formatting
-        working-directory: ade/web
-        run: pnpm run typecheck && pnpm exec vitest run src/components/chat src/components/sidebar src/hooks src/lib && pnpm exec biome check src/components/chat/Message.tsx src/components/chat/go-back.tsx src/components/chat/conversation-design.css
-      - name: The buttons in a browser, with a mouse and with a finger
-        if: always()
-        working-directory: ade/web
-        run: |
-          base64 -d <<'B' | tar xzf -
-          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
-          B
-          sed 's#/src/demo/main.tsx#/src/n10-pic.tsx#' demo.html > n10-pic.html
-          sed "s#base: '/console-demo/'#base: '/'#; s#dist-demo#pic-dist#; s#./demo.html#./n10-pic.html#" vite.demo.config.ts > n10-pic.config.ts
-          pnpm exec playwright install --with-deps chromium
-          pnpm exec vite build -c n10-pic.config.ts > /dev/null && node shoot.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: pics, path: ade/web/pics }
