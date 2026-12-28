@@ -14,7 +14,13 @@ async function ask(method, url, { body, form, bearer } = {}) {
   const headers = { accept: 'application/json' }
   if (bearer) headers.authorization = `Bearer ${bearer}`
   if (body) headers['content-type'] = 'application/json'
-  const answer = await fetch(url, { method, headers, body: form ? new URLSearchParams(form) : body && JSON.stringify(body), signal: AbortSignal.timeout(20_000) })
+  const send = () => fetch(url, { method, headers, body: form ? new URLSearchParams(form) : body && JSON.stringify(body), signal: AbortSignal.timeout(20_000) })
+  // A provider that still starts (503), or starts again (refused), has done nothing with the request.
+  let answer
+  for (const end = Date.now() + 180_000; ; await sleep(1500)) {
+    try { answer = await send() } catch (error) { if (error.cause?.code === 'ECONNREFUSED' && Date.now() < end) continue; throw error }
+    if (answer.status !== 503 || Date.now() > end) break
+  }
   const text = await answer.text()
   if (!answer.ok) throw new Error(`${method} ${new URL(url).pathname}: ${answer.status} ${form ? '' : text.slice(0, 300)}`)
   return text && (answer.headers.get('content-type') ?? '').includes('json') ? JSON.parse(text) : undefined
