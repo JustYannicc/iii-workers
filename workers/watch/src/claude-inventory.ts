@@ -42,8 +42,8 @@ export interface Slot {
   readonly counters: readonly Counter[];
   readonly offset: number;
   readonly maxStreams: number;
-  /** The account waited after a refusal and served nothing. */
-  readonly held: boolean;
+  /** After a refusal the account took no new request. */
+  readonly waits: boolean;
 }
 
 /** Which limit this is. A stored Codex limit has no name, only its length. */
@@ -96,22 +96,9 @@ const countersFor = (
   return counters;
 };
 
-const modelsFor = (
-  pattern: Pattern,
-  at: number,
-  count: number,
-  held: boolean
-) => {
+const modelsFor = (pattern: Pattern, at: number, count: number) => {
   const seen = new Set<string>();
   const models = new Map<string, number>();
-  // An account can wait after a refusal. What it had left and what it used is
-  // still known then, only not that it can serve now.
-  const waits =
-    held &&
-    pattern.links.every(
-      (link) =>
-        link.windowsAt !== at || pattern.entries[link.at]?.s.healthy !== true
-    );
   let active: Pattern["entries"][number] | undefined;
   for (const [i, link] of pattern.links.entries()) {
     if (link.windowsAt !== at) {
@@ -135,7 +122,7 @@ const modelsFor = (
     ) {
       return refusal.unknown;
     }
-    if (route.s.healthy || waits) {
+    if (route.s.healthy) {
       // Two distinct live states cannot establish a common stream count.
       if (active && active !== route) {
         return refusal.model;
@@ -147,7 +134,7 @@ const modelsFor = (
   if (!active) {
     return refusal.model;
   }
-  return { models, active, held: waits };
+  return { models, active };
 };
 
 export const hasSession = ({ counters }: Pick<Slot, "counters">) =>
@@ -156,7 +143,7 @@ export const hasSession = ({ counters }: Pick<Slot, "counters">) =>
 const weeks = ({ counters }: Slot) =>
   counters.flatMap((w) => (w.name === "five_hour" ? [] : [w.name])).join(" ");
 
-const layout = (pattern: Pattern, provider: string, held: boolean) => {
+const layout = (pattern: Pattern, provider: string) => {
   const slots: Slot[] = [];
   const aliases = new Set<string>();
   const accounts = new Set<string>();
@@ -177,11 +164,11 @@ const layout = (pattern: Pattern, provider: string, held: boolean) => {
     if ("reason" in counters) {
       return counters;
     }
-    const routes = modelsFor(pattern, at, counters.length, held);
+    const routes = modelsFor(pattern, at, counters.length);
     if ("reason" in routes) {
       return routes;
     }
-    const { models, active, held: waiting } = routes;
+    const { models, active } = routes;
     slots.push({
       start: aliases.size - counters.length,
       account: s.account,
@@ -190,7 +177,7 @@ const layout = (pattern: Pattern, provider: string, held: boolean) => {
       counters: counters.toSorted((a, b) => a.name.localeCompare(b.name)),
       offset: active.offset,
       maxStreams: active.s.maxStreams,
-      held: waiting,
+      waits: active.s.waits === true,
     });
   }
   if (!slots.length) {
@@ -249,7 +236,7 @@ export const inventory = (latest: Reading, provider = "claude") => {
   if (!current) {
     return refusal.unknown;
   }
-  const expected = layout(current.pattern, provider, false);
+  const expected = layout(current.pattern, provider);
   if ("reason" in expected) {
     return expected;
   }
@@ -262,7 +249,7 @@ export const inventory = (latest: Reading, provider = "claude") => {
     const { pattern, values, order } = capture;
     let plan = cache.get(pattern);
     if (!plan) {
-      const candidate = layout(pattern, provider, true);
+      const candidate = layout(pattern, provider);
       if ("reason" in candidate) {
         return candidate;
       }
