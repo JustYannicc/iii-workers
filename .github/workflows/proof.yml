@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git a6ffab3276cf8b3f8e7f73f963e2418da5b31689 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 6f75ff35665e922d440871f9e4c4c9420f41ade8 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter iii-browser-sdk...
       - name: The engine
         run: |
