@@ -22,6 +22,7 @@ import {
   stepsCancel,
   stepsForget,
   stepsCheck,
+  stepsConfirm,
   stepsRename,
   stepsStep,
   stepsWorkersChanged,
@@ -95,7 +96,7 @@ export const stepRows = keepingOnly(
   ],
   {
     // What a sign-in or a removal changes is told to an open page only.
-    outdatedBy: [stepsCheck, stepsForget, stepsStep],
+    outdatedBy: [stepsCheck, stepsConfirm, stepsForget, stepsStep],
     remember: "steps",
     unavailable: leavesLast,
   }
@@ -329,7 +330,12 @@ const askOnce = (service: string, ask: StepInput) =>
     // Nothing decided means connect could not reach the worker: read the rows again, so one
     // whose worker went stops offering what it cannot do. One that stopped may have left something its
     // worker says of the row, such as a session at the service.
-    if (phase.kind === "away" || phase.kind === "stopped") {
+    if (
+      phase.kind === "away" ||
+      phase.kind === "stopped" ||
+      // The row asks whose account it is, from the list.
+      phase.kind === "whose"
+    ) {
       registry.refresh(stepRows);
     }
     if (signedIn !== undefined) {

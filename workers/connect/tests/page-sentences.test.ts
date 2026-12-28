@@ -246,6 +246,10 @@ test("every name the person types is said by the sentence it is excepted for", a
 const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
   ["Copy the code", "The button that copies a sign-in's code to type it in."],
   [
+    "Right-click the first line, choose Copy, then Copy as cURL, and paste it here.",
+    "The names of the entries in the person's own browser's menu.",
+  ],
+  [
     "NAMESPACE_FORBIDDEN",
     "A code of a call iii refused, compared with the failure's and never shown.",
   ],

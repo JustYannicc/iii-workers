@@ -387,6 +387,15 @@ export interface Open {
     | { readonly refs: readonly string[] };
   /** It opened on an app's form for want of any app. */
   readonly noApp?: true;
+  /**
+   * The account a brought sign-in is for, by name, where it has no row to name it: one whose first
+   * sign-in is open.
+   */
+  readonly brings?: string;
+  /** The sign-in that failed or is open, in whose place one is brought: its choices go on. */
+  readonly inPlaceOf?: Action;
+  /** The account a brought one connected, by connect's name for it: the lists say how to call it. */
+  readonly landed?: string;
   /** What the sign-in was started with, to open its tab again. */
   readonly given?: Given;
 }

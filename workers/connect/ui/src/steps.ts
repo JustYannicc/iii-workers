@@ -73,6 +73,8 @@ export type Phase =
       /** The account this page asked to sign in again, which Start here instead asks for. */
       readonly account?: string;
     }
+  /** The network took the person's own sign-in: nobody uses the account before they say it is theirs. */
+  | { readonly kind: "whose"; readonly account: string; readonly name: string }
   /** It stopped: refused, run out, cancelled elsewhere. Nothing is in progress. */
   | { readonly kind: "stopped"; readonly why: string }
   /** Nothing was decided: try again, which goes on with the same sign-in when there is one. */
@@ -101,6 +103,10 @@ export const phaseOf = (shown: StepShown): Answered => {
   }
   if ("ended" in shown) {
     return { phase: { kind: "stopped", why: shown.ended.why } };
+  }
+  if ("whose" in shown) {
+    const { account, whose } = shown;
+    return { phase: { account, kind: "whose", name: whose.name } };
   }
   if ("elsewhere" in shown) {
     return { phase: { kind: "elsewhere", why: shown.elsewhere.why } };

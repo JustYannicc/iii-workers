@@ -765,6 +765,20 @@ export const waitState: Atom.Writable<WaitState, WaitAction> = Atom.writable(
   }
 );
 
+/** A website sign-in as it was clicked, with its account's name once connect gave it one. */
+export interface WebsiteTry {
+  readonly account?: string;
+  readonly click: Action;
+}
+
+/**
+ * The last website sign-in of each suite, until something else is done with it: what its row says
+ * went wrong is about this one only while it stands here.
+ */
+export const websiteTries = Atom.make<Readonly<Record<string, WebsiteTry>>>(
+  {}
+).pipe(Atom.keepAlive);
+
 /** Why the last sign-in of a suite could not open, by suite. */
 export const problems = Atom.make<Readonly<Record<string, string>>>({}).pipe(
   Atom.keepAlive
@@ -913,6 +927,14 @@ const signInInPanel = (
           notStarted(registry, entry, message);
         },
         onSuccess: ({ account, attempt, sign_in: open, state }) => {
+          const tries = registry.get(websiteTries);
+          const tried = tries[suite.id];
+          if (tried !== undefined) {
+            registry.set(websiteTries, {
+              ...tries,
+              [suite.id]: { ...tried, account },
+            });
+          }
           const said =
             state === "connected"
               ? `Check the connection status for ${suite.name}.`
@@ -1760,6 +1782,16 @@ const neededBy = (
     ? { needed: true }
     : {};
 
+/** Keeps a website's click for whoever brings the sign-in of their own browser in its place. */
+const noteTry = (registry: AtomRegistry, suite: SuiteRow, click: Action) => {
+  if (webSignInOf(suite, click) !== undefined) {
+    registry.set(websiteTries, {
+      ...registry.get(websiteTries),
+      [suite.id]: { ...accountOf(click), click },
+    });
+  }
+};
+
 /** What a click's sign-in asked for, kept beside the page's lists until the next click. */
 const askedNow = (
   before: ReadonlyMap<string, Asked>,
@@ -1816,6 +1848,7 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       if (web?.again === true) {
         entry.webReconnect = true;
       }
+      noteTry(registry, suite, click);
       if (browser !== undefined && suite.takes !== "web") {
         entry.retry = { kind: click.kind, input: click.input };
       }
@@ -2238,6 +2271,8 @@ const sayAloud = (registry: AtomRegistry, said: string) => {
 /** Clears what an earlier try said on a suite's row. */
 const startsAnew = (registry: AtomRegistry, suite: SuiteRow) => {
   registry.set(keyLeft, null);
+  const { [suite.id]: _tried, ...tries } = registry.get(websiteTries);
+  registry.set(websiteTries, tries);
   const { [suite.id]: had, ...rest } = registry.get(problems);
   if (had !== undefined) {
     registry.set(problems, rest);
@@ -2321,6 +2356,7 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
             entry.account === account &&
             entry.inBrowser?.service === service
         );
+      const tries = registry.get(websiteTries);
       yield* forSuite(
         suite,
         call(
@@ -2355,6 +2391,8 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
         ),
         `Finishing the ${suite.name} sign-in for ${who}.`
       );
+      // Still the same sign-in: what is said of it now is about that try.
+      registry.set(websiteTries, tries);
       registry.refresh(snapshot);
     }),
   { concurrent: true }

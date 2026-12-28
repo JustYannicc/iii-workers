@@ -14,6 +14,7 @@ import type { Waiting } from "../waiting.ts";
 import type { Entrance } from "./entrance.ts";
 import { surelyOwnApp } from "./flow.ts";
 import { serviceFrom } from "./from-rows.ts";
+import type { Service } from "./service.ts";
 import { StripButtons } from "./strip-buttons.tsx";
 import { Checking, WaitingStep } from "./waiting-step.tsx";
 
@@ -104,11 +105,19 @@ const FinishWords = ({
   </p>
 );
 
+/** Bringing the sign-in of the person's own browser instead, where the site takes one. */
+const offered = (
+  { ownBrowser }: Service,
+  checking: boolean,
+  onPress: () => void
+) => (checking || ownBrowser === undefined ? undefined : onPress);
+
 const Strip = ({
   children,
   manage,
   onCancel,
   onContinue,
+  onOwnBrowser,
   onStart,
   opening,
   page,
@@ -120,6 +129,7 @@ const Strip = ({
   readonly children?: ReactNode;
   readonly manage: Manage;
   readonly onCancel: () => void;
+  readonly onOwnBrowser: () => void;
   readonly onStart: Start;
   /** Its account, once the lists have it. */
   readonly row: AccountRow | undefined;
@@ -171,6 +181,7 @@ const Strip = ({
                 openTab?.(tab);
               }
         }
+        onOwnBrowser={offered(service, checking, onOwnBrowser)}
         onPrivate={checking ? undefined : privately}
         open={open}
         onStartOver={
@@ -189,6 +200,7 @@ export const OpenBeside = ({
   manage,
   onCancel,
   onContinue,
+  onOwnBrowser,
   onStart,
   opening,
   page,
@@ -204,6 +216,8 @@ export const OpenBeside = ({
   readonly going: readonly string[];
   readonly manage: Manage;
   readonly onCancel: (row: AccountRow | undefined) => void;
+  /** Hands over the sign-in of the person's own browser in the place of the open one. */
+  readonly onOwnBrowser: (row: AccountRow | undefined) => void;
   readonly onStart: Start;
   /** The page's wait, unless a dialog shows it. */
   readonly wait: Waiting | undefined;
@@ -229,6 +243,9 @@ export const OpenBeside = ({
             onCancel(waited);
           }}
           onContinue={onContinue}
+          onOwnBrowser={() => {
+            onOwnBrowser(waited);
+          }}
           row={waited}
           wait={wait}
         >
@@ -243,6 +260,9 @@ export const OpenBeside = ({
             onCancel(row);
           }}
           onContinue={undefined}
+          onOwnBrowser={() => {
+            onOwnBrowser(row);
+          }}
           row={row}
           wait={undefined}
         />

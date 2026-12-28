@@ -114,6 +114,8 @@ export interface Service {
   readonly keepsApp?: true;
   /** Each account needs an app of its own: a new one never starts with an app that has accounts. */
   readonly appPerAccount?: true;
+  /** A sign-in from the person's own browser can be brought: the hosts whose cookies it takes. */
+  readonly ownBrowser?: readonly string[];
   /** Nobody can add an app of their own. */
   readonly noNewApp?: true;
   /** The automatic app is all there is: its accounts have no other to change to. */

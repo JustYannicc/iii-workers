@@ -36,6 +36,7 @@ export const ServiceRow = ({
   onKept,
   onMenu,
   onOffer,
+  onOwnBrowserOf,
   service,
   without,
 }: {
@@ -61,6 +62,8 @@ export const ServiceRow = ({
   readonly onMenu: (account: Account, entry: MenuEntry) => void;
   /** Signs in to a website for an account; only where one belongs to an app. */
   readonly onOffer?: (account: Account, website: Service) => void;
+  /** Hands over the sign-in of the person's own browser for an account that needs one. */
+  readonly onOwnBrowserOf?: (account: Account) => (() => void) | undefined;
   readonly service: Service;
   /** What of the service works without an account: first, and under it the account it can have. */
   readonly without?: Account | undefined;
@@ -109,6 +112,7 @@ export const ServiceRow = ({
         onOffer={(website) => {
           onOffer?.(account, website);
         }}
+        onOwnBrowser={onOwnBrowserOf?.(account)}
         service={service}
         showsDefault={
           !isPart &&
