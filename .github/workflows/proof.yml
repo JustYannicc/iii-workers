@@ -15,28 +15,22 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { pr: '2729', commit: 05c1f24267e73f930ea401fc83c37812f0f480f2, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2729', commit: 05c1f24267e73f930ea401fc83c37812f0f480f2, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2730', commit: a348c6a6157e0caab1373aecfcfc61f5b2b6f8aa, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2730', commit: a348c6a6157e0caab1373aecfcfc61f5b2b6f8aa, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2731', commit: 14257b6ed8b33d3228ecd2c02c2c51bc186387c9, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2731', commit: 14257b6ed8b33d3228ecd2c02c2c51bc186387c9, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2953', commit: c1987e90a09c5aebd6c7a09b515b669f4fb6fbf4, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2953', commit: c1987e90a09c5aebd6c7a09b515b669f4fb6fbf4, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '3011', commit: 3b64b42e2d006238aaa52fa8a6b784b9fb1c4936, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '3011', commit: 3b64b42e2d006238aaa52fa8a6b784b9fb1c4936, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2656', commit: f9b4c44231ba1d84747db9943dca4e6c808fcf70, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2656', commit: f9b4c44231ba1d84747db9943dca4e6c808fcf70, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '3011', commit: 3b64b42e2d006238aaa52fa8a6b784b9fb1c4936, folder: acp-client, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2656', commit: f9b4c44231ba1d84747db9943dca4e6c808fcf70, folder: acp-client, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2729', commit: 05c1f24267e73f930ea401fc83c37812f0f480f2, folder: session-manager, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: session-manager, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2730', commit: a348c6a6157e0caab1373aecfcfc61f5b2b6f8aa, folder: harness, what: scenario runner, run: 'cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings' }
-          - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: harness, what: scenario runner, run: 'cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings' }
-          - { pr: 'reports', commit: 2d70e0a92db595e8bc59d1c6629b6b3dae7bd246, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: 'reports', commit: 2d70e0a92db595e8bc59d1c6629b6b3dae7bd246, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2656', commit: 1628cbcabf992a59d478e0ef23f645f005047722, folder: provider-claude-code, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2656', commit: 1628cbcabf992a59d478e0ef23f645f005047722, folder: acp-client, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2656', commit: 1628cbcabf992a59d478e0ef23f645f005047722, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2738', commit: 905c8bab375a162bf11fdf1e4540746d6e11bb4f, folder: session-manager, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2738', commit: 905c8bab375a162bf11fdf1e4540746d6e11bb4f, folder: harness-tui, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2818', commit: 0fbee452c91c07d32aa37d58003dc5dbdc253f13, folder: session-manager, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2729', commit: 88b940945581cd2bed7cb5bc07ff7f79b0b169ca, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2729', commit: 88b940945581cd2bed7cb5bc07ff7f79b0b169ca, folder: session-manager, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2775', commit: 6f2188b33db2ab9941ef7e2b1f0cfd43ad7af7ff, folder: harness-tui, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2775', commit: 6f2188b33db2ab9941ef7e2b1f0cfd43ad7af7ff, folder: acp-client, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '3288', commit: ae773faba948ac5018b52cbf8da593bc96ee7dff, folder: provider-claude-code, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '3291', commit: 910100c16f67273f2b1e07180f63b7a3d06d0714, folder: provider-claude-code, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '3292', commit: d015b45ec38f6e12fcd7387c2fcffc394303df82, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '3292', commit: d015b45ec38f6e12fcd7387c2fcffc394303df82, folder: acp-client, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '3242', commit: da05e07d53884be3743f1892d0be458628c77188, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '3254', commit: 4dc5c400e99f5f2ede5cddbf110cbcf40a187a3c, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -67,21 +61,31 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-  console:
-    name: "2985 console ${{ matrix.what }}"
+  page:
+    name: "${{ matrix.pr }} pages"
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix:
         include:
-          - { what: types, run: 'pnpm exec tsc -b --noEmit' }
-          - { what: lint, run: 'pnpm lint:design && pnpm exec biome check src/components/chat/SystemNotice.tsx src/components/chat/merge-fork/MergedForkRow.tsx src/components/chat/merge-fork/merge-fork.test.tsx src/components/chat/merge-fork/use-merge-fork.tsx src/components/sidebar/ConversationRow.tsx src/hooks/use-conversations.ts src/lib/backend/merge-fork.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/sessions/entry-mapper.ts src/types/chat.ts' }
-          - { what: tests 1 of 3, run: 'pnpm exec vitest run --shard=1/3' }
-          - { what: tests 2 of 3, run: 'pnpm exec vitest run --shard=2/3' }
-          - { what: tests 3 of 3, run: 'pnpm exec vitest run --shard=3/3' }
+          - { pr: '2738', commit: 905c8bab375a162bf11fdf1e4540746d6e11bb4f }
+          - { pr: '2656', commit: 1628cbcabf992a59d478e0ef23f645f005047722 }
+          - { pr: '2785', commit: 843d169a2f1902b9a4ec3992167c372cc9f71d6d }
+          - { pr: '2819', commit: 2788bc9eff4c7b2529d10dce4e9984749a3111bf }
+          - { pr: '2834', commit: 17a6b32e3a0e14738f4a04b24b41b76bbab8d562 }
+          - { pr: '2866', commit: 9caf71727d9515ba7b41823f97a623fb81544976 }
+          - { pr: '3013', commit: 47774d37805a5bde18a564e6ad1b5d491539c188 }
+          - { pr: '2871', commit: 1e683b2f4d2231ba5da7fc207cf7f40f173d72fe }
+          - { pr: '2932', commit: 92c1c3afbe8c69c294b56876480d8fb2674b40bc }
+          - { pr: '3174', commit: 2bd5a487c55a7f063d8ea9807f529f8d99856dd4 }
+          - { pr: '2818', commit: 0fbee452c91c07d32aa37d58003dc5dbdc253f13 }
+          - { pr: '3242', commit: da05e07d53884be3743f1892d0be458628c77188 }
+          - { pr: '3254', commit: 4dc5c400e99f5f2ede5cddbf110cbcf40a187a3c }
+          - { pr: '3292', commit: d015b45ec38f6e12fcd7387c2fcffc394303df82 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      COMMIT: a9e488bc67dd225f1a9e23239a25674ef0ae626a
+      COMMIT: ${{ matrix.commit }}
     steps:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22 }
@@ -90,9 +94,9 @@ jobs:
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Install packages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs
-      - name: Run it
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The harness's page
+        run: pnpm --dir harness/ui build && pnpm --dir harness/ui test
+      - name: The console
         working-directory: ade/web
-        run: ${{ matrix.run }}
+        run: node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm test
