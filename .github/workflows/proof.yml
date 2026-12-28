@@ -15,11 +15,13 @@ jobs:
             cd ide && cargo fmt --check && cargo test --locked --all-features --no-fail-fast 2>&1 | tee all.txt; test ${PIPESTATUS[0]} = 0 && for m in revert_tests undo_tests; do echo "$m $(grep -c "$m::.* ok$" all.txt)"; done
           - >-
             cd ide && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - >-
+            cd ide/ui && pnpm exec tsc --noEmit && pnpm test && cd ../.. && pnpm --dir ade/web exec biome check "$PWD/ide/ui/src/page/turn-revert.ts" "$PWD/ide/ui/src/page/__tests__/turn-revert.test.ts"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 11625f48fcdb71d935e3ce91e9210df87ad18369 # the full hash, pushed to the fork
+      COMMIT: 89d6183739b80865393b6260a70519cff88e4875 # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
