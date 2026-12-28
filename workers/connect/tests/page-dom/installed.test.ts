@@ -185,10 +185,14 @@ test("a worker that says whether its own key works shows that in place of the no
     connectionsListPhrases["connections-list.key.not_set"],
     connectionsListPhrases["connections-list.key.refused"],
   ]) {
-    const { links, page } = connecting({
-      ...app,
-      status: { said, state: "needs_attention" },
-    });
+    const {
+      links,
+      page,
+      said: inDialog,
+    } = connecting({ ...app, status: { said, state: "needs_attention" } });
+    // Its settings only name where the key is kept, so nobody is sent there for it.
+    assert.match(inDialog, /Gateway's key is kept on the server\./u);
+    assert.doesNotMatch(inDialog, /goes into its settings/u);
     assert.match(page.textContent, /Needs sign-in/u);
     assert.ok(page.textContent.includes(said));
     assert.doesNotMatch(page.textContent, /can't see whether/u);
