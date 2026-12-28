@@ -6,6 +6,7 @@ import {
   bare,
   count,
   cut,
+  cutName,
   cutSized,
   exact,
   line,
@@ -61,7 +62,7 @@ const personSaid = (words: string) => {
     ? exact(words)
     : shorter(
         exact(words),
-        line`${cut(person.name)} (${exact(person.handle)})`
+        line`${cutName(person.name)} (${exact(person.handle)})`
       );
 };
 
@@ -84,7 +85,7 @@ const seenSaid = ({ network, recipients }: InChat) => {
   const many = line`seen by ${group.kind === "group" ? own("a group of at least ") : own("at least ")}${count(Number(group.many), "other")}`;
   return group.names === undefined
     ? many
-    : line`${many}: ${cut(seenBy(network, group.names))}`;
+    : line`${many}: ${cutName(seenBy(network, group.names))}`;
 };
 
 /** Where it happens, whom it reaches, and as which of the person's accounts. */
@@ -98,7 +99,7 @@ const inChat = (input: InChat) => {
   ];
   const native = chat.slice(chat.indexOf(":") + 1);
   const title = displayName(to, chat, native);
-  return line`in ${title === undefined ? line`a ${networkSaid(network)} contact` : cut(reference(title))} on ${networkSaid(network)}, ${seenSaid(input)}, chat ${idSaid(chat)}. As ${shorter(exact(senderLabel(from)), exact(senderLabel(fromParts(from).id)))}`;
+  return line`in ${title === undefined ? line`a ${networkSaid(network)} contact` : cutName(reference(title))} on ${networkSaid(network)}, ${seenSaid(input)}, chat ${idSaid(chat)}. As ${shorter(exact(senderLabel(from)), exact(senderLabel(fromParts(from).id)))}`;
 };
 
 /** What follows the length of a text that was cut. */
@@ -135,7 +136,7 @@ export const sendLine = (input: Send) => {
   const file =
     attachment === undefined
       ? nothing
-      : line`the file ${exact(attachment.file_name)} (${cut(attachment.mime_type)}, ${sizeSaid(attachment.size_bytes)})${caption}`;
+      : line`the file ${exact(attachment.file_name)} (${cutName(attachment.mime_type)}, ${sizeSaid(attachment.size_bytes)})${caption}`;
   const answers =
     reply_to === undefined
       ? nothing
