@@ -406,6 +406,7 @@ test("pages share what a worker's own read says: a yes for a minute, a no for se
       state.keyWorks = false;
       yield* TestClock.adjust("1 second");
       const no = Option.some({
+        answered: true,
         tag: Option.some("StepUnavailable"),
         works: false,
       });
@@ -438,7 +439,7 @@ test("a worker's own read that never answers is given up after four seconds, and
       yield* TestClock.adjust("4 seconds");
       assert.deepEqual(
         yield* Fiber.join(slow),
-        Option.some({ tag: Option.none(), works: false })
+        Option.some({ answered: false, tag: Option.none(), works: false })
       );
     })
   );

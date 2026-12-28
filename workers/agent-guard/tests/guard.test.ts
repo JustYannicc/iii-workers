@@ -523,6 +523,7 @@ test("the wide event names the function and decision, never the call's arguments
  */
 const TAILSCALE_READS = new Set([
   "tailscale::status",
+  "tailscale::connected",
   "tailscale::configuration",
   "tailscale::version",
   "tailscale::ip",

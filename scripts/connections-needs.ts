@@ -94,6 +94,42 @@ const failuresOf = (spec: AnySpec): ReadonlySet<string> => {
   return tags;
 };
 
+/** Why connect cannot ask the read a worker names `at` one place; nothing where it can. */
+export const ownReadProblems = (
+  at: string,
+  read: string,
+  { contracts, name }: Pick<ConnectionsInput, "contracts" | "name">
+): string[] => {
+  const spec = contracts.find(({ id }) => id === read);
+  if (!read.startsWith(`${name}::`) || spec === undefined) {
+    return [
+      `${at} is ${read}, which is no function of its own in src/contracts.ts. Fix: name one, ${name}::<name>`,
+    ];
+  }
+  const problems: string[] = [];
+  if (spec.readOnly !== true) {
+    problems.push(
+      `${at} is ${read}, which is not readOnly, and connect calls it whenever its page is read. Fix: name a function that changes nothing`
+    );
+  }
+  if (spec.private || spec.callers === "app") {
+    problems.push(
+      `${at} is ${read}, which connect may not call. Fix: name a function that is neither private nor callers: "app"`
+    );
+  }
+  if (Option.isNone(Schema.decodeUnknownOption(spec.json.input)({}))) {
+    problems.push(
+      `${at} is ${read}, which refuses {}, all connect sends. Fix: name a function that needs no input`
+    );
+  }
+  if (spec.returnsCredential !== undefined) {
+    problems.push(
+      `${at} is ${read}, which hands out a credential. Fix: name a function that does not`
+    );
+  }
+  return problems;
+};
+
 /** Why `connections.works` names a function connect cannot ask, or failures it never has. */
 const worksProblems = (
   { needs, settings, works }: typeof Connections.Type,
@@ -117,32 +153,15 @@ const worksProblems = (
       'its connections.works is about a key in its settings, and connections does not name both. Fix: add { "key": { "setting": "<name>" } } to needs and "settings": { "field": "<name>" }, or drop works'
     );
   }
+  problems.push(
+    ...ownReadProblems("its connections.works.read", works.read, {
+      contracts,
+      name,
+    })
+  );
   const spec = contracts.find(({ id }) => id === works.read);
-  if (!works.read.startsWith(`${name}::`) || spec === undefined) {
-    return [
-      ...problems,
-      `its connections.works.read is ${works.read}, which is no function of its own in src/contracts.ts. Fix: name one, ${name}::<name>`,
-    ];
-  }
-  if (spec.readOnly !== true) {
-    problems.push(
-      `its connections.works.read is ${works.read}, which is not readOnly, and connect calls it whenever its page is read. Fix: name a function that changes nothing`
-    );
-  }
-  if (spec.private || spec.callers === "app") {
-    problems.push(
-      `its connections.works.read is ${works.read}, which connect may not call. Fix: name a function that is neither private nor callers: "app"`
-    );
-  }
-  if (Option.isNone(Schema.decodeUnknownOption(spec.json.input)({}))) {
-    problems.push(
-      `its connections.works.read is ${works.read}, which refuses {}, all connect sends. Fix: name a function that needs no input`
-    );
-  }
-  if (spec.returnsCredential !== undefined) {
-    problems.push(
-      `its connections.works.read is ${works.read}, which hands out a credential. Fix: name a function that does not`
-    );
+  if (spec === undefined) {
+    return problems;
   }
   const named = [...works.not_set, ...works.refused];
   if (named.length === 0 || new Set(named).size !== named.length) {

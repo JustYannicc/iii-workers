@@ -4,7 +4,7 @@ import { Button } from "console-blocks/ui/button";
 import { PlusIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
-import { AccountLine } from "./account-line.tsx";
+import { AccountLine, OfferLine } from "./account-line.tsx";
 import type { AheadAt } from "./ahead.ts";
 import type { Check } from "./check-now.tsx";
 import type { MenuEntry } from "./flow.ts";
@@ -37,6 +37,7 @@ export const ServiceRow = ({
   onMenu,
   onOffer,
   service,
+  without,
 }: {
   readonly accounts: readonly Account[];
   /** Whether an account is being added already: no second one until the lists have it. */
@@ -61,13 +62,23 @@ export const ServiceRow = ({
   /** Signs in to a website for an account; only where one belongs to an app. */
   readonly onOffer?: (account: Account, website: Service) => void;
   readonly service: Service;
+  /** What of the service works without an account: first, and under it the account it can have. */
+  readonly without?: Account | undefined;
 }) => {
+  const called = heading ?? service.name;
+  // One signed in through another service's app is added there, in the same press.
+  const adds = service.appElsewhere !== true;
+  const offersFirst = adds && without !== undefined && accounts.length === 0;
+  const add = {
+    label: `Add account for ${called}`,
+    off: busy || locked || service.blocked !== undefined,
+  };
   const lineOf = (account: Account, partOf?: Account): ReactElement => {
     const isPart = partOf !== undefined;
     return (
       <AccountLine
         account={account}
-        check={checkOf?.(account)}
+        check={account === without ? { without: true } : checkOf?.(account)}
         isPart={isPart}
         ownName={
           isPart && account.nameless !== true && account.name !== partOf.name
@@ -118,13 +129,12 @@ export const ServiceRow = ({
       {logo}
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex min-h-9 flex-wrap items-center gap-2">
-          <h3 className="font-medium">{heading ?? service.name}</h3>
-          {/* One signed in through another service's app is added there, in the same press. */}
-          {service.appElsewhere !== true && (
+          <h3 className="font-medium">{called}</h3>
+          {adds && !offersFirst && (
             <Button
-              aria-label={`Add account for ${heading ?? service.name}`}
+              aria-label={add.label}
               className="ml-auto"
-              disabled={busy || locked || service.blocked !== undefined}
+              disabled={add.off}
               onClick={onAdd}
               size="sm"
               variant="outline"
@@ -141,8 +151,23 @@ export const ServiceRow = ({
           <p className="text-muted-foreground text-pretty">{service.note}</p>
         )}
         {children}
-        {accounts.length > 0 && (
+        {(without !== undefined || accounts.length > 0) && (
           <ul className="rounded-xl border px-3">
+            {without !== undefined && lineOf(without)}
+            {offersFirst && (
+              <OfferLine
+                adds={
+                  service.onlyFor === undefined
+                    ? undefined
+                    : `For ${service.onlyFor}.`
+                }
+                label={add.label}
+                name={`${called} account`}
+                off={add.off}
+                onOffer={onAdd}
+                words="Add account"
+              />
+            )}
             {accounts.map((account) => lineOf(account))}
           </ul>
         )}

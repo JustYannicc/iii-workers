@@ -591,6 +591,10 @@ export interface SuiteRow {
   readonly notYet?: string;
   /** What it is for beside the service it belongs to, in words that follow "For". */
   readonly adds?: string;
+  /** What of it works without an account, whether it does now, and what an account adds. */
+  readonly without?: NonNullable<ServiceEntry["without"]> & {
+    readonly adds: string;
+  };
   /**
    * A key service whose key can be given here, with its site when it has one: what the site is
    * called, such as "Plex server address".
@@ -1007,6 +1011,16 @@ export const NOT_TIED =
 /** What a website or key is for beside the service it belongs to. */
 const addsOf = ({ connecting }: ServiceEntry): Pick<SuiteRow, "adds"> =>
   connecting?.adds === undefined ? {} : { adds: connecting.adds };
+
+/** What of the suite works without an account, where one of its worker's own services says so. */
+const withoutOf = (own: readonly ServiceEntry[]): Pick<SuiteRow, "without"> => {
+  for (const { connecting, without } of own) {
+    if (without !== undefined && connecting?.adds !== undefined) {
+      return { without: { ...without, adds: connecting.adds } };
+    }
+  }
+  return {};
+};
 
 /** The suite's services as a checklist, when one consent can cover several of them. */
 const choicesOf = (
@@ -1560,6 +1574,7 @@ export const signInsOf = (
         takes: first.takes,
         ...checksOf(sorted),
         ...addsOf(first),
+        ...withoutOf(own),
       };
       if (row.needsApp !== undefined) {
         row.accounts = row.accounts.map((account) => ({

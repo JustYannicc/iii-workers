@@ -28,6 +28,20 @@ export const connectingPhrases = {
     "connecting.app_from.redirect_in is words, with no address in them and no full stop at the end",
   "connecting.part-of":
     "connecting.part_of names another service, not this one",
+  "connecting.without-words":
+    "connecting.without.has is a few words, with no address, no dot inside a word, no control character and no full stop at the end",
+  "connecting.without-suite":
+    "connecting.without is for a service whose sign-in no other service shares, not for one of a suite",
+  "connecting.without-joined":
+    "{{service2}} works in part without an account (connecting.without), so {{service}} cannot share its sign-in; if they are one worker's, register {{service2}} first",
+  "connecting.without-adds":
+    "connecting.without goes with connecting.adds, which says what an account adds",
+  "connecting.without-part-of":
+    "connecting.without is not for a service drawn on another one's row (connecting.part_of)",
+  "connecting.without-read":
+    "connecting.without.read names a function of the worker that registers the service",
+  "connecting.without-declared":
+    "connecting.without is for a service its own worker registers, not for a declared one",
   "connecting.fields-from-unasked":
     "connecting.fields_from names a field auth.fields does not ask for",
 } as const satisfies Phrases<"connecting">;

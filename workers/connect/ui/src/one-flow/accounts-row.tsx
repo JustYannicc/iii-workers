@@ -23,7 +23,12 @@ import { OpenBeside } from "./open-beside.tsx";
 import { ServiceRow } from "./service-row.tsx";
 import type { Account, Service } from "./service.ts";
 import { SwitchWatch } from "./switch-watch.tsx";
-import { accountsThrough, asEntries, problemLeft } from "./ways.ts";
+import {
+  accountsThrough,
+  asEntries,
+  problemLeft,
+  withoutEntry,
+} from "./ways.ts";
 import type { AskingOf } from "./ways.ts";
 
 /** Why something failed that no dialog said already, such as a removal. */
@@ -172,6 +177,7 @@ export const AccountsRow = ({
         onOffer(entranceOf(website.id), id);
       }}
       service={serviceFrom(main.suite)}
+      without={withoutEntry(main.suite)}
     >
       {entrances.map((at) => (
         <Fragment key={at.suite.id}>

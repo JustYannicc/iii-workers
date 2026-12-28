@@ -263,6 +263,31 @@ export const asEntries = (
   });
 };
 
+const WITHOUT_STATUS: Readonly<
+  Record<NonNullable<SuiteRow["without"]>["state"], Status>
+> = {
+  // Nothing says whether it works: no state.
+  cant_check: { fix: { does: "check" }, said: "Couldn't check just now." },
+  not_working: {
+    fix: { does: "check" },
+    said: "It isn't working right now.",
+    state: "error",
+  },
+  working: { state: "connected" },
+};
+
+/** What of the service works without an account, drawn as one with nothing to change about it. */
+export const withoutEntry = ({ id, without }: SuiteRow): Account | undefined =>
+  without === undefined
+    ? undefined
+    : {
+        cannot: MENU,
+        // No account's name has a slash.
+        id: `${id}/without`,
+        name: without.has,
+        status: WITHOUT_STATUS[without.state],
+      };
+
 /** Whether a problem ends with what an account's line says already. */
 const saysAs = (problem: string, note: string | undefined): boolean =>
   note !== undefined && problem.endsWith(note);

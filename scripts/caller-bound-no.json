@@ -32,7 +32,7 @@
   {
     "worker": "connect",
     "id": "connect::services::list",
-    "why": "Only connect's own page is also told of refused registrations; everyone else gets the same services."
+    "why": "Only connect's own page is also told of refused registrations and of what works without an account; everyone else gets the same services."
   },
   {
     "worker": "connect",

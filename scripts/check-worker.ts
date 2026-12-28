@@ -48,6 +48,7 @@ import {
   connectionSourceProblems,
   readPendingSources,
   servicesOf,
+  withoutReadProblems,
 } from "./connection-sources.ts";
 import { connectionsProblems } from "./connections-needs.ts";
 import { tsFiles } from "./contract-imports.ts";
@@ -724,6 +725,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ),
     ...manifestProblems(read("iii.worker.yaml"), pkg, engineRange(sdk)),
     ...connectionSourceProblems(services, pendingSources[folder] ?? []),
+    ...withoutReadProblems(services, { contracts: specs, name }),
     ...connectionLogoProblems({
       name,
       connections: pkg.connections,

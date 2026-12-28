@@ -50,6 +50,14 @@ const Done = ({
   </>
 );
 
+/** What a new account is for, where the rest of the service works without one. */
+const OnlyFor = ({ service: { onlyFor } }: { readonly service: Service }) =>
+  onlyFor === undefined ? null : (
+    <p className="text-pretty">
+      {`This is only for ${onlyFor}. The rest works without an account.`}
+    </p>
+  );
+
 /** Why nobody can sign in right now, and the one thing to press where something fixes it. */
 const CannotStart = ({
   action,
@@ -275,7 +283,12 @@ export const AccountDialog = ({
       open
       title={titleOf(step, service, named.title, editing)}
     >
-      {chooses && <WayChoice onChange={onWay} service={service} />}
+      {chooses && (
+        <>
+          <WayChoice onChange={onWay} service={service} />
+          <OnlyFor service={service} />
+        </>
+      )}
       {step.at === "ask" && (
         <AskStep
           about={about}

@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 import { Schema } from "effect";
 
 import type { Service } from "../workers/connect/src/contracts.ts";
+import { ownReadProblems } from "./connections-needs.ts";
 import { tsFiles } from "./contract-imports.ts";
 import { isRecord } from "./worker-shape.ts";
 
@@ -97,6 +98,21 @@ export const servicesOf = async (dir: string): Promise<Service[]> => {
   }
   return [...found.values()];
 };
+
+/** Why connect cannot ask whether what works without an account does (`connecting.without.read`). */
+export const withoutReadProblems = (
+  services: readonly Service[],
+  worker: Parameters<typeof ownReadProblems>[2]
+): string[] =>
+  services.flatMap(({ connecting, id }) =>
+    connecting?.without === undefined
+      ? []
+      : ownReadProblems(
+          `the service ${id}'s connecting.without.read`,
+          connecting.without.read,
+          worker
+        )
+  );
 
 /** The services waiting for their sources, by worker. */
 export const readPendingSources = (): Readonly<
