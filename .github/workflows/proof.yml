@@ -1,0 +1,81 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.crate }} ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - { crate: email, part: "3054", commit: cd35e80717262ab5813629f0c8f15c762cece8e1 }
+          - { crate: email, part: "3056", commit: 8cd99fcb5f3fea8c70460d900107c02c09ac8dbb }
+          - { crate: email, part: "3059", commit: d349f4a5ad21a5bb1d7bd81def3659743648a41e }
+          - { crate: email, part: "3063", commit: b1e336bab75caa7509d25bfca07c1131540f7827 }
+          - { crate: approval-gate, part: "3063", commit: b1e336bab75caa7509d25bfca07c1131540f7827 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      REPOSITORY: JustYannicc/workers
+      III_TELEMETRY_ENABLED: "false"
+      III_E2E_REQUIRE: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "4"
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.crate }}
+    steps:
+      - name: Get the commit
+        working-directory: .
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: pnpm, and the pages of what is built here
+        working-directory: .
+        run: |
+          npm install -g pnpm@11.13.1
+          w=state; [ ${{ matrix.crate }} = email ] || w=harness
+          for page in $w/ui $w/native-ui; do [ ! -d $page ] || (cd $page && pnpm install --frozen-lockfile && pnpm build); done
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: ${{ matrix.crate == 'harness' && 'iii/v0.28.0' || 'iii/v0.27.0' }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          dirname "$(command -v iii)" >> "$GITHUB_PATH"
+          iii --version
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: State, for the tests on a real engine
+        if: ${{ matrix.crate == 'email' }}
+        run: |
+          cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+          echo "III_STATE_BIN=$(realpath ../state/target/debug/state)" >> "$GITHUB_ENV"
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
+      - name: Say what failed
+        if: ${{ failure() }}
+        run: |
+          grep -hE -A9 '^error|panicked at|^test .*FAILED|^failures:' /tmp/*.out | head -c 40000 | split -b 3500 - /tmp/part. || true
+          for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
+            echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
+          done
