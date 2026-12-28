@@ -576,8 +576,8 @@ func TestALaggingPageOpensNothing(t *testing.T) {
 		if serves(f.row(t, sonnetModel), time.Now()) {
 			t.Fatal("an empty limit serves")
 		}
-		// The page still says 40 percent.
-		time.Sleep(time.Until(due) + time.Second)
+		// The page still says 40 percent. It is asked once the reading is old.
+		time.Sleep(time.Until(due) + 30*time.Second)
 		row := f.row(t, sonnetModel)
 		if len(c.asked) != 2 || serves(row, time.Now()) || left(row.reading, "five_hour") != 0 {
 			t.Fatalf("a page that lags opened it after %d questions: %+v", len(c.asked), row.reading)
