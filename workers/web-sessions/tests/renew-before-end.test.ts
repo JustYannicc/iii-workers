@@ -69,6 +69,8 @@ interface Scenario {
   /** The account was said to end with its token. */
   readonly endsSaid?: boolean;
   readonly hoursLeft: number;
+  /** How long the login at the provider lasts; as long as the token when left out. */
+  readonly loginLeft?: number;
   /** Four checks in a row could not finish, the last of them just now. */
   readonly missed?: boolean;
   readonly operation?: "check" | "sweep";
@@ -80,6 +82,7 @@ const run = async ({
   endsSaid = false,
   extends: goesOn = false,
   hoursLeft,
+  loginLeft = hoursLeft,
   missed = false,
   operation = "check",
   provider = "held",
@@ -147,11 +150,10 @@ const run = async ({
       fresh = tokenUntil(freshUntil);
       yield* call(register, site);
       h.kept.set(key, {
-        // The login at the provider ends with the token of the sign-in.
         cookies: [
           {
             domain: "login.example.com",
-            expires: oldUntil / 1000,
+            expires: (now + loginLeft * HOUR) / 1000,
             name: "login",
             path: "/",
             value: "1",
@@ -306,9 +308,14 @@ test("a pause after missed checks does not outlast the time left, and one past t
   assert.deepEqual(past.checks, []);
 });
 
-test("an end once said stays until the login is seen to go on", async () => {
-  const said = { endsSaid: true, hoursLeft: 3 };
+test("an end told from the login cookies stays until one is seen to go on", async () => {
+  const said = { endsSaid: true, hoursLeft: 10, loginLeft: 1 };
   const stays = await run(said);
   const goesOn = await run({ ...said, extends: true });
-  assert.deepEqual([stays.ends, goesOn.ends], [-9 * HOUR, "open"]);
+  assert.deepEqual([stays.ends, goesOn.ends], [-2 * HOUR, "open"]);
+});
+
+test("an end the login page told stays, whatever its cookies do", async () => {
+  const r = await run({ endsSaid: true, extends: true, hoursLeft: 3 });
+  assert.equal(r.ends, -9 * HOUR);
 });

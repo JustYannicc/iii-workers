@@ -81,12 +81,16 @@ export const lastEnd = (site: Site, saved: Saved) => {
     : undefined;
 };
 
-/** Whether the site put a login cookie's end further away since, past the token's next renewal. */
+/**
+ * Whether an end told from the login cookies no longer holds: the site has since put one's end past
+ * the token's next renewal. An end the login page itself told stays, whatever its cookies do.
+ */
 export const loginExtended = (site: Site, before: Saved, after: Saved) => {
   const { due, logins = [] } = renewalOf(site, after) ?? {};
   const had = new Map(before.cookies.map((c) => [cookieKey(c), c]));
   return (
     due !== undefined &&
+    lastEnd(site, before) !== undefined &&
     logins.some((cookie) => {
       const old = had.get(cookieKey(cookie));
       return (

@@ -488,9 +488,9 @@ const isCheckDue = (
   }
   const missed = sinceCheck(kept, rec);
   if (missed !== undefined) {
-    // Several misses make a pause that would outlast the time left. Once it is over, nothing hurries.
+    // The pause after a miss could outlast the time left. Once that is over, nothing hurries.
     const hurries = endsAtMs !== undefined && endsAtMs > nowMs;
-    return isDue(missed, missedPause(hurries ? 1 : missed.count, s), nowMs);
+    return hurries || isDue(missed, missedPause(missed.count, s), nowMs);
   }
   return (
     endsAtMs !== undefined ||
