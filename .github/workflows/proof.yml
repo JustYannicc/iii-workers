@@ -1,23 +1,25 @@
-name: Proof of two public commits
+name: Proof of public commits, main merged in
 on:
   push:
-    branches: ["proof/n37-ide-7"]
+    branches: ["proof/n37-reviews-1"]
 permissions:
   contents: read
+env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
 jobs:
   ide:
     name: "${{ matrix.os }}: ${{ matrix.what }}"
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-24.04, macos-15]
+        what: [undo, servers, crash]
         include:
-          - { os: ubuntu-24.04, what: undo, commit: 482a1bdc113b951360a664a86e26d3614d935ca4 }
-          - { os: macos-15, what: undo, commit: 482a1bdc113b951360a664a86e26d3614d935ca4 }
-          - { os: ubuntu-24.04, what: crash, commit: 6bfbd8e44b6381bc39715ae6b9042cc96e12a4b6 }
-          - { os: macos-15, what: crash, commit: 6bfbd8e44b6381bc39715ae6b9042cc96e12a4b6 }
+          - { what: undo, commit: 77a3f2044def0fd19e0f5bbf50c6fb15a0481af1 }
+          - { what: servers, commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9 }
+          - { what: crash, commit: 87d34d7340190271de5a280973b7e75e438b6518 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
+    env: { RUST_TEST_NOCAPTURE: "1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
@@ -30,8 +32,43 @@ jobs:
       - name: Clippy and format
         if: runner.os == 'Linux'
         run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Without the mark a file is removed
-        if: matrix.what == 'undo' && runner.os == 'Linux'
-        run: |
-          sed -i 's/if step == RevertStep::Remove \&\& !knows_before {/if step == RevertStep::Remove \&\& !knows_before \&\& false {/' ide/src/turns.rs; test "$(git diff --numstat ide/src/turns.rs | cut -f1)" = 1
-          cd ide; cargo test --locked --bin ide --no-run; if cargo test --locked --bin ide -- in_a_turn_of_an_older_version_no_file; then echo "green without it"; exit 1; fi
+  rust:
+    name: "${{ matrix.what }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "servers: harness lib", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: harness, args: "--lib" }
+          - { what: "servers: approval-gate", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: approval-gate, args: "" }
+          - { what: "servers: code-runner", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: code-runner, args: "" }
+          - { what: "servers: tmux", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: tmux, args: "" }
+          - { what: "servers: fp", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: fp, args: "" }
+          - { what: "limits: accounts", commit: ea8d4fe1400cdc339e4079e29b09f307e4d29a05, dir: harness, args: "--lib accounts" }
+          - { what: "limits: integration scenarios", commit: ea8d4fe1400cdc339e4079e29b09f307e4d29a05, dir: harness/tests/integration, args: "--lib -- fixtures scenarios" }
+          - { what: "github", commit: 932535014459704143597c3d9ef869141ea7fa9d, dir: github, args: "" }
+          - { what: "home: every function has its line", commit: 932535014459704143597c3d9ef869141ea7fa9d, dir: home, args: "every_function_of_the_repository" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; for w in harness ide tmux github home approval-gate code-runner fp; do mkdir -p $w/ui/dist; touch $w/ui/dist/page.js $w/ui/dist/styles.css; done
+      - run: cd ${{ matrix.dir }} && cargo test --locked --no-fail-fast ${{ matrix.args }}
+  console:
+    name: "console: ${{ matrix.what }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "text", commit: 5afb2e0cb8cde5317cebbc9bba16bcfd6181846a }
+          - { what: "limits", commit: ea8d4fe1400cdc339e4079e29b09f307e4d29a05 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: cd ade/web && pnpm exec tsc -p tsconfig.app.json --noEmit
+      - if: always()
+        run: cd ade/web && pnpm exec vitest run src/components/chat src/lib src/hooks
