@@ -1,46 +1,35 @@
-name: The rest of the public commits
+name: One tmux test many times, and the github worker
 on:
   push:
-    branches: ["proof/n37-reviews-2"]
+    branches: ["proof/n37-reviews-3"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
 jobs:
-  crash:
-    name: "${{ matrix.os }}: crash"
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    env: { RUST_TEST_NOCAPTURE: "1", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 59260a02d7740aa6f47740ed3908d8af0c40354f && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: |
-          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
-      - run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
-      - run: cd ide && for n in 1 2 3; do cargo test --locked --test jobs_after_a_crash || exit 1; done; cargo test --locked --no-fail-fast --test function_handlers --test jobs_lifecycle --test nofile_limit
-      - if: runner.os == 'Linux'
-        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-  rust:
-    name: "${{ matrix.what }}"
+  feed:
+    name: "live_feed 40 times: ${{ matrix.what }}"
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: "servers: tmux", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0, dir: tmux, args: "" }
-          - { what: "servers: code-runner", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0, dir: code-runner, args: "" }
-          - { what: "servers: ide", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0, dir: ide, args: "--bin ide" }
-          - { what: "limits: scenarios", commit: c32898ae42780b868600303f245011091f68d8bc, dir: harness/tests/integration, args: "--lib" }
-          - { what: "limits: accounts", commit: c32898ae42780b868600303f245011091f68d8bc, dir: harness, args: "--lib accounts" }
-          - { what: "github", commit: 932535014459704143597c3d9ef869141ea7fa9d, dir: github, args: "" }
+          - { what: "servers", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0 }
+          - { what: "iii main", commit: ed674246d073097154ff5a5fcf7e1048e347f259 }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      # Empty pages; the tests that look into the built ones are left out.
       - run: |
-          rustup show active-toolchain || rustup toolchain install; for w in harness ide tmux github code-runner; do mkdir -p $w/ui/dist $w/native-ui/dist; touch $w/ui/dist/{page.js,styles.css,xterm.js} $w/native-ui/dist/native.js; done
-      - run: cd ${{ matrix.dir }} && cargo test --locked --no-fail-fast ${{ matrix.args }} -- --skip ui::tests
-        shell: bash
+          rustup show active-toolchain || rustup toolchain install; mkdir -p tmux/ui/dist; touch tmux/ui/dist/page.js tmux/ui/dist/styles.css tmux/ui/dist/xterm.js
+      - run: |
+          cd tmux && cargo test --locked --test live_feed --no-run
+          red=0; for n in $(seq 40); do cargo test --locked --test live_feed > out 2>&1 || { red=$((red+1)); grep -a 'unexpected frame\|panicked' out | cut -c1-3000; }; done; echo "RED $red of 40"; test $red = 0
+  github:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 932535014459704143597c3d9ef869141ea7fa9d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p github/ui/dist github/native-ui/dist; touch github/ui/dist/page.js github/ui/dist/styles.css github/native-ui/dist/native.js; echo '{}' > github/native-ui/dist/native.widgets.json
+      - run: |
+          cd github && cargo test --locked --no-fail-fast -- --skip ui::tests
