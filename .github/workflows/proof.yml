@@ -1,0 +1,94 @@
+name: Proof of two public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: quiet harness tests, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: quiet harness clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2b66a80c3740c803b9a333c0229efce480731690 && git checkout -q FETCH_HEAD
+      - name: Build the worker's pages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build && { [ ! -d llm-router/ui ] || pnpm --dir llm-router/ui build; }
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin"
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  programs:
+    name: build ${{ matrix.worker }}
+    strategy:
+      matrix:
+        include:
+          - { worker: harness, commit: 2b66a80c3740c803b9a333c0229efce480731690 }
+          - { worker: llm-router, commit: 2b66a80c3740c803b9a333c0229efce480731690 }
+          - { worker: provider-anthropic, commit: 2b66a80c3740c803b9a333c0229efce480731690 }
+          - { worker: context-manager, commit: 2590ab56d3bbad6c630670bf77f49a69e83bcc74 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - name: Build its pages
+        run: |
+          [ -d ${{ matrix.worker }}/ui ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ${{ matrix.worker }}/ui build
+      - name: Build it
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --release --locked --manifest-path ${{ matrix.worker }}/Cargo.toml --bin ${{ matrix.worker }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: "program-${{ matrix.worker }}", path: "${{ matrix.worker }}/target/release/${{ matrix.worker }}", retention-days: 3, if-no-files-found: error }
+  console:
+    name: a quiet chat in a running console
+    needs: programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the script
+        run: git init -q script && cd script && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
+      - name: Get the commit
+        run: git init -q w && cd w && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2b66a80c3740c803b9a333c0229efce480731690 && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { pattern: "program-*", path: programs, merge-multiple: true }
+      - run: cd w && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node_modules/.bin/playwright install chromium
+      - name: Get the engine
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Try it
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: ls -la programs && ./script/try.sh programs w/ade/web
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: console
+          retention-days: 7
+          path: |
+            script/pictures
+            script/logs

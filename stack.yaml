@@ -1,0 +1,44 @@
+# iii's released workers with made-up data; the four under test are put in as programs (try.sh).
+namespace: default
+startup_timeout: 180s
+stop_timeout: 10s
+engine:
+  url: ws://127.0.0.1:49720
+containers:
+  state: { worker: "package://state", version: "0.23.5" }
+  queue: { worker: "package://queue", version: "0.22.6" }
+  cron: { worker: "package://cron", version: "0.22.4" }
+  iii-directory:
+    worker: package://iii-directory
+    version: "1.5.2"
+    config_override: { skills_folder: data/skills, agents_folder: agents, claude_skills_folder: "", registry_search: false, auto_download: false }
+  ade:
+    worker: package://ade
+    version: "1.18.1"
+    start_after: [state, queue, cron, iii-directory]
+    config_override: { http_host: 127.0.0.1, http_port: 49721, http_port_up_to: 49721 }
+    environment: { III_CONSOLE_ONBOARDING_AUTO_OPEN: "false", III_TELEMETRY_ENABLED: "false" }
+  session-manager: { worker: "package://session-manager", version: "1.7.4" }
+  context-manager:
+    worker: path://./workers/context-manager
+    working_dir: .
+    scripts: { run: "@DIR@/workers/context-manager/context-manager" }
+    start_after: [llm-router]
+  llm-router:
+    worker: path://./workers/llm-router
+    working_dir: .
+    scripts: { run: "@DIR@/workers/llm-router/llm-router" }
+    start_after: [state]
+    config_override:
+      providers:
+        anthropic: { api_key: scratch-not-a-key, api_url: "http://127.0.0.1:49722/v1/messages" }
+  provider-anthropic:
+    worker: path://./workers/provider-anthropic
+    working_dir: .
+    scripts: { run: "@DIR@/workers/provider-anthropic/provider-anthropic" }
+    start_after: [llm-router, state]
+  harness:
+    worker: path://./workers/harness
+    working_dir: .
+    scripts: { run: "@DIR@/workers/harness/harness" }
+    start_after: [ade, context-manager, cron, iii-directory, llm-router, provider-anthropic, queue, session-manager, state]
