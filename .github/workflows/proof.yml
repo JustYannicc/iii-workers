@@ -10,8 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "harness tests", commit: c1b6a35e095261ccd1c4cf2c15fef3aa7a106ee7, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { what: "harness clippy", commit: c1b6a35e095261ccd1c4cf2c15fef3aa7a106ee7, folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "harness tests", commit: d637d26a7a08917d61f1d649a5a91a191f5c1fd4, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "harness clippy", commit: d637d26a7a08917d61f1d649a5a91a191f5c1fd4, folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
