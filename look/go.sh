@@ -11,5 +11,5 @@ chmod +x /tmp/look/scratch; D="$HOME/.t3/scratch/chat-scratch/$(basename "$PWD")
 BUILT="harness=$h session-manager=$s" /tmp/look/scratch up || { tail -60 "$D/compose.log"; exit 1; }
 . "$D/ports"; export ENGINE_PORT
 timeout 300 node /tmp/look/try-put-away.mjs; c=$?
-[ $c = 0 ] || grep -iE "archive|put away|error" "$D/compose.log" | tail -25
+[ $c = 0 ] || { grep -iE "archive|put away|observe|error|warn" "$D/compose.log" | tail -40 | cut -c1-400; ls "$D"; find "$D" -maxdepth 2 -name "*model*log" -exec grep -h observe {} + | tail; }
 /tmp/look/scratch reset; exit $c
