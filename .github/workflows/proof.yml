@@ -1,0 +1,52 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: home, tests
+            folder: home
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: home, clippy
+            folder: home
+            run: cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: tailscale, tests
+            folder: tailscale
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: code-runner, the tests this touches
+            folder: code-runner
+            run: cargo test --locked --test agent_dispatch
+          - name: harness, the tests this touches
+            folder: harness
+            run: cargo test --locked --lib functions::observe
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: 52bb6a8d26269b8ea810c2efa8e5c8bc8b0156c0
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages these need
+        run: |
+          pages=$(ls -d ${{ matrix.folder }}/{ui,native-ui,web} harness/{ui,native-ui,web} 2>/dev/null | sort -u || true)
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
