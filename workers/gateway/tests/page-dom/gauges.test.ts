@@ -219,12 +219,14 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
     [
       {
         apart: true,
+        largeRequests: true,
         minimumAccounts: true,
         singleAddition: true,
         teamSizes: [],
       },
       {
         apart: true,
+        largeRequests: true,
         minimumAccounts: true,
         singleAddition: true,
         teamSizes: [1000],

@@ -144,9 +144,12 @@ const bridgeProvider = (
         route.provider === provider ? kept.get(route.account) : undefined;
       return last && bridgeRoute(route, last, row.at, longest);
     });
-    // Every model of the account, or none.
+    // Every model of the account, or none. Another provider can have an account of
+    // the same name.
     const incomplete = new Set(
-      row.routes.flatMap((r, i) => (bridged[i] ? [] : [r.account]))
+      row.routes.flatMap((r, i) =>
+        r.provider !== provider || bridged[i] ? [] : [r.account]
+      )
     );
     if (bridged.every((r) => r === undefined || incomplete.has(r.account))) {
       return row;
