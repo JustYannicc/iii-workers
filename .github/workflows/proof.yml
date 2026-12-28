@@ -1,0 +1,49 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { name: chat tests 1, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=1/3" }
+          - { name: chat tests 2, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=2/3" }
+          - { name: chat tests 3, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=3/3" }
+          - { name: other tests, run: "node node_modules/vitest/vitest.mjs run --exclude 'src/components/**' --exclude 'src/hooks/**'" }
+          - { name: phone in WebKit, browser: webkit, run: "node node_modules/@playwright/test/cli.js test composer-phone --browser=webkit" }
+          - { name: phone and widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-phone composer-width --browser=chromium" }
+          - name: lint and types (prints exceptions nobody needs any more)
+            run: |
+              FILES=$( (git diff --name-only --relative --diff-filter=d "$BASE" HEAD; jq -r 'keys[]' eslint-suppressions.json) | grep -E '^src/components/.*\.tsx?$' | sort -u | xargs ls -d 2>/dev/null)
+              node node_modules/eslint/bin/eslint.js --prune-suppressions $FILES
+              git diff --unified=6 -- eslint-suppressions.json
+              node_modules/.bin/tsc -b --noEmit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: eb5f90033f654e0d561ef9a3af37039624c4c757
+      BASE: ea21885890
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 60 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          BASE=$(git log --format=%H | grep "^$BASE"); echo "BASE=$BASE" >> "$GITHUB_ENV"; git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Browser
+        if: matrix.browser
+        working-directory: ade/web
+        run: node node_modules/@playwright/test/cli.js install --with-deps ${{ matrix.browser }}
+      - name: Run it
+        working-directory: ${{ matrix.folder || 'ade/web' }}
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: failure() && matrix.browser
+        with: { name: "${{ matrix.browser }}", path: target/console-e2e, if-no-files-found: ignore }
