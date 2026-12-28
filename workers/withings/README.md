@@ -174,17 +174,3 @@ Reads change nothing, so agents may call them without approval, and so may the r
 ## Observability
 
 Function payloads stay out of the engine's traces (`III_DISABLE_TRACE_PAYLOADS`). A pull's wide event carries `pull`: how many accounts are connected, requests per endpoint, records per type, nights staged, waiting and refused, sweeps still behind, the types declared complete, whether the cursor was new, kept or unreadable, and `dropped`: what it read and left out of the layer, counted by why (`meas_unattributed`, a group someone else may have made; `meas_type_<code>`, a measure type the layer has no kind for; `sleep_state_<code>`, a sleep state with no stage; `sleep_span_empty`; `activity_date`, a day that is no date). Withings' own functions carry `read`: the endpoint and how many items came back. No event carries a value, a day measured, a device id, a user id, an account's records, a time zone, or which measure group a person answered for.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Withings is reached and signs people in |
-| `src/contracts.ts`, `src/contracts/` | The functions' contracts and failures |
-| `src/answers.ts`, `src/api.ts` | Withings' answers, and one request with its `status` read |
-| `src/catalog.ts`, `src/mapping.ts`, `src/time.ts` | Withings' codes in words, and its records in the layer's shapes |
-| `src/cursor.ts`, `src/reads.ts`, `src/run.ts`, `src/phases.ts`, `src/pull.ts` | The health pull: its cursor and turns, its pages, its working state, its phases in order, and its failures |
-| `src/own.ts`, `src/series.ts`, `src/heart.ts`, `src/person.ts`, `src/shared.ts` | Withings' own reads: by day, at full resolution, heart recordings, goals and the one write, and what they share |
-| `src/refused.ts` | What Withings' public API does not give or do, refused with `NotOffered` or `NotPossible` |
-| `src/settings.ts` | What a person tunes |
-| `tests/` | The functions against a stand-in for connect with answers shaped as Withings' reference shows them, the pull drained with `health/testing`'s `drainPull`, at a fixed moment |

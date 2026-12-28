@@ -85,13 +85,3 @@ The five reads change nothing, so agents may call them without approval. `miro::
 ## What it leaves out
 
 Miro's REST API has about 180 operations. This worker has the ones a person reading and adding to boards needs. Not here: changing or deleting items, shapes, cards, frames, connectors, tags, groups, images and documents by upload, board members and sharing, copying or creating boards, and the Enterprise administration (organizations, teams, projects, user groups, audit logs, legal holds, board exports, data classification). Each is one more contract and handler when someone needs it.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Miro signs people in, whose a token is, and the shape of an id |
-| `src/contracts.ts` | The functions' contracts and the shapes of a board and an item |
-| `src/answers.ts` | What Miro answers, and how it becomes a board, an item and a board's text |
-| `src/functions.ts`, `src/lines.ts` | The handlers, and the line the person approves |
-| `tests/` | The handlers against a stand-in for connect |

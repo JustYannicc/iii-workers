@@ -16,6 +16,8 @@ Name a worker for what it does (`reader`, `events`), and a service worker for it
 
 **Workers follow iii's own conventions.** The layout matches the workers iii publishes: manifest, README, `skills/SKILL.md`, `iii-permissions.yaml`, `tests/`. Their rules are the source: [adding a worker](https://github.com/iii-hq/workers/blob/main/docs/sops/new-worker.md) and [writing the skill doc](https://github.com/iii-hq/workers/blob/main/DOCUMENTATION_GUIDELINES.md). Read the skill-doc rules before writing a `SKILL.md`. `pnpm check:worker` holds the shape: manifest, permissions, skill, typed functions; [docs/iii-way.md](iii-way.md) says where we differ from iii and why.
 
+A README is for whoever installs and calls the worker, so it lists no source files. A file whose name does not say what it is for says so in a comment at its top.
+
 ## Behind a stock worker
 
 **iii's stock workers are the layer; ours slot in behind them.** Before building, read the layer map in [docs/iii-way.md](iii-way.md). If a stock worker does the job, use it. If yours is a backend of a stock layer, plug in where that layer takes backends (a `provider-<x>` behind `llm-router`, a `judge-<x>` behind `judge`, a settings entry of `database` or `storage`, `auth::get_token` for logins). Never make other workers call yours instead of a stock function for the same job: `pnpm check:worker` refuses a function in a stock worker's namespace (a `provider-<id>` worker's own `provider::<id>::…` aside, where the router calls it).

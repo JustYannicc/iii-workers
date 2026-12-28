@@ -122,15 +122,3 @@ Listing is open to agents, and no answer holds a token. Adding and syncing copy 
 Each function call and each route request is one wide event, with the ASIN and the copy's state (`copy.asin`, `copy.status`), or the route and its status.
 
 A copy that fails, the audible worker not answering included, is recorded on its book as `failed` with its `reason`, and a sync an hour later tries it again. The `reason` is the feed's own sentence for the kind of failure (`src/copy-said.ts`), with the audible worker's licence-refusal codes or a refusal's HTTP status where there is one, never the failure's text: a failure can carry Audible's words or an address, and a book's record outlives the call. What repeats (the five-minute check, the copies each sync starts, the copy a new book starts) says a failure as a warning on its wide event once, when it first happens or its reason changes, and once more when it works again; never the same failure on every repeat, and never nothing.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/contracts.ts` | The functions' contracts (`audiobook-feed/contracts`) |
-| `src/books.ts`, `src/copy.ts`, `src/copy-said.ts` | The functions; a copy through `audible::book::download`; the sentence a failed copy leaves on its book |
-| `src/routes.ts`, `src/rss.ts` | The http routes; the feed's XML and chapters |
-| `src/access.ts`, `src/reach.ts` | Feed and file tokens, how a request presents one, and which addresses are private; from where the feeds open |
-| `src/store.ts`, `src/kept.ts`, `src/storage.ts` | The books' records and the tokens' hashes in `state`; the storage worker's functions |
-| `ui/` | The console page: its state and calls as atoms (`src/state.ts`), the clipboard, the rows and questions |
-| `tests/` | The functions against stand-ins of `audible` and `storage`; the feed's XML; minting and revoking tokens, and the routes refusing without them or at a public address, through Effect's web handler; the page's state over an in-memory console, and its rows drawn in a DOM |

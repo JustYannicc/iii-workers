@@ -131,19 +131,3 @@ Reads are open to agents, and so is `health::sync`: it pulls the person's own so
 ## Observability
 
 Each invocation is one wide event with what it did: counts, kinds, providers, statuses. No value, time of a measurement, device or account name is put on one, and the worker keeps its inputs and outputs out of traces.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/contracts.ts` | Every function's contract and the record shapes (`health/contracts`) |
-| `src/backend.ts`, `src/testing.ts` | What a source imports (`health/backend`), and `drainPull` for its tests (`health/testing`) |
-| `src/kinds.ts` | The kinds, their units and conversions |
-| `src/rows.ts` | Records to rows: units, offsets, days, refusals |
-| `src/store.ts` | The SQLite schema, writes with change numbers, deletion and forgetting, the reads |
-| `src/write.ts` | One batch kept and announced |
-| `src/functions.ts`, `src/read.ts` | The reads, ingest and forget, and what the reads share |
-| `src/sleep.ts` | Nights, each day's chosen by priority, and the derived sleep readings |
-| `src/sync.ts`, `src/events.ts` | Finding the sources and pulling them on a schedule, the change event |
-| `src/private-traces.ts` | The start check that the database worker keeps values out of traces |
-| `tests/` | The layer on a test worker with the database worker played by `node:sqlite` |

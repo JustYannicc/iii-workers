@@ -486,35 +486,3 @@ Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads 
 ## Prove it without an Atlassian account
 
 `tests/stand-in.ts` is Atlassian on this machine with the fake Confluence behind it; the steps are [Jira's](https://github.com/JustYannicc/iii-workers/blob/main/workers/jira/README.md#prove-it-without-an-atlassian-account) with `service` `confluence`. Run every product of the suite against one stand-in address: connect refuses a product whose sign-in differs from the suite's.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | Confluence in the Atlassian suite: its scopes, the upload header and the field withheld, through `atlassian` |
-| `src/contracts.ts`, `src/contracts/` | The contracts, as `confluence/contracts`: what they share, pages, blog posts, comments, the routes not offered yet, and every generated one by name (`apiGetPageById`, `apiV1MovePage`) |
-| `src/site.ts`, `src/settings.ts` | Which site a call goes to; the settings |
-| `src/storage.ts` | Storage format to and from plain text |
-| `src/content.ts` | What pages and blog posts share: v2's answers, space keys to ids, bodies, updates at the next version |
-| `src/pages.ts`, `src/blogposts.ts`, `src/comments.ts` | The hand-written handlers |
-| `src/api.ts`, `src/generated-handlers.ts` | The generated functions of both documents, on the site lookup, and the handler of each that asks or refuses |
-| `src/marks.ts`, `src/marks/` | What each write does in the person's name, and the line of each that asks |
-| `src/names/`, `src/before.ts` | What the things a call names are called now, and what a change replaces |
-| `src/lacks.ts`, `src/shows.ts` | Why a call is refused, and nothing changes; how files, labels, permissions and roles read in a line |
-| `src/lists.ts`, `src/apart.ts` | How everyone on a list reads in a line; how two people of one name are told apart |
-| `src/texts.ts`, `src/storage-*.ts`, `src/document-says.ts`, `src/holds-said.ts` | What a text says to the person asked, whom it mentions, and how the line names what it cannot show |
-| `src/by-hand.ts`, `src/contracts/asked.ts` | The hand-written functions that ask |
-| `src/own.ts`, `src/contracts/own.ts` | What runs because it is the person's own |
-| `src/attachments.ts` | An attachment's file, through connect's download |
-| `src/events.ts`, `src/event-contracts.ts` | The events: whose a place is, which sites are asked, and what they say |
-| `src/changed-content.ts`, `src/content-list.ts`, `src/confluence-time.ts` | What got a new version since the last look: the lists, their paging, Confluence's clock |
-| `src/routes.ts` | The handlers that refuse with `NotOffered`, and the routes they name |
-| `src/impossible.ts`, `src/contracts/impossible.ts` | What no route can do: the functions that fail with `NotPossible`, and why |
-| `src/functions.ts`, `src/index.ts` | Everything served, and the worker |
-| `scripts/` | Write `iii-permissions.yaml`, `src/contracts/generated.ts`, `src/generated-handlers.ts` and this worker's part of agent-guard's deny list |
-| `tests/fake-confluence.ts`, `tests/fake-v1.ts`, `tests/fake-answers.ts` | A stand-in for Confluence's REST APIs, from Atlassian's published shapes |
-| `tests/fake-content.ts`, `tests/events-world.ts`, `live/` | Confluence sites in memory for the events, their test worker, and their proof on an engine |
-| `tests/harness.ts`, `tests/confluence-answers.ts` | The functions on a test worker with connect and approval-gate standing in |
-| `tests/examples.ts` | A full call of every function that asks, which the tests change field by field and name by name |
-| `tests/*.test.ts` | The handlers, the generated functions, uploads and downloads, the routes, the skill's catalog and the permissions file |
-| `tests/stand-in.ts` | The fake Confluence and an OAuth server over HTTP, for a proof on an engine |

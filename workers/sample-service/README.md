@@ -107,18 +107,6 @@ The page calls `sample-service::items::list` and nothing else, and carries no ot
 
 `sample-service::orders::place` spends the person's money. Put it in the deployment's approval-gate `always_ask`, so an agent's call of it waits for the person in every mode; the handler then runs only on the receipt the gate keeps for that person's allow of exactly those arguments, once ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). An "always allow" grant, an allow rule or mode `full` leaves no receipt, so the order is refused. The total is one of its arguments, so the person approves how much as well, and the service refuses an order that would cost anything else. `sample-service::orders::place::describe` tells the person deciding what the order would do: what, how many, how much and which account; it changes nothing. An item's id with no room in that line is refused, never shortened. A price that can move between asking and ordering wants a quote first: `quotes` in `person-approval` keeps one, and `workers/migros` uses it.
 
-## Files
-
-| File               | For                                               |
-| ------------------ | ------------------------------------------------- |
-| `src/service.ts`   | How Sample Service is reached and whose a key is  |
-| `src/contracts.ts` | The functions' contracts and the shape of an item |
-| `src/functions.ts` | The handlers                                      |
-| `src/events.ts`    | The item event and the poll behind it             |
-| `src/settings.ts`  | How often the event's poll runs                   |
-| `tests/`           | The handlers against a stand-in for connect       |
-| `ui/`              | The console page                                  |
-
 ## What this template shows
 
 `pnpm new-service` copies this folder and drops this section. Each line is a convention in [AGENTS.md](https://github.com/JustYannicc/iii-workers/blob/main/AGENTS.md) or a page it names for a service worker, and where the template shows it; `pnpm check:worker` holds the ones a script can judge. A pull request that changes a convention changes this template, this list and the check with it.

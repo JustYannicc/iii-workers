@@ -95,13 +95,3 @@ All three functions only read, so agents may call them without approval. They sp
 ## What it leaves out
 
 Exa's API has more than this: its research agent, Websets (lists of companies or people built and enriched over time), monitors, batches, find-similar, and the team's webhooks and imports. None was in use; they come back with the importer for generated tools, or are added here by hand when wanted.
-
-## Files
-
-| File               | For                                            |
-| ------------------ | ---------------------------------------------- |
-| `src/service.ts`   | Where Connect sends the key and checks its use |
-| `src/settings.ts`  | The defaults a person can change               |
-| `src/contracts.ts` | The functions' contracts                       |
-| `src/functions.ts` | The handlers, and Exa's answers as they arrive |
-| `tests/`           | The handlers against a stand-in for connect    |

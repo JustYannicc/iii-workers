@@ -151,17 +151,3 @@ Reading conferences, recordings, participant sessions and spaces changes nothing
 ## Proving it without a Google account
 
 `live/fake.ts` is an in-memory Meet for the stand-in in [`google-suite`](https://github.com/JustYannicc/iii-workers/tree/main/packages/google-suite#proving-a-google-worker-without-a-google-account): each account has one ended conference with a participant, a recording, a transcript and a smart note, and spaces and members made through the worker are kept while it runs.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts`, `src/settings.ts` | Meet in the Google suite: its address and scopes; the settings |
-| `src/contracts.ts` | The contracts, from `src/conference-contracts.ts`, `src/artifact-contracts.ts`, `src/space-contracts.ts`, `src/member-contracts.ts`, with the shapes in `src/shared.ts` |
-| `src/conferences.ts`, `src/artifacts.ts`, `src/spaces.ts`, `src/members.ts` | The handlers |
-| `src/asks.ts` | How a write that runs refuses what belongs to one that asks, and how one that asks is held to what the person read |
-| `src/space-lines.ts`, `src/planned-lines.ts` | The lines the person approving reads |
-| `src/planned-contracts.ts`, `src/planned.ts` | What is not built yet: contracts with their final input and output, and handlers that refuse with the route |
-| `src/google.ts`, `src/request.ts` | Meet's answers and how they become outputs; paths, pages and the wide event |
-| `tests/` | The handlers against stand-ins for connect and approval-gate |
-| `live/fake.ts` | Meet faked for a proof on a local engine |

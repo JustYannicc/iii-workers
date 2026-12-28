@@ -144,17 +144,3 @@ Reads may be called by agents without approval. Everything that changes SimpleLo
 ## Observability
 
 Each invocation is one wide event in the engine's logs with the account, SimpleLogin's status and ids (alias, contact, mailbox), never an address, note, site or search. A failure's message is on the event too: a refusal carries SimpleLogin's status and connect's words for it, never SimpleLogin's own (`alias … already exists`), and the worker takes every email address out of a decoding failure before it reaches the caller or the event. Each event's poll is an invocation of its own, whose wide event says which event and how many changes it sent. The worker keeps function payloads out of the engine's traces (`import "iii-effect/private"`): they are the person's addresses and who they write to. An id in a request path goes to connect as a param, so its span names only the template.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How SimpleLogin is reached and whose a key is |
-| `src/shapes.ts` | What SimpleLogin answers: an alias, a contact, a mailbox, a domain, settings |
-| `src/contracts.ts`, `src/contracts/` | The contracts: aliases and contacts; the account around them; the events; what refuses |
-| `src/requests.ts` | The reads several handlers share: alias options, a page of aliases, mailboxes, domains |
-| `src/aliases.ts`, `src/contacts.ts`, `src/account.ts`, `src/refused.ts` | The handlers |
-| `src/events.ts`, `src/polling.ts`, `src/settings.ts` | The events, the polls behind them and their cursor, and how often they run |
-| `tests/fake.ts` | A small SimpleLogin in memory, written from its documented API and its code |
-| `tests/support.ts`, `tests/*.test.ts` | The handlers against connect's stand-in with that SimpleLogin behind it; `tests/events.test.ts` the polls, against a SimpleLogin that changes between them |
-| `live/alias-events.ts` | The proof on a scratch engine (`pnpm engine`), against a stand-in for connect and SimpleLogin: an alias made, listed and turned off; a first look raises nothing; one alias made raises one event |

@@ -247,25 +247,3 @@ So once a person turns an opt-in service on, an agent reads its data without ask
 ## Observability
 
 Function payloads stay out of the engine's traces (`III_DISABLE_TRACE_PAYLOADS`). A pull's wide event carries `pull`: the account read, requests, records per data type, points that gave no record counted by why (`skipped`: `no_payload`, `no_time`, `no_value`), windows declared, types still backfilling, whether it was rate-limited, and whether the cursor was new, read or unreadable; and `accounts`: the names of the accounts ready and waiting. An account passed over is `pull.passed_over`, its place among the ready accounts, not its name again. Google Health's own functions carry the data type and counts; a route its count of trackpoints, never where it was kept or its size; a refusal, a log's included, its function. Every request carries the account's name, the service it went through and the status Google answered. No event carries a value, a day or time measured, a position, a device's name or a user id.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts`, `src/routes.ts` | How Google Health is reached: the everyday service and each opt-in one, with their scopes; which service and API version each data type goes through, and which write-only scope a log of it would need |
-| `src/contracts.ts`, `src/points.contracts.ts`, `src/failures.ts` | The functions' contracts, the data point they answer, and the failures beyond connect's |
-| `src/writes.contracts.ts`, `src/writes.ts` | The logs of measurements, workouts and nights, which refuse, and the requests they would send |
-| `src/logs.contracts.ts`, `src/logs.ts` | The logs of food, water, periods, ovulation tests, moods, symptoms and mindfulness, the requests they would send, and every log's refusal |
-| `src/extras.contracts.ts`, `src/extras.ts`, `src/storage.ts` | ECG, rhythm notifications, a workout's route into iii's storage, settings and profile |
-| `src/refusals.contracts.ts`, `src/refusals.ts` | What the API does not offer, and deleting or editing a point and changing settings, which this worker has not run against a real account, each with its reason, its route and the effect it would have |
-| `discovery/` | Google's discovery documents of v4 and v4beta, revision 20261210, which `tests/discovery.test.ts` holds the worker to |
-| `src/google.ts` | One request through connect, with Google's errors read; listing points and daily roll-ups |
-| `src/types.ts`, `src/points.ts` | Google Health's data types and their day filters; reading one point |
-| `src/records.ts`, `src/sessions.ts`, `src/wear.ts` | Points in the layer's shapes: samples and days, nights and workouts, wear time |
-| `src/accounts.ts` | Which account a pull reads |
-| `src/cursor.ts`, `src/steps.ts`, `src/pull.ts` | The health pull: its cursor per account, its one-request steps, and the loop with its failures |
-| `src/pass.ts`, `src/backfill.ts`, `src/batch.ts` | The pass over recent days a day at a time, the backfill through history, and what one answer holds |
-| `src/reads.ts` | Google Health's own reads |
-| `src/settings.ts` | What a person tunes |
-| `tests/` | The functions against a stand-in for connect with a fake Google Health, on a clock fixed at one instant; the pull driven with `drainPull` from `health/testing` as the layer drives it |
-| `live/` | Fakes of Google Health's reading and writing services, every opt-in one included, for proving the worker on a local engine with `packages/google-suite/live/stand-in.ts`, which loads them from here as it does every Google worker's `live/fake.ts` |

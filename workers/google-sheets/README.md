@@ -190,22 +190,3 @@ What a person can do in Google Sheets and the API cannot is a function all the s
 | `google-sheets::chips::insert-file` | The `drive.file` scope added to google-sheets (every account signs in again), then `updateCells` with a rich link chip |
 
 A browser route needs the account signed in to Google in the browser worker's profile, once, by a person; nothing here signs in. Finding a spreadsheet by name and its file details are Drive's search and get (`google-drive::files::search`, `google-drive::files::get`).
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | Sheets in the Google suite: its address and scope |
-| `src/settings.ts` | `maxCells` |
-| `src/contracts.ts`, `src/contracts/` | The functions' contracts, one module per resource, and what they share |
-| `src/google.ts`, `src/google-spreadsheet.ts`, `src/google-filters.ts` | Google's answers the worker reads, and data filters and developer metadata in Google's shape |
-| `src/contracts/formula-lines.ts` | The line of formulas typed once the person approved: where the address in each leads |
-| `src/contracts/requests.ts`, `src/contracts/google-fields.ts` | The requests a batch takes and the look at each formula in them; their fields |
-| `src/protection.ts`, `src/protected-ranges.ts`, `src/as-read.ts`, `src/describing.ts` | Changing a protected range; what an approved call is held to, read again; the lines a person approving a call reads |
-| `src/contracts/routes.ts`, `src/routes.ts` | What Google's API does not offer: contracts and the handlers that refuse with a route |
-| `src/inspect.ts` | Cell details and a spreadsheet's structure |
-| `src/cells.ts`, `src/answers.ts` | The cell cap and the range of what it left out; answers about values, shaped |
-| `src/drive.ts`, `src/transfer.ts` | The calls to the `google-drive` worker, and export and import through it |
-| `src/spreadsheets.ts`, `src/structure.ts`, `src/values.ts`, `src/filters.ts`, `src/metadata.ts` | The handlers, by resource; `src/served.ts` serves them all |
-| `tests/` | The handlers against a stand-in for connect |
-| `live/` | Google Sheets in memory, for the local proof with google-suite's stand-in |

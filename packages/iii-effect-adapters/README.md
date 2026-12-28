@@ -1127,40 +1127,6 @@ What they create is named `signalbox-live-…` (`signalbox_live_…` for tables 
 | `language-model.ts <model>...` | `llm-router` with a provider for each model | nothing; about six short model turns per model are spent |
 | `http-api.ts` | `http`, its address in `III_HTTP_URL` | nothing |
 
-## Files
-
-| File | For |
-| --- | --- |
-| `src/device-notice.ts` | `deviceTakesNotices`, `noticeToDevice`, `takingBack`: a warning to the person's device through notify's queue, and taking it back |
-| `src/key-value-store.ts` | `KeyValueStore` on one state scope |
-| `src/rate-limiter-store.ts` | `RateLimiterStore` on state: fixed window and token bucket |
-| `src/lock.ts` | `withLock` and `LockTimeout`: a lease claim in state |
-| `src/schedule.ts` | `schedule`: a job observing `cron::on-tick`, with `overlap` and `manual` |
-| `src/cron-expression.ts` | `Cron` to iii's expression, the superset guard, `cronForInterval`; re-exported by `schedule` |
-| `src/changes.ts` | `changes`, `PollFailed`: a service's changes as an event, polled while observed |
-| `src/queue.ts` | `defineQueue`, `QueueConfig` and the `queue::define` contract |
-| `src/stream.ts` | `IIIStream`, `toIIIStream`, `fromIIIStream`, `StreamFailed` |
-| `src/metrics.ts` | `layer`: Effect's metric registry read into the SDK's meter |
-| `src/sql-client.ts` | `SqlClient`: options, `make`, `layer` |
-| `src/sql-connection.ts` | Where each statement goes, read or write, plain or in a transaction; how a transaction ends, an unanswered commit included |
-| `src/database.ts` | The `database` worker's contracts, its wire forms, its errors as `SqlError` |
-| `src/storage-error.ts` | `storageError`, `isNotInStorage`: the `storage` worker's own code in a failed call, for a worker that calls `storage::*` |
-| `src/config.ts` | `layer(settings)`: a `ConfigProvider` over a worker's settings |
-| `src/secrets.ts` | `resolveSecret` and `SecretUnavailable` |
-| `src/secrets-manager.ts` | `presentManagerToken` and `managerTokenField`: the proof that a change to a secret is made for the person |
-| `src/manager-token.ts` | The rules behind it, without Effect: where the token may be read, and which functions take it |
-| `src/tools.ts` | Toolkits from contracts and from the engine; the tool-name mapping |
-| `src/front-door.ts` | `layer`, `frontDoor`, `checkAddress`, `FrontDoorUnavailable`: a provider package's client for the engine's front door, from the worker's environment |
-| `src/tool-gate.ts` | `ToolGate`, `preCallHooks`, `ungated`: the harness's pre-call chain run for a worker's tool calls |
-| `src/language-model.ts` | `LanguageModel` on `router::complete` and `router::chat`: `layer`, `model`, `make` |
-| `src/router-wire.ts` | `llm-router`'s functions as contracts, its frames and messages, its failures as `AiError` |
-| `src/router-prompt.ts` | A prompt as the router's messages and tools; its answer as response parts |
-| `src/media-models.ts` | `EmbeddingModel` on `router::embed`, `TranscriptionModel` on `router::transcribe` |
-| `src/http-api.ts` | `serveHttpApi`, `serveHttpRouter`, `httpApiRoutes`, `routeObserverId` |
-| `src/http-payload.ts` | The http worker's payload and reply schemas, `request_format`, web `Request` in and `Response` out |
-| `tests/` | Each adapter against `testLayer()` and stand-ins, no engine needed; `tests/support/` holds shared stand-ins |
-| `live/` | One script per adapter that proves it on a real engine |
-
 ## PostgreSQL generation leases
 
 Use `iii-effect-adapters/generation` with one PostgreSQL writer and the same Effect SqlClient throughout a transaction. Give each task a fresh random owner id before starting any workers. The supervisor runs `createLeaseTable` and `acquire(pool, owner, ttlMs)`. A worker can call `lookup(pool, owner)` with **its own** task id. Keep the returned token for that lifetime. These are coordination ids, never credentials. Restrict access to trusted processes.

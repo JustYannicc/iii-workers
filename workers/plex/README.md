@@ -127,17 +127,3 @@ Reads are open to agents. Every write says in whose name it acts (`onBehalf`):
 - **The rest change only the person's own things** (`nobody_else`): lists and the watchlist, making and renaming playlists, collections, progress and watched state, their own players, the DVR schedule and the watch history. What Plex shows the person's friends of their watchlist, ratings or history follows the person's own privacy setting at Plex, which these calls do not send. They are still left out of the rules above, so an agent asks before it changes them.
 
 Nothing here spends money. The webhook and the settings hook are denied. `plex::on-play` is private: only the worker raises it, and a chat may observe it.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | Where the server and plex.tv are, for connect |
-| `src/plex.ts` | Plex's answers, and turning them into the watching layer's shapes |
-| `src/contracts.ts` | Plex's own functions and events |
-| `src/functions.ts` | What plays now, libraries, items, search |
-| `src/watching.ts` | The functions behind `watching` |
-| `src/follow.ts` | Following plays into the watch history; the webhook; the poll |
-| `src/library.contracts.ts`, `src/library.ts` | Rating, playlists, collections |
-| `src/playback.contracts.ts`, `src/playback.ts` | Players, playback, recordings, and the functions that refuse |
-| `tests/` | All of it against stand-ins for connect, the server and the history |

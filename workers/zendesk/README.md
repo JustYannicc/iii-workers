@@ -278,27 +278,3 @@ III_DISABLE_TRACE_PAYLOADS=1 node --env-file-if-exists=.env workers/zendesk/live
 ```
 
 The stand-in answers token requests with `201`, as Zendesk does. `--short-tokens` makes access tokens last a minute, less than connect renews ahead of, so every call renews and the rotating refresh token is used again and again.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Zendesk signs people in, where its API is, whose a token is |
-| `src/contracts.ts`, `src/shapes.ts`, `src/credential-contracts.ts`, `src/planned-contracts.ts` | The functions' contracts and what they return |
-| `src/ticket-change-contracts.ts`, `src/ticket-changes.ts` | Opening, changing and answering tickets, applying macros, uploading: what asks the person |
-| `src/asking.ts`, `src/words.ts`, `src/describing.ts` | A contract that asks, its line, and the lines served |
-| `src/held.ts` | What an id in an approved call has to name, read from Zendesk before anything changes |
-| `src/api-table.ts`, `src/api-writes.ts` | The writes `zendesk::api::write` sends, and how a call is held to them |
-| `src/macro-actions.ts` | The actions of a macro this worker does, and what is left out |
-| `src/changed.ts` | How a change is worded, and the one pattern `zendesk::macros::apply` holds a macro's changes to |
-| `src/who-may-use.ts` | Who may use a view or a macro, before and after a change |
-| `src/not-offered.ts` | `NotOffered`, and the shape of a function whose route is not built |
-| `src/raw.ts` | Zendesk's answers as read, and how they become the shapes |
-| `src/paging.ts` | Zendesk's two kinds of paging: by cursor for tickets and comments, by page number for configuration |
-| `src/event-contracts.ts`, `src/events.ts`, `src/event-switch.ts` | The ticket event, its look and what goes with a removed account; the switch that has it off until a person turns it on |
-| `src/listed-tickets.ts`, `src/changed-tickets.ts`, `src/ticket-kinds.ts`, `src/zendesk-time.ts` | Zendesk's list as the event reads it, which tickets changed since the last look, what happened to each, and Zendesk's times |
-| `src/tickets.ts`, `src/conversation.ts`, `src/workspace.ts`, `src/macros.ts`, `src/api.ts`, `src/credentials.ts` | The handlers |
-| `src/planned.ts` | The refusals, each with its route |
-| `src/settings.ts` | The settings |
-| `tests/` | The handlers against a stand-in for connect that answers as Zendesk does |
-| `live/` | The stand-in Zendesk and the proof through a real engine |

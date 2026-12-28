@@ -179,16 +179,3 @@ Reading a person's photos shows their content, so `photos::get`, `::list`, `::se
 pnpm --filter photos dev
 pnpm --filter photos test
 ```
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/contracts.ts` | The layer's functions, which callers import |
-| `src/backend.ts`, `src/shapes.ts` | The backend contract and the shapes and failures layer and libraries share |
-| `src/route.ts`, `src/handlers.ts`, `src/settings.ts` | Routing, the handlers, the settings |
-| `src/ids.ts`, `src/versions.ts` | The ids and cursors the layer gives out; which version of the contract a backend speaks |
-| `src/parts.ts` | What the contracts share |
-| `src/member-contracts.ts`, `src/members.ts` | Putting photos into an album and taking them out, with the lines the person reads |
-| `src/layer-only.ts` | What a library uses to answer the layer alone |
-| `tests/` | The layer against an in-memory library served under the backend contract |

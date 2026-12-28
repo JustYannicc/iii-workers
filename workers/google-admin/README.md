@@ -266,21 +266,3 @@ A key a caller gives (an address, an id, a name) goes into the request path as o
 ## Permissions
 
 The writes ask by themselves or refuse, as [above](#what-asks-and-what-is-never-done). The reads show a Workspace's people, devices and audit log, so they need approval until a rule says what an agent may read.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | Google Admin in the Google suite: its address and scopes |
-| `src/shared.ts` | Paths, keys, page sizes, and one request through connect |
-| `src/lists.ts` | What of a list goes, what is new in it and what stays |
-| `src/custom-values.ts` | The Workspace's own fields on a user: what a list of values keeps and loses |
-| `src/<resource>.ts` | One resource's contracts and handlers: `users`, `aliases`, `photos`, `groups`, `members`, `org-units`, `domains`, `roles`, `role-assignments`, `schemas`, `security`, `customer`, `chromeos`, `chromeos-commands`, `mobile`, `printers`, `printer-models`, `print-servers`, `buildings`, `calendar-resources`, `features`, `reports`, `transfers` |
-| `src/asks.ts`, `src/takes.ts` | How a write asks or refuses, and its failures |
-| `src/there.ts` | What a call names, read again and held to what the person read; the admin roles of a group |
-| `src/lines/`, `src/words.ts` | The lines a person approves |
-| `src/planned.ts`, `src/planned/` | The console capabilities not built yet: each contract with the input and output it will keep, and a handler refusing with `NotOffered` and its route |
-| `src/contracts.ts` | Every contract, for workers that call this one (`google-admin/contracts`) |
-| `src/served.ts` | Every handler, served together |
-| `tests/` | Every function against stand-ins for connect and `approval-gate`, in Google's documented shapes (`tests/cases/`) |
-| `live/fake.ts`, `live/calls.ts` | A fake Admin SDK answering those cases, and a script that calls every function once on a local engine, where what asks refuses without a person (see [`google-suite`](https://github.com/JustYannicc/iii-workers/blob/main/packages/google-suite/README.md#proving-a-google-worker-without-a-google-account)) |

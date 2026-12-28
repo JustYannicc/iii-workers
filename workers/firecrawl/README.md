@@ -109,15 +109,3 @@ A search or an extract gives Firecrawl 25 seconds, so that Firecrawl stops befor
 ## Permissions
 
 Search, extract, map, reading a crawl and credits change nothing at Firecrawl, so agents may call them without approval; what they can spend is bounded by `search_read_most` and by one page per extract. Starting a crawl needs approval: it can spend a credit for each of up to `crawl_pages_most` pages, and one more for each page of a PDF. Cancelling one runs without: it spends nothing, and pages already read stay readable.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Firecrawl is reached and where the key goes |
-| `src/settings.ts`, `src/limits.ts` | The settings above, and the caps and request options every call shares |
-| `src/contracts.ts` | The functions' contracts |
-| `src/answers.ts` | What Firecrawl answers, as far as this worker reads it |
-| `src/web.ts`, `src/crawls.ts` | The handlers |
-| `src/lines.ts` | The line a person approves for a crawl |
-| `tests/` | The handlers against a stand-in for connect |

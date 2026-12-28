@@ -208,23 +208,3 @@ What a subscriber may rely on:
 ## Permissions
 
 The reads change nothing, so agents may call them without approval, and they say so to MCP hosts (`readOnly`). The writes marked **asks** refuse without the person's approval of exactly that call. The others do not ask by themselves, so whether an agent's call of one waits is the deployment's gate to say ([`iii-permissions.yaml`](iii-permissions.yaml)). Agents are denied the event's poll, the settings hook, and `trello::on-account-removed`, which deletes what is kept about a removed account.
-
-## Files
-
-| File | For |
-| --- | --- |
-| `src/service.ts` | How Trello signs in, where its API is, whose a sign-in is |
-| `src/contracts.ts` | The functions' contracts, those in the `*-contracts.ts` files, one per thing, included |
-| `src/fields.ts`, `src/shapes.ts` | The fields and failures the contracts share; what Trello answers |
-| `src/boards.ts`, `src/cards.ts` | The handlers of the first reads and of creating and changing cards |
-| `src/board-changes.ts`, `src/board-sharing.ts`, `src/board-members.ts`, `src/list-changes.ts`, `src/card-changes.ts`, `src/checklists.ts`, `src/check-items.ts`, `src/comments.ts`, `src/labels.ts`, `src/attachments.ts`, `src/find.ts` | The other handlers |
-| `src/who.ts`, `src/asks-first.ts` | Who is on a board; how a function that runs refuses what belongs to one that asks |
-| `src/failures.ts` | How a change is refused, or answered otherwise than asked |
-| `src/approved.ts` | Checking that an approved call's id names what the person read |
-| `src/lines.ts`, `src/mentions.ts` | The lines that name people, whole, and whom a text mentions |
-| `src/words.ts`, `src/visibility.ts` | The line a person approves, shortened to what the gate shows of it; who sees a board |
-| `src/events.ts`, `src/event-contracts.ts`, `src/settings.ts` | The event: whose a place is, which boards are read, and its settings |
-| `src/board-actions.ts`, `src/trello-time.ts` | What was done on a board since the last look: the request, its paging, Trello's clock |
-| `src/card-actions.ts` | What an action says happened to a card |
-| `tests/` | The handlers against a stand-in for connect |
-| `tests/fake-boards.ts`, `tests/events-world.ts`, `live/` | Trello boards in memory for the event, its test worker, and its proof on an engine |
