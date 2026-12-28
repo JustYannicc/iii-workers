@@ -23,6 +23,7 @@ jobs:
           - {name: pi, commit: cdead46798a947337429a9080f9e2bdd9e211b0c}
           - {name: real, commit: 6d8c469fbdedcfcf68b833e76bf7f901d69309d4}
           - {name: grok, commit: 8946e5c2f753cfbdaceac8af5a5e0d843a716a7c}
+          - {name: models, commit: 5069dd09302cda5fe99ce739c4d379dc67e11871}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
