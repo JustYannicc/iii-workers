@@ -16,6 +16,8 @@ jobs:
         with:
           repository: JustYannicc/chromiumoxide
           ref: bae6454604fdbb7225b69a0ebf4cce4958fa97be
+          # The commit before it too, the library's own main: what Clippy finds there already.
+          fetch-depth: 2
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # 1.97.1
         with:
@@ -31,8 +33,15 @@ jobs:
         run: |
           set -euo pipefail
           cargo fmt --all -- --check
-          cargo clippy --all --all-targets -- -D warnings || echo "::warning::clippy with all targets"
-          cargo clippy --all -- -D warnings
+          findings() { cargo clippy --all --all-targets --message-format=short 2>&1 | tee /tmp/clippy.txt | grep -E '^[^ ]+\.rs:[0-9]+:[0-9]+:' | sed -E 's/:[0-9]+:[0-9]+:/:/' | sort; grep -q '^ *Finished' /tmp/clippy.txt; }
+          findings > /tmp/with.txt
+          git checkout -q HEAD~1 -- src
+          findings > /tmp/before.txt
+          git checkout -q HEAD -- src
+          git diff --quiet HEAD
+          echo "the library's main has $(wc -l < /tmp/before.txt) findings with this Clippy:"; cat /tmp/before.txt
+          test -s /tmp/before.txt
+          diff /tmp/before.txt /tmp/with.txt && echo "the fix adds none"
       - name: The lowest Rust it promises
         run: |
           rustup toolchain install 1.85.0 --profile minimal
