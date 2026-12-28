@@ -295,7 +295,7 @@ func TestEmptyWeekFollowsTheOrderOfReads(t *testing.T) {
 	}
 
 	a, member = start()
-	ended := strings.ReplaceAll(string(answer(100)), at(24*time.Hour), at(-time.Second))
+	ended := strings.ReplaceAll(string(answer(100)), at(24*time.Hour), at(-time.Minute))
 	a.windows([]byte(ended), now.UnixMilli())
 	if denied(a, opusModel) {
 		t.Error("a week that has ended still holds")

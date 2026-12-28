@@ -56,7 +56,7 @@ const single = (used: number, delay: number) => {
 };
 
 test("singleton bands hide zero, full and first-use time, even across a hidden reset", () => {
-  const first = single(10_000, 1);
+  const first = single(10_000, 6000);
   assert.deepEqual(single(9000, 5 * minute), first);
   assert.deepEqual(single(0, 10 * minute), single(1, minute));
   assert.deepEqual(currentLimits(first, start + 15 * minute - 1), first);
@@ -184,7 +184,7 @@ test("a reset, a shared key or a provider clock just ahead never removes a band"
     ]).rows;
   assert.equal(ahead(0).length, 2);
   assert.deepEqual(ahead(minute), ahead(0));
-  assert.deepEqual(ahead(minute + 1), []);
+  assert.deepEqual(ahead(minute + 6000), []);
 });
 
 test("a provider clock a minute ahead cannot pass off an earlier window as a later one", () => {

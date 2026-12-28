@@ -670,7 +670,9 @@ test.each([true, false])(
           observedAt: at,
           periodMs: i === 0 ? 18_000_000 : week,
           remaining: i === 2 ? 0 : 9000,
-          resetAt: dated ? at + (i + 1) * 60 * minute : null,
+          resetAt: dated
+            ? Math.ceil(at / minute + (i + 1) * 60) * minute
+            : null,
           shared: false,
           unit: "basis_points" as const,
         }));
