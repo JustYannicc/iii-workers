@@ -12,6 +12,7 @@ import { MOST_ANSWER_DEPTH } from "../src/answer-json.ts";
 import { sendAs } from "../src/api.ts";
 import { limitsChanged } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
+import { dailyForServices } from "../src/daily-limits.ts";
 import {
   listAccountsLive,
   requestLive,
@@ -120,6 +121,7 @@ test.each([false, true])(
         const first = yield* listLimitsLive.handler({});
         assert.deepEqual(yield* listLimitsLive.handler({}), first);
         assert.equal(world.reads, reads);
+        assert.equal(first.daily, null);
         const [entry] = first.accounts;
         assert.ok(entry?.refused_at !== undefined);
         assert.deepEqual(first.accounts, [
@@ -163,6 +165,89 @@ test("a rejected response body still leaves the retry time from the headers", as
   assert.ok(entry?.refused_at !== undefined);
   assert.equal(entry.retry_at, entry.refused_at + 90_000);
   assert.equal(requests(), 1);
+});
+
+test("a stalled service owner read shares the daily lookup deadline", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* timedOut() {
+      const started = yield* Deferred.make<undefined>();
+      const engine = testLayer({
+        name: "connect",
+        intercept: ({ functionId }, proceed) => {
+          if (functionId === "agent-guard::daily-usage") {
+            return Effect.succeed({
+              configuration_id: "default-agent-guard",
+              observed_at: 0,
+              resets_at: 86_400_000,
+              counts: [
+                { functions: "*", workers: ["search"], used: 2, limit: 10 },
+              ],
+            });
+          }
+          if (functionId === "state::list") {
+            return Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.never)
+            );
+          }
+          return proceed;
+        },
+      });
+      const read = yield* dailyForServices([]).pipe(
+        Effect.provide(engine),
+        Effect.forkChild
+      );
+      yield* Deferred.await(started);
+      yield* TestClock.adjust("2 seconds");
+      const result = read.pollUnsafe();
+      assert.ok(result && Exit.isSuccess(result));
+      assert.deepEqual(result.value, { unavailable: "TimeoutError" });
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+});
+
+test("daily limits follow registered owners without another key or service read", async () => {
+  const now = Date.now();
+  const { run, register, world, requests } = await setup(
+    200,
+    ({ functionId }, proceed) =>
+      functionId === "agent-guard::daily-usage"
+        ? Effect.succeed({
+            configuration_id: "default-agent-guard",
+            observed_at: now,
+            resets_at: now + 60_000,
+            counts: [
+              {
+                functions: "*",
+                workers: ["search", "other"],
+                used: 3,
+                limit: 10,
+              },
+              {
+                functions: "other::*",
+                workers: ["other"],
+                used: null,
+                limit: 7,
+              },
+            ],
+          })
+        : proceed
+  );
+  const exit = await run(
+    Effect.gen(function* readDaily() {
+      yield* register("search");
+      const { reads } = world;
+      world.readsDown = true;
+      const first = yield* listLimitsLive.handler({});
+      assert.equal(first.daily?.configuration_id, "default-agent-guard");
+      assert.deepEqual(first.daily?.counts, [
+        { functions: "*", services: ["search"], used: 3, limit: 10 },
+      ]);
+      assert.deepEqual(yield* listLimitsLive.handler({}), first);
+      assert.equal(world.reads, reads);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(requests(), 0);
 });
 
 test("an ordinary answer leaves what it says is left, with nothing asked for it", async () => {

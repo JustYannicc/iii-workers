@@ -2260,6 +2260,26 @@ export const listLimits = defineFunction({
         readings: Schema.Array(LimitReading),
       })
     ),
+    daily: Schema.optionalKey(
+      Schema.NullOr(
+        Schema.Struct({
+          configuration_id: Schema.NonEmptyString,
+          observed_at: Schema.Int,
+          resets_at: Schema.Int,
+          counts: Schema.Array(
+            Schema.Struct({
+              functions: Schema.String,
+              services: Schema.Array(ServiceId),
+              limit: Schema.Int,
+              used: Schema.NullOr(Schema.Int),
+            })
+          ),
+        })
+      ).annotate({
+        description:
+          "Daily agent calls shared across accounts. Null if the guard could not answer. An individual unreadable count is null.",
+      })
+    ),
     low_percent: Schema.Int.annotate({
       description: "The share left, in percent, from which on it is little.",
     }),

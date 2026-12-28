@@ -84,6 +84,8 @@ The hook reads two fields of a call's arguments for this, `session_id` and `atta
 - Past a limit the call is refused with a fixed phrase naming the function, the limit, the entry and when it resets ("…reached its limit of 500 calls a day for agents (agent-guard rateLimits: judge::evaluate); it resets at 00:00 UTC.").
 - When the count cannot be read or written (the state worker away), the limited call is refused; a function no limit names goes on as before.
 
+`agent-guard::daily-usage` lets Connect read the current day’s counters for registered functions. Each matching rule appears once with the workers that share it. A worker that can reach a rule only on calls without a namespace appears with it unless the count is known to be zero. The shared counter cannot say which worker used it. The settings link uses the configuration entry this worker runs with. An unreadable count is unknown. The read never takes a call or creates a counter.
+
 The default limits `judge::evaluate` to 20 calls a minute and 500 a day. One evaluation is one model request over the state it is given, paid from the operator's model accounts: a typical judgment is about a hundred tokens in and ten out, and the hub allows up to 8 MiB and five minutes. Someone who has agents use TypeSafe for every bounded judgment makes dozens an hour on a busy day, a few hundred at most; 20 a minute and 500 a day leave that alone and stop a runaway loop within a minute. It is a setting: change it on the settings page.
 
 ## What it denies by default

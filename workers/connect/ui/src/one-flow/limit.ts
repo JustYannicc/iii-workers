@@ -1,6 +1,7 @@
 // The one line on an account's row while its service refused it or nearly nothing is left of a limit.
-// Everything else known of its limits is in its menu.
+// Otherwise show the shared daily count closest to its limit.
 import type { listLimits } from "../../../src/contracts.ts";
+import { callsUsed, dailyFor } from "../daily-limits.ts";
 import { firstStop } from "../limit-words.ts";
 import type { SuiteRow } from "../suites.ts";
 import type { Account } from "./service.ts";
@@ -38,7 +39,14 @@ export const withLimit = (
     })
     .toSorted((a, b) => a.left - b.left);
   if (first === undefined) {
-    return account;
+    const [daily] = dailyFor(limits.daily, row, now);
+    if (daily === undefined || daily.used === null) {
+      return account;
+    }
+    return {
+      ...account,
+      left: `Your agents · ${callsUsed(daily)} · ${daily.functions}`,
+    };
   }
   const { service, text } = first;
   return {

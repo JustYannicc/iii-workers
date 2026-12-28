@@ -88,6 +88,7 @@ export { asUnit } from "./wide-event.ts";
 export { defineSession } from "./session.ts";
 export type { Session } from "./session.ts";
 export { defineSettings, SecretRef } from "./settings.ts";
+export { entryId as settingsEntryId } from "./settings-entry.ts";
 export type { Settings } from "./settings.ts";
 export { NoSuchView, viewFiles, viewReader, ViewResource } from "./view.ts";
 export { consolePage, uiContent, UiAssetMissing } from "./console-page.ts";

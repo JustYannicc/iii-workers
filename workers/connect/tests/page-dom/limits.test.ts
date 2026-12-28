@@ -269,7 +269,16 @@ test("what each service of a sign-in says, a silent one and one with little left
   ]);
   const row = suite?.accounts[0];
   assert.ok(suite && row);
-  const answer: typeof listLimits.output.Type = {
+  let answer: typeof listLimits.output.Type = {
+    daily: {
+      configuration_id: "work/agent-guard",
+      observed_at: Date.now(),
+      resets_at: Date.now() + 60_000,
+      counts: [
+        { functions: "*", services: ["mail", "files"], limit: 50, used: 37 },
+        { functions: "files::*", services: ["files"], limit: 5, used: null },
+      ],
+    },
     accounts: [
       {
         account: "main",
@@ -318,4 +327,28 @@ test("what each service of a sign-in says, a silent one and one with little left
   );
   assert.match(container.textContent ?? "", /Plain publishes no limit\./u);
   assert.doesNotMatch(container.textContent ?? "", /Unheard/u);
+  assert.equal(
+    container.textContent?.match(/37 of 50 daily calls used/gu)?.length,
+    1
+  );
+  assert.match(container.textContent ?? "", /Shared across accounts/u);
+  assert.match(container.textContent ?? "", /Usage unavailable/u);
+  assert.equal(
+    container.querySelector(
+      'a[href="#/configuration/workers/work%2Fagent-guard/rateLimits"]'
+    )?.textContent,
+    "Change limits"
+  );
+  answer = { ...answer, daily: null };
+  await act(async () => {
+    await client.fire(limitsChanged.id, {});
+  });
+  await vi.waitFor(() => {
+    assert.match(
+      container.textContent ?? "",
+      /Couldn’t check your agents’ daily limits/u
+    );
+    assert.match(container.textContent ?? "", /Mail · 5 of 100 requests left/u);
+    assert.doesNotMatch(container.textContent ?? "", /37 of 50|Change limits/u);
+  });
 });

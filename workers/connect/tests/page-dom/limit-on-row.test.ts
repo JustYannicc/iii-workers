@@ -40,13 +40,14 @@ const at = (id: string, more: Partial<Entry>): Entry => ({
 const mount = async (
   accounts: readonly Entry[],
   members = [service("exa", "Exa", "key")],
-  stands: Partial<Account> = {}
+  stands: Partial<Account> = {},
+  daily?: Limits["daily"]
 ) => {
   vi.useFakeTimers({ now: START, toFake: ["Date", "setInterval"] });
   onTestFinished(() => {
     vi.useRealTimers();
   });
-  const limits = { accounts, asked: 0 };
+  const limits = { accounts, asked: 0, fail: false };
   const suite = members[0]?.suite ?? "";
   const { key_unchecked: _unchecked, ...accepted } = keyAccount(suite, "main");
   const reply = answers([{ worker: "exa", needs: ["account"] }]);
@@ -69,7 +70,15 @@ const mount = async (
     }
     if (id === "connect::limits") {
       limits.asked += 1;
-      return { accounts: limits.accounts, low_percent: 10, services: [] };
+      if (limits.fail) {
+        throw new Error("unavailable");
+      }
+      const snapshot = {
+        accounts: limits.accounts,
+        low_percent: 10,
+        services: [],
+      };
+      return daily === undefined ? snapshot : { ...snapshot, daily };
     }
     return reply(id, payload);
   });
@@ -78,8 +87,104 @@ const mount = async (
     [...page.container.querySelectorAll("li li")]
       .map((item) => item.textContent)
       .find((text) => !text.includes("1Password")) ?? "";
-  return { client, limits, line };
+  return { client, limits, line, container: page.container };
 };
+
+test("only enabled service ids count and a failed refresh hides the last reading", async () => {
+  const sameName = ["mail", "files"].map((id) => ({
+    ...service(id, "Office", "key"),
+    suite: "office",
+    suite_name: "Office",
+  }));
+  const { client, limits, line } = await mount(
+    [],
+    sameName,
+    { services: ["mail"] },
+    {
+      configuration_id: "default-agent-guard",
+      observed_at: START,
+      resets_at: START + HOUR,
+      counts: [
+        { functions: "files::*", limit: 10, services: ["files"], used: 10 },
+        { functions: "mail::*", limit: 20, services: ["mail"], used: 1 },
+      ],
+    }
+  );
+  await vi.waitFor(() => {
+    assert.match(line(), /Your agents · 1 of 20 daily calls used/u);
+  });
+  const { asked } = limits;
+  limits.fail = true;
+  await act(async () => {
+    await client.fire(limitsChanged.id, {});
+  });
+  await vi.waitFor(() => {
+    assert.ok(limits.asked > asked);
+    assert.match(line(), /Connected/u);
+    assert.doesNotMatch(line(), /Your agents/u);
+  });
+});
+
+test("a website keeps its daily count while signing in again", async () => {
+  const { line } = await mount(
+    [],
+    [service("site", "Website", "web")],
+    { signing_in: { tab: "tab-1" } },
+    {
+      configuration_id: "default-agent-guard",
+      observed_at: START,
+      resets_at: START + HOUR,
+      counts: [
+        { functions: "site::*", limit: 20, services: ["site"], used: 4 },
+      ],
+    }
+  );
+  await vi.waitFor(() => {
+    assert.match(line(), /Connected/u);
+    assert.match(line(), /Your agents · 4 of 20 daily calls used/u);
+  });
+});
+
+test("daily calls yield to a service refusal and expire without another read", async () => {
+  const { client, limits, line, container } = await mount(
+    [],
+    undefined,
+    {},
+    {
+      configuration_id: "default-agent-guard",
+      observed_at: START,
+      resets_at: START + HOUR,
+      counts: [
+        { functions: "other::*", limit: 2, services: ["other"], used: 2 },
+        { functions: "exa::read", limit: 20, services: ["exa"], used: 1 },
+        { functions: "exa::*", limit: 50, services: ["exa"], used: 37 },
+      ],
+    }
+  );
+  await vi.waitFor(() => {
+    assert.match(line(), /Your agents · 37 of 50 daily calls used/u);
+  });
+  assert.equal(
+    container.querySelector('a[href="#/gateway-models"]')?.textContent,
+    "Models"
+  );
+  limits.accounts = [
+    at("exa", { refused_at: START, retry_at: START + 600_000 }),
+  ];
+  await act(async () => {
+    await client.fire(limitsChanged.id, {});
+  });
+  await vi.waitFor(() => {
+    assert.match(line(), /Too many requests/u);
+  });
+  const { asked } = limits;
+  await act(async () => {
+    vi.advanceTimersByTime(HOUR + 60_000);
+    await Promise.resolve();
+  });
+  assert.doesNotMatch(line(), /Your agents|Too many requests/u);
+  assert.equal(limits.asked, asked);
+});
 
 test("nearly used up is said on the row until it renews, with nothing asked for that", async () => {
   const { limits, line } = await mount([

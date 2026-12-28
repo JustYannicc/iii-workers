@@ -30,6 +30,7 @@ In mode `default_deny` it also refuses every function nobody classified for agen
 ## Functions
 
 - `agent-guard::status` — whether the hook is registered, its mode, the globs it denies, the globs open only when marked read-only (`readOnlyOnly`), whether approval-gate stands behind it (`gate`), and how many functions wait to be classified.
+- `agent-guard::daily-usage` — Connect alone reads the shared daily counts for the Connections page.
 - `agent-guard::functions` — the engine's functions as agents meet them; `only: "unclassified"` (the default) lists what waits for the person. A row with `needs_read_only_mark` opens only while the function is marked read-only at the call.
 - `agent-guard::classify` — the person's choice for functions: reads, asks or never. Not for agents.
 - `agent-guard::registry::refresh` — reads the engine's functions again; the target of the guard's own observer.

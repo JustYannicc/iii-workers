@@ -69,6 +69,35 @@ export const status = defineFunction({
   readOnly: true,
 });
 
+export const UsageUnavailable = Schema.TaggedStruct("UsageUnavailable", {
+  reason: Schema.Literals(["refused", "starting"]),
+});
+
+export const dailyUsage = defineFunction({
+  callerBound: true,
+  description:
+    "Daily calls admitted for each shared limit on registered functions. Only Connect may read these counters.",
+  id: "agent-guard::daily-usage",
+  input: Schema.Struct({}),
+  internal: true,
+  observable: false,
+  output: Schema.Struct({
+    configuration_id: Schema.NonEmptyString,
+    counts: Schema.Array(
+      Schema.Struct({
+        functions: Schema.String,
+        workers: Schema.Array(Schema.String),
+        limit: Schema.Int,
+        used: Schema.NullOr(Schema.Int),
+      })
+    ),
+    observed_at: Schema.Int,
+    resets_at: Schema.Int,
+  }),
+  error: UsageUnavailable,
+  readOnly: true,
+});
+
 const Class = Schema.Literals(["reads", "asks", "never"]);
 
 /** Why an agent may or may not call a function, as agent-guard::functions says it. */
