@@ -8,12 +8,12 @@ import {
   allowCovers,
   copies,
   isOf,
-  nameFor,
   sameReaders,
 } from "./declared-copy-records.ts";
 import type { Reviewed } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
+import { nameFor } from "./declared-places.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { reviewStamp, scopesForReview } from "./review-scopes.ts";
 
@@ -60,7 +60,7 @@ export const permissionFor = Effect.fnUntraced(function* permissionFor(
   }
   const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
   const copy = Option.getOrUndefined(yield* copies.get(key));
-  const name = nameFor(handover, record.account);
+  const name = yield* nameFor(service, handover, record.account);
   if (!handover.onAllow) {
     // Older copies can still carry a previous account's decision.
     return copy !== undefined &&

@@ -8,7 +8,7 @@ import { followedAccount, accountsOf, services, suiteOf } from "./accounts.ts";
 import type { DeclaredEntry, Service } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { keptAccess, keptElsewhere } from "./declared-copies.ts";
-import { copies, nameFor } from "./declared-copy-records.ts";
+import { copies } from "./declared-copy-records.ts";
 import {
   acceptedFor,
   Declared,
@@ -16,6 +16,7 @@ import {
   perAccountCopy,
 } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
+import { nameFor } from "./declared-places.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 
 /**
@@ -58,7 +59,7 @@ export const keptElsewhereFor = Effect.fn("connect.declared.keptElsewhereFor")(
     }
     return yield* keptElsewhere(
       deliveryKey(service.id, account, perAccountCopy(handover)),
-      nameFor(handover, account)
+      yield* nameFor(service, handover, account)
     ).pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
   }
 );
@@ -77,8 +78,8 @@ export const keyInTheWay = Effect.fn("connect.declared.keyInTheWay")(
       return false;
     }
     return (
-      (yield* keptAccess(nameFor(handover, account))) === "forbidden" ||
-      (yield* keptElsewhereFor(service, account))
+      (yield* keptAccess(yield* nameFor(service, handover, account))) ===
+        "forbidden" || (yield* keptElsewhereFor(service, account))
     );
   }
 );
@@ -196,13 +197,14 @@ export const copyNameOf = Effect.fn("connect.declared.copyNameOf")(
     }
     const whose =
       account ?? (yield* followedAccount(suiteOf(service), handover.account));
-    return Option.some(nameFor(handover, whose));
+    return Option.some(yield* nameFor(service, handover, whose));
   }
 );
 
 /**
  * Uses a consent for an account's copy: whether `consent` was given for exactly the name that
- * account's copy goes under. Once, whatever it answers.
+ * account's copy goes under, and that name: the copy may replace what is kept there and nowhere else.
+ * Once, whatever it answers.
  */
 export const consented = Effect.fn("connect.declared.consented")(
   function* consented(
@@ -211,13 +213,16 @@ export const consented = Effect.fn("connect.declared.consented")(
     consent: string | undefined
   ) {
     if (consent === undefined) {
-      return false;
+      return;
     }
-    const name = yield* copyNameOf(service, account);
+    const name = Option.getOrElse(
+      yield* copyNameOf(service, account),
+      () => ""
+    );
     const attempts = yield* DeclaredAttempts;
-    return Option.isSome(name)
-      ? yield* attempts.takeConsent(consent, service.id, name.value)
-      : yield* attempts.takeConsent(consent, service.id, "");
+    return (yield* attempts.takeConsent(consent, service.id, name))
+      ? name
+      : undefined;
   }
 );
 

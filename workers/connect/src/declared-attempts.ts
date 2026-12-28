@@ -29,6 +29,8 @@ export interface PendingStart {
   readonly named: boolean;
   readonly renew: boolean;
   readonly clientRef?: string | undefined;
+  /** The copy's name its page asked about replacing a key under: a yes there is for that one. */
+  readonly asksFor?: string | undefined;
   readonly expiresAt: number;
 }
 
@@ -60,6 +62,8 @@ export interface DeclaredAttemptsKeeper {
   readonly begin: (
     start: Omit<PendingStart, "expiresAt">
   ) => Effect.Effect<string>;
+  /** Its page asks whether the key kept under `name` may be replaced; none when it asks nothing. */
+  readonly asks: (id: string, name: string | undefined) => Effect.Effect<void>;
   /** A start's sign-in while it is live, without using it. */
   readonly peek: (id: string) => Effect.Effect<Option.Option<PendingStart>>;
   /** Uses a start: its sign-in, once, while it is live. */
@@ -104,6 +108,23 @@ export const declaredAttemptsLive = Layer.sync(DeclaredAttempts, () => {
   const consents = new Map<string, Consent>();
   const starts = new Map<string, PendingStart>();
   return DeclaredAttempts.of({
+    asks: (id, name) =>
+      live(starts, id).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.void,
+            onSome: (start) =>
+              Effect.sync(() => {
+                // A page opened again that would ask about another name leaves a yes to neither.
+                const isOther = "asksFor" in start && start.asksFor !== name;
+                starts.set(id, {
+                  ...start,
+                  asksFor: isOther ? undefined : name,
+                });
+              }),
+          })
+        )
+      ),
     begin: (start) =>
       Clock.currentTimeMillis.pipe(
         Effect.map((at) => {

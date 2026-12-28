@@ -1,5 +1,6 @@
 // The names a declared copy may be kept under, and when two of them could be the same. A name is
-// a literal (DNS_API_TOKEN) or a template with {ACCOUNT} (SLACK_{ACCOUNT}_USER_TOKEN). The text
+// a literal (DNS_API_TOKEN) or a template with {ACCOUNT} (SLACK_{ACCOUNT}_USER_TOKEN), or with
+// {PLACE}, an account's number, which is judged as {ACCOUNT}. The text
 // around {ACCOUNT} is the operator's, any of a secret name's characters; what an account puts in
 // its place is never empty and only capitals, digits and _ (its name in capitals, every other
 // character as _). Names are compared without regard to case, as a secret store may.
@@ -29,6 +30,7 @@ import {
 import { tokenName } from "./token-store.ts";
 
 const ACCOUNT = "{ACCOUNT}";
+const PLACE = "{PLACE}";
 
 /** A name as its parts, in capitals: a literal, or the text before and after {ACCOUNT}. */
 export type NamePattern =
@@ -36,7 +38,8 @@ export type NamePattern =
   | { readonly before: string; readonly after: string };
 
 export const patternOf = (template: string): NamePattern => {
-  const upper = template.toUpperCase();
+  // An account can be called 1, so what a number makes is among what a name could.
+  const upper = template.toUpperCase().replaceAll(PLACE, ACCOUNT);
   const first = upper.indexOf(ACCOUNT);
   if (first === -1) {
     return { literal: upper };

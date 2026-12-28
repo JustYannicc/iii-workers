@@ -463,11 +463,11 @@ test("a consent is for one account's copy, once: it neither replaces another acc
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, {
-    again: false,
-    forHome: false,
-    forWork: true,
-    forWorkAfter: false,
-    forged: false,
+    again: undefined,
+    forHome: undefined,
+    forWork: "SLACK_WORK_USER_TOKEN",
+    forWorkAfter: undefined,
+    forged: undefined,
   });
 });
 

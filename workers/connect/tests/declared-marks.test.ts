@@ -779,7 +779,7 @@ test("a sign-in that did not begin on the page writes no copy, even when it reac
       yield* registerDeclared;
       const { record } = yield* signInOnPage("work");
       const { begun_on_page: _mark, ...withoutMark } = record;
-      return yield* copyPasted(slack, withoutMark, false);
+      return yield* copyPasted(slack, withoutMark, undefined);
     }).pipe(
       under(
         readOf({
@@ -1658,7 +1658,7 @@ test("whoever may no longer read a secret reads no new value, and somebody else'
       { readers: ["notes-worker"], secret: name },
       undefined,
       Redacted.make(value),
-      true
+      name
     );
   const byHand = () => {
     made.secrets.set(name, "by-hand");
@@ -1809,7 +1809,7 @@ test.each(["the next check", "the entry's end", "a paste given up"] as const)(
         joinNetwork.store_as,
         undefined,
         Redacted.make("pasted"),
-        replace
+        replace ? secret : undefined
       );
     const readers = () => made.readersOf.get(secret);
     const exit = await run(

@@ -761,13 +761,23 @@ const Delivery = Schema.Struct({
   }),
 });
 
+/** The name a declared copy goes under, with one placeholder at most of the two. */
+const CopyName = Schema.String.check(
+  Schema.isPattern(
+    /^[A-Za-z_](?:(?:[A-Za-z0-9_.-]|\{ACCOUNT\}){0,127}|(?:[A-Za-z0-9_.-]|\{PLACE\}){0,127})$/u
+  )
+).annotate({
+  description:
+    "The secret's name, such as SLACK_{PLACE}_USER_TOKEN: the worker's setting holds secret://SLACK_1_USER_TOKEN, and connect keeps that secret holding the account's current token or key. {PLACE} makes one secret per account of the suite, by a number connect gives it: 1 for the first account, then the lowest one free, kept until the account is removed. {ACCOUNT} makes one by the account's name, in capitals with - as _: a sign-in can choose that name, so the worker's setting may name another. Without either, one secret follows the default account.",
+});
+
 /**
  * Where whoever runs the engine has connect keep a copy of a declared service's credential: a
  * secret's name and who besides connect reads it. Only a declaration names one
  * (CONNECT_DESCRIPTIONS_FILE); a worker's registration that carries it is refused.
  */
 export const StoreAs = Schema.Struct({
-  secret: Delivery.fields.secret,
+  secret: CopyName,
   readers: Schema.Array(Schema.String).annotate({
     description:
       "Who besides connect reads the copy: nobody ([]), or exactly the declaration's owner ([owner]).",
@@ -780,7 +790,7 @@ export type StoreAs = typeof StoreAs.Type;
  * only once the person allows it on the Allow page for that very account.
  */
 export const DeliverOnAllow = Schema.Struct({
-  secret: Delivery.fields.secret,
+  secret: CopyName,
   reader: Schema.String.check(Schema.isMinLength(1)).annotate({
     description:
       "The one worker besides connect that may read the copy once the person allows it: the declaration's owner.",
@@ -2395,7 +2405,7 @@ export const DeclaredEntry = Schema.Struct({
   takes_kept: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "A key already kept under the copy's name, put there before its row could take one, is connected by itself, so nobody pastes it again: its account then works as one whose key was pasted, and removing it deletes the key. Only for a key with one copy name (store_as, no {ACCOUNT}) and a way to tell it is one of this service's: a stated value, an identity or an api.check. Without it such a key is left alone and the row says that one is there.",
+        "A key already kept under the copy's name, put there before its row could take one, is connected by itself, so nobody pastes it again: its account then works as one whose key was pasted, and removing it deletes the key. Only for a key with one copy name (store_as, no {ACCOUNT} or {PLACE}) and a way to tell it is one of this service's: a stated value, an identity or an api.check. Without it such a key is left alone and the row says that one is there.",
     })
   ),
   logo: Schema.optionalKey(

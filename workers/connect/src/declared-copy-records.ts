@@ -7,9 +7,6 @@ import type { Types } from "effect";
 import type { AccountRecord } from "./accounts.ts";
 import { credentialOf } from "./credential-parts.ts";
 import type { CredentialParts } from "./credential-parts.ts";
-import type { Handover } from "./declared-entries.ts";
-import { perAccountCopy } from "./declared-entries.ts";
-import { secretFor } from "./delivery-rules.ts";
 import { collection } from "./records.ts";
 
 /** A copy left under a name moved away from: the name, and what connect wrote there. */
@@ -196,9 +193,3 @@ export const copies = collection("connect.declared-copies", CopySchema);
 
 export const sameReaders = (a: readonly string[], b: readonly string[]) =>
   [...a].toSorted().join(",") === [...b].toSorted().join(",");
-
-/** The copy's name for an account: the declared name, with the account in it when per account. */
-export const nameFor = (handover: Handover, account: string) =>
-  perAccountCopy(handover)
-    ? secretFor(handover.secret, account)
-    : handover.secret;

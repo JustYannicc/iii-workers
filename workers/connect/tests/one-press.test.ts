@@ -845,7 +845,7 @@ test("a sign-in that was to replace a key kept elsewhere is not called done with
         false,
         undefined,
         false,
-        true
+        "MAIL_COPY"
       );
       const { record } = yield* signIns.finish(provider.consent(one.url));
       assert.equal(yield* signIns.overtaken(two.state, record), true);

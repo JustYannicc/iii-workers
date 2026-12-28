@@ -121,7 +121,7 @@ test.each([
           undefined,
           true,
           true,
-          false,
+          undefined,
           change === "new ref" ? next.client_ref : undefined
         );
         const { record } = yield* signIns.finish(provider.consent(url));

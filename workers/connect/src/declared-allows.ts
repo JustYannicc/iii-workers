@@ -9,9 +9,9 @@ import { Effect, Option } from "effect";
 import { calledOf, suiteName, suiteOf, unnamedIdentity } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { accountsFor, moveSiblings, writeReviewed } from "./declared-copies.ts";
-import { nameFor } from "./declared-copy-records.ts";
 import { onAllowFor, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
+import { nameFor } from "./declared-places.ts";
 import { offer } from "./delivery-offers.ts";
 import type { Offer } from "./delivery-offers.ts";
 import { sameTarget } from "./delivery-rules.ts";
@@ -65,15 +65,17 @@ const allowable = Effect.fn("connect.allowable")(function* allowable(
 });
 
 /** What the copy hands over for an account: its name, the suite, and the one reader. */
-const targetOf = (
+const targetOf = Effect.fnUntraced(function* targetOf(
   service: Service,
   handover: Handover,
   account: string
-): Target => ({
-  account,
-  secret: nameFor(handover, account),
-  suite: suiteOf(service),
-  worker: handover.readers[0] ?? "",
+) {
+  return {
+    account,
+    secret: yield* nameFor(service, handover, account),
+    suite: suiteOf(service),
+    worker: handover.readers[0] ?? "",
+  } satisfies Target;
 });
 
 /** The question for a declared copy kept on allow, for one account; or the page saying why not. */
@@ -105,7 +107,7 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
     return pages.failedPage(400, found.why);
   }
   const { accountId, record } = found;
-  const target = targetOf(service, declared.handover, record.account);
+  const target = yield* targetOf(service, declared.handover, record.account);
   const token = yield* offer(service.id, target, [], login, {
     on_allow: {
       account_id: accountId,
@@ -141,7 +143,7 @@ export const confirmOnAllow = Effect.fn("connect.confirmOnAllow")(
     const { handover } = declared;
     if (
       shown.template !== handover.secret ||
-      !sameTarget(target, targetOf(service, handover, target.account))
+      !sameTarget(target, yield* targetOf(service, handover, target.account))
     ) {
       return changed;
     }
