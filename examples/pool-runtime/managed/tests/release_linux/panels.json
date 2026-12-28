@@ -1,7 +1,10 @@
 [
   { "name": "pool" },
   { "name": "health" },
-  { "name": "gauges", "seeded": { "bounds": true, "largeRequests": true } },
+  {
+    "name": "gauges",
+    "seeded": { "bounds": true, "gaps": true, "largeRequests": true }
+  },
   { "name": "live-limits", "waiting": "LiveLimitsUnavailable" },
   { "name": "claude-weeks" },
   { "name": "tools" },
@@ -10,6 +13,7 @@
     "name": "forecast",
     "input": { "teamSizes": [8] },
     "seeded": {
+      "gaps": true,
       "largeRequests": true,
       "minimumAccounts": true,
       "teamSizes": [3]
