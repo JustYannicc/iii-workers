@@ -12,12 +12,25 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "3264: context-manager", commit: 7b24a88578ca465d2d254a67451aadda3c8e0084, dir: context-manager, run: "cargo fmt --all -- --check; c=$?; cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + t + $?))" }
-          - { name: "3264: harness", commit: 7b24a88578ca465d2d254a67451aadda3c8e0084, dir: harness, run: "cargo test --locked --all-features --test autocompact --test compact_command --test schemas; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((t + $?))" }
-          - { name: "3265 alone", commit: e8571b671772e7344b93424296762830a4340e4d, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "3266: harness", commit: 66705b24a271609244cc96b0cd328bb4f95e51e0, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + t + $?))" }
-          - { name: "3266: eval, harness-tui", commit: 66705b24a271609244cc96b0cd328bb4f95e51e0, dir: eval, also: "harness harness-tui", run: "cargo check --locked --all-targets --all-features; c=$?; cd ../harness-tui && cargo check --locked --all-targets --all-features; exit $((c + $?))" }
-          - { name: "3026: the scenarios", commit: a6d8e4204383f11405d2819267d2615dff879952, dir: harness/tests/integration, also: "harness", run: "cargo test --locked --lib; t=$?; cargo check --locked --all-targets; exit $((t + $?))" }
+          - { name: "the top: tests", commit: ccbc4525a02297f892f5f43351269798e5443b24, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "the top: Clippy and formatting", commit: ccbc4525a02297f892f5f43351269798e5443b24, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "the top: context-manager", commit: ccbc4525a02297f892f5f43351269798e5443b24, dir: context-manager, run: "cargo fmt --all -- --check; c=$?; cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + t + $?))" }
+          - { name: "the top: eval, harness-tui", commit: ccbc4525a02297f892f5f43351269798e5443b24, dir: eval, also: "harness harness-tui", run: "cargo check --locked --all-targets --all-features; c=$?; cd ../harness-tui && cargo check --locked --all-targets --all-features; exit $((c + $?))" }
+          - { name: "the top: Home's list", commit: ccbc4525a02297f892f5f43351269798e5443b24, dir: home, run: "cargo test --locked every_function_of_the_repository" }
+          - { name: "3026: the scenarios", commit: b15821ff6fe7fcd878b09bf4d5ab3418a2655e9c, dir: harness/tests/integration, also: "harness", run: "cargo test --locked --lib; t=$?; cargo check --locked --all-targets; exit $((t + $?))" }
+          - { name: "2698 alone", commit: 0d0e2755284954c048a9033b688100c346a2577d, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "2744 alone", commit: 6c228cfdf4bcd928fd7d516a88c93006c8b2676b, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "2745 alone", commit: c230ce807c69d201741d45b498a3fcef0eb364d8, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "2762 alone", commit: 9e838ef4bf8cb98160bae8b8e031fc97ad163037, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "2969 alone", commit: 1adfe1acc7de144331fbb4c5d1dbd6d9d3836f6d, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "2970 alone", commit: 7ce64b9122c18775288245da8a30626654913114, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "2973 alone", commit: 97a237a017191d39d7df98d6b5d188ef95403859, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; cargo test --locked --all-features --lib a_hook_stops_a_model_switch; exit $((c + $?))" }
+          - { name: "3222 alone", commit: 48e8e51f55493ff8bcde64961b6f5c84ad114502, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3260 alone", commit: 6f048c05155aca86b1081f1ffb1cb4e35f6891be, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3261 alone", commit: 9945ded3e81b1eb96d9c3ceb8f4716dc3516121d, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3263 alone", commit: e3ce70ff0947aa3b92a72cdfbe76cbac522d49a2, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3264 alone", commit: b19a4965ad6be733821e562424e3e944e374f8ef, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3265 alone", commit: 2593e7615917cd0b29a81b30b61b06644f600df2, dir: harness, run: "cargo check --locked --all-targets --all-features" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
