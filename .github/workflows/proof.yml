@@ -11,11 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { crate: harness, part: tests, commit: 0cd2fac9fcd0b95d8d1e36590fb686b58f098caa }
-          - { crate: harness, part: lint, commit: 0cd2fac9fcd0b95d8d1e36590fb686b58f098caa }
-          - { crate: harness, part: again, commit: 0cd2fac9fcd0b95d8d1e36590fb686b58f098caa }
-          - { crate: session-manager, part: tests, commit: 0cd2fac9fcd0b95d8d1e36590fb686b58f098caa }
-          - { crate: session-manager, part: lint, commit: 0cd2fac9fcd0b95d8d1e36590fb686b58f098caa }
+          - { crate: harness, part: tests, commit: f178b140ba8d95d97c96f74ea0e4bb356d51ef1c }
+          - { crate: harness, part: lint, commit: f178b140ba8d95d97c96f74ea0e4bb356d51ef1c }
+          - { crate: harness, part: again, commit: f178b140ba8d95d97c96f74ea0e4bb356d51ef1c }
+          - { crate: session-manager, part: tests, commit: f178b140ba8d95d97c96f74ea0e4bb356d51ef1c }
+          - { crate: session-manager, part: lint, commit: f178b140ba8d95d97c96f74ea0e4bb356d51ef1c }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
