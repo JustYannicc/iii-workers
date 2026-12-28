@@ -194,6 +194,9 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 		}
 	default:
 		e.page.answered(now)
+		if said.extra == extraOff {
+			e.off(asked, at)
+		}
 		e.absorb(r, asked, at)
 	}
 	if until := retryTime(said.retryAfter, now); said.status != http.StatusTooManyRequests && until.After(e.page.next) && until.Sub(now) <= longestRefusal {

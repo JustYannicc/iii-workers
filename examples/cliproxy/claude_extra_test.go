@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -203,4 +204,217 @@ func TestTheSameEndMovesNothing(t *testing.T) {
 			t.Error("out for another reason", got)
 		}
 	})
+}
+
+// A request was admitted, and before it leaves an answer to another one says that
+// extra usage can be spent. It stays here, and another account may have it.
+func TestNothingLeavesAfterTheWord(t *testing.T) {
+	for _, said := range []bool{false, true} {
+		t.Run(fmt.Sprintf("said=%t", said), func(t *testing.T) {
+			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+				f.row(t, sonnetModel)
+				_, own, err := a.read(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				turn := &attempt{account: a, credential: own, model: sonnetModel, generation: a.quota.evidence().generation}
+				if said {
+					ran(a, sonnetModel, time.Now(), unified("overage-status", "allowed"))
+				}
+				req, _ := http.NewRequestWithContext(t.Context(), "POST", "https://api.anthropic.com/v1/messages", strings.NewReader(fmt.Sprintf(`{"model":%q}`, sonnetModel)))
+				req.Header.Set("Authorization", "Bearer "+own.Access)
+				res, err := turn.RoundTrip(req)
+				if !said {
+					if err != nil || c.posts != 1 {
+						t.Fatal("a good request has to leave:", err)
+					}
+					res.Body.Close()
+					return
+				}
+				w := httptest.NewRecorder()
+				turn.failure(w, err)
+				if err == nil || c.posts != 0 || w.Code != 503 || w.Header().Get(unsentHeader) != "1" {
+					t.Errorf("%d left, answered %d", c.posts, w.Code)
+				}
+			})
+		})
+	}
+}
+
+// Two keys share a subscription, and nobody can tell whether extra usage is off.
+// That one of them comes or goes settles nothing. New sign-ins of all of them
+// start anew, as with a single key.
+func TestSharedKeysKeepTheWordOnExtraUsage(t *testing.T) {
+	type step struct {
+		key   int
+		leave bool
+	}
+	for name, tc := range map[string]struct {
+		steps []step
+		stays bool
+	}{
+		"two signs in anew, one leaves":     {[]step{{1, false}, {0, true}}, true},
+		"one signs in anew, two leaves":     {[]step{{0, false}, {1, true}}, true},
+		"one signs in anew twice":           {[]step{{0, false}, {0, false}}, true},
+		"two signs in anew twice":           {[]step{{1, false}, {1, false}}, true},
+		"one leaves":                        {[]step{{0, true}}, true},
+		"two leaves":                        {[]step{{1, true}}, true},
+		"both sign in anew, one first":      {[]step{{0, false}, {1, false}}, false},
+		"both sign in anew, two first":      {[]step{{1, false}, {0, false}}, false},
+		"one leaves, and two signs in anew": {[]step{{0, true}, {1, false}}, false},
+		"two leaves, and one signs in anew": {[]step{{1, true}, {0, false}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T) {
+				c := newStrictClaude()
+				f, a, b := sharedPair(t, "claude", c.ServeHTTP)
+				usualPace(a)
+				keys, names := []*slot{a, b}, []string{"one", "two"}
+				for _, key := range keys {
+					signInFor(t, key, 1000*time.Hour)
+				}
+				f.inventory(t.Context())
+				possible := unified("overage-status", "allowed")
+				ran(a, "test", time.Now(), possible)
+				time.Sleep(12 * time.Minute)
+				f.inventory(t.Context())
+				ran(b, "test", time.Now(), possible)
+				e := a.quota.evidence()
+				if f.inventory(t.Context()); e.extra.is != spendUnclear {
+					t.Fatal("it was to be unclear")
+				}
+				for _, s := range tc.steps {
+					time.Sleep(time.Minute)
+					if s.leave {
+						if !keys[s.key].forget(t.Context()) {
+							t.Fatal("cannot sign out")
+						}
+						f.store.mu.Lock()
+						f.store.data[names[s.key]] = "pool-v1.empty." + strings.Repeat("c", 64)
+						f.store.mu.Unlock()
+					} else {
+						signInFor(t, keys[s.key], 1000*time.Hour)
+					}
+					f.inventory(t.Context())
+				}
+				for range 40 {
+					time.Sleep(time.Minute)
+					f.inventory(t.Context())
+				}
+				if stays := e.extra.is == spendUnclear; stays != tc.stays {
+					t.Errorf("still unclear=%t, want %t", stays, tc.stays)
+				}
+				open := false
+				for _, r := range f.inventory(t.Context()) {
+					open = open || serves(r, time.Now())
+				}
+				if open == tc.stays {
+					t.Errorf("serves=%t", open)
+				}
+			})
+		})
+	}
+}
+
+// The page's figures are of no use, since it lags or its answer is an old one.
+// That extra usage is on counts all the same, and that it is off does not.
+func TestTheWordOnAPageThatIsOtherwiseNoUse(t *testing.T) {
+	for name, header := range map[string][2]string{
+		"a period that has just ended": {},
+		"an old answer":                {"Age", "30"},
+		"a date long past":             {"Date", "Mon, 02 Jan 2006 15:04:05 GMT"},
+		"no date at all":               {"Date", "soon"},
+	} {
+		for _, on := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, on=%t", name, on), func(t *testing.T) {
+				withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+					f.row(t, sonnetModel)
+					if !on {
+						ran(a, sonnetModel, time.Now(), unified("overage-status", "allowed"))
+					}
+					inner := a.transport
+					a.transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+						res, err := inner.RoundTrip(r)
+						if err == nil && r.URL.Path == "/api/oauth/usage" && header[0] != "" {
+							res.Header.Set(header[0], header[1])
+						}
+						return res, err
+					})
+					time.Sleep(40 * time.Minute)
+					ended := time.Now().Add(-20 * time.Second).Truncate(time.Second)
+					if header[0] != "" {
+						ended = c.sessionEnd
+					}
+					c.set(func() {
+						c.oddOnce = fmt.Sprintf(`{"five_hour":{"utilization":41,"resets_at":%q},"seven_day":{"utilization":20,"resets_at":%q},"extra_usage":{"is_enabled":%t}}`, stamp(ended), stamp(c.weekEnd), on)
+					})
+					row := f.row(t, sonnetModel)
+					if c.oddOnce != "" || serves(row, time.Now()) || a.quota.evidence().extra.is != spendOn {
+						t.Errorf("asked=%t, serves=%t", c.oddOnce == "", serves(row, time.Now()))
+					}
+				})
+			})
+		}
+	}
+}
+
+// A page without its word on extra usage says nothing about it. It opens
+// nothing, and it closes nothing.
+func TestAPageWithoutItsWordOnExtraUsage(t *testing.T) {
+	for _, field := range []string{"null", "-"} {
+		t.Run(field+", after it was on", func(t *testing.T) {
+			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+				f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
+				ran(a, sonnetModel, time.Now(), unified("overage-status", "allowed"))
+				c.set(func() { c.extraField = field })
+				before := c.posts
+				if f.live(t, a, sonnetModel, 3*time.Hour, 20*time.Second); c.posts != before {
+					t.Fatalf("%d requests, and nobody said that it is off", c.posts-before)
+				}
+				c.set(func() { c.extraField = "" })
+				if got := f.live(t, a, sonnetModel, time.Hour, 20*time.Second); got.served < 90 {
+					t.Errorf("the page says that it is off: %+v", got)
+				}
+			})
+		})
+		t.Run(field+", and answers do not say either", func(t *testing.T) {
+			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+				c.extraField, c.overage, c.extra, c.cost = field, "-", true, 0.3
+				got := f.live(t, a, sonnetModel, 2*time.Hour, 20*time.Second)
+				if c.paid != 0 || c.session < 94 || c.session > 97 {
+					t.Errorf("%d paid, %v used, %+v", c.paid, c.session, got)
+				}
+			})
+		})
+		t.Run(field+", and answers say off", func(t *testing.T) {
+			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+				c.extraField = field
+				if got := f.live(t, a, sonnetModel, 2*time.Hour, 20*time.Second); got.served != got.wanted {
+					t.Errorf("%+v", got)
+				}
+			})
+		})
+	}
+}
+
+// The word is there, and nobody can read it. One request tries now and then, as
+// with any page that is of no use, unless extra usage was on.
+func TestAnUnreadableWordOnExtraUsage(t *testing.T) {
+	for _, field := range []string{`"no"`, `{}`, `{"enabled":false}`, `{"is_enabled":"no"}`} {
+		for _, on := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, on=%t", field, on), func(t *testing.T) {
+				withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+					f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
+					c.set(func() { c.extraField = field })
+					if on {
+						ran(a, sonnetModel, time.Now(), unified("overage-status", "allowed"))
+					}
+					got := f.live(t, a, sonnetModel, 3*time.Hour, 20*time.Second)
+					if on && got.served != 0 || !on && got.served < got.wanted*8/10 {
+						t.Errorf("%+v", got)
+					}
+				})
+			})
+		}
+	}
 }
