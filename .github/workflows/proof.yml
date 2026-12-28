@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/alone-review-1"]
+    branches: ["proof/alone-review-2"]
 permissions:
   contents: read
 env:
@@ -15,8 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: with a clear in the queue, commit: c376d1dff725c6916ee79ee24e4d8728e6223f81 }
-          - { what: and with a goal on top, commit: cdfe5017741c048534ce65124e89c1022f75eb50 }
+          - { what: and with a goal on top, commit: c0822ecbeb89676a04ed62991c5f264ab69dee09 }
     env:
       SKIP_UI_BUILD: "1"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -48,18 +47,3 @@ jobs:
           echo "formatting $form, unit $unit, integration $integration, Clippy $lint"
           if [ $((unit + integration)) != 0 ]; then cat "$RUNNER_TEMP/unit.log" "$RUNNER_TEMP/integration.log"; fi
           exit $((form + unit + integration + lint))
-  page:
-    name: the chat in the console, tests and types
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "cdfe5017741c048534ce65124e89c1022f75eb50" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run src/components/chat src/hooks src/lib
-      - name: types, also after a red test
-        if: always()
-        working-directory: ade/web
-        run: pnpm exec tsc -b --noEmit
