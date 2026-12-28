@@ -1,0 +1,53 @@
+name: The largest pool, with accounts that wait
+on:
+  push:
+    branches: ["proof/release-pass-waiting-account-time-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  size:
+    name: ${{ matrix.shape }}, ${{ matrix.plan }} plan, rushes ${{ matrix.rushes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shape: both limits, plan: old, rushes: "no" }
+          - { shape: both limits, plan: new, rushes: "no" }
+          - { shape: both limits, plan: new, rushes: "yes" }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 11
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Take the source from before the change
+        if: matrix.plan == 'old'
+        run: git checkout HEAD~10 -- workers/watch/src
+      - name: Read through the planner's own thread
+        env:
+          BOOKED: "30"
+          RUSHES: ${{ matrix.rushes }}
+          SHAPE: ${{ matrix.shape }}
+          PLANNER: ${{ matrix.shape }}, ${{ matrix.plan }} plan, rushes ${{ matrix.rushes }}
+          POOL_NAME: example
+          WATCH_TEST_PORT: "15432"
+        run: |
+          set -euo pipefail
+          cp .github/rehearsal/size.test.ts.in workers/watch/tests/size.test.ts
+          export WATCH_TEST_PASSWORD="$(openssl rand -hex 24)"
+          export POOL_WATCH_ALIAS_FILE="$RUNNER_TEMP/alias"
+          (umask 077; head -c 32 /dev/urandom > "$POOL_WATCH_ALIAS_FILE")
+          docker run --rm -d --name pg-size -p 127.0.0.1:15432:5432 -e POSTGRES_PASSWORD="$WATCH_TEST_PASSWORD" postgres:18-bookworm
+          trap 'docker stop pg-size >/dev/null' EXIT
+          timeout 60 bash -c 'until docker exec pg-size pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          pnpm -C workers/watch exec vitest run tests/size.test.ts --config ../../vitest.config.ts --testTimeout=2000000 --disableConsoleIntercept=true
