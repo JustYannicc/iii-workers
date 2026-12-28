@@ -361,7 +361,7 @@ test("a query that is not paced reads each change at once", async () => {
 });
 
 /** A page reading an account's rows, whose function says itself why it cannot answer. */
-const answering = () => {
+const answering = (options: Parameters<typeof query>[3] = {}) => {
   vi.useFakeTimers();
   onTestFinished(() => {
     vi.useRealTimers();
@@ -384,7 +384,7 @@ const answering = () => {
   onTestFinished(() => {
     registry.dispose();
   });
-  const atom = query(rows, {}, [CHANGED]);
+  const atom = query(rows, {}, [CHANGED], options);
   registry.mount(atom);
   return { console, read: () => registry.get(atom), worker };
 };
@@ -394,6 +394,18 @@ test("a failure the function answers with is shown, and not asked about again", 
   await vi.advanceTimersByTimeAsync(600_000);
   assert.ok(AsyncResult.isFailure(read()));
   assert.equal(console.calls.length, 1);
+});
+
+test("a failure the page calls unavailable is no answer: it is asked about again", async () => {
+  const { console, read, worker } = answering({ unavailable: () => true });
+  await vi.advanceTimersByTimeAsync(4000);
+  assert.ok(AsyncResult.isFailure(read()));
+  assert.equal(console.calls.length, 1);
+  worker.refuses = false;
+  await vi.advanceTimersByTimeAsync(1000);
+  assert.ok(AsyncResult.isSuccess(read()));
+  await vi.advanceTimersByTimeAsync(600_000);
+  assert.equal(console.calls.length, 2);
 });
 
 test("after a reconnect such a failure may mean not up yet: it is shown, and asked about again", async () => {

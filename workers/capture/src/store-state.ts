@@ -5,9 +5,10 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { Duration, Effect, Option, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call, defineFunction, isObserved, raise } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
+import { transcriptionMoved } from "./contracts.ts";
 import { StoredCapture } from "./store-record.ts";
 import type { CaptureRecord } from "./store-record.ts";
 
@@ -123,9 +124,31 @@ export const createRef = (
     return { current, swapped: false } as const;
   });
 
+/** What a reader sees of a transcription: a renewed lease or another try changes neither. */
+const progressOf = ({ transcript, transcription }: CaptureRecord) => ({
+  status: transcription?.status,
+  transcript: transcript?.key,
+});
+
+/** Tell who watches `id`, the console page among them. A lost event costs no write. */
+const tellMoved = (id: string) =>
+  Effect.gen(function* tellTranscriptionMoved() {
+    if (yield* isObserved(transcriptionMoved)) {
+      yield* raise(transcriptionMoved, { id }, { timeout: "2 seconds" }).pipe(
+        Effect.catch(() =>
+          Effect.logWarning("The transcription event was not confirmed.")
+        )
+      );
+    }
+  });
+
 /** Only enrich the version we read. A later transcript invalidates an in-flight title. */
-export const enrich = (expected: CaptureRecord, value: CaptureRecord) =>
-  claimed(
+export const enrich = (expected: CaptureRecord, value: CaptureRecord) => {
+  // Once a capture is saved, every change of its transcription is written here.
+  const tell = isDeepStrictEqual(progressOf(expected), progressOf(value))
+    ? Effect.void
+    : tellMoved(expected.id);
+  return claimed(
     call(
       privateSwap,
       {
@@ -137,7 +160,13 @@ export const enrich = (expected: CaptureRecord, value: CaptureRecord) =>
       },
       { timeout: TIMEOUT }
     )
-  ).pipe(Effect.map((answer) => answer.swapped));
+  ).pipe(
+    Effect.map((answer) => answer.swapped),
+    Effect.tap((swapped) => (swapped ? tell : Effect.void)),
+    // A write without an answer may have landed.
+    Effect.tapError(() => tell)
+  );
+};
 
 /** The fields of a record that belong to its title. */
 const titleOf = (record: CaptureRecord) =>

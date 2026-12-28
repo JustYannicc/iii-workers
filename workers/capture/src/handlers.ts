@@ -9,6 +9,7 @@ import {
   saved,
   search as searchContract,
   status,
+  transcriptionMoved,
 } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { WakeTitles } from "./enrichment.ts";
@@ -102,3 +103,7 @@ export const statusLive = implement(status, () =>
 );
 
 export const savedLive = implement(saved, (event) => Effect.succeed(event));
+
+export const transcriptionMovedLive = implement(transcriptionMoved, (event) =>
+  Effect.succeed(event)
+);

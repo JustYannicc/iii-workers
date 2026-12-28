@@ -8,7 +8,12 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
-import { get, list, transcribe } from "../../src/contracts.ts";
+import {
+  get,
+  list,
+  transcribe,
+  transcriptionMoved,
+} from "../../src/contracts.ts";
 import type { Preview, TranscriptionStatus } from "../../src/contracts.ts";
 import { History } from "../../ui/src/history.tsx";
 
@@ -27,7 +32,7 @@ const note: Preview = {
   truncated: false,
 };
 
-const pane = async (
+const open = async (
   recording = false,
   initial?: TranscriptionStatus,
   progress?: { offline: boolean; finished: boolean; held?: boolean }
@@ -84,6 +89,11 @@ const pane = async (
     );
     await Promise.resolve();
   });
+  return { container, host };
+};
+
+const pane = async (...options: Parameters<typeof open>) => {
+  const { container } = await open(...options);
   return container;
 };
 
@@ -151,25 +161,28 @@ test("a failed recording shows its reason and a retry", async () => {
   assert.match(page.textContent, /Retry transcription/u);
 });
 
-test("an offline poll keeps the note and the next result refreshes history on Back", async () => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+test("each step of a transcription is read when it is announced, and history shows the result on Back", async () => {
+  // The page reads at most once a second.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   onTestFinished(() => {
     vi.useRealTimers();
   });
   const progress = { offline: false, finished: false };
-  const page = await pane(true, "waiting", progress);
+  const { container: page, host } = await open(true, "waiting", progress);
+  const announce = async () => {
+    await act(async () => {
+      await host.fire(transcriptionMoved.id, { id: note.id });
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+  };
   await click(opener(page));
   progress.offline = true;
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(10_000);
-  });
+  await announce();
   assert.match(page.textContent, /Couldn’t update/u);
   assert.match(page.textContent, /Remember the keys/u);
   progress.offline = false;
   progress.finished = true;
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(10_000);
-  });
+  await announce();
   assert.match(page.textContent, /Take the train/u);
   await click(page.querySelector("button"));
   assert.ok(page.querySelector('button[aria-label="Open capture: Train"]'));

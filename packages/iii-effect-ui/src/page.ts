@@ -639,8 +639,8 @@ export interface QueryOptions<E>
  * to the tab); while it does, the last output stays shown (`waiting`). `input` may read other atoms
  * (`(get) => ({ name: get(name) })`): it reads again when they change, with the same watcher.
  * `options` are `call`'s, such as `timeout` (the console's default without it), and `paced`. A
- * failure the contract types is the function's answer, and is read again by itself only after a
- * reconnect, when it may mean "not up yet". On a page inside `ConsolePage` its last answer is kept in
+ * failure the contract types is the function's answer, and is read again by itself only when
+ * `unavailable` names it, or after a reconnect, when it may mean "not up yet". On a page inside `ConsolePage` its last answer is kept in
  * the tab's memory (`remember`): the next visit shows it at once, `waiting` and dated when it was
  * read, until the fresh one is there. Define queries once, at module level or in an `Atom.family`,
  * not while rendering.
@@ -671,7 +671,8 @@ export const query = <I, O, E>(
       unanswered: (cause) =>
         Option.match(Cause.findErrorOption(cause), {
           onNone: () => true,
-          onSome: (failure) => failure instanceof CallFailed,
+          onSome: (failure) =>
+            failure instanceof CallFailed || unavailable?.(failure) === true,
         }),
     },
     {
