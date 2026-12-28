@@ -74,12 +74,18 @@ jobs:
           echo "formatting $a, tests $b, Clippy $c"
           exit $((a + b + c))
   harness:
-    name: harness with /clear, /goal and the queue's newest head, tests, Clippy and formatting
+    name: harness with ${{ matrix.what }}, tests, Clippy and formatting
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: /clear and /goal, commit: c2e6e72d0cdc4d97d86f239328b469dcbc9972b2 }
+          - { what: the switches, commit: 82e0f55111c03fe5d75ad4bc8fcbfb8626a5ed95 }
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c2e6e72d0cdc4d97d86f239328b469dcbc9972b2 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           pnpm --dir harness/ui build
