@@ -87,6 +87,8 @@ export const world = (items: readonly unknown[] = []) => {
     reminderMinutes: 5,
     /** The stored settings have not been read yet, so the defaults hold. */
     settingsUnread: false,
+    /** The harness does not say what waits. */
+    listDown: false,
     /** The gate does not answer. */
     gateDown: false,
     /** The rows of the gate's list, when it has one. */
@@ -122,7 +124,13 @@ export const world = (items: readonly unknown[] = []) => {
     after: (_id: string, _scope: string): Effect.Effect<void> => Effect.void,
   };
   const standins = serve(
-    implement(needsYouList, () => Effect.succeed({ items, revision: 0 })),
+    implement(needsYouList, () =>
+      Effect.suspend(() =>
+        mode.listDown
+          ? Effect.die("The harness is down")
+          : Effect.succeed({ items, revision: 0 })
+      )
+    ),
     implement(askList, ({ state: wanted }) =>
       Effect.sync(() => ({
         entries: asks.filter((entry) => entry.state === wanted),

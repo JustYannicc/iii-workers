@@ -111,12 +111,34 @@ const HeldSchema = Schema.Struct({
 });
 /** What names one request of a held call to the gate. */
 export type Held = typeof HeldSchema.Type;
+const NeedSchema = Schema.Struct({
+  /** What the agent hangs it on, as the harness names it. */
+  entries: Schema.Array(Schema.String),
+  /** Since when it has been missing in the harness's list. */
+  gone: Schema.optionalKey(Schema.Int),
+  id: Schema.String,
+  since: Schema.Int,
+});
+/** One thing that only the person can do. */
+export type Need = typeof NeedSchema.Type;
 const ReceiptSchema = Schema.Struct({
   /** When a message was handed to notify. Gone once it was taken back; older records have none. */
   at: Schema.optionalKey(Schema.Int),
   /** The held call the message is about. */
   held: Schema.optionalKey(HeldSchema),
   key: Schema.String,
+  /** For a conversation's actions: what it told of, and the message that is to be tried again. */
+  needs: Schema.optionalKey(
+    Schema.Struct({
+      refused: Schema.optionalKey(
+        Schema.Struct({
+          message: Schema.String,
+          needs: Schema.Array(NeedSchema),
+        })
+      ),
+      told: Schema.Array(NeedSchema),
+    })
+  ),
   status: Schema.Literals(["sent", "unknown", "waiting", "taken"]),
 });
 export type Receipt = typeof ReceiptSchema.Type;

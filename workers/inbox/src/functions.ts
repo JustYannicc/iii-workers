@@ -10,6 +10,7 @@ import {
 import { schedule } from "iii-effect-adapters/schedule";
 
 import { authorize, reachOf } from "./access.ts";
+import { deliverActions } from "./actions.ts";
 import { ChatNotice } from "./chat-notice.ts";
 import {
   answer,
@@ -44,12 +45,16 @@ import { questions, receipts } from "./store.ts";
 import { withdrawSettled } from "./withdraw.ts";
 
 const noStock = {
+  actions: [],
   chatCards: new Set<string>(),
   items: [],
   stockAvailable: false,
+  /** The harness's list was read, so that what is not on it is over. */
+  isRead: false,
   unreadable: 0,
 };
 const stock = stockItems().pipe(
+  Effect.map((read) => ({ ...read, isRead: true })),
   sayingChanges("inbox reading the harness index", { say: "kind" }),
   Effect.orElseSucceed(() => noStock)
 );
@@ -121,13 +126,22 @@ export const reconcile = Effect.gen(function* reconcileItems() {
   }
   const native = yield* stock;
   const chatsTell = yield* ChatNotice;
+  const actions = new Set(native.actions.map((action) => action.id));
   for (const item of native.items) {
     if (
-      !(isFromOutside(item) || (chatsTell && native.chatCards.has(item.id)))
+      !(
+        isFromOutside(item) ||
+        actions.has(item.id) ||
+        (chatsTell && native.chatCards.has(item.id))
+      )
     ) {
       yield* deliver(item, seen);
     }
   }
+  yield* deliverActions(native.actions, seen, {
+    isTold: !chatsTell,
+    isWhole: native.isRead && native.unreadable === 0,
+  });
   // Last, since a slow gate must hold up nothing that waits in a chat.
   yield* deliverOutside(native.items);
   yield* withdrawSettled(current, seen);
