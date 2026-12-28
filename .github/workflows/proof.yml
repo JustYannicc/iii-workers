@@ -1,7 +1,7 @@
 name: Schedules beside a chat, on their page, and timers after a sleep
 on:
   push:
-    branches: ["proof/schedules-8"]
+    branches: ["proof/schedules-9"]
 permissions:
   contents: read
 jobs:
@@ -10,8 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: five together cron tests, commit: 749f6889917277a375d00db209c010f29dd8178e, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: five together cron program, commit: 749f6889917277a375d00db209c010f29dd8178e, folder: cron, keep: cron, run: "cargo build --locked --release --bin cron && sha256sum target/release/cron" }
+          - { name: timers on main harness, commit: 123f4d9e5d8085ac6f43dc6528f63db18e9b0324, folder: harness, run: "timeout 2000 cargo test --locked --lib && cargo check --locked --tests" }
+          - { name: timers on main cron, commit: 123f4d9e5d8085ac6f43dc6528f63db18e9b0324, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
