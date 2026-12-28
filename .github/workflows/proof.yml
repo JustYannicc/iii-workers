@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-create"]
+    branches: ["proof/n22-review"]
 permissions:
   contents: read
 jobs:
@@ -12,13 +12,14 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide, a new worktree: all tests", os: ubuntu-24.04, commit: "0120df8be9770d581eb1bab9cdf6bfd32cb3bb7c", folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide, a new worktree: clippy and format", os: ubuntu-24.04, commit: "0120df8be9770d581eb1bab9cdf6bfd32cb3bb7c", folder: ide, run: "lint && cargo fmt --all -- --check" }
-          - { name: "ide, a fast checkout: all tests", os: ubuntu-24.04, commit: "96483022eb1a0e77cfe3a3ce9be2f6fb202685fc", folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide, a fast checkout: clippy and format", os: ubuntu-24.04, commit: "96483022eb1a0e77cfe3a3ce9be2f6fb202685fc", folder: ide, run: "lint && cargo fmt --all -- --check" }
-          - { name: "ide, the clean-up: all tests", os: ubuntu-24.04, commit: "ad177acc13422719378f7b1d4f110f46d43ebe06", folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide, the clean-up: clippy and format", os: ubuntu-24.04, commit: "ad177acc13422719378f7b1d4f110f46d43ebe06", folder: ide, run: "lint && cargo fmt --all -- --check" }
-          - { name: "ide, the clean-up: worktree tests on a Mac", os: macos-15, commit: "ad177acc13422719378f7b1d4f110f46d43ebe06", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
+          - { name: "ide, a new worktree: all tests, clippy, format", os: ubuntu-24.04, commit: "88d2be287a415a83a73efb5667fff3b149627c08", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, a new worktree: through a real engine", os: ubuntu-24.04, commit: "88d2be287a415a83a73efb5667fff3b149627c08", folder: ide, run: "e2e worktree_create" }
+          - { name: "ide, a fast checkout: all tests, clippy, format", os: ubuntu-24.04, commit: "516789200f380bd9cd0453d6dbb12bfd295487f6", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, a fast checkout: through a real engine", os: ubuntu-24.04, commit: "516789200f380bd9cd0453d6dbb12bfd295487f6", folder: ide, run: "e2e worktree_create" }
+          - { name: "ide, the clean-up: all tests, clippy, format", os: ubuntu-24.04, commit: "8fae437ea91e84f4e5476e48e21c771eae85b1e9", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, the clean-up: through a real engine", os: ubuntu-24.04, commit: "8fae437ea91e84f4e5476e48e21c771eae85b1e9", folder: ide, run: "e2e worktree_create worktree_remove worktree_sweep" }
+          - { name: "ide, a fast checkout: on Btrfs", os: ubuntu-24.04, commit: "8fae437ea91e84f4e5476e48e21c771eae85b1e9", folder: ide, run: "on_btrfs cargo test --locked --no-fail-fast --test worktree_fast_checkout -- --nocapture 2>&1 | tee out; [ ${PIPESTATUS[0]} = 0 ] && ! grep 'skipped:' out" }
+          - { name: "ide, the clean-up: worktree tests on a Mac", os: macos-15, commit: "8fae437ea91e84f4e5476e48e21c771eae85b1e9", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -61,7 +62,7 @@ jobs:
             export III_RELEASE_TAG=iii/v0.27.0; curl -fsSL --retry 3 --retry-connrefused https://install.iii.dev/iii/main/install.sh | sh
             export PATH="$HOME/.local/bin:$PATH"; iii --version; sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134 >/dev/null
             red=0; (cd tests/e2e && ./run-tests.sh) || red=1
-            grep -B1 -A3 worktree_create tests/e2e/reports/report.json || red=1
+            for w in "$@"; do grep -B1 -A3 "$w" tests/e2e/reports/report.json || red=1; done
             return $red
           }
           on_btrfs() {
