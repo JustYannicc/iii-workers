@@ -142,6 +142,27 @@ test("gateway's tests are dealt in two parts to two shards, and stay whole in on
   assert.equal(alone?.parts, "");
 });
 
+test("a few packages whose tests take long are dealt into more shards, and quick ones stay in one", () => {
+  const seconds = { gateway: 336, pools: 65, watch: 252 };
+  const shards = shardsOf(["gateway", "pools", "watch"], seconds);
+  assert.deepEqual(
+    shards.map(({ packages, parts }) => [packages, parts]),
+    [
+      ["", "gateway:1/2 gateway:2/2"],
+      ["pools watch", ""],
+    ]
+  );
+  assert.equal(shardsOf(["pools", "watch"], seconds).length, 1);
+  // However long they take: never more than six, nor more than there are packages.
+  const long = ["a", "b", "c", "d", "e", "f", "g"];
+  const hours = Object.fromEntries(long.map((name) => [name, 9000]));
+  assert.equal(shardsOf(long, hours).length, 6);
+  assert.deepEqual(
+    shardsOf(["a", "b"], hours).map(({ packages }) => packages),
+    ["b", "a"]
+  );
+});
+
 test("ci.yml runs the parts a shard is dealt, and gateway's PostgreSQL check with the first", () => {
   const workflow = readFileSync(
     path.join(import.meta.dirname, "../.github/workflows/ci.yml"),

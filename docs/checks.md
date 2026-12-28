@@ -76,7 +76,7 @@ A pull request whose count check fails fixes the finding. `pnpm lint:counts --ad
 
 Every test has 30 seconds, the one ceiling `vitest.config.ts` sets and the one timeout landmines' `no-flake-masking` counts there; a test of its own gets no timeout above it, and one over 5 seconds is printed as slow in every run and listed by CI's test jobs, to be made faster.
 
-CI runs a shard's packages one at a time, dealt to shards by how long they take (`scripts/test-weights.json`, one too long for a shard in parts: `PARTS` in `scripts/affected.ts`).
+CI runs a shard's packages one at a time, dealt to as many shards as their number or their time asks for, by how long they take (`scripts/test-weights.json`, one too long for a shard in parts: `PARTS` in `scripts/affected.ts`).
 
 A test file imports `test` and its hooks from `vitest`, asserts with `node:assert/strict`, and cleans up with its context's `onTestFinished`; `@effect/vitest`'s `it.effect` and `layer` are there for Effect tests.
 

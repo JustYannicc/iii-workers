@@ -27,6 +27,9 @@ import weights from "./test-weights.json" with { type: "json" };
 const root = path.resolve(import.meta.dirname, "..");
 const SHARD_SIZE = 10;
 const MAX_SHARDS = 6;
+// About what one shard is given while there are shards left: seven of the twenty minutes ci.yml
+// allows it, since a slow runner takes half as long again and a job has its setup and its own checks.
+const SHARD_SECONDS = 420;
 // A package's seconds when test-weights.json does not list it, and the tests of scripts/.
 const DEFAULT_SECONDS = 3;
 const SCRIPTS_SECONDS = 45;
@@ -80,18 +83,28 @@ export const touchesEverything = (files: readonly string[]): boolean =>
   files.some((file) => !INSIDE_A_PACKAGE.test(file));
 
 /**
- * Names dealt into at most MAX_SHARDS shards of about SHARD_SIZE (always one), the longest-running
- * first onto the shard with the fewest seconds so far; the first shard starts with scripts/.
+ * Names dealt into at most MAX_SHARDS shards (always one), as many as SHARD_SIZE names or
+ * SHARD_SECONDS each ask for, the longest-running first onto the shard with the fewest seconds so
+ * far; the first shard starts with scripts/.
  */
 export const shardsOf = (
   names: readonly string[],
   seconds: Readonly<Record<string, number>> = SECONDS
 ): Shard[] => {
+  const secondsOf = (name: string) => seconds[name] ?? DEFAULT_SECONDS;
+  let total = SCRIPTS_SECONDS;
+  for (const name of names) {
+    total += secondsOf(name);
+  }
   const count = Math.min(
     MAX_SHARDS,
-    Math.max(1, Math.ceil(names.length / SHARD_SIZE))
+    // No more shards than packages.
+    Math.max(1, names.length),
+    Math.max(
+      Math.ceil(names.length / SHARD_SIZE),
+      Math.ceil(total / SHARD_SECONDS)
+    )
   );
-  const secondsOf = (name: string) => seconds[name] ?? DEFAULT_SECONDS;
   // One shard would run every part itself, so there a package stays whole.
   const longestFirst = names
     .flatMap((name) => {
