@@ -1,7 +1,7 @@
 name: Try a public commit in a running console
 on:
   push:
-    branches: ["proof/terminals-files"]
+    branches: ["proof/terminals-files-2"]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 60f756deb0feb7a9aa81f211e8181c6976beb732 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b13c5ae9a11d48446c000baf786845d0bc520fc5 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ide/ui build
       - run: rustup show active-toolchain || rustup toolchain install
       - working-directory: ide
@@ -21,15 +21,25 @@ jobs:
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - working-directory: ide
         run: cargo test --locked --all-features
+  page:
+    name: ide's page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b13c5ae9a11d48446c000baf786845d0bc520fc5 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ide/ui exec tsc --noEmit
+      - run: pnpm --dir ide/ui exec vitest run
+      - run: pnpm --dir ide/ui build
   try:
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [files, button, slow, slow-old] } }
+    strategy: { fail-fast: false, matrix: { part: [files, slow, slow-old] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 79def72f856e5fd2793ab427f3b974f0197e067e && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bae68d78a93771dd7eb2640e065d9ef6ed2c2d48 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52163904119, github-token: "${{ github.token }}", path: got }

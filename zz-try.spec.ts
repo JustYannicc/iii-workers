@@ -428,11 +428,33 @@ test('http: a page from another device over plain http', async ({ page, stack })
   door.close()
 })
 
+/** What came over the page's socket: bytes and count per kind, since the last look. */
+function wire(page: Page) {
+  let kinds = new Map<string, [number, number]>()
+  const names = new Map<string, string>()
+  page.on('websocket', (ws) => {
+    console.log('WIRE opened', new Date().toISOString().slice(17, 23), ws.url().slice(0, 60))
+    ws.on('close', () => console.log('WIRE closed', new Date().toISOString().slice(17, 23)))
+    ws.on('framesent', ({ payload }) => {
+      try { const f = JSON.parse(String(payload)); if (f.type === 'invokefunction') { names.set(f.invocation_id, f.function_id); if (/pty::(attach|open|detach)/.test(f.function_id)) console.log('WIRE sent', new Date().toISOString().slice(17, 23), f.function_id, 'after', f.data?.after_sequence) } } catch {}
+    })
+    ws.on('framereceived', ({ payload }) => {
+      const text = String(payload); let kind = 'other'
+      try { const f = JSON.parse(text); kind = f.type === 'invokefunction' ? `call ${String(f.function_id).replace(/::[0-9a-f-]{20,}.*/, '')}` : `${f.type} ${names.get(f.invocation_id) ?? ''}` } catch {}
+      const [n, b] = kinds.get(kind) ?? [0, 0]; kinds.set(kind, [n + 1, b + text.length])
+    })
+  })
+  return (title: string) => {
+    console.log('WIRE', title, [...kinds].sort((a, b) => b[1][1] - a[1][1]).slice(0, 6).map(([k, [n, b]]) => `${k}: ${n}x ${Math.round(b / 1000)} KB`).join(' | '))
+    kinds = new Map()
+  }
+}
 test('slow: Ctrl+C after a flood of output on a slow line', async ({ page, stack }) => {
   // Everything to the page goes through here, at `rate` bytes a second.
   let rate = Infinity
   const door = createServer((from) => {
-    const to = connect(Number(new URL(stack.consoleUrl).port), '127.0.0.1')
+    const to = connect({ port: Number(new URL(stack.consoleUrl).port), host: '127.0.0.1', noDelay: true })
+    from.setNoDelay(true)
     from.pipe(to)
     void (async () => {
       for await (const chunk of to) {
@@ -448,6 +470,7 @@ test('slow: Ctrl+C after a flood of output on a slow line', async ({ page, stack
   const { ide } = await start(page, stack, 'slow')
   const { shot, step, done } = steps(page, 'slow')
   const old = process.env.TRY_OLD === '1'
+  const look = wire(page)
   await openSession(page, { ...stack, consoleUrl })
   await expect(button(page)).toBeVisible({ timeout: 60_000 })
   await button(page).click()
@@ -465,6 +488,7 @@ test('slow: Ctrl+C after a flood of output on a slow line', async ({ page, stack
     const from = Date.now()
     await run(page, `clear; yes 'some output, sixty characters of it, again and again' | head -c 20000000; echo EN""D`)
     await expect(text(page)).toContainText(/END/, { timeout: 120_000 })
+    look('fast')
     console.log('MEASURED', old ? 'old' : 'new', 'fast line, 20 MB in', Date.now() - from, 'ms')
   })
   await step('2 the line is slow, and Ctrl+C shows', async () => {
@@ -472,7 +496,9 @@ test('slow: Ctrl+C after a flood of output on a slow line', async ({ page, stack
     rate = 100_000
     await run(page, `yes 'some output, sixty characters of it, again and again' | head -c 30000000`)
     await page.waitForTimeout(6_000)
+    look('slow, before Ctrl+C')
     const ms = await stop()
+    look('slow, after Ctrl+C')
     console.log('MEASURED', old ? 'old' : 'new', '100 KB/s, from Ctrl+C to the next command:', ms, 'ms')
     await shot('2-stopped')
     if (!old) expect(ms).toBeLessThan(15_000)
@@ -507,6 +533,9 @@ test('files: a path in the output opens in the IDE', async ({ page, stack }) => 
     await shot('1-opened')
   })
   await step('2 one that is not there is no link', async () => {
+    // The file opened in a tab beside the terminal.
+    await page.getByRole('tab', { name: 'Terminal' }).or(page.getByRole('button', { name: 'Terminal', exact: true })).first().click()
+    await expect(terminals(page)).toHaveCount(1)
     await page.mouse.move(...(await at(1)))
     await page.waitForTimeout(1_500)
     expect(await terminals(page).first().locator('canvas').evaluate((c) => c.style.cursor)).not.toBe('pointer')
@@ -522,6 +551,11 @@ test('files: a path in the output opens in the IDE', async ({ page, stack }) => 
       await terminals(page).nth(1).click({ position: { x: 200, y: 60 } })
       await expect(slots.nth(1)).toHaveClass(/focused/)
       await page.mouse.click(...(await at(row)))
+      if (row === 0) {
+        // The click opens the file as well: back to the terminal's tab.
+        await expect(page.getByRole('heading', { name: 'IDE', level: 1 })).toBeVisible({ timeout: 30_000 })
+        await page.getByRole('tab', { name: 'Terminal' }).first().click()
+      }
       await expect(slots.nth(0)).toHaveClass(/focused/)
     }
     await shot('3-active')

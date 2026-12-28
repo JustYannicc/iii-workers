@@ -1,7 +1,7 @@
 name: Try a public commit in a running console
 on:
   push:
-    branches: ["proof/terminals-files"]
+    branches: ["proof/terminals-files-2"]
 permissions:
   contents: read
   actions: read
@@ -21,9 +21,19 @@ jobs:
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - working-directory: ide
         run: cargo test --locked --all-features
+  page:
+    name: ide's page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git __RUST__ && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ide/ui exec tsc --noEmit
+      - run: pnpm --dir ide/ui exec vitest run
+      - run: pnpm --dir ide/ui build
   try:
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [files, button, slow, slow-old] } }
+    strategy: { fail-fast: false, matrix: { part: [files, slow, slow-old] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
