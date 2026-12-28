@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/chat-list-e2e-2"]
+    branches: ["proof/chat-list-e2e-3"]
 permissions:
   contents: read
 env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1c61674bc16451cb6c36e38016c6f9fbb931499f && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 34cd3d3a12e0eca855e2b057dcaea2b3fb4fc92f && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ade/ui build && pnpm --dir ade/web build
       - run: pnpm typecheck:e2e && pnpm exec biome check e2e/stress
         working-directory: ade/web
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 6f75ff35665e922d440871f9e4c4c9420f41ade8 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 4d9a954aec53dac72507001b5cc270069c556110 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter iii-browser-sdk...
       - name: The engine
         run: |
@@ -56,5 +56,5 @@ jobs:
           echo "III_URL=ws://127.0.0.1:45671" >> "$GITHUB_ENV"; echo "III_ENGINE_WS_URL=ws://127.0.0.1:45671" >> "$GITHUB_ENV"
       - run: pnpm exec tsc --noEmit && pnpm exec vitest run --exclude 'tests/integration/**'
         working-directory: sdk/packages/node/iii-browser
-      - run: pnpm exec vitest run --config vitest.integration.config.ts tests/integration/dead-connection.test.ts
+      - run: pnpm exec vitest run --config vitest.integration.config.ts tests/integration/dead-connection.test.ts && for n in 1 2 3; do pnpm exec vitest run --config vitest.integration.config.ts tests/integration/dead-connection.test.ts || exit 1; done
         working-directory: sdk/packages/node/iii-browser
