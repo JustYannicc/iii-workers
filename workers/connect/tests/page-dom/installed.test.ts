@@ -9,6 +9,7 @@ import { onTestFinished, test } from "vitest";
 
 import { connectionsListPhrases } from "../../src/phrases/connections-list.ts";
 import { AppRow } from "../../ui/src/one-flow/app-row.tsx";
+import { appAccountsFrom } from "../../ui/src/one-flow/from-app.ts";
 import type { Installation } from "../../ui/src/page-lists.ts";
 import { answers, vault } from "../service-answers.ts";
 import { dialog, dialogText } from "./one-dialog.ts";
@@ -203,4 +204,24 @@ test("a worker that says whether its own key works shows that in place of the no
   assert.match(unknown.textContent, /Error/u);
   assert.ok(unknown.textContent.includes(said));
   assert.doesNotMatch(unknown.textContent, /can't see whether|refused/u);
+});
+
+test.each<[string, Installation, string]>([
+  ["1Password", vault, "This is up to 1Password's settings."],
+  [
+    "Gateway",
+    {
+      needs: [{ key: { setting: "managementKey" } }],
+      settings: { configuration_id: "gateway", field: "instances" },
+      worker: "gateway",
+    },
+    "Gateway is set up on the server.",
+  ],
+])("the menu of %s says who can change what it can't", (name, app, why) => {
+  const [account] = appAccountsFrom(
+    { ...app, status: { said: "It works.", state: "working" } },
+    name,
+    false
+  );
+  assert.equal(account?.whyNot?.remove, why);
 });
