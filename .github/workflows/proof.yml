@@ -21,8 +21,8 @@ jobs:
           - { name: "stack: scenario crate", commit: fa71adebed3d6a1e3a8b853360e371e1d25caf9a, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
           - { name: "stack: Claude Code", commit: fa71adebed3d6a1e3a8b853360e371e1d25caf9a, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "#2956: harness tests", commit: 90bcbe50e2a56e6ad792ff74ea84749d37b4ada4, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "#3051: ide tests", commit: 1400f5a5494a059ceb6bad76dc00853be0316350, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "#3051: ide clippy", commit: 1400f5a5494a059ceb6bad76dc00853be0316350, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "#3051: ide tests", commit: 29f4db00d45f3fff743260c958bb459e49f22c44, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "#3051: ide clippy", commit: 29f4db00d45f3fff743260c958bb459e49f22c44, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
