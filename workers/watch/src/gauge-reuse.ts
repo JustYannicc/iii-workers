@@ -66,7 +66,14 @@ const inventory = (row: Reading) =>
     row.unavailable,
     row.unmeasured,
     row.routes.map((entry) => {
-      const { observedAt: _time, streams: _busy, windows, ...route } = entry;
+      const {
+        observedAt: _time,
+        streams: _busy,
+        // What an account can take right now doesn't enter the plan.
+        waits: _waits,
+        windows,
+        ...route
+      } = entry;
       return [
         route,
         replayPosition(entry),

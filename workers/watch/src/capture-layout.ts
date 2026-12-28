@@ -188,8 +188,13 @@ export const packCapture = ({ routes, ...minute }: Minute): Envelope => {
 export const encodeCapture = (minute: Minute) =>
   JSON.stringify(packCapture(minute));
 
+/** An account's state in one minute, for one or more of its models. */
+export type CapturedSlot = Layout["slots"][number] & {
+  /** Only the plan sets this, never a capture. */
+  readonly waits?: true;
+};
 interface Entry {
-  readonly s: Layout["slots"][number];
+  readonly s: CapturedSlot;
   readonly offset: number;
 }
 interface Link {
@@ -305,7 +310,7 @@ export const compile = (text: string) => {
     throw invalidHistory();
   }
   return {
-    entries: entries.map(({ s, offset }) => ({ s, offset })),
+    entries: entries.map(({ s, offset }): Entry => ({ s, offset })),
     links,
     providers,
     accounts: accounts.size,

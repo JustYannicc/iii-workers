@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { invalidHistory } from "./aliases.ts";
 import { compile, omitAccounts, packCapture } from "./capture-layout.ts";
-import type { Envelope, LayoutCache } from "./capture-layout.ts";
+import type { CapturedSlot, Envelope, LayoutCache } from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { replayPosition, withPosition } from "./reading-order.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -416,4 +416,47 @@ export const withoutAccounts = (
       order: pattern.kept.map((i) => numberAt(source.order, i)),
     });
   };
+};
+
+type Restate = <T extends CapturedSlot | RouteReading>(
+  slots: readonly T[]
+) => readonly T[];
+const restated = (pattern: Compact["pattern"], change: Restate) => {
+  const slots = pattern.entries.map(({ s }) => s);
+  const changed = change(slots);
+  return changed === slots
+    ? pattern
+    : {
+        ...pattern,
+        entries: pattern.entries.map((entry, i) => ({
+          ...entry,
+          s: changed[i] ?? entry.s,
+        })),
+      };
+};
+
+/** The same minutes with other states of their accounts, never other limits.
+ * `change` keeps the order, and returns the same list if nothing changes. */
+export const withSlots = (
+  rows: readonly Reading[],
+  change: Restate
+): readonly Reading[] => {
+  const known = new Map<object, Compact["pattern"]>();
+  return rows.map((row) => {
+    const source = patterns.get(row);
+    if (!source) {
+      const routes = change(row.routes).map((route, i) => {
+        const before = row.routes[i];
+        const rank = before && replayPosition(before);
+        return rank === undefined ? route : withPosition(route, rank);
+      });
+      return { ...row, routes };
+    }
+    const pattern =
+      known.get(source.pattern) ?? restated(source.pattern, change);
+    known.set(source.pattern, pattern);
+    return pattern === source.pattern
+      ? row
+      : remember(row, { ...source, pattern });
+  });
 };
