@@ -3,7 +3,9 @@
 // being sent is neither stopped nor sent twice. The worker lives through each test.
 import assert from "node:assert/strict";
 
+import { getAccount, request as askService } from "connect/contracts";
 import { NotConnect } from "connect/removal-costs";
+import { asSent } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Deferred, Effect, Schema } from "effect";
 import { call, CallFailed, waitFor } from "iii-effect";
@@ -43,6 +45,7 @@ const asRow = Schema.decodeUnknownSync(
   Schema.Record(Schema.String, Schema.Json)
 );
 
+const isSend = ({ path }: Sent) => path.endsWith("/drafts/send");
 const isPutBack = ({ body, path }: Sent) =>
   path.endsWith("/batchModify") && JSON.stringify(body).includes("UNREAD");
 /** The one conversation there is. */
@@ -496,18 +499,61 @@ test("an account signed in under a removed one's name sends nothing that one had
   await w.dispose();
 });
 
-/** A mail and a snooze that come due while connect cannot say whose the account is. */
+const asAsked = Schema.decodeUnknownSync(
+  Schema.Struct({ account: Schema.String })
+);
+
+/** What connect said when asked whose each account is, and what Gmail was asked to change of it. */
+const stepsByAccount = () => {
+  const steps = new Map<string, string[]>();
+  const note = (account: string, step: string) =>
+    Effect.sync(() => {
+      steps.set(account, [...(steps.get(account) ?? []), step]);
+    });
+  const intercept: NonNullable<Options["intercept"]> = (
+    { functionId, payload },
+    proceed
+  ) => {
+    if (functionId === getAccount.id) {
+      const { account } = asAsked(payload);
+      return proceed.pipe(
+        Effect.tap(() => note(account, "known")),
+        Effect.tapError(() => note(account, "refused"))
+      );
+    }
+    if (functionId !== askService.id) {
+      return proceed;
+    }
+    const sent = asSent(Schema.decodeUnknownSync(askService.input)(payload));
+    return isSend(sent) || isPutBack(sent)
+      ? note(asAsked(payload).account, "changed").pipe(Effect.andThen(proceed))
+      : proceed;
+  };
+  return { intercept, of: (account: string) => steps.get(account) ?? [] };
+};
+
+/**
+ * A mail and a snooze that come due while connect cannot say whose the accounts are. They are made
+ * due only once it is silent, and it is back only once it refused both: an account each tells whose
+ * question it was.
+ */
 const dueInSilence = async (
   silence: (
     connected: ReturnType<typeof world>["connected"],
     on: boolean
   ) => void
 ) => {
-  const w = world({ betweenTries: 1000 });
-  await w.schedule("work", 300);
-  await w.snooze("work", 300);
+  const steps = stepsByAccount();
+  const w = world({ betweenTries: 1000, intercept: steps.intercept });
+  await w.schedule("work", HOUR);
+  await w.snooze("home", HOUR);
   silence(w.connected, true);
-  await Effect.runPromise(Effect.sleep("1 second"));
+  await w.comeDue(2);
+  await Effect.runPromise(
+    waitFor("connect to refuse both", () =>
+      ["work", "home"].every((name) => steps.of(name).includes("refused"))
+    )
+  );
   assert.equal(w.sends() + w.putBacks(), 0);
   silence(w.connected, false);
   const [mail, snooze] = [await ended(w.scheduled), await ended(w.snoozed)];
@@ -516,6 +562,14 @@ const dueInSilence = async (
   assert.equal(snooze.status, "back");
   assert.equal(w.sends(), 1);
   assert.equal(w.putBacks(), 1);
+  for (const name of ["work", "home"]) {
+    const taken = steps.of(name);
+    assert.equal(
+      taken[taken.indexOf("changed") - 1],
+      "known",
+      "Gmail is asked only once connect said whose the account is"
+    );
+  }
   await w.dispose();
 };
 
@@ -701,7 +755,6 @@ const handedOver = (
 };
 
 const LOST = refused(503, "Try later");
-const isSend = ({ path }: Sent) => path.endsWith("/drafts/send");
 test.each([
   // The look at the draft, then the send.
   [1, false, false],
