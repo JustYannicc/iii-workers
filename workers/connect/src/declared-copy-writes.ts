@@ -14,7 +14,6 @@ import {
   holderOf,
   isOf,
   leftOf,
-  nameFor,
   sameHolder,
   sameName,
   sameReaders,
@@ -29,6 +28,7 @@ import type {
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { keep } from "./declared-leftovers.ts";
+import { nameToWrite } from "./declared-places.ts";
 import { deliveryKey, nameTaken } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
 import { readBy, TokenStore } from "./token-store.ts";
@@ -337,8 +337,8 @@ const writeOver = Effect.fn("connect.declared.writeOver")(function* writeOver(
 
 /**
  * Write `value` as the copy for `key`: over what connect wrote there last (its fingerprint
- * record), and over a secret someone else keeps there, the same value or not, only when `replace`
- * (a person confirmed it for this name). A copy the declaration moved to another name is let go of
+ * record), and over a secret someone else keeps there, the same value or not, only when `replace`,
+ * the name a person confirmed it for, is this very name. A copy the declaration moved to another name is let go of
  * only once the new one is written and read back. Runs inside `oneChange`.
  */
 export const put = Effect.fn("connect.declared.put")(function* put(
@@ -346,14 +346,14 @@ export const put = Effect.fn("connect.declared.put")(function* put(
   handover: Handover,
   record: AccountRecord | undefined,
   value: Redacted.Redacted,
-  replace: boolean,
+  replace: string | undefined,
   reviewed?: Reviewed
 ) {
   const account = record?.account ?? "";
   const key = deliveryKey(service.id, account, perAccountCopy(handover));
   const stored = yield* lookedAt(key);
   const before = stored === undefined ? undefined : yield* settled(stored);
-  const declaredName = nameFor(handover, account);
+  const declaredName = yield* nameToWrite(service, handover, account);
   const known = before === undefined ? [] : [before, ...leftOf(before)];
   // A name that differs only in case is the same name: kept as connect wrote it, never moved.
   // One it moved away from and back to is still connect's while it holds what was left there.
@@ -392,7 +392,7 @@ export const put = Effect.fn("connect.declared.put")(function* put(
   const there = Option.isSome(ours)
     ? ours
     : yield* (yield* TokenStore).read(secret);
-  if (Option.isNone(ours) && Option.isSome(there) && !replace) {
+  if (Option.isNone(ours) && Option.isSome(there) && replace !== declaredName) {
     return "kept_elsewhere";
   }
   const copy = { key, service: service.id };
@@ -456,7 +456,7 @@ export const claimKept = Effect.fn("connect.declared.claimKept")(
           service.id,
           leaving.length === 0 ? claims : { ...claims, leaving }
         );
-        return yield* put(service, handover, record, value, false);
+        return yield* put(service, handover, record, value, undefined);
       })
     );
   }

@@ -28,7 +28,6 @@ import {
   grantOf,
   isFor,
   leftOf,
-  nameFor,
   sameName,
 } from "./declared-copy-records.ts";
 import type { Copy, Reviewed } from "./declared-copy-records.ts";
@@ -53,6 +52,7 @@ import type { Handover } from "./declared-entries.ts";
 import { letGo } from "./declared-leftovers.ts";
 import { matchesReview, permissionFor } from "./declared-permission.ts";
 import type { Permission } from "./declared-permission.ts";
+import { forgetPlaces, nameFor } from "./declared-places.ts";
 import { freshToken } from "./deliver.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { holdsOurs } from "./delivery-secrets.ts";
@@ -161,7 +161,7 @@ const putReviewed = Effect.fn("connect.declared.putReviewed")(
       }
       return "changed";
     }
-    return yield* put(service, handover, current, token, false, review);
+    return yield* put(service, handover, current, token, undefined, review);
   }
 );
 
@@ -241,7 +241,7 @@ const updateCopy = Effect.fn("connect.declared.updateCopy")(
     service: Service,
     handover: Handover,
     record: AccountRecord,
-    replace: boolean,
+    replace: string | undefined,
     permission: Permission
   ) {
     return yield* writeFresh(service, handover, record, (current, token) =>
@@ -302,7 +302,8 @@ const takeBackMisplaced = Effect.fn("connect.declared.takeBackMisplaced")(
     }
     // As the store has it, readers included, when its last write was never read back.
     const held = yield* settled(copy.value);
-    const elsewhere = !sameName(held.secret, nameFor(handover, record.account));
+    const name = yield* nameFor(service, handover, record.account);
+    const elsewhere = !sameName(held.secret, name);
     // A write that changed only the readers cannot be told from the one before: either's count.
     const readers = [...copy.value.readers, ...held.readers];
     const readByOthers = readers.some(
@@ -381,7 +382,13 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
       may !== undefined &&
       Option.isNone(yield* givenSince(service, may.record))
     ) {
-      yield* updateCopy(service, handover, may.record, false, may.permission);
+      yield* updateCopy(
+        service,
+        handover,
+        may.record,
+        undefined,
+        may.permission
+      );
     }
   }
 );
@@ -639,6 +646,11 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
         )
       );
     }
+    yield* oneChange(forgetPlaces).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("could not forget a removed account's number", cause)
+      )
+    );
   }
 );
 
@@ -713,13 +725,13 @@ export const keptAccess = Effect.fn("connect.declared.keptAccess")(
 
 /**
  * After a pasted key or a sign-in connected `record`: its copy, over a secret kept elsewhere only
- * when the person confirmed it for this very paste or sign-in.
+ * when the person confirmed it for this very paste or sign-in and that secret's name (`replace`).
  */
 export const copyPasted = Effect.fn("connect.declared.copyPasted")(
   function* copyPasted(
     service: Service,
     record: AccountRecord,
-    replace: boolean
+    replace: string | undefined
   ) {
     const declared = yield* acceptedFor(service.id);
     const handover = declared?.handover;
@@ -767,7 +779,7 @@ export const giveOnce = Effect.fn("connect.declared.giveOnce")(
     service: Service,
     handover: Handover,
     key: Redacted.Redacted,
-    replace: boolean
+    replace: string | undefined
   ) {
     const result = yield* oneChange(
       put(service, handover, undefined, key, replace)

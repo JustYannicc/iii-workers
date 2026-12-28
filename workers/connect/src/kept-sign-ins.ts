@@ -54,7 +54,9 @@ const Kept = Schema.Struct({
   page: Schema.String,
   redirectUri: Schema.String,
   renew: Schema.Boolean,
+  /** For an older connect alone: whether there is a `replaces`. */
   replace: Schema.Boolean,
+  replaces: Schema.optional(Schema.String),
   scopes: Schema.Array(Schema.String),
   service: Service,
   services: Services,

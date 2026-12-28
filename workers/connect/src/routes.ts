@@ -44,6 +44,7 @@ import type { Service, SignInFailed } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import {
   BegunOnPage,
+  copyNameOf,
   keptElsewhereFor,
   startsOnPageOnly,
 } from "./declared-gate.ts";
@@ -531,6 +532,13 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
   const { service } = found;
   log.set({ connect: { account, service: service.id } });
   if (query.go !== "1") {
+    const isAsked = yield* keptElsewhereFor(service, account);
+    yield* attempts.asks(
+      id,
+      isAsked
+        ? Option.getOrUndefined(yield* copyNameOf(service, account))
+        : undefined
+    );
     return pages.attemptPage(
       base,
       suiteName(service),
@@ -540,7 +548,7 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
           : service.api.base_url
       ).origin,
       id,
-      yield* keptElsewhereFor(service, account)
+      isAsked
     );
   }
   // Used now, whatever follows: the same id never starts a second sign-in.
@@ -557,8 +565,9 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
       named,
       undefined,
       renew,
-      // Replace only from the box on this page's own form, posted from it: never from a link.
-      fromThisPage && query.replace === "1",
+      // Replace only from the box on this page's own form, posted from it, and only what it asked
+      // about: never from a link.
+      fromThisPage && query.replace === "1" ? pending.value.asksFor : undefined,
       pending.value.clientRef
     ),
     query,
@@ -772,7 +781,7 @@ const startPageShown = (
         named,
         undefined,
         renew,
-        false,
+        undefined,
         client
       ),
       query,

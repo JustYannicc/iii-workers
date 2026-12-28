@@ -4,19 +4,19 @@
 // the account, and deliverAll takes it back.
 import { Effect, Option } from "effect";
 
-import { followedAccount, storedAccount, suiteOf } from "./accounts.ts";
-import type { Service } from "./contracts.ts";
 import {
-  copies,
-  grantOf,
-  leftOf,
-  nameFor,
-  sameName,
-} from "./declared-copy-records.ts";
+  followedAccount,
+  services,
+  storedAccount,
+  suiteOf,
+} from "./accounts.ts";
+import type { Service } from "./contracts.ts";
+import { copies, grantOf, leftOf, sameName } from "./declared-copy-records.ts";
 import type { Copy } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
+import { nameFor, nameToWrite } from "./declared-places.ts";
 import { allowAlive } from "./deliver.ts";
 import {
   asHeld,
@@ -43,7 +43,7 @@ const covers = Effect.fn("connect.declared.covers")(function* covers(
       delivery.account;
   return (
     forAccount &&
-    delivery.secret === nameFor(handover, delivery.account) &&
+    delivery.secret === (yield* nameFor(service, handover, delivery.account)) &&
     handover.readers.every((reader) => reader === delivery.worker)
   );
 });
@@ -177,6 +177,11 @@ const becomesCopy = Effect.fnUntraced(function* becomesCopy(
   delivery: AllowedDelivery
 ) {
   const key = deliveryKey(id, delivery.account, perAccountCopy(handover));
+  const service = yield* services.get(id);
+  if (Option.isSome(service)) {
+    // It is there under its number already: from here on the account keeps that.
+    yield* nameToWrite(service.value, handover, delivery.account);
+  }
   const allowed = yield* allowOf(delivery);
   // Its readers as the secret grants them now, the allowed worker's: a declaration that names
   // fewer has it written again with only those at the next check.

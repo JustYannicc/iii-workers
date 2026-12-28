@@ -136,8 +136,10 @@ interface Attempt {
   readonly startedOn: string | undefined;
   /**
    * The person confirmed, on connect's own page, that this sign-in's declared copy replaces a key
-   * kept where it goes that connect did not write. This attempt's alone: it goes with it.
+   * that connect did not write, kept under this very name. One under another name stays. This attempt's alone: it goes with it.
    */
+  readonly replaces: string | undefined;
+  /** What an older connect reads of that. */
   readonly replace: boolean;
   /** Whether it began on connect's page: the account it makes carries the page's mark. */
   readonly onPage: boolean;
@@ -344,6 +346,8 @@ const fromKept = (
     ? {
         clientRef: undefined,
         leftOut: undefined,
+        // One kept by an older connect says that a yes was given, not for which name: none.
+        replaces: undefined,
         site: undefined,
         startedOn: undefined,
         leftOutThen: undefined,
@@ -823,8 +827,8 @@ export interface SignInsShape {
     named?: boolean,
     /** A renewal: the account and only what it has on, refused for anything else (start). */
     renew?: boolean,
-    /** The person confirmed replacing a key kept elsewhere for the declared copy (Attempt). */
-    replace?: boolean,
+    /** The name the person confirmed replacing a key under, for the declared copy (Attempt). */
+    replaces?: string,
     /** The operator's client to sign in with, by connect's ref (start). */
     clientRef?: string
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
@@ -849,8 +853,8 @@ export interface SignInsShape {
      * account holds, whatever its caller sent.
      */
     renew?: boolean,
-    /** The person confirmed replacing a key kept elsewhere for the declared copy (Attempt). */
-    replace?: boolean | Effect.Effect<boolean, never, AccountsEnv>,
+    /** The name the person confirmed replacing a key under, for the declared copy (Attempt). */
+    replaces?: string | Effect.Effect<string | undefined, never, AccountsEnv>,
     /**
      * The operator's client to sign in with, by connect's ref. Left out, an existing account signs
      * in with the client it is bound to, refused when that client is gone, and a new one with the
@@ -1035,7 +1039,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         givenNamed?: boolean,
         base?: string,
         renew?: boolean,
-        replace?: boolean | Effect.Effect<boolean, never, AccountsEnv>,
+        replaces?:
+          | string
+          | Effect.Effect<string | undefined, never, AccountsEnv>,
         givenClient?: string,
         confirmed?: string,
         leftOut?: readonly string[],
@@ -1125,9 +1131,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
         }
         // Spend a page's one-use Replace only after checking the confirmed destination.
-        const replacing = Effect.isEffect(replace)
-          ? yield* replace
-          : replace === true;
+        const replacing = Effect.isEffect(replaces)
+          ? yield* replaces
+          : replaces;
         const expiresAt = at + minutes * 60_000;
         const { later, progress: begunBefore, sofar } = going ?? firstOf(plan);
         const progress =
@@ -1147,7 +1153,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           service,
           services: asked,
           renew: renew === true,
-          replace: replacing,
+          replace: replacing !== undefined,
+          replaces: replacing,
           onPage: yield* BegunOnPage,
           site: chosen,
           startedOn,
@@ -1486,8 +1493,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         yield* copyPasted(
           service,
           record,
-          // The person's yes was for the name they saw.
-          attempt.replace && record.account === attempt.account
+          // The person's yes was for the account they saw, too.
+          record.account === attempt.account ? attempt.replaces : undefined
         ).pipe(
           Effect.provideService(TokenStore, store),
           Effect.provideService(Credentials, credentials),
@@ -1574,6 +1581,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             redirectUri: "",
             renew,
             replace: false,
+            replaces: undefined,
             scopes: union(asked.map(({ auth }) => askedScopes(auth))),
             service,
             services: asked,
@@ -1661,7 +1669,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                 before.record.named === true,
                 baseOf(attempt.redirectUri),
                 false,
-                false,
+                undefined,
                 attempt.clientRef,
                 undefined,
                 undefined,

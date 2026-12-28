@@ -128,7 +128,7 @@ Add this entry to the `services` array in the JSON file named by `CONNECT_DESCRI
     }
   },
   "store_as": {
-    "secret": "SLACK_{ACCOUNT}_USER_TOKEN",
+    "secret": "SLACK_{PLACE}_USER_TOKEN",
     "readers": ["slack"]
   },
   "acts_as": {
@@ -144,18 +144,18 @@ Slack takes user scopes in `user_scope` and returns the user token and granted s
 
 - Set Connect's `public_url` to the https address your browser reaches the engine at. The link below puts it into the app as its redirect address, and Slack accepts only https there.
 - Check the Slack entry in `connect::declared::status` for `outcome: "accepted"`.
-- Give each workspace its own `user_token` reference in the `slack` settings. Connect calls the first account `main` and the next ones `main-2`, `main-3` by itself, and puts the name in capitals for `{ACCOUNT}`, with hyphens as underscores. So nobody has to name an account first:
+- Give each workspace its own `user_token` reference in the `slack` settings. Connect gives each account a number for `{PLACE}` when it first writes a copy: 1 for the first, then the lowest one free. The account keeps it until you remove it, whatever it is called, so these settings stay as they are:
 
   ```yaml
   default_workspace: main
   workspaces:
     main:
-      user_token: secret://SLACK_MAIN_USER_TOKEN
+      user_token: secret://SLACK_1_USER_TOKEN
     main-2:
-      user_token: secret://SLACK_MAIN_2_USER_TOKEN
+      user_token: secret://SLACK_2_USER_TOKEN
   ```
 
-  **Rename** only changes what the page shows. The account keeps the name above, so its secret and these settings stay as they are.
+  `{PLACE}` needs a Connect that knows it; an older one refuses the entry and keeps the copies it has, but no longer renews them. For an entry that has `{ACCOUNT}` today, see [From names to numbers](#from-names-to-numbers).
 
 - Check that the secret names are free. Connect leaves a token stored there by hand untouched and makes no copy; delete that secret first.
 
@@ -203,13 +203,30 @@ The app asks for nearly everything a person can do in their workspace, so the wo
 2. In the new tab, choose the workspace and consent at Slack. If Slack asks you to request admin approval, wait for approval and connect again.
 3. Return to **Connections**. The account shows **Connected**, and `slack` has its token.
 
-If the account shows **Error** and says that iii's Slack doesn't use it, the sign-in is fine and signing in again changes nothing. Usually the `slack` settings don't name this account's secret. Compare them with [Before anyone signs in](#before-anyone-signs-in): the secret follows the name Connect gave the account, not the workspace's name or the title you gave it with **Rename**. Once they are right, the row changes by itself within about a minute, or at once with **Check now**. Connect finds this out with `acts_as`, which asks `slack` whom it acts as and compares the Slack user ids. It can take some twelve seconds after a sign-in until it is sure. An older Connect ignores the field and shows **Connected**.
+If the account shows **Error** and says that iii's Slack doesn't use it, the sign-in is fine and signing in again changes nothing. Usually the `slack` settings don't name this account's secret. Compare them with [Before anyone signs in](#before-anyone-signs-in): with `{PLACE}` the secret has the number Connect gave the account, not its name, the workspace's or the title you gave it with **Rename**. Once they are right, the row changes by itself within about a minute, or at once with **Check now**. Connect finds this out with `acts_as`, which asks `slack` whom it acts as and compares the Slack user ids. It can take some twelve seconds after a sign-in until it is sure. An older Connect ignores the field and shows **Connected**.
 
 If `slack` also has a bot token and its bridge is on: `slack::config-status` checks that token too, and when Slack doesn't confirm it, `slack` forgets who its bot is until a later check succeeds.
 
 For another workspace, choose **Add account** again and give that workspace's own app. With another workspace's app, Slack refuses the sign-in.
 
 `slack` uses `default_workspace` when a call names no workspace, whichever account is active on **Connections**.
+
+## From names to numbers
+
+`SLACK_{ACCOUNT}_USER_TOKEN` makes the secret's name from the account's name. A sign-in can choose that name, and settings that expect `SLACK_MAIN_USER_TOKEN` then never find the token of an account called `work`. To move to `{PLACE}`:
+
+1. Update Connect first, with the entry as it is.
+2. In one step, change `secret` in the entry to `SLACK_{PLACE}_USER_TOKEN` and the references in the `slack` settings to `SLACK_1_USER_TOKEN`, `SLACK_2_USER_TOKEN` and so on, then restart Connect and `slack`. Accounts there already get their numbers in the order of their names, `main` before `main-2`.
+
+At its start, Connect writes the token of every connected account signed in on the page under its new name and reads it back; only then does it delete the old one. Nobody signs in to those again. If the write fails, the old one stays and Connect tries again at its next check; until then `slack` looks for a name that isn't there yet, and its calls fail. To go back, put the entry and the settings back together: the tokens move the same way. The row can show **Error** between the two restarts; that ends by itself once `slack` has the new settings.
+
+Some copies are deleted without a new one, as with any change of the name:
+
+- **An account that needs a sign-in** gets its copy with that sign-in, so sign those in before you change the name.
+- **An entry with `deliver_on_allow`** needs a new **Allow** for each account, since you allowed the copy under its old name.
+- **An account last signed in somewhere other than the Connections page**, or whose copy comes from a delivery allowed before the service was declared, needs a sign-in on that page.
+
+If accounts are called by numbers, such as `1` and `2`, don't go back: each may want the name the other's token has.
 
 ## Ask before handing over the token
 
@@ -218,7 +235,7 @@ Connect can wait for one more decision before it copies a token: declare `delive
 ```json
 {
   "deliver_on_allow": {
-    "secret": "SLACK_{ACCOUNT}_USER_TOKEN",
+    "secret": "SLACK_{PLACE}_USER_TOKEN",
     "reader": "slack"
   }
 }

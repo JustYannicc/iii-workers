@@ -16,11 +16,12 @@ import {
   keptElsewhere,
   keptThere,
 } from "./declared-copies.ts";
-import { copies, isFor, nameFor } from "./declared-copy-records.ts";
+import { copies, isFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover, Taken } from "./declared-entries.ts";
 import { fitsValue, keyInTheWay } from "./declared-gate.ts";
 import { mayBeCopied, permissionFor } from "./declared-permission.ts";
+import { nameFor } from "./declared-places.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { allowPlace } from "./place.ts";
 import { RUNNING } from "./service-owners.ts";
@@ -206,7 +207,7 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
     const unreadable: string[] = [];
     for (const record of yield* accountsFor(service, handover)) {
       const key = deliveryKey(service.id, record.account, perAccount);
-      const name = nameFor(handover, record.account);
+      const name = yield* nameFor(service, handover, record.account);
       if (
         perAccount &&
         isGitHubCli(service) &&

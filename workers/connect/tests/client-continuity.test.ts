@@ -243,7 +243,7 @@ test.each(["named", "legacy"])(
             undefined,
             true,
             true,
-            false,
+            undefined,
             original.client_ref
           )
         );

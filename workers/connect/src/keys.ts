@@ -1085,7 +1085,7 @@ const givenOnce = Effect.fnUntraced(function* givenOnce(
   service: Service,
   handover: Handover,
   key: string | undefined,
-  replace: boolean
+  replace: string | undefined
 ) {
   if (key === undefined) {
     return yield* signInFailed(

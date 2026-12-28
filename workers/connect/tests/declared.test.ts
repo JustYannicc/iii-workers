@@ -2030,7 +2030,7 @@ const startWork = (replace: boolean) =>
       true,
       undefined,
       false,
-      replace
+      replace ? "SLACK_WORK_USER_TOKEN" : undefined
     );
   }).pipe(onPage);
 
@@ -2251,10 +2251,25 @@ test("a declared sign-in begins only from the page: a bare start is refused what
       });
       yield* signIns.finish(provider.consent(linked.headers?.location ?? ""));
       const afterLink = made.secrets.get("SLACK_WORK_USER_TOKEN");
-      // A new attempt, its page's form posted with the box ticked: this sign-in replaces it.
-      const ticked = yield* startPageLive.handler({
+      // A form posted though its page never asked: a yes to nothing.
+      const unasked = yield* startPageLive.handler({
         ...POSTED,
         query_params: { attempt: yield* attemptNow, go: "1", replace: "1" },
+      });
+      yield* signIns.finish(provider.consent(unasked.headers?.location ?? ""));
+      assert.equal(
+        made.secrets.get("SLACK_WORK_USER_TOKEN"),
+        "someone-elses-token"
+      );
+      // A new attempt, its page's form posted with the box ticked: this sign-in replaces it.
+      const opened = yield* attemptNow;
+      yield* startPageLive.handler({
+        headers: {},
+        query_params: { attempt: opened },
+      });
+      const ticked = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { attempt: opened, go: "1", replace: "1" },
       });
       yield* signIns.finish(provider.consent(ticked.headers?.location ?? ""));
       return { afterLink, asked, forged, link, reused, untouched, url };
@@ -2298,6 +2313,8 @@ const signInAs = (account: string, email: string, replace: boolean) =>
       undefined,
       false,
       replace
+        ? `SLACK_${account.toUpperCase().replaceAll("-", "_")}_USER_TOKEN`
+        : undefined
     );
     return yield* signIns.finish(provider.consent(started.url));
   }).pipe(onPage);

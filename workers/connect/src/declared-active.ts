@@ -11,7 +11,6 @@ import {
   copies,
   holderOf,
   isFor,
-  nameFor,
   sameHolder,
   sameName,
   sameReaders,
@@ -21,6 +20,7 @@ import { settled } from "./declared-copy-writes.ts";
 import { acceptedEntries, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { permissionFor } from "./declared-permission.ts";
+import { nameFor } from "./declared-places.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
 import { atSite } from "./sites.ts";
@@ -106,7 +106,7 @@ export const copyState = Effect.fnUntraced(function* copyState(
     copy.writing === undefined &&
     record.status === "connected" &&
     sameHolder(copy.holder, holderOf(record)) &&
-    sameName(copy.secret, nameFor(handover, record.account)) &&
+    sameName(copy.secret, yield* nameFor(service, handover, record.account)) &&
     sameReaders(copy.readers, handover.readers) &&
     (yield* holdsKeyNow(service, record, copy))
     ? ("held" as const)

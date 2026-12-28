@@ -30,7 +30,7 @@ import { keyName, secretRef } from "./token-store.ts";
 
 /** Where a declared entry's copy is kept, and who besides connect reads it. */
 export interface Handover {
-  /** The secret's name; {ACCOUNT} in it makes one per account of the suite. */
+  /** The secret's name; {ACCOUNT} or {PLACE} in it makes one per account of the suite. */
   readonly secret: string;
   /** Nobody, or exactly the entry's owner. */
   readonly readers: readonly string[];
@@ -93,6 +93,12 @@ export const NOTHING_DECLARED: Declarations = {
 };
 
 const ACCOUNT = "{ACCOUNT}";
+/** In a copy's name: the number connect gave the account, whatever it is called. */
+export const PLACE = "{PLACE}";
+
+/** Whether a name makes one copy per account of the suite. */
+const isPerAccount = (secret: string) =>
+  secret.includes(ACCOUNT) || secret.includes(PLACE);
 
 const File = Schema.Struct({
   retired: Schema.optionalKey(Schema.Array(ServiceId)),
@@ -213,7 +219,7 @@ const whyNotOneTime = (
   if (entry.description.identity !== undefined) {
     return "one_time_identity";
   }
-  return handover.secret.includes(ACCOUNT) ? "one_time_per_account" : undefined;
+  return isPerAccount(handover.secret) ? "one_time_per_account" : undefined;
 };
 
 /**
@@ -232,7 +238,7 @@ const whyNotTakesKept = (entry: DeclaredEntry): DeclaredReason | undefined => {
   return entry.kind !== "one_time" &&
     auth.type === "api_key" &&
     entry.store_as !== undefined &&
-    !entry.store_as.secret.includes(ACCOUNT) &&
+    !isPerAccount(entry.store_as.secret) &&
     told
     ? undefined
     : "takes_kept_unfit";
@@ -631,7 +637,7 @@ export const suiteRefused = Effect.fn("connect.suiteRefused")(
 
 /** Whether a copy is one per account of the suite. */
 export const perAccountCopy = (handover: Handover) =>
-  handover.secret.includes(ACCOUNT);
+  isPerAccount(handover.secret);
 
 /** The accepted entry of this id, when its copy waits for the person's Allow (deliver_on_allow). */
 export const onAllowFor = Effect.fn("connect.onAllowFor")(function* onAllowFor(
