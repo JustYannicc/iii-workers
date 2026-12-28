@@ -14,7 +14,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5914e27965bd06ebe1b180bd4dba5d0daf1f5e38 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cda3493468364bb22ee80a93ec26e338739d7bfa && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
@@ -53,7 +53,7 @@ jobs:
       III_URL: ws://127.0.0.1:9
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cd58a70bab9ae1cc5e97fb248b4b28d8a1e80307 0cd4f9f4d025ca698681bf6e405632049774f0b2 && git checkout -q cd58a70bab9ae1cc5e97fb248b4b28d8a1e80307 && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 74d83acffc16a36b1b29a382c993330eaba02c3c 0cd4f9f4d025ca698681bf6e405632049774f0b2 && git checkout -q 74d83acffc16a36b1b29a382c993330eaba02c3c && git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types
