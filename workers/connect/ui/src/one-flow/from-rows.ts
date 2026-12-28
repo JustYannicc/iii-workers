@@ -20,7 +20,7 @@ import {
   noteOf,
   renews,
 } from "../look.ts";
-import { givenSite } from "../suites.ts";
+import { givenSite, NOT_TIED } from "../suites.ts";
 import type {
   AccountRow,
   AppRedirects,
@@ -479,6 +479,31 @@ const keptOf = (
     : { said: OLD_WORKS };
 };
 
+/** A website connect starts no sign-in for: its line says so, and offers what still works. */
+const untied = (
+  { about = [], cannot = [], status, whyNot }: Account,
+  said: string
+): Partial<Account> => ({
+  about: [...about, said],
+  cannot: cannot.includes("again") ? cannot : [...cannot, "again"],
+  status:
+    status.fix?.does === "sign-in"
+      ? { ...status, fix: { does: "remove" } }
+      : status,
+  whyNot: { ...whyNot, again: NOT_TIED },
+});
+
+/** What a website's line has of the account of its app it belongs to. */
+const tieOf = (
+  { appAccount, untied: said }: AccountRow,
+  account: Account
+): Partial<Account> => {
+  if (appAccount !== undefined) {
+    return { partOf: appAccount };
+  }
+  return said === undefined ? {} : untied(account, said);
+};
+
 export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
   suite.accounts.map((row) => {
     const called = calledIn(suite, row);
@@ -516,9 +541,7 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     if (row.isDefault) {
       account.isDefault = true;
     }
-    if (row.appAccount !== undefined) {
-      account.partOf = row.appAccount;
-    }
+    Object.assign(account, tieOf(row, account));
     const [app, another] = appsOf(suite, row);
     if (app !== undefined && another === undefined) {
       account.app = app.ref;

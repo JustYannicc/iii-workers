@@ -107,6 +107,8 @@ const linked = (web: AccountRecord, service: string, app: AccountRecord) =>
 /** The app account each website account belongs to by its link, by `service/account` of the website. */
 export const appAccounts = Effect.fnUntraced(function* appAccounts() {
   const accounts = yield* accountsOf();
+  const known = yield* services.list;
+  const websites = known.filter(({ auth }) => auth.type === "web_session");
   const byId = new Map(
     accounts.flatMap(({ account, account_id: id }) =>
       id === undefined ? [] : [[id, account] as const]
@@ -114,7 +116,12 @@ export const appAccounts = Effect.fnUntraced(function* appAccounts() {
   );
   return new Map(
     accounts.flatMap(({ account, service, web_app: app }) => {
-      const label = app && byId.get(app.account_id);
+      // As linkFor reads it: a link to an app the website no longer belongs to ties nothing.
+      const belongs = websites.some(
+        (web) =>
+          suiteOf(web) === service && web.connecting?.part_of === app?.service
+      );
+      const label = app && belongs ? byId.get(app.account_id) : undefined;
       return label === undefined
         ? []
         : [[`${service}/${account}`, label] as const];

@@ -161,6 +161,7 @@ const asRemoving = ({
   isDefault,
   name,
   nameless,
+  partOf,
 }: Account): Account => {
   const shown: Mutable<Account> = {
     cannot: MENU,
@@ -179,6 +180,9 @@ const asRemoving = ({
   }
   if (nameless !== undefined) {
     shown.nameless = nameless;
+  }
+  if (partOf !== undefined) {
+    shown.partOf = partOf;
   }
   return shown;
 };
@@ -204,27 +208,6 @@ export const accountsThrough = (
         }),
     ...through,
   }));
-};
-
-const NOT_TIED =
-  "It isn't tied to an account here, so it can't be signed in again.";
-
-/** A website of an app no link ties to an account: connect starts no sign-in for it any more. */
-const untied = (account: Account, main: string): Account => {
-  const { cannot = [], status, whyNot } = account;
-  return {
-    ...account,
-    about: [
-      ...(account.about ?? []),
-      `${NOT_TIED} Remove it, then sign in from the ${main} account it belongs to.`,
-    ],
-    cannot: cannot.includes("again") ? cannot : [...cannot, "again"],
-    status:
-      status.fix?.does === "sign-in"
-        ? { ...status, fix: { does: "remove" } }
-        : status,
-    whyNot: { ...whyNot, again: NOT_TIED },
-  };
 };
 
 /**
@@ -259,12 +242,7 @@ export const asEntries = (
       return [];
     }
     if (!isMain(account)) {
-      const suite = others.find(({ id }) => id === account.through?.id);
-      return account.partOf === undefined &&
-        suite?.webOptions?.apps !== undefined &&
-        account.status.state !== "removing"
-        ? [untied(account, main.name)]
-        : [account];
+      return [account];
     }
     const parts = accounts.filter(
       (each) => isPart(each) && each.partOf === account.id

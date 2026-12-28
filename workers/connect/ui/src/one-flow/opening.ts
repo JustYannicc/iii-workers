@@ -85,6 +85,9 @@ const staying = (open: Open | undefined): Omit<Open, "flow"> => {
   if (open?.adds === true) {
     kept.adds = true;
   }
+  if (open?.appAccount !== undefined) {
+    kept.appAccount = open.appAccount;
+  }
   if (open?.way !== undefined) {
     kept.way = open.way;
   }

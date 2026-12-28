@@ -102,6 +102,11 @@ test("a source that is no https page, words holding an address, a field not aske
     /no address/u
   );
   assert.match(await refused({ part_of: "keyed" }), /another service/u);
+  assert.match(await refused({ adds: "refunds." }), /adds is words/u);
+  assert.match(
+    await refused({ adds: "refunds at https://keyed.example.com" }),
+    /adds is words/u
+  );
 });
 
 test("a key's page may be on the address each account gives, as its whole host and nowhere else", async () => {

@@ -2,7 +2,8 @@
 // it asks for comes from, why it cannot be connected yet, whether each account needs an OAuth app of
 // its own, or the service whose row it is drawn on.
 // Checked at registration: an address is an https page with no user in it, words are words with no
-// address in them (the way to a redirect address goes on in a sentence, so it has no full stop), and
+// address in them (the way to a redirect address, and what a sign-in adds, go on in a sentence, so they
+// have no full stop), and
 // a field named is one the key asks for.
 import type { Service } from "./contracts.ts";
 import { newAppProblem } from "./new-app-link.ts";
@@ -45,16 +46,18 @@ const whyNotGetIt = (
     : undefined;
 };
 
+/** Whether words that go on in a sentence hold an address or end one. */
+const breaksSentence = (words: string | undefined): boolean =>
+  words !== undefined &&
+  (HOLDS_ADDRESS.test(words) || words.trimEnd().endsWith("."));
+
 /**
  * Why the way to an app's redirect address, or a prefilled page for a new app, cannot be taken, if
  * one cannot.
  */
 const whyNotAppFrom = ({ connecting }: Service): Said | undefined => {
   const way = connecting?.app_from?.redirect_in;
-  if (
-    way !== undefined &&
-    (HOLDS_ADDRESS.test(way) || way.trimEnd().endsWith("."))
-  ) {
+  if (breaksSentence(way)) {
     return say("connecting.redirect-in-words");
   }
   const given = connecting?.app_from?.new_app;
@@ -84,6 +87,9 @@ export const whyNotConnecting = (service: Service): Said | undefined => {
     HOLDS_ADDRESS.test(connecting.not_yet)
   ) {
     return say("connecting.not-yet-words");
+  }
+  if (breaksSentence(connecting.adds)) {
+    return say("connecting.adds-words");
   }
   if (connecting.part_of === service.id) {
     return say("connecting.part-of");

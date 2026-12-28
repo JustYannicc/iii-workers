@@ -3028,7 +3028,7 @@ export const isServiceAccount = (
 
 export const listAccounts = defineFunction({
   callerBound: {
-    no: "Only connect's own page is also told which sign-ins are open; everyone else gets the same accounts.",
+    no: "Only connect's own page is also told which sign-ins are open and which app account a website belongs to; everyone else gets the same accounts.",
   },
   description:
     "Lists accounts, including sign-ins a worker manages through its own steps. A call names one by its account, which always works, or by its title, except for an account signed in on a website, one its worker signs in, or a title that was another account's before. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",

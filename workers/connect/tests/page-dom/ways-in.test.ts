@@ -61,8 +61,11 @@ const account = (
 const draw = async ({
   accounts = [],
   ready = { ready: true },
+  removal,
 }: {
   readonly accounts?: readonly Account[];
+  /** What a removal is answered with, once it is. */
+  readonly removal?: Promise<object>;
   readonly ready?: object;
 } = {}) => {
   const reply = answers([]);
@@ -94,6 +97,9 @@ const draw = async ({
             state: "signing_in",
             tab: "tab-1",
           };
+        }
+        case "connect::accounts::remove": {
+          return removal ?? reply(id, payload);
         }
         case "connect::accounts::attempt": {
           return { service: SITE.id, state: "waiting" };
@@ -250,9 +256,73 @@ test("a website connect ties to no account offers what still works: to remove it
     /isn't tied to an account here.*Remove it, then sign in from the Shop account/u
   );
   assert.throws(() => page.button("Sign in again: old at Shop website"));
+  // The list at the top offers no sign-in that connect would refuse.
+  assert.match(
+    page.container.textContent,
+    /Shop website \(old\): it isn't tied to an account here/u
+  );
+  assert.throws(() => page.button("Sign in again: Shop website (old)"));
   await page.press("Remove: old at Shop website");
   assert.match(dialogText(), /Remove/u);
   assert.deepEqual(calledWith("connect::accounts::web-sign-in"), []);
+});
+
+test("without an account of the app, a website that isn't tied to one says to sign in there first", async () => {
+  const { list } = await draw({
+    accounts: [account("shop", "old")],
+    ready: { apps: [], ready: true },
+  });
+  assert.match(
+    list()?.querySelector("li li")?.textContent ?? "",
+    /^oldConnectedShop website.*sign in to Shop first, then to the website from that account/u
+  );
+});
+
+test("an account that came through another way than the service's own says which", async () => {
+  const { list } = await draw({ accounts: [account("shop-key", "home")] });
+  assert.match(
+    list()?.querySelector("li li")?.textContent ?? "",
+    /^homeConnectedShop calendar feed/u
+  );
+});
+
+test("a website that is called differently from its account says its own name", async () => {
+  const { list } = await draw({
+    accounts: [
+      account("shop-app", "home"),
+      { ...account("shop", "home-2"), app_account: "home", title: "Refunds" },
+    ],
+    ready: { apps: [{ account: "home", website: "home-2" }], ready: true },
+  });
+  assert.match(
+    list()?.textContent ?? "",
+    /Shop websiteConnectedRefundsFor refunds\./u
+  );
+});
+
+test("a website being removed stays on its account's line", async () => {
+  const pending = Promise.withResolvers<object>();
+  const { list, page } = await draw({
+    accounts: [
+      account("shop-app", "home"),
+      { ...account("shop", "home"), app_account: "home" },
+    ],
+    ready: { apps: [{ account: "home", website: "home" }], ready: true },
+    removal: pending.promise,
+  });
+  await pressInMenu(page.press, "home at Shop website", "Remove");
+  await pressInDialog("Remove");
+  await vi.waitFor(() => {
+    assert.match(list()?.textContent ?? "", /Shop websiteRemoving…/u);
+  });
+  const entries = [...(list()?.querySelectorAll("li li") ?? [])].filter(
+    (line) => line.parentElement?.closest("li li") === null
+  );
+  assert.equal(entries.length, 1);
+  await act(async () => {
+    pending.resolve({ account: "home", service: "shop" });
+    await pending.promise;
+  });
 });
 
 test("the choice comes first, and nothing starts before the person picked", async () => {

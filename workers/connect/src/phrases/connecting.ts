@@ -2,6 +2,8 @@
 import type { Phrases } from "../said-spec.ts";
 
 export const connectingPhrases = {
+  "connecting.adds-words":
+    "connecting.adds is words, with no address in them and no full stop at the end",
   "connecting.at.app-from": "connecting.app_from",
   "connecting.at.new-app": "connecting.app_from.new_app",
   "connecting.at.key-from": "connecting.key_from",
