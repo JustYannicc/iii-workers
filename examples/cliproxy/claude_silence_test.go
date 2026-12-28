@@ -17,12 +17,6 @@ import (
 	"time"
 )
 
-const (
-	sonnetModel = "claude-sonnet-4-6"
-	opusModel   = "claude-opus-5-6"
-	fableModel  = "claude-fable-5-2"
-)
-
 // One made-up Claude subscription, as public reports describe the real one: its
 // usage page answers about 30 questions an hour, then refuses for hours and
 // says "retry-after: 0", while every answer to a request carries the limits.

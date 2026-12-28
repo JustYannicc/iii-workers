@@ -300,13 +300,14 @@ const outside = (points: number, steps: number) =>
   }));
 
 test.each([
-  ["at once", 1],
-  ["over half an hour", 30],
+  ["four accounts over half an hour", 4, 30],
+  ["fourteen accounts at once", 14, 1],
 ] as const)(
-  "an owner's use of half an account that shows %s gives no notice",
-  async (_, steps) => {
+  "an owner's use of half an account, shown on %s, gives no notice",
+  async (_, accounts, steps) => {
     const { states, texts } = await capacityOn(
       {
+        accounts,
         load: usual,
         outside: outside(5000, steps),
         weekUsed: () => 3000,
@@ -319,22 +320,14 @@ test.each([
   }
 );
 
-// A rate counts for four times as long as it was measured. So one step warns
-// once four of it are more than all accounts have left together.
-test("the same step in a small pool that is nearly used up warns, and ends", async () => {
-  const small = {
-    accounts: 3,
-    load: () => 0.05,
-    weekUsed: () => 8200,
-  };
-  const quiet = await capacityOn(small, 6);
-  assert.deepEqual(quiet.texts, []);
+// A rate counts for four times as long as it was measured, and so does a step
+// that a whole half hour went into. A small pool hears of a shortage that does
+// not come. It is a warning, never more, and it ends by itself.
+test("the same half account at once warns a pool of four too early", async () => {
   const { at, texts } = await capacityOn(
-    { ...small, outside: outside(8000, 1) },
-    9
+    { load: usual, outside: outside(5000, 1), weekUsed: () => 3000 },
+    5
   );
-  assert.equal(texts[0], warning());
-  assert.ok((at[0] ?? 0) >= 3 && (at[0] ?? 0) < 3.2, at.join(" "));
-  // Not one message says that nobody can work, and it is over within hours.
-  assert.deepEqual(texts.slice(1), [recovered()]);
+  assert.deepEqual(texts, [warning(), recovered()]);
+  assert.ok((at[0] ?? 0) >= 3 && lead(at) < 1, at.join(" "));
 });
