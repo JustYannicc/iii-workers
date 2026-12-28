@@ -39,7 +39,7 @@ func usageBody(reset string, sevenDay string, sonnet string) string {
 	if sonnet != "" {
 		extra = fmt.Sprintf(`,"seven_day_sonnet":{"utilization":%s,"resets_at":%q}`, sonnet, reset)
 	}
-	return fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%[1]q},"seven_day":{"utilization":%[2]s,"resets_at":%[1]q}%[3]s}`, reset, sevenDay, extra)
+	return fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%[1]q},"seven_day":{"utilization":%[2]s,"resets_at":%[1]q}%[3]s,"extra_usage":{"is_enabled":false}}`, reset, sevenDay, extra)
 }
 
 // What the later observation reports. The healthy twin must be served.
