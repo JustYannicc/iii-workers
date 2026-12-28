@@ -1,0 +1,67 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: tailscale, tests
+            folder: tailscale
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: tailscale, clippy
+            folder: tailscale
+            run: cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: tailscale, policy end to end three times
+            folder: tailscale
+            run: |
+              curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+              III_RELEASE_TAG=iii/v0.27.0 sh /tmp/install-iii.sh
+              export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+              iii --version
+              cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+              export III_ENGINE_BIN="$(command -v iii)" III_STATE_BIN="$PWD/../state/target/debug/state" III_E2E_REQUIRE=1
+              for n in 1 2 3; do cargo test --locked --test e2e_policy; done
+          - name: approval-gate, the tests this touches
+            folder: approval-gate
+            run: cargo test --locked --test repository_permissions
+          - name: code-runner, the tests this touches
+            folder: code-runner
+            run: cargo test --locked --test agent_dispatch
+          - name: fp, the tests this touches
+            folder: fp
+            run: cargo test --locked --test contract
+          - name: harness, the tests this touches
+            folder: harness
+            run: cargo test --locked --lib functions::observe
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: c37cce99c0af1301c96e551bd5008c73e1830a51
+      SKIP_UI_BUILD: "1"
+      GITHUB_TOKEN: ${{ github.token }} # read-only, for the installer's download limit
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the workers' pages
+        run: |
+          # approval-gate and code-runner may compile harness, which needs its pages.
+          pages=$(ls -d ${{ matrix.folder }}/{ui,native-ui,web} state/{ui,native-ui} harness/{ui,native-ui,web} 2>/dev/null | sort -u || true)
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
