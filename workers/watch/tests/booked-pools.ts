@@ -78,6 +78,11 @@ export interface BookedPool {
   /** Whether the credential of an account is being renewed at this time. Only for
    * `capturedPool`. */
   readonly renewing?: (at: number, account: number) => boolean;
+  /** Whether an account waits after a refusal. The next one that doesn't serves
+   * its requests, and if all of them wait nobody does. */
+  readonly waits?: (at: number, account: number) => boolean;
+  /** Whether an account gets requests at all. Without it, unless it waits. */
+  readonly serves?: (at: number, account: number) => boolean;
 }
 
 const random = (from: number) => {
@@ -115,6 +120,22 @@ const nearRefill = (
     return Math.min(past, period - past) < pause;
   });
 
+const servedBy = (
+  { accounts, serves, waits }: BookedPool,
+  turn: Omit<Turn, "booked">
+) => {
+  for (let i = 0; i < accounts; i += 1) {
+    const account = (turn.account + i) % accounts;
+    if (
+      waits?.(turn.at, account) !== true &&
+      serves?.(turn.at, account) !== false
+    ) {
+      return [{ ...turn, account }];
+    }
+  }
+  return [];
+};
+
 const turnsOf = (pool: BookedPool, count: number) => {
   const {
     accounts,
@@ -143,6 +164,7 @@ const turnsOf = (pool: BookedPool, count: number) => {
   const answers = new Map<string, number>();
   return turns
     .filter((turn) => !nearRefill(pool, turn.at))
+    .flatMap((turn) => servedBy(pool, turn))
     .toSorted((a, b) => a.at - b.at)
     .map((turn): Turn => {
       const key = `${turn.account} ${Math.floor((turn.at - start) / (24 * hour))}`;
@@ -428,11 +450,11 @@ export const capturedPool = async (pool: BookedPool, first = Infinity) => {
             routes,
             {
               charges,
-              streams: slotsOf(routes).map(({ account, provider }) => ({
+              streams: slotsOf(routes).map(({ account, provider }, index) => ({
                 account,
                 count: streams,
                 provider,
-                retryAt: 0,
+                retryAt: pool.waits?.(at, index) === true ? at + minute : 0,
               })),
             },
             slotsOf(routes).map(({ account, provider }, index) => ({
@@ -479,6 +501,10 @@ export const bookedPool = (pool: BookedPool): readonly Reading[] => {
   for (let i = 0; i < count; i += 1) {
     const { at, charges, routes, seen, streams } = minuteAt(i);
     const settled = charges.filter((charge) => charge.settledAt !== null);
+    const slots = [...new Set(routes.map((route) => route.account))];
+    const waiting = new Set(
+      slots.filter((_, a) => pool.waits?.(at, a) === true)
+    );
     const rows = routes.map((route) => {
       const read = current(route, at);
       const { account, billing, maxStreams, model, provider } = route;
@@ -486,7 +512,7 @@ export const bookedPool = (pool: BookedPool): readonly Reading[] => {
         account,
         billing,
         connected: true,
-        healthy: read,
+        healthy: read && !waiting.has(account),
         maxStreams,
         model,
         observedAt: seen,
@@ -512,7 +538,7 @@ export const bookedPool = (pool: BookedPool): readonly Reading[] => {
           : [],
       };
     });
-    const key = rows.map((r) => r.windows.length).join(" ");
+    const key = rows.map((r) => `${r.windows.length}${r.healthy}`).join(" ");
     const raw =
       layouts.get(key) ??
       decodeCapture(encodeCapture({ at, regular: true, routes: rows }));
@@ -521,15 +547,15 @@ export const bookedPool = (pool: BookedPool): readonly Reading[] => {
       throw new Error("Not a compact capture");
     }
     // A capture stores an account's models once.
-    const slots = slotsOf(rows);
-    const stamps = slots.flatMap((r) => [r, ...r.windows]);
+    const stored = slotsOf(rows);
+    const stamps = stored.flatMap((r) => [r, ...r.windows]);
     history.push(
       openCapture(
         {
           ...raw,
           at,
           routes: stamps.map(({ observedAt }) => ({ observedAt })),
-          values: slots.flatMap((r) => [
+          values: stored.flatMap((r) => [
             r.streams,
             ...r.windows.flatMap((w) => [
               w.remaining,
