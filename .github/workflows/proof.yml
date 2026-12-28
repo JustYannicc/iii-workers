@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/merge-main-1228"]
+    branches: ["proof/merge-main-2799"]
 permissions:
   contents: read
 env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", SKIP_UI_BUILD: "1" }
@@ -12,9 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "2874 session-manager", at: ab144a45d3430acfe7b5aeca1f4288596dd63248 }
-          - { name: "3004 session-manager", at: a0369923e98311cde720caac67368fb418643e80 }
-          - { name: "2799 session-manager", at: beda2a94ae113315ee88785fd5ed5f72a97dcee7 }
+          - { name: "2799 session-manager", at: adb1801a32d4b7561fa28325446a09f5b0addc6c }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -23,12 +21,3 @@ jobs:
         working-directory: session-manager
       - run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
         working-directory: session-manager
-  pages:
-    name: 3009 pages
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git efe6737180d9b4c4752ff53a999c3261a2ce1a82 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ade/ui build
-      - run: pnpm exec tsc -b --noEmit && pnpm test
-        working-directory: ade/web
