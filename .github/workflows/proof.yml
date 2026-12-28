@@ -61,6 +61,7 @@ jobs:
       matrix:
         include:
           - { what: "text", commit: 5afb2e0cb8cde5317cebbc9bba16bcfd6181846a }
+          - { what: "checks behind links", commit: 25a4eeceae1dfddd9fc81f555fa0767f231cbb69 }
           - { what: "limits", commit: ea8d4fe1400cdc339e4079e29b09f307e4d29a05 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -70,5 +71,6 @@ jobs:
         with: { node-version: 24 }
       - run: corepack enable && pnpm install --frozen-lockfile
       - run: cd ade/web && pnpm exec tsc -p tsconfig.app.json --noEmit
+      - run: cd ade/web && pnpm run lint:design
       - if: always()
         run: cd ade/web && pnpm exec vitest run src/components/chat src/lib src/hooks
