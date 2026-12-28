@@ -14,10 +14,10 @@ jobs:
         include:
           - name: harness compiles with its tests, and its hooks pass
             run: cd ../harness && cargo check --locked --all-targets && cargo test --locked --lib hooks
-          - name: tmux and shell, format, check and tests
+          - name: tmux and ide, format, check and tests
             run: |
               r=0
-              for w in tmux shell; do (cd ../$w && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib) || r=1; done
+              for w in tmux ide; do (cd ../$w && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib) || r=1; done
               exit $r
           - name: browser compiles, and its page
             run: cargo check --locked --all-targets && cd .. && pnpm --dir browser/ui test
@@ -28,7 +28,7 @@ jobs:
       COMMIT: 33a32e1fa1aef47a6437d511411873c47dd3e2a9
       FOLDER: browser
       ALSO: ""
-      PAGES: harness tmux shell
+      PAGES: harness tmux ide
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
