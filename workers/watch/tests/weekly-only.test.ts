@@ -149,7 +149,11 @@ test.each(providers)(
   "a %s plan without a five-hour limit sizes beside one with both",
   (provider) => {
     const { stages, gauge } = read(evidence(provider, [both, weekly], "b"), []);
-    assert.deepEqual(sized(stages), ["ready", 2]);
+    // One plan with five hours is enough that Codex names no exact number.
+    assert.deepEqual(
+      sized(stages),
+      provider === "claude" ? ["ready", 2] : ["review", null]
+    );
     assert.ok("sparePercent" in gauge);
     assert.equal(gauge.subscriptions, 2);
     // Both weeks can hide one more percent, and one account may have to take both.
@@ -174,7 +178,10 @@ test.each(providers)(
       );
       return projectCapacity(request, verify).stages.map((s) => s.providers[0]);
     };
-    assert.deepEqual(sized(plan("b")), ["ready", 3]);
+    assert.deepEqual(
+      sized(plan("b")),
+      provider === "claude" ? ["ready", 3] : ["review", null]
+    );
     assert.deepEqual(sized(plan("a")), ["review", null]);
   }
 );

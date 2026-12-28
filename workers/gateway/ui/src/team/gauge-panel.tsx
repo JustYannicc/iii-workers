@@ -110,7 +110,10 @@ const reading = (row: Estimate): Dial => {
       tone: "short",
     };
   }
-  const bound = row.upperBound ? { atMost: true } : {};
+  const bound = {
+    ...(row.upperBound && { atMost: true }),
+    ...(row.largeRequests && { about: true }),
+  };
   if (row.speed !== undefined) {
     const percent = Math.max(0, 100 - (100 - row.sparePercent) * row.speed);
     const covered = percent <= reserve ? "warn" : "good";
@@ -181,7 +184,7 @@ const describePace = (row: Estimate, dial: Dial, details: GaugeDetail[]) => {
     details.unshift({
       label: "Large requests",
       value:
-        "Whether they fit beside each other within five hours changes with their order, so spare quota may be lower.",
+        "Whether they fit beside each other within five hours changes with their order, so the dial can be a little off. It errs on the careful side.",
     });
   } else if (row.upperBound) {
     details.unshift({

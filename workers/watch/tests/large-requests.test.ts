@@ -2,9 +2,12 @@
 // without a number of accounts, and an alarm that names none either.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { largeRequests, notVerified } from "health-contract/forecast-view";
 import { forGaugeReader } from "health-contract/gauges";
+import { testLayer } from "iii-effect";
+import { layer as sqlClient } from "iii-effect-adapters/sql-client";
+import { databaseInMemory } from "iii-effect-adapters/testing/database";
 import { test } from "vitest";
 
 import { alerts, pausedRecoveries } from "../src/alarms.ts";
@@ -12,7 +15,9 @@ import { published } from "../src/capacity-forecast.ts";
 import { recapture, withResets } from "../src/capture-format.ts";
 import type { LayoutCache } from "../src/capture-layout.ts";
 import { limit, session, week } from "../src/claude-inventory.ts";
-import { gaugeView } from "../src/gauge-projection.ts";
+import { undatedCodex } from "../src/codex-limits.ts";
+import { gaugeView, reserveByDial } from "../src/gauge-projection.ts";
+import { evaluate, initialize, openIncidents } from "../src/incidents.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "../src/projection.ts";
@@ -46,33 +51,37 @@ const read = (evidence: Evidence) => {
   return { dials, projection, request, row, verify };
 };
 
+// A minute in which nothing else is wrong.
+const quiet = (now: number) => ({
+  annualLimit: null,
+  failures: new Map<string, boolean>(),
+  missing: false,
+  status: {
+    asOf: now,
+    incidents: [],
+    providers: [
+      {
+        deficit: null,
+        exhaustionAt: null,
+        healthy: 1,
+        nextResetAt: null,
+        paid: 1,
+        provider: "codex",
+        state: "healthy" as const,
+        unit: null,
+      },
+    ],
+  },
+});
+
 // The alarm is checked without a request for minimums.
 const warningOf = (evidence: Evidence) => {
   const { request, verify } = prepareCapacity(evidence, [], false);
-  const projection = projectCapacity(request, verify);
   const breach = growthBreach(request, "codex", verify)?.breach === true;
   const signals = {
-    annualLimit: null,
+    ...quiet(evidence.now),
     breaches: new Set(breach ? ["codex"] : []),
-    failures: new Map(),
-    missing: false,
-    projection,
-    status: {
-      asOf: evidence.now,
-      incidents: [],
-      providers: [
-        {
-          deficit: null,
-          exhaustionAt: null,
-          healthy: 1,
-          nextResetAt: null,
-          paid: 1,
-          provider: "codex",
-          state: "healthy" as const,
-          unit: null,
-        },
-      ],
-    },
+    projection: projectCapacity(request, verify),
   };
   const own = alerts(signals).find((signal) => signal.kind === "reserve");
   return {
@@ -145,7 +154,9 @@ test("the dial says that accounts are missing, never how many", () => {
   const enough = dialOf(bookedPool(pool));
   assert.deepEqual([enough.additional, enough.additionalAtZero], [0, 0]);
   const reserve = dialOf(mornings(9000));
-  assert.equal(reserve.sparePercent, 10);
+  // A tenth is left as it reads. What whole percents hide, and what nobody saw
+  // at the end of a period, can take two points more.
+  assert.ok(reserve.sparePercent >= 8 && reserve.sparePercent <= 10);
   assert.deepEqual([reserve.additional, reserve.additionalAtZero], [1, 0]);
 });
 
@@ -227,28 +238,73 @@ test("a pool whose dates don't fit together still warns by its week", () => {
   assert.equal(warningOf(muddledPool(0.2)).details, undefined);
 });
 
-test("only a new lowest balance of a period counts for the week alone", () => {
+test("only what the next answer confirms counts for the week alone", () => {
   const first = start + 3 * day;
   const rows = [
     [9000, first],
     // A booking that comes back, and a date a minute later.
+    [8000, first],
+    [8500, first + minute],
     [8500, first],
-    [8800, first + minute],
-    [8500, first],
-    // The next period, already used, and then the next span.
-    [9700, first + week],
-    [9600, first + week],
+    // The last answer of the period holds a booking that nobody confirms.
+    [7000, first],
+    // The next period, and then the next span.
+    [9500, first + week],
     [9400, first + week],
+    [9000, first + week],
+    [9000, first + week],
   ].map(([left = 0, ends = 0], i) =>
     sample(start + i * hour, [
       codex(start + i * hour, "a", [0, limit - left], [null, ends]),
     ])
   );
   const spans = [
-    { from: start, to: start + 6 * hour },
-    { from: start + 6 * hour, to: start + day },
+    { from: start, to: start + 7 * hour },
+    { from: start + 7 * hour, to: start + day },
   ];
-  assert.deepEqual(weekAlone(rows, spans), [500 + 400, 200]);
+  // 500 of each period in the first span, 500 in the second, less one percent
+  // that rounding can have added.
+  assert.deepEqual(weekAlone(rows, spans), [900, 400]);
+});
+
+test("an unused limit that a booking lowers begins its period whole", () => {
+  const ends = start + 4 * minute + session;
+  const rows = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+    const at = start + i * minute;
+    // A booking shortly before the first use.
+    const used = [0, 0, 1000, 0, 200, 200, 200, 200][i] ?? 0;
+    return sample(at, [
+      codex(at, "a", [used, 500], [i < 4 ? at + session : ends, start + week]),
+    ]);
+  });
+  const left = undatedCodex(rows).rows.map((row) => {
+    const [five] = row.routes[0]?.windows ?? [];
+    return [five?.remaining, five?.resetAt === null];
+  });
+  assert.deepEqual(left.slice(0, 3), [
+    [limit, true],
+    [limit, true],
+    [limit, true],
+  ]);
+  assert.deepEqual(left.at(-1), [limit - 200, false]);
+  // The balance never rises within the period.
+  for (const [i, [balance = 0]] of left.entries()) {
+    assert.ok(Number(balance) >= Number(left[i + 1]?.[0] ?? 0), `${i}`);
+  }
+});
+
+test("a limit in use keeps its balance, whatever its first answer is dated", () => {
+  // Used from the first answer on, and the date stays while the answers go on.
+  const rows = [0, 1, 2, 3, 4, 5].map((i) => {
+    const at = start + i * minute;
+    return sample(at, [
+      codex(at, "a", [300 + i * 100, 500], [start + session, start + week]),
+    ]);
+  });
+  assert.deepEqual(
+    undatedCodex(rows).rows.map((row) => row.routes[0]?.windows[0]?.remaining),
+    rows.map((_row, i) => limit - 300 - i * 100)
+  );
 });
 
 test("a pool whose week is right at the edge warns all day or not at all", () => {
@@ -284,4 +340,85 @@ test("a pool whose week is right at the edge warns all day or not at all", () =>
       [expected, expected, expected, expected]
     );
   }
+});
+
+test("a dial below the reserve warns after a quarter of an hour, and ends clearly above it", async () => {
+  const evidence = evidenceFor(mornings(3000), people, "codex", "a");
+  const { request, verify } = prepareCapacity(evidence, [], false);
+  const projection = projectCapacity(request, verify);
+  const signalsFor = (below: boolean) =>
+    alerts({
+      ...quiet(evidence.now),
+      belowReserve: below ? ["codex"] : [],
+      breaches: new Set(),
+      projection,
+    }).filter((signal) => signal.kind === "reserve");
+  const [signal] = signalsFor(true);
+  assert.match(signal?.details ?? "", /probably running short/u);
+  // By turns below the reserve and just above it, then below it for longer, just
+  // above it for hours, and clearly above it.
+  const looks = [
+    ...Array.from({ length: 20 }, (_, i) => (i % 5 === 0 ? "near" : "below")),
+    ...Array.from({ length: 15 }, () => "below"),
+    ...Array.from({ length: 120 }, () => "near"),
+    ...Array.from({ length: 3 }, () => "clear"),
+  ];
+  const db = databaseInMemory();
+  const live = sqlClient().pipe(
+    Layer.provide(
+      db.layer.pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+    )
+  );
+  const open = await Effect.runPromise(
+    Effect.gen(function* watch() {
+      yield* initialize;
+      const seen: number[] = [];
+      for (const [i, look] of looks.entries()) {
+        const at = start + i * minute;
+        yield* evaluate({
+          at,
+          nearReserve: look === "clear" ? [] : ["codex"],
+          observedProviders: ["codex"],
+          signals: signalsFor(look === "below"),
+        });
+        const incidents = yield* openIncidents;
+        seen.push(incidents.length);
+      }
+      return seen;
+    }).pipe(Effect.provide(live))
+  );
+  // It opens once, at the fifteenth look in a row, and closes once.
+  assert.equal(open.indexOf(1), 20 + 15 - 1);
+  assert.equal(open.lastIndexOf(1), looks.length - 2);
+  assert.ok(open.slice(34, -1).every((count) => count === 1));
+});
+
+const sourceOf = (history: readonly Reading[]) => {
+  const account = history[0]?.routes[0]?.account;
+  const { request, verify } = prepareCapacity(
+    evidenceFor(history, people, "codex", account),
+    [],
+    false
+  );
+  const [source] = request.providers;
+  assert.ok(source);
+  return { ...reserveByDial(request, source, verify), source };
+};
+
+test("only a pool that shows how its periods begin warns by its dial", () => {
+  const known = sourceOf(mornings(9000));
+  assert.deepEqual(
+    [known.source.periodsKnown, known.below, known.near],
+    [true, true, true]
+  );
+  // Periods that always follow each other never show it.
+  const open = sourceOf(
+    bookedPool({ ...pool, accounts: 1, busy: 0.9, joined: true })
+  );
+  assert.deepEqual(
+    [open.source.periodsKnown, open.below, open.near],
+    [undefined, false, false]
+  );
+  const calm = sourceOf(mornings(3000));
+  assert.deepEqual([calm.below, calm.near], [false, false]);
 });

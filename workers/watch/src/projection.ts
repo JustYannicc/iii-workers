@@ -50,6 +50,8 @@ export interface ProjectionProvider {
   /** The order of large requests decides the exact number, so only what the
    * week alone needs is told. */
   readonly largeRequests?: true;
+  /** The readings show how the periods of every limit begin. */
+  readonly periodsKnown?: true;
   readonly minimumTemplate?: MinimumTemplate;
   readonly verifiedEnrollment?: true;
   readonly unavailableReason?: Refusal["reason"];

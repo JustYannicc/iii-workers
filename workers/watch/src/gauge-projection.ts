@@ -259,8 +259,36 @@ const trialShare = (
     additionalAtZero: Number(sparePercent === 0 && !test(0).feasible),
     ...constraint(binding),
     largeRequests: true,
-    upperBound: true,
   } as const;
+};
+
+// The dial has to be this far above the reserve again before a warning ends.
+const clearlyAbove = 0.03;
+
+/** Whether the dial of a pool with large requests is below the reserve, or not yet
+ * clearly above it. Only where the readings show how its periods begin: any other
+ * dial is too careful to warn by. */
+export const reserveByDial = (
+  request: Pick<Snapshot["request"], "enrolled" | "reserve">,
+  source: ProjectionProvider,
+  verify: Snapshot["verify"]
+) => {
+  const { enrolled, reserve } = request;
+  const test =
+    enrolled !== null &&
+    source.largeRequests === true &&
+    source.periodsKnown === true
+      ? currentTrial(source, enrolled, reserve, verify)
+      : undefined;
+  if (!test) {
+    return { below: false, near: false };
+  }
+  const { sparePercent } = headroom(test);
+  const kept = Math.floor(reserve * 100 + Number.EPSILON * 100);
+  return {
+    below: sparePercent < kept,
+    near: sparePercent < kept + clearlyAbove * 100,
+  };
 };
 
 const shareFor = (

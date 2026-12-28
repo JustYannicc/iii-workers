@@ -1,10 +1,4 @@
-import {
-  hasSession,
-  inventory,
-  limit,
-  refusal,
-  session,
-} from "./claude-inventory.ts";
+import { inventory, limit, refusal, session } from "./claude-inventory.ts";
 import type { Frame, Refusal } from "./claude-inventory.ts";
 import { replayClaude } from "./claude-replay.ts";
 import type { StartsWithUse } from "./claude-replay.ts";
@@ -161,26 +155,22 @@ export const claudePlan = (
   }: Inputs
 ): Plan => {
   const ranges = training.periods.slice(-current.periods.length);
-  // Nothing can be placed then. The week alone can still tell that accounts are
-  // missing.
-  const weeksAlone = () => {
-    if (current.provider !== "codex" || !hasFiveHours(latest)) {
-      return {};
-    }
-    const shown = weekAlone(samples, ranges);
-    return {
-      largeRequests: true as const,
-      periods: current.periods.map((period, i) => ({
-        ...period,
-        shownBurn: shown[i] ?? 0,
-      })),
-    };
-  };
+  // With a five-hour limit the order of large requests decides the exact number,
+  // so the forecast names what the week alone needs. That holds even where
+  // nothing can be placed. Claude's number is judged by itself.
+  const largeRequests = current.provider === "codex" && hasFiveHours(latest);
+  const shown = largeRequests ? weekAlone(samples, ranges) : [];
   // The named reasons speak of Claude. The planner's own say it for others.
   const decline = (refused: Refusal): Plan => ({
     provider: {
       ...current,
-      ...weeksAlone(),
+      ...(largeRequests && {
+        largeRequests,
+        periods: current.periods.map((period, i) => ({
+          ...period,
+          shownBurn: shown[i] ?? 0,
+        })),
+      }),
       ...(current.provider === "claude"
         ? { unavailableReason: refused.reason }
         : { resetsAmbiguous: refused === refusal.reset }),
@@ -235,17 +225,12 @@ export const claudePlan = (
     ],
     weeklyLimits: [...now.slots, ...unread].map(() => limit),
   };
-  // With a five-hour limit the order of large requests decides the exact number.
-  // Claude's is judged by itself.
-  const largeRequests =
-    current.provider === "codex" && now.slots.some(hasSession);
   const periods = current.periods.map((period, i) => {
     const range = ranges[i];
     const data = usage.weeks[i];
     if (!data || !range) {
       throw new RangeError("Missing quota week");
     }
-    const { shown, ...counted } = data;
     const burn = weightedTotal();
     burn.add(data.burn, 1, 1);
     const days = weightedTotal();
@@ -253,8 +238,8 @@ export const claudePlan = (
     return withWeeklyRate(
       {
         ...period,
-        ...counted,
-        ...(largeRequests && { shownBurn: shown }),
+        ...data,
+        ...(largeRequests && { shownBurn: shown[i] ?? 0 }),
         ...supply,
         incomparable: false,
         resetsAmbiguous: false,
@@ -264,8 +249,9 @@ export const claudePlan = (
   });
   const provider = {
     ...current,
-    ...(largeRequests && { largeRequests: true as const }),
     periods,
+    ...(largeRequests && { largeRequests }),
+    ...(clocks?.length === 1 && { periodsKnown: true as const }),
     incomparable: false,
     resetsAmbiguous: false,
     unknownLimit: false,

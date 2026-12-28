@@ -54,6 +54,8 @@ interface Signals {
   readonly projection: Projection;
   readonly overBudget?: boolean | undefined;
   readonly breaches: ReadonlySet<string>;
+  /** Providers whose dial is below the reserve. */
+  readonly belowReserve?: readonly string[] | undefined;
   readonly failures: ReadonlyMap<string, boolean> | null;
   readonly annualLimit: number | null;
   readonly missing: boolean;
@@ -102,6 +104,10 @@ const poolAlerts = (
   }
   return signals;
 };
+
+// A dial that is below the reserve for a moment says little. So many minutes in a
+// row do.
+const dialMinutes = 15;
 
 const shortage = {
   grown:
@@ -196,6 +202,7 @@ const reserveDetails = ({
 };
 
 export const alerts = ({
+  belowReserve,
   status,
   projection,
   breaches,
@@ -248,6 +255,13 @@ export const alerts = ({
       plan && breaches.has(provider) ? reserveDetails(plan) : undefined;
     if (details !== undefined) {
       signals.push({ ...common, kind: "reserve", details });
+    } else if (belowReserve?.includes(provider) === true) {
+      signals.push({
+        ...common,
+        details: shortage.largeRequests,
+        kind: "reserve",
+        observations: dialMinutes,
+      });
     }
   }
   return signals;
