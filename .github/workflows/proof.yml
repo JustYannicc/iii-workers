@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: ad3de982c45c2bbca9bfc0a1e003271d39480ce9
+  COMMIT: e33ef34114157f89d03b6e18c7699c0ca1a6e46d
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -153,7 +153,7 @@ jobs:
       matrix:
         include:
           - { what: of the settings page, commit: 56a885bd0a06559f91b756125659830d4d4749e0 }
-          - { what: with the phrases, commit: ad3de982c45c2bbca9bfc0a1e003271d39480ce9 }
+          - { what: with the phrases, commit: e33ef34114157f89d03b6e18c7699c0ca1a6e46d }
     env: { SKIP_UI_BUILD: "1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
