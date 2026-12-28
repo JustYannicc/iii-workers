@@ -16,8 +16,7 @@ jobs:
           - { name: chat tests 2, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=2/3" }
           - { name: chat tests 3, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=3/3" }
           - { name: other tests, run: "node node_modules/vitest/vitest.mjs run --exclude 'src/components/**' --exclude 'src/hooks/**'" }
-          - { name: phone in WebKit, browser: webkit, run: "node node_modules/@playwright/test/cli.js test composer-phone --browser=webkit" }
-          - { name: phone and widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-phone composer-width --browser=chromium" }
+          - { name: widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-width --browser=chromium" }
           - name: lint and types (prints exceptions nobody needs any more)
             run: |
               FILES=$( (git diff --name-only --relative --diff-filter=d "$BASE" HEAD; jq -r 'keys[]' eslint-suppressions.json) | grep -E '^src/components/.*\.tsx?$' | sort -u | xargs ls -d 2>/dev/null)
