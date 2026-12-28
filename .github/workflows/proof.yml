@@ -101,18 +101,20 @@ jobs:
             bin=$(find "$PWD" -type f -name fx | head -1); "$bin" --version || true
             cd "$GITHUB_WORKSPACE" && timeout 240 node try/fx.mjs "$bin" || echo "ended with $?"
           done
-  notice-rust:
-    name: notice ${{ matrix.crate }}
+  harness:
+    name: harness ${{ matrix.of.name }}, ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
-        crate: [harness]
+        of:
+          - {name: notice, commit: e660b195f68e73abe92bebad4b1c0c49b39accd3}
+          - {name: no-description, commit: d2204e3957642c3f45a95d742c9fb6085842210e}
+        part: [unit, integration, style]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      COMMIT: e660b195f68e73abe92bebad4b1c0c49b39accd3
+      COMMIT: ${{ matrix.of.commit }}
       SKIP_UI_BUILD: "1"
-      STORYBOOK_DISABLE_TELEMETRY: "1"
     steps:
       - name: Get the commit
         run: |
@@ -121,11 +123,10 @@ jobs:
       - name: Build the worker's pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in ui native-ui web; do [ ! -d ${{ matrix.crate }}/$p ] || pnpm --dir "${{ matrix.crate }}/$p" build; done
-      - name: Format
-        working-directory: ${{ matrix.crate }}
-        run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
+          for p in ui native-ui web; do [ ! -d harness/$p ] || pnpm --dir "harness/$p" build; done
+          cd harness && rustup show active-toolchain || rustup toolchain install
       - name: Engine for its tests
+        if: matrix.part != 'style'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           III_RELEASE_TAG: iii/v0.28.0
@@ -136,14 +137,22 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
           echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
           iii --version
-      - name: Tests
-        if: always()
-        working-directory: ${{ matrix.crate }}
-        run: cargo test --locked --all-features --no-fail-fast
-      - name: Clippy
-        if: always()
-        working-directory: ${{ matrix.crate }}
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Unit tests
+        if: matrix.part == 'unit'
+        working-directory: harness
+        run: cargo test --locked --all-features --no-fail-fast --lib --bins && cargo test --locked --all-features --doc
+      - name: Integration tests
+        if: matrix.part == 'integration'
+        working-directory: harness
+        run: cargo test --locked --all-features --no-fail-fast --test '*'
+      - name: Format and Clippy
+        if: matrix.part == 'style'
+        working-directory: harness
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Scenario lists
+        if: matrix.part == 'style' && !cancelled()
+        working-directory: harness/tests/integration
+        run: cargo test --locked --lib --bins -- fixtures scenarios
   notice-ade:
     name: notice ade/web
     runs-on: ubuntu-24.04
