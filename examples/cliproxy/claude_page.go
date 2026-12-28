@@ -179,13 +179,14 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 	case r.paidAt != 0:
 		e.page.answered(now)
 		e.page.sooner(now)
-		e.leave(outExtra, asked, neverTried, at)
-		e.extraSaid, e.heardAt = 0, at.run
+		e.extra, e.heardAt = extraUsage{is: spendOn, since: at.run}, at.run
 	case !r.Healthy:
 		e.page.failed(now)
-		// The same again is no news, or no request would ever try while the page
-		// goes on like that. It moves something only if it closes for longer.
-		if until := r.blocked.closedUntil(at); e.out.why != outUnusable || until > e.out.until {
+		// To an account that is out already it is no news, or no request would
+		// ever try while the page goes on like that. It moves something only if it
+		// closes for longer. An end is worked out anew each time, never the same
+		// to the millisecond.
+		if until := r.blocked.closedUntil(at); e.out.why == inService || until-resetLeadMs > e.out.until {
 			e.leave(outUnusable, asked, until, at)
 		}
 		if e.out.why == outUnusable {
