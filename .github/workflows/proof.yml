@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-clone-ci"]
+    branches: ["proof/n22-main-1228"]
 permissions:
   contents: read
 jobs:
@@ -12,10 +12,8 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide on a Mac, as in iii CI: all tests", os: macos-latest, commit: "48906641282a2c20a56388bb986fc5cf191bfc7e", folder: ide, run: "export III_TEST_MUST_CLONE=1; cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ide on a Mac: the budget, with its numbers", os: macos-latest, commit: "48906641282a2c20a56388bb986fc5cf191bfc7e", folder: ide, run: "export III_TEST_MUST_CLONE=1; cargo test --locked --all-features --no-fail-fast --test worktree_fast_checkout -- --nocapture 2>&1 | tee out; [ ${PIPESTATUS[0]} = 0 ] && grep 'KiB and time' out" }
-          - { name: "ide on Btrfs: the budget, clippy, format", os: ubuntu-24.04, commit: "48906641282a2c20a56388bb986fc5cf191bfc7e", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; export III_TEST_MUST_CLONE=1; on_btrfs cargo test --locked --all-features --no-fail-fast --test worktree_fast_checkout -- --nocapture 2>&1 | tee out; [ ${PIPESTATUS[0]} = 0 ] && grep 'KiB and time' out && [ $red = 0 ]" }
-          - { name: "ide on a disk that cannot clone: fails when told, skips when not", os: ubuntu-24.04, commit: "48906641282a2c20a56388bb986fc5cf191bfc7e", folder: ide, run: "cargo test --locked --test worktree_fast_checkout || exit 1; if III_TEST_MUST_CLONE=1 cargo test --locked --test worktree_fast_checkout > out 2>&1; then echo NOT FOUND; exit 1; fi; grep -c 'no copy-on-write here' out" }
+          - { name: "harness, #2697 with main: all tests, clippy, format", os: ubuntu-24.04, commit: "b5126f8be9ba47c992f1a393d2e9d5fcfd0c1a10", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "harness, #2937 with main: all tests, clippy, format", os: ubuntu-24.04, commit: "17e15e5f91307f620d61655c0f2c874df1eb0fb2", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
