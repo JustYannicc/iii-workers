@@ -33,7 +33,7 @@ jobs:
       - name: Format, Clippy and tests of the harness
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd harness && cargo fmt --all -- --check; f=$?
+          set +e; cd harness; cargo fmt --all -- --check; f=$?
           cargo clippy --locked --workspace --all-targets -- -D warnings; c=$?
           cargo test --locked -p harness --lib --no-fail-fast -- turn_answer status switch delegation stack_tests; t=$?
           cargo test --locked -p harness --test schemas; s=$?
