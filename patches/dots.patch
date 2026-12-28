@@ -1,0 +1,104 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index f72a005af1..11b59b5536 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -19,6 +19,8 @@
+   `secrets`: with an older ADE, a newer `secrets` refuses to store a key from the Console.
+ - Opening the console no longer installs `voice` in the background. Click the
+   microphone in the composer to install it and start dictation.
++- **Chats at work cost less.** The dots before a chat's name that show what it is doing only fade
++  now. They changed their colour too, which kept the browser at work on every dot in every frame.
+ 
+ ### Added
+ 
+diff --git a/ade/web/src/components/ui/dot-matrix.css b/ade/web/src/components/ui/dot-matrix.css
+index f43d0f75f7..9b47d7f719 100644
+--- a/ade/web/src/components/ui/dot-matrix.css
++++ b/ade/web/src/components/ui/dot-matrix.css
+@@ -1,7 +1,7 @@
+ /* The chat list's 5×5 status glyph (DotMatrix.tsx): 2px dots on a 3.5px
+    pitch in a 16px box. The grid is always drawn dim in the state's tone; lit
+-   dots run the state's pattern. Only opacity and a dot's fill change, on 25
+-   tiny elements, so many rows can animate at once. */
++   dots run the state's pattern. Only opacity changes (`draw` grows a dot too),
++   which the browser does without painting: many rows can animate at once. */
+ 
+ .dot-matrix {
+   --dm-base: 0.2;
+@@ -50,14 +50,6 @@
+   --dm-lit: 0.8;
+ }
+ 
+-/* Light ground: a white-hot head would vanish, so the head deepens instead. */
+-.dot-matrix {
+-  --dm-hot: color-mix(in oklab, currentColor 80%, var(--color-ink));
+-}
+-
+-:where(.dark, [data-theme="dark"]) .dot-matrix {
+-  --dm-hot: color-mix(in oklab, currentColor 40%, var(--color-ink));
+-}
+ :where(.dark, [data-theme="dark"]) .dot-matrix[data-tone="grey"] {
+   --dm-base: 0.26;
+ }
+@@ -94,15 +86,12 @@
+   animation-fill-mode: both;
+ }
+ 
+-/* The head arrives hot, the tail cools over the next stretch of the path. */
++/* A bright head, and a tail that fades over the next stretch of the path. A
++   colour in these keyframes would cost work on every dot in every frame. */
+ @keyframes dm-comet {
+-  0% {
+-    opacity: 1;
+-    background: var(--dm-hot);
+-  }
++  0%,
+   8% {
+     opacity: 1;
+-    background: currentColor;
+   }
+   30% {
+     opacity: 0.55;
+@@ -120,11 +109,9 @@
+   }
+   45% {
+     opacity: 1;
+-    background: var(--dm-hot);
+   }
+   60% {
+     opacity: 0.85;
+-    background: currentColor;
+   }
+ }
+ 
+diff --git a/ade/web/src/components/ui/dot-matrix.test.ts b/ade/web/src/components/ui/dot-matrix.test.ts
+new file mode 100644
+index 0000000000..ece9cfb498
+--- /dev/null
++++ b/ade/web/src/components/ui/dot-matrix.test.ts
+@@ -0,0 +1,25 @@
++import { readFileSync } from 'node:fs'
++import { join } from 'node:path'
++import { expect, it } from 'vitest'
++
++// Up to 25 dots a row move for as long as a chat works. The browser fades and
++// moves them by itself; anything else in the keyframes costs work every frame.
++it('changes only what the browser moves without painting', () => {
++  const css = readFileSync(
++    join(import.meta.dirname, 'dot-matrix.css'),
++    'utf8',
++  ).replace(/\/\*[\s\S]*?\*\//g, '')
++  const films = [...css.matchAll(/@keyframes (\S+) \{([\s\S]*?)\n\}/g)]
++  expect(films.map(([, name]) => name)).toEqual([
++    'dm-comet',
++    'dm-breathe',
++    'dm-flicker',
++    'dm-draw',
++  ])
++  for (const [, name, body] of films) {
++    const changed = [...body.matchAll(/([\w-]+):/g)].map(([, what]) => what)
++    expect(changed.length, name).toBeGreaterThan(0)
++    for (const what of changed)
++      expect(['opacity', 'transform'], name).toContain(what)
++  }
++})
