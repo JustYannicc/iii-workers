@@ -958,10 +958,11 @@ const accountRow = (
   if (
     account.not_used_by !== undefined &&
     // One that is stopped, or can't be told of, is no fault of its setup: its row says that instead.
-    members.every(
-      ({ declared }) =>
-        declared === undefined ||
-        (declared.owner === "running" && declared.held !== true)
+    !members.some(
+      ({ declared, id }) =>
+        id === account.not_used_service &&
+        declared !== undefined &&
+        (declared.owner !== "running" || declared.held === true)
     )
   ) {
     row.notUsedBy = account.not_used_by;

@@ -10,9 +10,10 @@ import { withLogger } from "evlog/effect";
 
 import { membersOf, sameAccount, storedAccount } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { SERVICE_WAITS } from "./check-retry.ts";
 import { checkNow } from "./check.ts";
 import { readByOwner } from "./contracts.ts";
-import { copyStands } from "./declared-active.ts";
+import { copyState } from "./declared-active.ts";
 import { syncDeclared } from "./declared-copies.ts";
 import type { Handover, Taken } from "./declared-entries.ts";
 import { rereadPages } from "./pages-reread.ts";
@@ -21,12 +22,6 @@ import type { ActsAs } from "./shared-answers.ts";
 
 /** An account's copy is handed over again for this at most once in this time. */
 const HANDED_AGAIN_MS = 10 * 60_000;
-/**
- * An account gets a second look at most once in this time. No longer, since connect's own next try of
- * a check its service did not answer can be this soon (SERVICE_WAITS), and the open pages read again
- * after it.
- */
-const LOOKED_AGAIN_MS = 60_000;
 /** Between a look's two questions: longer than a worker keeps a secret it could not read. */
 const ASKED_APART = "11 seconds";
 /** The accounts of one look whose service is asked at once. */
@@ -43,9 +38,13 @@ export interface Asked {
 
 /** What is known of an account's use. Times are epoch ms. */
 export interface AccountUse {
+  /** Second looks that asked its service since something was last found of its use. */
+  asks: number;
   /** A look found that the worker does not act as it, and no answer since had it. */
   found: boolean;
   handedAt: number;
+  /** The worker's last answer lacked it. */
+  isMissing: boolean;
   lookedAt: number;
   /** When an answer last had it. */
   usedAt: number;
@@ -62,7 +61,6 @@ type Ids = Option.Option<ReadonlySet<string>>;
 interface Look {
   /** What the worker says once the copies were handed over again: all that a list waits for. */
   readonly answer: Deferred.Deferred<Ids>;
-  readonly of: ReadonlySet<AccountUse>;
   /** A list went out without that answer, so the open pages read again once it is there. */
   isLate: boolean;
 }
@@ -91,6 +89,18 @@ export const lacking = <A extends Expected>(
 ): readonly A[] =>
   expected.filter(({ record }) => !ids.has(record.identity.id));
 
+/**
+ * Whether an account may have a second look: a minute after the last one, and once looks asked its
+ * service in vain, as rarely as connect makes a check again that was not answered. After such a check
+ * the open pages read again, so it is no longer than that.
+ */
+export const isDue = ({ asks, lookedAt }: AccountUse, now: number): boolean => {
+  const minutes =
+    SERVICE_WAITS[Math.min(Math.max(asks, 1), SERVICE_WAITS.length) - 1] ??
+    SERVICE_WAITS[0];
+  return now - lookedAt >= minutes * 60_000;
+};
+
 /** Hands the copies over once more, unless each of these accounts had that a short while ago. */
 const handOverAgain = Effect.fnUntraced(function* handOverAgain(
   id: string,
@@ -113,17 +123,15 @@ const handOverAgain = Effect.fnUntraced(function* handOverAgain(
   );
 });
 
-/** Whether the account's copy is where its worker should read it, whatever handing it over came to. */
-const isThere = Effect.fnUntraced(function* isThere(
+/** Where the account's copy stands now, whatever handing it over came to. */
+export const copyOf = Effect.fnUntraced(function* copyOf(
   { handover, taken }: Asked,
   { record }: Expected
 ) {
   const now = Option.getOrUndefined(yield* storedAccount(record));
-  return (
-    now !== undefined &&
-    sameAccount(now, record) &&
-    (yield* copyStands(taken.entry.description, handover, now))
-  );
+  return now === undefined || !sameAccount(now, record)
+    ? ("gone" as const)
+    : yield* copyState(taken.entry.description, handover, now);
 });
 
 /**
@@ -158,10 +166,17 @@ const take = Effect.fnUntraced(function* take(
     Effect.flatMap((now) => answers.acting(taken.owner, actsAs, now))
   );
   yield* handOverAgain(taken.id, missing);
-  const suspects = yield* Effect.filter(
-    missing.filter(({ use }) => !use.found),
-    (each) => isThere(asked, each)
-  );
+  const suspects: Expected[] = [];
+  for (const each of missing) {
+    const copy = yield* copyOf(asked, each);
+    if (each.use.found) {
+      // Without its copy the worker can't act as it, whatever its settings: the finding goes. While
+      // the store can't say, it stands.
+      each.use.found = copy !== "gone";
+    } else if (copy === "held") {
+      suspects.push(each);
+    }
+  }
   const began = yield* Clock.currentTimeMillis;
   const first: Ids =
     suspects.length > 0 || missing.some(({ use }) => use.found)
@@ -178,12 +193,10 @@ const take = Effect.fnUntraced(function* take(
   yield* Effect.sleep(ASKED_APART);
   // The yes comes right before the last question: a service that went away meanwhile gives none. Its
   // check can renew the sign-in, so the copy is read back after it.
-  const isReady = (each: Expected) =>
-    takenNow(each).pipe(
-      Effect.flatMap((isTaken) =>
-        isTaken ? isThere(asked, each) : Effect.succeed(false)
-      )
-    );
+  const isReady = Effect.fnUntraced(function* isReady(each: Expected) {
+    each.use.asks += 1;
+    return (yield* takenNow(each)) && (yield* copyOf(asked, each)) === "held";
+  });
   const confirmed = yield* Effect.filter(still, isReady, {
     concurrency: AT_ONCE,
   });
@@ -195,6 +208,7 @@ const take = Effect.fnUntraced(function* take(
     ({ use }) => use.usedAt <= began
   );
   for (const { use } of found) {
+    use.asks = 0;
     use.found = true;
   }
   return found.length > 0;
@@ -213,7 +227,6 @@ const begin = Effect.fnUntraced(function* begin(
   const look: Look = {
     answer: Deferred.makeUnsafe<Ids>(),
     isLate: false,
-    of: new Set(missing.map(({ use }) => use)),
   };
   looks.set(id, look);
   yield* take(asked, missing, look).pipe(
@@ -246,10 +259,7 @@ export const askedAgain = Effect.fnUntraced(function* askedAgain(
   const { actsAs, taken } = asked;
   const { looks } = yield* InUse;
   const now = yield* Clock.currentTimeMillis;
-  if (
-    !looks.has(taken.id) &&
-    missing.some(({ use }) => now - use.lookedAt >= LOOKED_AGAIN_MS)
-  ) {
+  if (!looks.has(taken.id) && missing.some(({ use }) => isDue(use, now))) {
     for (const { use } of missing) {
       use.lookedAt = now;
     }

@@ -165,7 +165,7 @@ const withUse = (
   use: UseSaid | undefined
 ): ServiceAccountRow => {
   if (use?.use === "unused") {
-    return { ...row, not_used_by: use.by };
+    return { ...row, not_used_by: use.by, not_used_service: use.service };
   }
   return use?.isChecking === true ? { ...row, use_checking: true } : row;
 };

@@ -3099,10 +3099,16 @@ const ServiceAccountRow = Schema.Struct({
         "For connect's own page: the worker this account's copy is for, which does not act as the account though its service takes the sign-in (a declared entry's acts_as). Left out while the worker acts as it, and while connect cannot tell.",
     })
   ),
+  not_used_service: Schema.optionalKey(
+    ServiceId.annotate({
+      description:
+        "With not_used_by: the service whose copy that worker reads, one of those the account has on.",
+    })
+  ),
   use_checking: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "For connect's own page: that worker does not act as the account just now, and connect is finding out whether that lasts. The list is read again if it does.",
+        "For connect's own page: the last answer of the worker the account's copy is for lacked the account, and connect has not found that it is not used: it still finds out, or its copy is not there. The list is read again once that is found.",
     })
   ),
 });

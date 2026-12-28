@@ -17,6 +17,7 @@ import {
   sameReaders,
 } from "./declared-copy-records.ts";
 import type { Copy } from "./declared-copy-records.ts";
+import { settled } from "./declared-copy-writes.ts";
 import { acceptedEntries, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { permissionFor } from "./declared-permission.ts";
@@ -64,39 +65,52 @@ const holdsKeyNow = Effect.fnUntraced(function* holdsKeyNow(
 });
 
 /**
- * Whether an account's copy is where its entry puts it and holds its sign-in or key as it is now, as
- * connect reads it back, and may be kept current there.
+ * Where an account's copy stands, as connect reads it back: held where its entry puts it, with the
+ * sign-in or key as it is now; gone, when nothing of the account's is there or it may not be; or
+ * unknown, when the store does not say, or has the account's from before a renewal or another sign-in,
+ * which the next hand-over replaces.
  */
-export const copyStands = Effect.fnUntraced(function* copyStands(
+export const copyState = Effect.fnUntraced(function* copyState(
   service: Service,
   handover: Handover,
   record: AccountRecord
 ) {
   const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
   const copy = Option.getOrUndefined(yield* copies.get(key));
-  // Only the sign-in as last renewed, of an account that needs nobody.
-  if (
-    copy?.holder === undefined ||
-    copy.writing !== undefined ||
-    record.status !== "connected" ||
-    !sameHolder(copy.holder, holderOf(record)) ||
-    !sameName(copy.secret, nameFor(handover, record.account)) ||
-    !sameReaders(copy.readers, handover.readers) ||
-    !(yield* holdsKeyNow(service, record, copy))
-  ) {
-    return false;
-  }
   // One it may not write anew is not kept current, whatever it holds now.
   const permission = yield* permissionFor(service, handover, record).pipe(
-    Effect.catchTag("ServiceUnavailable", () => Effect.void)
+    // Swallowed on purpose: unknown is the answer, and the hand-over, which asks the same, says it.
+    Effect.catchTag("ServiceUnavailable", () =>
+      Effect.succeed("unknown" as const)
+    )
   );
-  if (permission === undefined) {
-    return false;
+  if (copy === undefined || permission === undefined) {
+    return "gone" as const;
   }
-  return yield* holdsOurs(copy).pipe(
-    Effect.map(Option.isSome),
-    Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false))
+  const isTheirs = yield* settled(copy).pipe(
+    Effect.flatMap((held) =>
+      holdsOurs(held).pipe(
+        Effect.map((ours) => Option.isSome(ours) && isFor(held, record))
+      )
+    ),
+    // Swallowed on purpose: as above.
+    Effect.catchTag("TokenStoreFailed", () => Effect.void)
   );
+  if (isTheirs === false) {
+    return "gone" as const;
+  }
+  // Only the sign-in as last renewed, of an account that needs nobody.
+  return isTheirs === true &&
+    permission !== "unknown" &&
+    copy.holder !== undefined &&
+    copy.writing === undefined &&
+    record.status === "connected" &&
+    sameHolder(copy.holder, holderOf(record)) &&
+    sameName(copy.secret, nameFor(handover, record.account)) &&
+    sameReaders(copy.readers, handover.readers) &&
+    (yield* holdsKeyNow(service, record, copy))
+    ? ("held" as const)
+    : ("unknown" as const);
 });
 
 /**
@@ -126,7 +140,7 @@ const standingOf = Effect.fnUntraced(function* standingOf(
   ) {
     return "off" as const;
   }
-  return (yield* copyStands(service, handover, record))
+  return (yield* copyState(service, handover, record)) === "held"
     ? ("held" as const)
     : ("pending" as const);
 });

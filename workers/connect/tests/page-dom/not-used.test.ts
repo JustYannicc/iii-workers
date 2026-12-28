@@ -21,6 +21,8 @@ const SLACK: ServiceEntry = {
 const SAID =
   "Slack accepts this sign-in, but iii's Slack doesn't use it. Signing in again won't change that: whoever runs this server needs to correct its setup.";
 
+const NOT_USED = { not_used_by: "slack", not_used_service: "slack" };
+
 const accountOf = (name: string, change: Partial<Account> = {}): Account => ({
   account: name,
   connected_at: "2026-01-01T00:00:00Z",
@@ -73,7 +75,7 @@ const mount = async (accounts: Account[], slack = SLACK) => {
 };
 
 test("it is an error with why, counts as needing attention, and Check now reads whether that changed", async () => {
-  const accounts = [accountOf("main", { not_used_by: "slack" })];
+  const accounts = [accountOf("main", { ...NOT_USED })];
   const { button, calls, container, line, press, said, tabs } =
     await mount(accounts);
   const text = () => line("main").textContent;
@@ -124,10 +126,7 @@ test("it is an error with why, counts as needing attention, and Check now reads 
 });
 
 test("asking again is the one thing its row offers and its sign-in counts as taken", () => {
-  const [suite] = suitesOf(
-    [SLACK],
-    [accountOf("main", { not_used_by: "slack" })]
-  );
+  const [suite] = suitesOf([SLACK], [accountOf("main", { ...NOT_USED })]);
   const [row] = suite?.accounts ?? [];
   assert.ok(suite !== undefined && row !== undefined);
   assert.deepEqual(statusFrom(suite, row), {
@@ -156,7 +155,7 @@ test("while connect still finds out whether it is used, Check now does not say t
 
 test("a part of the server that isn't running is not blamed on its setup", async () => {
   const { container, line } = await mount(
-    [accountOf("main", { not_used_by: "slack" })],
+    [accountOf("main", { ...NOT_USED })],
     {
       ...SLACK,
       declared: { kind: "key", owner: "not_running", readers: "owner" },
@@ -167,9 +166,27 @@ test("a part of the server that isn't running is not blamed on its setup", async
   assert.doesNotMatch(container.textContent, /needs attention/u);
 });
 
+test("another service of the sign-in whose part isn't running hides nothing", () => {
+  const stopped: ServiceEntry = {
+    ...SLACK,
+    declared: { kind: "key", owner: "not_running", readers: "owner" },
+    id: "slack-files",
+    name: "Slack files",
+  };
+  const account = accountOf("main", {
+    ...NOT_USED,
+    services: ["slack", "slack-files"],
+  });
+  const noticed = (used: string) =>
+    suitesOf([SLACK, stopped], [{ ...account, not_used_service: used }])[0]
+      ?.accounts[0]?.notUsedBy;
+  assert.equal(noticed("slack"), "slack");
+  assert.equal(noticed("slack-files"), undefined);
+});
+
 test("while its service can't be checked, it says only what was found before", async () => {
   const { line } = await mount([
-    accountOf("main", { not_used_by: "slack", proof: "unreachable" }),
+    accountOf("main", { ...NOT_USED, proof: "unreachable" }),
   ]);
   const { textContent } = line("main");
   assert.match(textContent, /Error/u);
@@ -185,7 +202,7 @@ test("while its service can't be checked, it says only what was found before", a
 test("beside an account that is used, only its own line says so", async () => {
   const { container, line } = await mount([
     accountOf("main"),
-    accountOf("work", { not_used_by: "slack" }),
+    accountOf("work", { ...NOT_USED }),
   ]);
   assert.match(line("main").textContent, /Connected/u);
   assert.match(line("work").textContent, /Error/u);
@@ -195,7 +212,7 @@ test("beside an account that is used, only its own line says so", async () => {
 test("a sign-in that is over is said first", async () => {
   const { line } = await mount([
     accountOf("main", {
-      not_used_by: "slack",
+      ...NOT_USED,
       reason: "Slack refused the sign-in. Sign in again.",
       status: "needs_sign_in",
     }),
