@@ -166,7 +166,7 @@ for (const row of [
 test("a signed-out account reaches every page as one to restore", async () => {
   const [shown, older] = await both({
     ...withoutNumber,
-    cause: "signed_out",
+    cause: "disconnected",
     healthy: 2,
     quality: "learning",
     reason: "Quota readings are stale",
@@ -200,7 +200,7 @@ test("the dial's gap and signed-out accounts reach only the page that asks", asy
     window: "week",
   };
   const out: Gauge = {
-    accounts: { measured: 3, signedOut: 1, unknown: 0 },
+    accounts: { measured: 3, disconnected: 1, unknown: 0 },
     observedAt,
     provider: "codex",
     state: "unavailable",

@@ -32,7 +32,7 @@ import { settleBalances } from "./settled-balances.ts";
 import { totalsOnly, unbrokenRuns } from "./unbroken-runs.ts";
 import type { UnbrokenRun } from "./unbroken-runs.ts";
 import {
-  isSignedOut,
+  isDisconnected,
   undatedAccounts,
   unreadAccounts,
 } from "./unread-accounts.ts";
@@ -536,7 +536,7 @@ export const prepareCapacity = (
     );
   };
   // The planner has one reason for every missing week. Tell what is behind it.
-  const causeOf = ({ provider: name, runs }: ProjectionProvider) => {
+  const causeOf = ({ provider: name, stale }: ProjectionProvider) => {
     const accounts = Map.groupBy(
       inventoryNow?.routes.filter((r) => r.provider === name) ?? [],
       (r) => r.account
@@ -545,25 +545,41 @@ export const prepareCapacity = (
       inventoryNow &&
       inventoryNow.unavailable !== true &&
       now - inventoryNow.at < DEFAULT_MAX_SAMPLE_GAP_MS &&
-      [...accounts.values()].some(isSignedOut)
+      [...accounts.values()].some(isDisconnected)
     ) {
-      return { cause: "signed_out" as const };
+      return { cause: "disconnected" as const };
     }
-    // Weeks before the pool or its enrolment was recorded are no gap.
     const since = closed.find((row) => includesProvider(row, name))?.at;
     const weeks = training.periods.flatMap((week) => {
       const own = week.providers[name];
-      return own &&
-        week.personDays !== null &&
-        since !== undefined &&
-        week.from >= since
-        ? [own]
+      return own && since !== undefined && week.from >= since
+        ? [{ ...own, enrolmentKnown: week.personDays !== null }]
         : [];
     });
-    const refused = weeks.some((w) => operationHasBlocked(w.operations, name));
-    return !refused && (runs || weeks.some((w) => !w.complete))
-      ? { cause: "gap" as const }
-      : {};
+    if (
+      stale ||
+      // A younger pool needs its second week, whatever is missing.
+      weeks.length < 2 ||
+      weeks.some((w) => operationHasBlocked(w.operations, name))
+    ) {
+      return {};
+    }
+    // Two complete weeks can still lack the minutes between them.
+    const brokenAt = (at: number) => {
+      const last = closed.findLast((row) => row.at < at);
+      const next = closed.find((row) => row.at >= at);
+      return (
+        last !== undefined &&
+        next !== undefined &&
+        next.at - last.at >= DEFAULT_MAX_SAMPLE_GAP_MS
+      );
+    };
+    const missing =
+      weeks.some((w) => w.enrolmentKnown && !w.complete) ||
+      weeks.slice(1).some((w) => brokenAt(w.from)) ||
+      (inventoryNow !== undefined &&
+        unreadAccounts(inventoryNow, name).size > 0);
+    return missing ? { cause: "gap" as const } : {};
   };
   const providers = planned.map((row) => ({
     ...row,

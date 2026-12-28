@@ -83,7 +83,7 @@ export const ProjectInput = Schema.Struct({
 });
 export type ProjectInput = typeof ProjectInput.Type;
 
-const cause = Schema.optionalKey(Schema.Literals(["gap", "signed_out"]));
+const cause = Schema.optionalKey(Schema.Literals(["gap", "disconnected"]));
 
 const Plan = Schema.Struct({
   ...MinimumFields,

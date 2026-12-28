@@ -82,7 +82,7 @@ export const GaugeRow = Schema.Union([
     accounts: Schema.optionalKey(
       Schema.Struct({
         measured: count,
-        signedOut: Schema.optionalKey(count),
+        disconnected: Schema.optionalKey(count),
         unsupported: Schema.optionalKey(count),
         unknown: count,
       })
@@ -115,8 +115,8 @@ export type Gauges = typeof GaugeView.Type;
 export type Gauge = typeof GaugeRow.Type;
 
 // What a signed-out account looked like before the dial could say so.
-const withoutSignedOut = (row: Gauge): Gauge => {
-  if (row.state !== "unavailable" || row.accounts?.signedOut === undefined) {
+const withoutDisconnected = (row: Gauge): Gauge => {
+  if (row.state !== "unavailable" || row.accounts?.disconnected === undefined) {
     return row;
   }
   const { accounts: _accounts, ...known } = row;
@@ -150,7 +150,7 @@ export const forGaugeReader = (
     input.speed === true &&
     view.speedUnavailable === true && { speedUnavailable: true as const }),
   providers: view.providers.map((given) => {
-    const row = input.gaps === true ? given : withoutSignedOut(given);
+    const row = input.gaps === true ? given : withoutDisconnected(given);
     // An older page would take the figures for those of all accounts.
     if ("apart" in row && row.apart !== undefined && input.apart !== true) {
       return {

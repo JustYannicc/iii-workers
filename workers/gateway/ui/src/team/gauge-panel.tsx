@@ -25,12 +25,12 @@ const knownReason = Schema.is(GaugeReason);
 type Estimate = Extract<Row, { sparePercent: number }>;
 /** The status line of a dial without figures. */
 const withheld = ({ accounts }: Extract<Row, { state: "unavailable" }>) => {
-  if (accounts?.signedOut === undefined) {
+  if (accounts?.disconnected === undefined) {
     return "Reading unavailable";
   }
-  const { measured, signedOut, unknown, unsupported = 0 } = accounts;
-  const all = measured + signedOut + unknown + unsupported;
-  return `${signedOut} of ${plural(all, "account", "accounts")} signed out`;
+  const { measured, disconnected, unknown, unsupported = 0 } = accounts;
+  const all = measured + disconnected + unknown + unsupported;
+  return `${disconnected} of ${plural(all, "account", "accounts")} disconnected`;
 };
 
 const missing = (row: Exclude<Row, Estimate>) => {
@@ -49,9 +49,9 @@ const missing = (row: Exclude<Row, Estimate>) => {
       if (!row.accounts || row.observedAt === null) {
         return reason ?? "Projection unavailable";
       }
-      const { measured, signedOut, unknown, unsupported = 0 } = row.accounts;
-      if (signedOut !== undefined) {
-        return "The dial needs every account. It is back once all of them are signed in.";
+      const { measured, disconnected, unknown, unsupported = 0 } = row.accounts;
+      if (disconnected !== undefined) {
+        return "The dial needs every account. It is back once all of them are connected.";
       }
       const absent = unknown + unsupported;
       const counted =

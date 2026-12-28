@@ -20,7 +20,7 @@ import {
 import type { Reading, RouteReading } from "./readings.ts";
 import { refusedShare } from "./refused-share.ts";
 import { knownCycle } from "./subscription-cycle.ts";
-import { isSignedOut, isUnread } from "./unread-accounts.ts";
+import { isDisconnected, isUnread } from "./unread-accounts.ts";
 
 interface Snapshot {
   readonly request: ProjectionInput;
@@ -85,13 +85,13 @@ const missingAccounts = (
     return;
   }
   let measured = 0;
-  let signedOut = 0;
+  let disconnected = 0;
   let unknown = 0;
   for (const models of Map.groupBy(routes, (route) => route.account).values()) {
     if (isUnread(models)) {
       unknown += 1;
-    } else if (isSignedOut(models)) {
-      signedOut += 1;
+    } else if (isDisconnected(models)) {
+      disconnected += 1;
     } else if (
       models.every(
         (r) =>
@@ -117,12 +117,12 @@ const missingAccounts = (
       return;
     }
   }
-  if (unsupported + unknown + signedOut === 0) {
+  if (unsupported + unknown + disconnected === 0) {
     return;
   }
   return {
     measured,
-    ...(signedOut > 0 && { signedOut }),
+    ...(disconnected > 0 && { disconnected }),
     ...(unsupported > 0 && { unsupported }),
     unknown,
   };

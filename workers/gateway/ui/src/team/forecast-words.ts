@@ -98,17 +98,25 @@ const refused = "Blocked work is not quantified";
 export const missed =
   "Some requests were refused or may be missing from the record";
 
+const latest = "at the latest four weeks after the last week with such a gap.";
 /** When a figure held back by missing minutes is whole again. */
-export const gapEnds =
-  "It ends by itself, at the latest four weeks after the last week with such a gap.";
+export const gapEnds = `It ends by itself, ${latest}`;
 
 // Only a minimum can be known then, and why.
-const causes = new Map([
-  [refused, { ends: "", text: missed }],
-  [missingMinutes, { ends: ` ${gapEnds}`, text: missingMinutes }],
-]);
-const causeOf = ({ reason }: ForecastProviderView) =>
-  reason === null ? undefined : causes.get(reason);
+const causeOf = ({ healthy, paid, reason }: ForecastProviderView) => {
+  if (reason === refused) {
+    return { ends: "", text: missed };
+  }
+  if (reason !== missingMinutes) {
+    return;
+  }
+  // Such an account can need somebody's help.
+  const ends =
+    healthy < paid
+      ? `${paid - healthy} of ${plural(paid, "account", "accounts")} can't be read now. It ends ${latest}`
+      : gapEnds;
+  return { ends: ` ${ends}`, text: missingMinutes };
+};
 
 const weekly = (row: ForecastProviderView) =>
   row.quality === "review" && row.exactNotComputed === true;

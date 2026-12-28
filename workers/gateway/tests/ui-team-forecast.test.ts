@@ -143,6 +143,7 @@ const gapRow = (minimumAccounts?: number): ForecastProviderView => ({
     null,
     null
   ),
+  healthy: 3,
   reason: missingMinutes,
   ...(minimumAccounts !== undefined && {
     exactNotComputed: true,
@@ -168,6 +169,11 @@ test("missing minutes say that they end by themselves, and speak of no refusal",
   assert.deepEqual(saidOf(gapRow(3), gapRow(5)), [
     { minimum: "3" },
     `${missingMinutes}, so this is a minimum. ${ends}`,
+  ]);
+  // This lasts as long as an account can't be read, so nothing ends by itself.
+  assert.deepEqual(saidOf({ ...gapRow(3), healthy: 2 }, gapRow(5)), [
+    { minimum: "3" },
+    `${missingMinutes}, so this is a minimum. 1 of 3 accounts can't be read now. It ends at the latest four weeks after the last week with such a gap.`,
   ]);
   assert.deepEqual(saidOf(gapRow(), gapRow(5)), [
     null,
