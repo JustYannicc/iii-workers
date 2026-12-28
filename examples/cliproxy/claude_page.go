@@ -257,6 +257,38 @@ func (t *attempt) hear(res *http.Response) {
 	a.quota.veto(a.quota.begin(), r)
 }
 
+// familyAlone reports whether a refusal is about the week of the model's own
+// family and nothing else, and when that week ends, or zero if nobody said. It
+// goes by what is known after the answer was heard: that family is closed here
+// then, so nobody sends the request again. Without a word that every limit of
+// all models has room, the refusal counts for the whole account.
+func (e *claudeEvidence) familyAlone(generation uint64, model string, h http.Header) (until int64, alone bool) {
+	if e == nil {
+		return 0, false
+	}
+	own := "seven_day_" + claudeFamilies[model]
+	words := readClaudeWords(h, model).limits
+	if word, named := words[own]; !named || word.remaining != 0 {
+		return 0, false
+	}
+	for name, word := range words {
+		if name != own && word.remaining == 0 {
+			return 0, false
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if generation != e.generation || e.extra.is != spendOff ||
+		!e.plan.NoSession && words["five_hour"].remaining <= 0 || !e.plan.NoWeek && words["seven_day"].remaining <= 0 {
+		return 0, false
+	}
+	i := slices.IndexFunc(e.limits, func(l claudeLimit) bool { return l.name == own && l.Remaining == 0 })
+	if i < 0 {
+		return 0, false
+	}
+	return e.limits[i].date(), true
+}
+
 // over notes that the request has ended.
 func (t *attempt) over() {
 	first := !t.left.Swap(true)

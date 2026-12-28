@@ -137,6 +137,7 @@ In between, the figures come from the `anthropic-ratelimit-unified-…` headers 
 - An answer updates the limits it names. Within a period a figure only goes down that way, since answers overlap and can be late. Only a page that was asked later raises it, and not in the first minute after an answer, since the page can lag. If a request used the five hours, the common week or Fable's week and its answer does not name it, that figure falls by 1% until the page answers. Nobody has seen a header for the other weeks, so theirs fall only if the answer names no limit at all.
 - An answer's figures are from before its own request. The Gateway books that request until a reading is from after its end. From then on the proxy counts 1% for it, until a figure can include it. A request that left and got no answer counts on the five hours, the common week and Fable's week, as far as its model uses them. What is only counted leaves room for one request at a time, and closes nothing unless extra usage is in doubt.
 - Between two answers nothing here changes the account, so its figures stand. Once a limit's end has passed, it is whole and has no date, as on the page itself. If it was empty, the account waits one minute longer. An empty limit that nobody gave a date is whole after its full period, five hours or a week, counted from when it was seen empty. A refusal for a limit that is not on the page closes the models it covers until that limit's end.
+- If a refusal is about one family's week alone, only that family is out, and the others go on. See [below](#a-refusal-for-one-familys-week).
 - **An account is out for a reason, since a time, and until a time from which one request may try.** Only a page asked, or a request sent, since that time ends it or moves it. The wait is as long as the account has been out already, at least a minute and at most an hour. If a second reason comes up, the newest is named and the longest wait holds.
   - A 401 on a request or from the page, or a 403 from the page: ten minutes at least, since whoever tries then gets an error. While the page itself goes on refusing, nobody tries. Three requests refused with 403 and none served in between: from a minute on.
   - An answer of the page that cannot be used: from a minute on, since every answer to a request names the limits and extra usage. If the page names an end, from that end on. One that could mean that all use is paid, or that says a limit is used up without saying until when, is never tried. The same answer again moves nothing. So if Claude ever changes the form of its page, the accounts serve on, and each question to the page takes them out for about one minute in ten. The report then names their pages as silent.
@@ -179,6 +180,19 @@ Every completed subscription read counts at final admission, whether or not its 
 An empty limit refuses whichever model it belongs to, so another Claude family's empty week does too, as in ordinary selection. A balance that fell but is still positive does not refuse: the Gateway budgets against the older number until its next reading, at most 45 seconds from the cache or 60 seconds in all.
 
 A refusal on quota evidence happens before any provider byte. It answers `503` with `X-Pool-Refusal: quota` and a `Retry-After` of at most 45 seconds, when the next probe reads the provider again. The managed writer releases the hold without a charge and tries one other account. A matched release needs no upgrade order. If you run the pieces separately, upgrade the writer before the proxy: an older writer ignores the header, keeps the estimate charged and answers `502` without trying another account.
+
+### A refusal for one family's week
+
+Claude can refuse a request (429) only because the week of its model's family is used up. The `Retry-After` beside it then names the end of that week, which can be days away. The proxy answers with the time until that end and adds `X-Pool-Rests: family`. The managed writer tells the caller that time, rests the account for one second and offers it to the other families again. The proxy keeps the family itself away from the account until its week ends, as for any empty limit.
+
+The header is there only if all of this holds. Otherwise the whole account rests for as long as Claude says:
+
+- The refusal names the family's week as used up, and nothing else.
+- It names every limit that the plan has for all models, and each has something left. If it leaves out the five hours or the common week, nobody can tell whether that one is empty too.
+- Extra usage is off. A refusal that says it can be spent closes the account for every model.
+- The proxy has taken the empty week over. A date that has passed closes nothing here, so the same request would go out again.
+
+If neither the refusal nor the page gives a date, the caller hears Claude's `Retry-After`, and the family is out for a full week or until the page shows something left. Keys that share a subscription get no last resort, so a family's empty week that the page lists closes them for every model, as before. A writer that does not know the header rests the whole account. The two can be upgraded in either order.
 
 ### A request that never left
 
