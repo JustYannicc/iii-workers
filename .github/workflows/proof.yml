@@ -34,6 +34,30 @@ jobs:
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ${{ matrix.folder }}
         run: ${{ matrix.run }}
+  origin:
+    name: a reply's folder, through the real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", INTEGRATION_PROFILE: debug }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d9d9ba45bfb7eade6f01e9ed9c3187749d4813ae && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in queue iii-directory session-manager context-manager cron state database harness; do for p in "$w/ui" "$w/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done; done
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          cd "$RUNNER_TEMP" && curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c - && mkdir e && tar xzf e.tar.gz -C e && cp "$(find "$PWD/e" -name iii -type f | head -1)" iii && chmod +x iii && ./iii --version
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          (cd harness/tests/integration && cargo fmt -- --check)
+          make -C harness integration-build
+      - name: With the change it passes
+        run: make -C harness integration-run III_BIN="$RUNNER_TEMP/iii" INTEGRATION_SCENARIO=binding-prefix-append-only
+      - name: Without the folder in the entry it fails
+        run: |
+          sed -i '/origin\["root"\] = json!(/d' harness/src/turn_loop.rs && git diff --stat && [ "$(git diff --numstat harness/src/turn_loop.rs | cut -f2)" = 2 ]
+          cargo build --locked --target-dir target/integration-build --manifest-path harness/Cargo.toml
+          if make -C harness integration-run III_BIN="$RUNNER_TEMP/iii" INTEGRATION_SCENARIO=binding-prefix-append-only > out.txt 2>&1; then tail -50 out.txt; echo "it passed without the change"; exit 1; fi
+          tail -60 out.txt; grep -rq "folders are" out.txt target/integration && echo "it fails for the right reason"
   build:
     strategy:
       fail-fast: false
