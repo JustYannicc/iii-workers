@@ -26,7 +26,7 @@ jobs:
         if: always() && matrix.part == 1
         working-directory: ade/web
         run: |
-          pnpm exec biome check src/lib src/hooks/use-chat-skills.ts src/components/chat e2e/slash-menu.spec.ts e2e/rich-composer-menus.spec.ts e2e/skill-that-is-off.ts
+          pnpm exec biome check src/lib/chat-skills.ts src/lib/chat-skills.test.ts src/lib/slash-commands.ts src/lib/slash-commands.test.ts src/lib/slash-lists.ts src/lib/skill-phrase-source.ts src/lib/tool-switches.ts src/lib/tool-switches.test.ts src/hooks/use-chat-skills.ts src/components/chat/composer src/components/chat/lexical e2e/slash-menu.spec.ts e2e/rich-composer-menus.spec.ts e2e/skill-that-is-off.ts
           pnpm exec tsc -b --noEmit
           pnpm exec tsc -p tsconfig.e2e.json
   harness:
