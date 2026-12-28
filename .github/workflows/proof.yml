@@ -1,0 +1,42 @@
+name: New worktree in a new chat
+on:
+  push:
+    branches: ["proof/new-worktree-1"]
+permissions:
+  contents: read
+env:
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  III_CONSOLE_URL: http://127.0.0.1:9
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 27260419cffc89b918eea99c39d5d9172b27d4ac
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "types and lint", kind: lint }
+          - { name: "all page tests 1", kind: test, tests: "--shard=1/3" }
+          - { name: "all page tests 2", kind: test, tests: "--shard=2/3" }
+          - { name: "all page tests 3", kind: test, tests: "--shard=3/3" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types, browser specs included
+        if: always() && matrix.kind == 'lint'
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
+      # ChatAside.tsx has one message on the base commit already.
+      - name: Lint of what changed
+        if: always() && matrix.kind == 'lint'
+        working-directory: ade/web
+        run: git diff --name-only --relative --diff-filter=AM HEAD~1 HEAD -- src e2e | grep -E '\.(tsx?|css)$' | grep -v ChatAside.tsx | xargs pnpm exec biome check && pnpm lint:design
+      - name: Tests
+        if: always() && matrix.kind == 'test'
+        working-directory: ade/web
+        run: pnpm exec vitest run ${{ matrix.tests }}
