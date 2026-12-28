@@ -3,6 +3,9 @@
 import * as Schema from "effect/Schema";
 import {
   EnrollmentHold,
+  ForecastProvider,
+  ForecastStage,
+  ForecastView,
   LearningSince,
   MinimumFields,
 } from "health-contract/forecast-view";
@@ -80,6 +83,8 @@ export const ProjectInput = Schema.Struct({
 });
 export type ProjectInput = typeof ProjectInput.Type;
 
+const cause = Schema.optionalKey(Schema.Literals(["gap", "signed_out"]));
+
 const Plan = Schema.Struct({
   ...MinimumFields,
   limitingWeek: Schema.optionalKey(Schema.Literal("fable")),
@@ -87,7 +92,7 @@ const Plan = Schema.Struct({
   apart: Schema.optionalKey(Schema.Int),
   /** Why there is no exact number. The reason keeps the planner's own words,
    * since the warnings go by them. */
-  cause: Schema.optionalKey(Schema.Literals(["gap", "signed_out"])),
+  cause,
   /** What a warning beside an incomplete week is about. Never published. */
   shortLimit: Schema.optionalKey(Schema.Literals(["week", "period", "past"])),
   ...inventory,
@@ -118,3 +123,18 @@ export const Projection = Schema.Struct({
   ),
 });
 export type Projection = typeof Projection.Type;
+
+/** What the planner's thread hands to the worker outside: the published forecast,
+ * and what keeps a number away. Only the worker outside knows whether the page
+ * that asks can be told. */
+export const ThreadForecast = Schema.Struct({
+  ...ForecastView.fields,
+  stages: Schema.Array(
+    Schema.Struct({
+      ...ForecastStage.fields,
+      providers: Schema.Array(
+        Schema.Struct({ ...ForecastProvider.fields, cause })
+      ),
+    })
+  ),
+});
