@@ -193,3 +193,42 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           cd writing && cargo fmt --check && SKIP_UI_BUILD=1 cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: bash writing/tests/e2e/run-tests.sh
+  on-main:
+    name: ${{ matrix.worker }} ${{ matrix.what }}, with iii's newest main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { worker: harness, what: with /clear and /goal, commit: 93911d8cdfdc730e9d05d4e4028749dd7abd7dae }
+          - { worker: provider-claude-code, what: with /clear and /goal, commit: 93911d8cdfdc730e9d05d4e4028749dd7abd7dae }
+          - { worker: acp-client, what: with the switches, commit: 886f9cd56623418830c66bd93a0ca300c7665cbe }
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The engine
+        if: matrix.worker == 'harness'
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - working-directory: ${{ matrix.worker }}
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist native-ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          cargo fmt --check; form=$?
+          cargo test --locked --all-features --no-run || exit 1
+          cargo test --locked --all-features --no-fail-fast --lib --bins > "$RUNNER_TEMP/unit.log" 2>&1 & unit=$!
+          cargo test --locked --all-features --no-fail-fast --test '*' > "$RUNNER_TEMP/integration.log" 2>&1 & integration=$!
+          wait $unit; unit=$?; wait $integration; integration=$?
+          for log in unit integration; do echo "== $log"; grep -E '^(test result|failures:|    [a-z_:]+$|error)|FAILED|panicked' "$RUNNER_TEMP/$log.log" | head -200; done
+          cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
+          echo "formatting $form, unit $unit, integration $integration, Clippy $lint"
+          if [ $((unit + integration)) != 0 ]; then cat "$RUNNER_TEMP/unit.log" "$RUNNER_TEMP/integration.log"; fi
+          exit $((form + unit + integration + lint))
