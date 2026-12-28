@@ -283,6 +283,11 @@ test("only what the next answer confirms counts for the week alone", () => {
     // The next period, and then the next span.
     [9500, first + week],
     [9400, first + week],
+    // Confirmed right after the span began, so it can be from the one before.
+    [9400, first + week],
+    [9400, first + week],
+    [9400, first + week],
+    [9400, first + week],
     [9000, first + week],
     [9000, first + week],
   ].map(([left = 0, ends = 0], i) =>
@@ -291,22 +296,24 @@ test("only what the next answer confirms counts for the week alone", () => {
     ])
   );
   const spans = [
-    { from: start, to: start + 7 * minute },
+    { from: start - hour, to: start + 7 * minute },
     { from: start + 7 * minute, to: start + day },
   ];
-  // 500 of each period in the first span, 500 in the second. Rounding can have
+  // 500 of each period in the first span, 400 in the second. Rounding can have
   // added one percent to each of the three.
-  assert.deepEqual(weekAlone(rows, spans), [800, 400]);
+  assert.deepEqual(weekAlone(rows, spans), [800, 300]);
 });
 
-// One answer a minute, or at the minutes given: the whole percents of a week.
-const weekOf = (answers: readonly (readonly [number, number, number?])[]) =>
+// One answer a minute, or so many minutes later: the whole percents of a week.
+const weekOf = (
+  answers: readonly (readonly [number, number | null, number?])[]
+) =>
   weekAlone(
     answers.map(([percent, ends, at = 0], i) => {
       const time = start + (i + at) * minute;
       return sample(time, [codex(time, "a", [0, percent * 100], [null, ends])]);
     }),
-    [{ from: start, to: start + week }]
+    [{ from: start - day, to: start + week }]
   )[0];
 
 test("a week with a reset inside never counts more than was used", () => {
@@ -344,14 +351,46 @@ test("what an account lost while nobody read it is not the pool's use", () => {
   }
 });
 
+test("a limit that waits for its first use is read, not away", () => {
+  const ends = start + 6 * day;
+  const waits = Array.from({ length: 10 }, () => [0, null] as const);
+  assert.equal(weekOf([...waits, [9, ends], [9, ends]]), 800);
+});
+
+const refusedOnce = (evidence: Evidence): Evidence => ({
+  ...evidence,
+  counters: evidence.counters.map((row, i) =>
+    i === 0 ? { ...row, blocked: 1, provider: "codex" } : row
+  ),
+});
+
 test("a refused request leaves the least the week needs", () => {
   const evidence = evidenceFor(bookedPool(pool), people, "codex", "slot-0");
-  const counters = evidence.counters.map((row, i) =>
-    i === 0 ? { ...row, blocked: 1, provider: "codex" } : row
-  );
-  const own = read({ ...evidence, counters }).row("codex");
+  const own = read(refusedOnce(evidence)).row("codex");
   assert.equal(own?.reason, refusedWork);
   assert.equal(own.minimumAccounts, 2);
+});
+
+test("a team that was two people in these weeks gets no number", () => {
+  const evidence = evidenceFor(bookedPool(pool), people, "codex", "slot-0");
+  const grown = start + 3 * day;
+  const team = "team";
+  const small: Evidence = {
+    ...evidence,
+    roster: {
+      ...evidence.roster,
+      intervals: [
+        { enrolled: 2, from: start - minute, team, to: grown },
+        { enrolled: people, from: grown, team, to: null },
+      ],
+    },
+  };
+  for (const each of [small, refusedOnce(small)]) {
+    const own = read(each).row("codex");
+    assert.ok(own);
+    assert.equal(own.minimumAccounts, undefined);
+  }
+  assert.equal(read(small).row("codex")?.reason, largeRequests);
 });
 
 test("one week is not enough to warn by", () => {

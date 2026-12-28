@@ -13,6 +13,10 @@ import type { Reading } from "./readings.ts";
 
 const provider = "codex";
 
+type Answer = Omit<DatedAnswer, "resetAt"> & {
+  readonly resetAt: number | null;
+};
+
 // A month of minutes repeats a few layouts, and they already say it.
 const known = new WeakMap<object, boolean>();
 
@@ -50,33 +54,37 @@ export const countsCodexLimits = (row: Reading) => {
 export const countsEachLimit = (name: string, row: Reading) =>
   name === "claude" || (name === provider && countsCodexLimits(row));
 
-/** The dated limits of every account that was read, whatever the others lack. */
-export const datedIn = (row: Reading) => {
+/** The limits of every account that was read, whatever the others lack. An unused
+ * one has no date. */
+export const limitsIn = (row: Reading) => {
   const capture = compactCapture(row);
   return (capture?.pattern.entries ?? []).flatMap(({ s, offset }) =>
     s.provider === provider
-      ? s.windows.flatMap(
-          ({ bucket, limit: most, periodMs }, i): DatedAnswer[] => {
-            const at = offset + 2 + 4 * i;
-            const [observedAt = 0, remaining = 0, , resetAt = noReset] =
-              capture?.values.slice(at, at + 4) ?? [];
-            return resetAt === noReset || periodMs === null
-              ? []
-              : [
-                  {
-                    bucket,
-                    limit: most,
-                    observedAt,
-                    periodMs,
-                    remaining,
-                    resetAt,
-                  },
-                ];
-          }
-        )
+      ? s.windows.flatMap(({ bucket, limit: most, periodMs }, i): Answer[] => {
+          const at = offset + 2 + 4 * i;
+          const [observedAt = 0, remaining = 0, , ends = noReset] =
+            capture?.values.slice(at, at + 4) ?? [];
+          const resetAt = ends === noReset ? null : ends;
+          return periodMs === null
+            ? []
+            : [
+                {
+                  bucket,
+                  limit: most,
+                  observedAt,
+                  periodMs,
+                  remaining,
+                  resetAt,
+                },
+              ];
+        })
       : []
   );
 };
+
+/** Those of them that have a date. */
+export const datedIn = (row: Reading) =>
+  limitsIn(row).filter((w): w is DatedAnswer => w.resetAt !== null);
 
 /** The clocks the work has to fit under. Where a length was seen to wait for its
  * first use, its periods start with use. For any other length the readings
