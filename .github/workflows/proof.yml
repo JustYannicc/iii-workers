@@ -10,6 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: one function cron tests, commit: 984f7573e820820a0cbde8c1509177b6584d3d77, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: one function cron lint, commit: 984f7573e820820a0cbde8c1509177b6584d3d77, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: new chat each run page, commit: 93963a3baf4ca27e736168a37d4a3a05ec9f99b9, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
           - { name: the wait shown page, commit: 88f79bb533b5ea7c0a69666a04bf6cccd0bff692, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
           - { name: the wait shown cron tests, commit: 88f79bb533b5ea7c0a69666a04bf6cccd0bff692, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
