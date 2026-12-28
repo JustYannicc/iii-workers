@@ -20,7 +20,7 @@ jobs:
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2b66a80c3740c803b9a333c0229efce480731690 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d063b6b8a9faa6ee4e6e639a03465cb98e7b8f0d && git checkout -q FETCH_HEAD
       - name: Build the worker's pages
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build && { [ ! -d llm-router/ui ] || pnpm --dir llm-router/ui build; }
       - name: Get the engine some tests start
@@ -41,9 +41,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - { worker: harness, commit: 2b66a80c3740c803b9a333c0229efce480731690 }
-          - { worker: llm-router, commit: 2b66a80c3740c803b9a333c0229efce480731690 }
-          - { worker: provider-anthropic, commit: 2b66a80c3740c803b9a333c0229efce480731690 }
+          - { worker: harness, commit: d063b6b8a9faa6ee4e6e639a03465cb98e7b8f0d }
+          - { worker: llm-router, commit: d063b6b8a9faa6ee4e6e639a03465cb98e7b8f0d }
+          - { worker: provider-anthropic, commit: d063b6b8a9faa6ee4e6e639a03465cb98e7b8f0d }
           - { worker: context-manager, commit: 2590ab56d3bbad6c630670bf77f49a69e83bcc74 }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -70,7 +70,7 @@ jobs:
       - name: Get the script
         run: git init -q script && cd script && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
       - name: Get the commit
-        run: git init -q w && cd w && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2b66a80c3740c803b9a333c0229efce480731690 && git checkout -q FETCH_HEAD
+        run: git init -q w && cd w && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d063b6b8a9faa6ee4e6e639a03465cb98e7b8f0d && git checkout -q FETCH_HEAD
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { pattern: "program-*", path: programs, merge-multiple: true }
       - run: cd w && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node_modules/.bin/playwright install chromium
