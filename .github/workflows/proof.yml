@@ -18,7 +18,7 @@ jobs:
         include:
           - { kind: final, on: "first message, the new box", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95 }
           - { kind: final, on: "first message, a phone", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95 }
-          - { kind: worktree, on: "first message, the new box", commit: c82cfe7451587e9f8e474fdb62c8e0629e4d38b8 }
+          - { kind: worktree, on: "first message, the new box", commit: 7f3f6e909edb475fc54f625f49248c12a333eae0 }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
