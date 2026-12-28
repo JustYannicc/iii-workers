@@ -11,7 +11,7 @@ jobs:
       matrix:
         include:
           - { commit: 547a15e7c4833894c5cbb92bbd49f5e2eb3946cd, tests: "src/components/chat src/hooks src/lib" }
-          - { commit: 04240194440054a6b7f0ee8e0accb8c20a58c1ae, tests: "src/lib src/components/ui src/components/shadcn", more: "computer whatsapp" }
+          - { commit: 04240194440054a6b7f0ee8e0accb8c20a58c1ae, tests: "src/lib src/components/ui src/components/shadcn", more: "browser computer control-plane database iii-directory memory sandbox-code-runner workflow worktree" }
           - { commit: 932831247d65d484a37522ed19429b64134f141b, tests: "src/components/chat src/components/sidebar src/hooks src/lib" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -29,4 +29,4 @@ jobs:
         run: pnpm run typecheck && pnpm exec vitest run ${{ matrix.tests }}
       - name: The worker pages that this commit changes
         if: matrix.more
-        run: for w in ${{ matrix.more }}; do (cd "$w/ui" && pnpm exec tsc --noEmit -p . && pnpm run --if-present test) || exit 1; done
+        run: for w in ${{ matrix.more }}; do (cd "$w/ui" && pnpm run build && pnpm run --if-present test) || exit 1; done
