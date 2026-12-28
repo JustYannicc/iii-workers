@@ -43,6 +43,7 @@
   "fork": [
     "tailscale::api::call",
     "tailscale::api::get",
+    "tailscale::connected",
     "tailscale::devices::authorize",
     "tailscale::devices::delete",
     "tailscale::devices::expire",

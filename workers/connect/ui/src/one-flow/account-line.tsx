@@ -334,17 +334,22 @@ const calledOf = (account: Account, service: Service): string =>
     ? account.name
     : `${account.name} at ${(account.through ?? service).name}`;
 
-/** A website the account could be signed in to: what it is for, and the one press it takes. */
-const OfferLine = ({
-  called,
-  locked,
+/** Something that could be signed in to and is not: what it is for, and the one press it takes. */
+export const OfferLine = ({
+  adds,
+  label,
+  name,
+  off,
   onOffer,
-  website: { adds, name },
+  words,
 }: {
-  readonly called: string;
-  readonly locked: boolean;
+  readonly adds: string | undefined;
+  /** What its button says to a reader who cannot see the row. */
+  readonly label: string;
+  readonly name: string;
+  readonly off: boolean;
   readonly onOffer: () => void;
-  readonly website: Service;
+  readonly words: string;
 }) => (
   <li className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t py-2">
     <div className="flex min-w-0 flex-1 basis-40 flex-col gap-0.5">
@@ -352,13 +357,13 @@ const OfferLine = ({
       {adds !== undefined && <span className={LINE}>{adds}</span>}
     </div>
     <Button
-      aria-label={`Sign in to ${name}: ${called}`}
-      disabled={locked}
+      aria-label={label}
+      disabled={off}
       onClick={onOffer}
       size="sm"
       variant="outline"
     >
-      Sign in
+      {words}
     </Button>
   </li>
 );
@@ -384,13 +389,15 @@ const Websites = ({
       {children}
       {offers.map((website) => (
         <OfferLine
-          called={called}
+          adds={website.adds}
           key={website.id}
-          locked={locked}
+          label={`Sign in to ${website.name}: ${called}`}
+          name={website.name}
+          off={locked}
           onOffer={() => {
             onOffer(website);
           }}
-          website={website}
+          words="Sign in"
         />
       ))}
     </ul>

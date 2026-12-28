@@ -5,7 +5,7 @@ import { useAtomSet } from "iii-effect-ui/react";
 
 import { whoAloud } from "../look.ts";
 import { useOneSend } from "../one-send.ts";
-import { checkMcpAccount, checkNow } from "../state.ts";
+import { checkMcpAccount, checkNow, checkWithout } from "../state.ts";
 import { checkStepAccount } from "../steps-state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { FIX_WORDS } from "./status.ts";
@@ -122,13 +122,33 @@ const CheckMcp = ({
   );
 };
 
+/** What works without an account: connect asks its worker when it lists the services. */
+interface WithoutCheck {
+  readonly without: true;
+}
+
+const CheckWithout = (drawn: Drawn) => {
+  const ask = useAtomSet(checkWithout, { mode: "promise" });
+  return (
+    <CheckButton
+      {...drawn}
+      onCheck={async () => {
+        await ask(undefined);
+      }}
+    />
+  );
+};
+
 /** Who is asked whether an account works. */
-export type Check = McpCheck | StepCheck | SuiteCheck;
+export type Check = McpCheck | StepCheck | SuiteCheck | WithoutCheck;
 
 export const CheckNow = ({
   check,
   ...drawn
 }: Drawn & { readonly check: Check }) => {
+  if ("without" in check) {
+    return <CheckWithout {...drawn} />;
+  }
   if ("suite" in check) {
     return <CheckAccount {...drawn} check={check} />;
   }

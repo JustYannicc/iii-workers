@@ -319,6 +319,21 @@ const usesPartOf = (
     : { uses };
 };
 
+/** What it is for beside another service, or what a new account is for where the rest needs none. */
+const forWhatOf = (
+  { adds, without }: SuiteRow,
+  row: AccountRow | undefined
+): Partial<Service> => {
+  const what: Mutable<Partial<Service>> = {};
+  if (adds !== undefined) {
+    what.adds = `For ${adds}.`;
+  }
+  if (without !== undefined && row === undefined) {
+    what.onlyFor = without.adds;
+  }
+  return what;
+};
+
 /**
  * A service as the dialog asks for it: for a new account, or for `row`, which signs in again for
  * what it has, or to add to it (`adds`).
@@ -359,9 +374,7 @@ export const serviceFrom = (
   if (suite.appPerAccount === true && row === undefined) {
     service.appPerAccount = true;
   }
-  if (suite.adds !== undefined) {
-    service.adds = `For ${suite.adds}.`;
-  }
+  Object.assign(service, forWhatOf(suite, row));
   if (suite.checkCosts !== undefined) {
     service.checkCosts = suite.checkCosts;
   }

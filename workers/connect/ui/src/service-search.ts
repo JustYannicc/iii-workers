@@ -9,6 +9,7 @@ const normalized = (text: string) => text.trim().normalize().toLowerCase();
 
 const suiteMatches = (suite: SuiteRow, matches: (text?: string) => boolean) =>
   matches(suite.name) ||
+  matches(suite.without?.has) ||
   suite.services.some((service) => matches(service.name)) ||
   suite.accounts.some((account) => {
     const { title, who } = accountTitle(account);

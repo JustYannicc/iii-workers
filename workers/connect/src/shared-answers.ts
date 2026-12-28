@@ -32,7 +32,7 @@ const SETTLED_MS = 60_000;
 const SITE_WITHIN = "4 seconds";
 /** How long a worker has to say which command-line tools use an account. */
 const TOOLS_WITHIN = "3 seconds";
-/** How long a worker's own read has to say whether its key works. */
+/** How long a worker's own read has to say whether its key, or what needs no account, works. */
 const WORKS_WITHIN = "4 seconds";
 /** How long a declared entry's worker has to say who it acts as. */
 const ACTS_WITHIN = "4 seconds";
@@ -46,10 +46,17 @@ export type Declaration = ReturnType<
   typeof connectionsContract
 >["output"]["Type"];
 
-/** Whether a worker's own read succeeded and, if not, the tag of its failure where it named one. */
+/**
+ * Whether a worker's own read succeeded. If not, whether the read itself failed (it may not have
+ * answered, or not be there), and the tag of its failure where it named one.
+ */
 export type Worked =
   | { readonly works: true }
-  | { readonly tag: Option.Option<string>; readonly works: false };
+  | {
+      readonly answered: boolean;
+      readonly tag: Option.Option<string>;
+      readonly works: false;
+    };
 
 /** Where a declared entry's worker says who it acts as. */
 export type ActsAs = NonNullable<DeclaredEntry["acts_as"]>;
@@ -139,11 +146,37 @@ const askTools = (worker: string) =>
     })
   );
 
+/**
+ * The codes of a call that says nothing of what its function reads, as iii's engine and SDKs send
+ * them: nobody answered, the worker stopped meanwhile, or the call was refused before it ran.
+ */
+const UNANSWERED: ReadonlySet<string> = new Set([
+  "FORBIDDEN",
+  "TIMEOUT",
+  "UNKNOWN",
+  "caller_unanswered",
+  "channel_send_failed",
+  "denied",
+  "function_not_found",
+  "function_not_invokable",
+  "held",
+  "interrupted",
+  "invalid_input",
+  "invocation_error",
+  "invocation_stopped",
+  "rules_unavailable",
+  "timeout",
+]);
+
 /** Asks a worker's own read. Its answer and its failure's words end here: only the tag goes on. */
 const askWorks = (read: string) =>
   call(ownRead(read), {}, { timeout: WORKS_WITHIN }).pipe(
     Effect.match({
       onFailure: (failure): Worked => ({
+        // Any other code is the function's own, or the one iii gives a function that failed without.
+        answered: !(
+          failure instanceof CallFailed && UNANSWERED.has(failure.code)
+        ),
         // A CallFailed is the engine's or the call's own word, not one the worker declared.
         tag:
           failure instanceof CallFailed

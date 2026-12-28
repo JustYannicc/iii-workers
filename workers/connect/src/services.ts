@@ -108,6 +108,7 @@ import { whyNotTools } from "./tool-rules.ts";
 import { productHost, whyNotVendor } from "./vendor-sites.ts";
 import { isWebSession } from "./web-accounts.ts";
 import { withingsProfile } from "./withings-oauth.ts";
+import { whyNotOwnRead, workingWithout } from "./without-account.ts";
 
 // What connect itself puts on the consent address, or what would move the answer away from
 // its callback.
@@ -855,6 +856,15 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
     (member) => !replaced.has(member.id)
   );
   const others = members.filter((member) => member.id !== service.id);
+  const alone = others.find(
+    ({ connecting }) => connecting?.without !== undefined
+  );
+  if (alone !== undefined) {
+    return say("connecting.without-joined", {
+      service: nameOf(service),
+      service2: nameOf(alone),
+    });
+  }
   // A suite is all web_session or none, its own earlier description included: web-sessions' list
   // would otherwise mark the other kind's accounts as needing a sign-in and stop their renewal.
   const otherKind = members.find(
@@ -1004,6 +1014,10 @@ export const registerServiceLive = implement(registerService, (service) =>
         return yield* serviceRejected(why);
       }
     }
+    const read = yield* whyNotOwnRead(service);
+    if (read !== undefined) {
+      return yield* serviceRejected(read);
+    }
     return yield* stored(service);
   }).pipe(
     Effect.tapError((failure) => noteRegistration(service.id, failure)),
@@ -1108,6 +1122,9 @@ const addedByOf = (service: Service, known: Known) => {
   return by === undefined ? {} : { added_by: by };
 };
 
+const withoutOf = <A>(without: A | undefined): { without?: A } =>
+  without === undefined ? {} : { without };
+
 const alsoSentBy = (workers: readonly string[] | undefined) =>
   workers === undefined ? {} : { also_sent_by: workers };
 
@@ -1185,11 +1202,14 @@ const connectingOf = (
     return {};
   }
   const connecting = appFromShown(service, described, known, base);
-  const { part_of: parent, ...rest } = connecting;
+  // What works without an account is told apart, to connect's own page alone.
+  const { part_of: parent, without: _without, ...rest } = connecting;
   const owner = owners.get(service.id);
-  const sameWorker =
-    parent !== undefined && owner !== undefined && owners.get(parent) === owner;
-  return { connecting: sameWorker ? connecting : rest };
+  return parent !== undefined &&
+    owner !== undefined &&
+    owners.get(parent) === owner
+    ? { connecting: { ...rest, part_of: parent } }
+    : { connecting: rest };
 };
 
 export const listServicesLive = implement(listServices, ({ delivery }) =>
@@ -1285,6 +1305,9 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
     const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
     const off = yield* SelfFetch.use((self) => self.last);
     const taken = yield* takenNames;
+    const without = asked
+      ? yield* workingWithout(known, owners)
+      : new Map<string, never>();
     const offeredRows = {
       ...refusals,
       services: known
@@ -1315,6 +1338,7 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
           // A declared row names no worker: not its owner, nor the one that reads its key.
           ...keyOf(service, named.get(service.id)),
           ...connectingOf(service, owners, known, base),
+          ...withoutOf(without.get(service.id)),
           ...ownedBy(service, named),
           ...addedByOf(service, together),
           ...alsoSentBy(beside.get(service.id)),

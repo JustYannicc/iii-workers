@@ -1,6 +1,6 @@
 // What a service's description tells a person about connecting it (`connecting`): where each thing
 // it asks for comes from, why it cannot be connected yet, whether each account needs an OAuth app of
-// its own, or the service whose row it is drawn on.
+// its own, what works without an account, or the service whose row it is drawn on.
 // Checked at registration: an address is an https page with no user in it, words are words with no
 // address in them (the way to a redirect address, and what a sign-in adds, go on in a sentence, so they
 // have no full stop), and
@@ -76,6 +76,33 @@ const whyNotAppFrom = ({ connecting }: Service): Said | undefined => {
     : whyNotGetIt(say("connecting.at.new-app"), given);
 };
 
+/**
+ * What a name is not drawn with: a control or format character, which a person cannot see, and a dot
+ * inside a word, as a host name without a scheme has.
+ */
+const NOT_PLAIN = /\p{C}|[\p{L}\p{N}]\.[\p{L}\p{N}]/u;
+
+/** Why what a service says works without an account cannot be taken, its read's owner aside. */
+const whyNotWithout = ({ connecting, suite }: Service): Said | undefined => {
+  if (connecting?.without === undefined) {
+    return undefined;
+  }
+  const { has } = connecting.without;
+  if (has.trim() === "" || breaksSentence(has) || NOT_PLAIN.test(has)) {
+    return say("connecting.without-words");
+  }
+  // Its row is the suite's, where the entry would speak for services it says nothing of.
+  if (suite !== undefined) {
+    return say("connecting.without-suite");
+  }
+  if (connecting.part_of !== undefined) {
+    return say("connecting.without-part-of");
+  }
+  return connecting.adds === undefined
+    ? say("connecting.without-adds")
+    : undefined;
+};
+
 /** Why a service's `connecting` cannot be taken, if it cannot. */
 export const whyNotConnecting = (service: Service): Said | undefined => {
   const { connecting } = service;
@@ -93,6 +120,10 @@ export const whyNotConnecting = (service: Service): Said | undefined => {
   }
   if (connecting.part_of === service.id) {
     return say("connecting.part-of");
+  }
+  const without = whyNotWithout(service);
+  if (without !== undefined) {
+    return without;
   }
   if (
     connecting.app_per_account === true &&

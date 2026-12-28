@@ -98,6 +98,8 @@ export interface Service {
   readonly automatic?: true;
   /** What it is for beside the service it belongs to: one sentence. */
   readonly adds?: string;
+  /** What a new account is for, in words that follow "for": the rest of it works without one. */
+  readonly onlyFor?: string;
   /** What stands on its row where no account says it, such as when a key without one was given. */
   readonly note?: string;
   /** Its apps belong to a site each: what the site is, asked before the app. */

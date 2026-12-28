@@ -2,8 +2,10 @@
 // connected yet; the services from before the rule wait on a list that only shrinks.
 import assert from "node:assert/strict";
 
+import { Schema } from "effect";
 import { test } from "vitest";
 
+import { defineFunction } from "../packages/iii-effect/src/contract.ts";
 import type {
   Service,
   ServiceInput,
@@ -11,6 +13,7 @@ import type {
 import {
   connectionSourceProblems,
   missingSources,
+  withoutReadProblems,
 } from "./connection-sources.ts";
 
 const keyed: Service = {
@@ -114,4 +117,50 @@ test("an input that does not say what it is for, or what a request that carries 
     purpose: "Only for administrators.",
   });
   assert.deepEqual(connectionSourceProblems([said], []), []);
+});
+
+test("the read that says whether a service works without an account is one of its worker's own that connect can call", () => {
+  const read = {
+    description: "Succeeds only while the app's own part works.",
+    id: "app::own",
+    input: Schema.Struct({}),
+    output: Schema.Struct({}),
+    readOnly: true,
+  } as const;
+  const said = (
+    contracts: Parameters<typeof withoutReadProblems>[1]["contracts"],
+    named: string = read.id
+  ) =>
+    withoutReadProblems(
+      [
+        {
+          ...app,
+          connecting: {
+            adds: "sharing",
+            without: { has: "Its own part", read: named },
+          },
+        },
+      ],
+      { contracts, name: "app" }
+    ).join("\n");
+  const own = defineFunction(read);
+  assert.equal(said([own]), "");
+  assert.deepEqual(
+    withoutReadProblems([app], { contracts: [], name: "app" }),
+    []
+  );
+  for (const named of ["other::own", "app::gone"]) {
+    assert.match(
+      said([own], named),
+      /^the service app's connecting\.without\.read is .* no function of its own/u
+    );
+  }
+  for (const [changed, why] of [
+    [{ onBehalf: "nobody_else", readOnly: false }, /is not readOnly/u],
+    [{ callers: "app" }, /connect may not call/u],
+    [{ input: Schema.Struct({ id: Schema.String }) }, /refuses \{\}/u],
+    [{ returnsCredential: "a key" }, /hands out a credential/u],
+  ] as const) {
+    assert.match(said([defineFunction({ ...read, ...changed })]), why);
+  }
 });

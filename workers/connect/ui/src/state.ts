@@ -349,17 +349,24 @@ export const checkInstalledVault = consoleRuntime.fn<"settings" | undefined>()(
     })
 );
 
-/** Reads the listing again, for an app whose own worker says how it is. Whether it answered. */
-export const checkInstalled = consoleRuntime.fn<undefined>()(() =>
-  Effect.gen(function* refreshInstalled() {
-    const registry = yield* AtomRegistry;
-    registry.refresh(installed);
-    const answer = yield* getResult(registry, installed, {
-      suspendOnWaiting: true,
-    }).pipe(Effect.option);
-    return Option.isSome(answer);
-  })
-);
+/** Reads a list again, for what a worker of its own says how it is. Whether it answered. */
+const readingAgain = <A, E>(list: Atom.Atom<AsyncResult.AsyncResult<A, E>>) =>
+  consoleRuntime.fn<undefined>()(() =>
+    Effect.gen(function* readAgain() {
+      const registry = yield* AtomRegistry;
+      registry.refresh(list);
+      const answer = yield* getResult(registry, list, {
+        suspendOnWaiting: true,
+      }).pipe(Effect.option);
+      return Option.isSome(answer);
+    })
+  );
+
+/** For an app with a key of its own. */
+export const checkInstalled = readingAgain(installed);
+
+/** For what of a service works without an account. */
+export const checkWithout = readingAgain(snapshot);
 
 // The listing reads a cached status (a vault is remembered for minutes). A
 // fresh answer that disagrees replaces its state until anything changes again; the

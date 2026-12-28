@@ -379,6 +379,10 @@ export const needsAttention = (suite: SuiteRow): boolean => {
   if (standing !== undefined) {
     return standing === "attention";
   }
+  // No account makes up for what works without one.
+  if (suite.without?.state === "not_working") {
+    return true;
+  }
   return (
     suite.notYet === undefined &&
     // A service nobody connected yet needs nobody: its app is the first step of connecting it.
@@ -397,20 +401,29 @@ export const needsAttention = (suite: SuiteRow): boolean => {
 };
 
 /**
- * Whether a suite is done: an account works; a declared row's key Kept or Connected. A suite
- * whose accounts nothing has proved yet is not done, nor needs the person: it is under All alone,
- * and the Services line does not count it connected, until its service has answered.
+ * Whether a suite is done: an account works, or what needs none does; a declared row's key Kept or
+ * Connected. A suite whose accounts nothing has proved yet is not done, nor needs the person: it is
+ * under All alone, and the Services line does not count it connected, until its service has
+ * answered.
  */
 export const done = (suite: SuiteRow): boolean => {
+  if (suite.without?.state === "working") {
+    return true;
+  }
   const standing = declaredStanding(suite);
   return standing === undefined ? works(suite) : standing === "done";
 };
 
-/** Whether a suite is the person's to start: nothing connected yet, and they can. */
+/**
+ * Whether a suite is the person's to start: nothing connected yet, and they can. One that works in
+ * part without an account is there already.
+ */
 const available = (suite: SuiteRow): boolean => {
   const standing = declaredStanding(suite);
   return standing === undefined
-    ? suite.accounts.length === 0 && suite.notYet === undefined
+    ? suite.accounts.length === 0 &&
+        suite.notYet === undefined &&
+        suite.without === undefined
     : standing === "available";
 };
 

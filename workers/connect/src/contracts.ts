@@ -146,6 +146,27 @@ const AppFromShown = Schema.Struct({
   ),
 });
 
+/** The longest name of what works without an account: a few words. */
+const MOST_WITHOUT_NAME = 60;
+
+/** What of a service works without an account, and how connect finds out whether it does now. */
+const Without = Schema.Struct({
+  has: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MOST_WITHOUT_NAME)
+  ).annotate({
+    description:
+      "What works without an account, a few words without a full stop: This server's own connection. The page names the entry with it.",
+  }),
+  read: Schema.String.check(
+    Schema.isMaxLength(128),
+    Schema.isPattern(/^[\w-]+(?:::[\w-]+)+$/u)
+  ).annotate({
+    description:
+      "A read-only function of the worker that registers the service. It takes no input and succeeds only while that works.",
+  }),
+});
+
 /**
  * What the Connections page tells a person about connecting this service: where each thing it asks
  * for comes from, that it cannot be connected yet and why, or the service whose row it belongs on.
@@ -153,7 +174,7 @@ const AppFromShown = Schema.Struct({
 export const Connecting = Schema.Struct({
   adds: Schema.optionalKey(
     ConnectingText(
-      'Beside part_of: what this sign-in is for beside that one, in a few words that follow "For", without a full stop, such as: the credit balance and returns. The page says it on the account it belongs to.'
+      'Beside part_of: what this sign-in is for beside that one, in a few words that follow "For", without a full stop, such as: the credit balance and returns. The page says it on the account it belongs to. Beside without: what an account adds to what works without one.'
     )
   ),
   plans_url: Schema.optionalKey(
@@ -206,7 +227,16 @@ export const Connecting = Schema.Struct({
         "For an address each account gives: where the person finds theirs.",
     })
   ),
+  without: Schema.optionalKey(
+    Without.annotate({
+      description:
+        "For a service that works in part without an account: what does, and the read that says whether it does now. The page shows it as an entry of its own and offers an account for what adds says. Not beside part_of, nor for a service of a suite, whose row and sign-in others share, nor for a declared service.",
+    })
+  ),
 });
+
+/** As the list answers it: what works without an account is told apart, to connect's page alone. */
+const { without: _without, ...connectingShown } = Connecting.fields;
 
 /** A reference to a secret in the engine's secret store, never the value. */
 export const SecretReference = Schema.String.check(
@@ -2597,7 +2627,7 @@ export const listConnections = defineFunction({
 
 export const listServices = defineFunction({
   callerBound: {
-    no: "Only connect's own page is also told of refused registrations; everyone else gets the same services.",
+    no: "Only connect's own page is also told of refused registrations and of what works without an account; everyone else gets the same services.",
   },
   description:
     "Lists services with their sign-in links and accounts. Stored descriptions no running worker offers appear separately in unserved.",
@@ -2650,11 +2680,20 @@ export const listServices = defineFunction({
         }),
         connecting: Schema.optionalKey(
           Schema.Struct({
-            ...Connecting.fields,
+            ...connectingShown,
             app_from: Schema.optionalKey(AppFromShown),
           }).annotate({
             description:
               "What the Connections page tells a person about connecting it; part_of only when both services are one worker's.",
+          })
+        ),
+        without: Schema.optionalKey(
+          Schema.Struct({
+            has: Without.fields.has,
+            state: Schema.Literals(["working", "not_working", "cant_check"]),
+          }).annotate({
+            description:
+              "For the app only. What of the service works without an account, and whether it does now; cant_check when its worker did not say in time.",
           })
         ),
         vendor_reads: Schema.optionalKey(VendorReads),
