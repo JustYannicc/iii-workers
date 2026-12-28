@@ -36,4 +36,9 @@ jobs:
       - name: Keep what a red scenario wrote
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: scenarios, path: "harness/target/integration*/**", retention-days: 3, if-no-files-found: ignore }
+        with:
+          name: scenarios
+          retention-days: 3
+          path: |
+            target/integration/**
+            harness/target/integration/**
