@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 15
     env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", NO_COLOR: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 95ca2490d3c0047fd7a552533607f00144c11fe7 && git checkout -q 95ca2490d3c0047fd7a552533607f00144c11fe7 && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 70a9f38109fa70c58f7f17132f853b7ce5d58b60 && git checkout -q 70a9f38109fa70c58f7f17132f853b7ce5d58b60 && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir memory/ui build
       - if: ${{ !cancelled() }}
