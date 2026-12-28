@@ -68,7 +68,7 @@ func (d *worstDay) send(t *testing.T, f *lab, a *slot, r route, model string) {
 }
 
 func TestTheWorstClaudeDay(t *testing.T) {
-	for run := range uint64(16) {
+	for run := range uint64(worstDays) {
 		// In every second one the page answers again at noon, but nobody can use
 		// what it says for the rest of the day.
 		seed, unusable := run/2, run%2 == 1
