@@ -11,10 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { crate: slack, part: follow, commit: 9993681c25995d1b0f411ab599383e91de02af2f }
-          - { crate: slack, part: on-message, commit: e8911a8061b5e6adf09e9fe9dbfedd745f58388b }
-          - { crate: slack, part: again-1, commit: 9993681c25995d1b0f411ab599383e91de02af2f }
-          - { crate: slack, part: again-2, commit: 9993681c25995d1b0f411ab599383e91de02af2f }
+          - { crate: slack, part: follow, commit: 638b7d71fb2f864c2f0d1996706798a6cdb97268 }
+          - { crate: slack, part: on-message, commit: e0df9cc0425d7178192c50fc10cc24236efa1e77 }
+          - { crate: slack, part: again-1, commit: 638b7d71fb2f864c2f0d1996706798a6cdb97268 }
+          - { crate: slack, part: again-2, commit: 638b7d71fb2f864c2f0d1996706798a6cdb97268 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
