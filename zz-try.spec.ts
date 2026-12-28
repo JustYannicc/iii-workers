@@ -285,6 +285,13 @@ test('database: it comes back as it was left', async ({ page, stack }) => {
     await asLeft()
     await shot('4-after-a-reload')
   })
+  await step('4b another table opened first after that has no filter', async () => {
+    await db.locator('button[title="customers"]').filter({ visible: true }).or(db.getByRole('button', { name: 'back to the table list' })).first().click()
+    if (await db.locator('button[title="customers"]').filter({ visible: true }).count()) await db.locator('button[title="customers"]').filter({ visible: true }).first().click()
+    await expect(db.getByRole('columnheader', { name: /name/ }).first()).toBeVisible({ timeout: 20_000 })
+    await expect(chip).toHaveCount(0)
+    await shot('4b-another-table')
+  })
   await step('5 the table is gone, so the list and no error', async () => {
     await page.goto('about:blank')
     await sql('drop table orders')
@@ -301,6 +308,68 @@ test('database: it comes back as it was left', async ({ page, stack }) => {
   ide.kill('SIGTERM')
   site.close()
   console.log('TRY failed steps database', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})
+
+test('state: it comes back to its scope and key', async ({ page, stack }) => {
+  const { ide, site } = await start(page, stack)
+  const { failed, shot, step } = steps(page, 'state')
+  const root = stack.ready.session.id
+  const { session_id: other } = (await stack.invoke('session::create', { title: 'Elsewhere' })) as { session_id: string }
+  const set = (scope: string, key: string, value: unknown) => stack.invoke('state::set', { scope, key, value })
+  await expect(async () => void (await set('n14-orders', 'o-1', { total: 250 }))).toPass({ timeout: 60_000, intervals: [1_000] })
+  await set('n14-orders', 'o-2', { total: 40 })
+  await set('n14-people', 'p-1', { name: 'Ada' })
+  await openSession(page, stack)
+  const open = (chat: string) =>
+    stack.invoke('ade::workspace::open', { screen: 'ext:state-manager', belongs_to: 'chat', conversation_id: chat })
+  const state = page.locator('.state-ui-shell:visible')
+  const shows = (text: string) => state.getByText(text, { exact: true }).filter({ visible: true }).first()
+  const asLeft = async () => {
+    await expect(state).toHaveCount(1, { timeout: 20_000 })
+    await expect(shows('o-1')).toBeVisible({ timeout: 20_000 })
+    await expect(state.getByText(/250/).filter({ visible: true }).first()).toBeVisible({ timeout: 20_000 })
+  }
+  await step('1 a key of a scope is open', async () => {
+    await open(root)
+    await expect(state).toBeVisible({ timeout: 30_000 })
+    await shows('n14-orders').click()
+    await shows('o-1').click()
+    await asLeft()
+    await shot('1-left-like-this')
+  })
+  await step('2 another chat has its own', async () => {
+    await pick(page, 'Elsewhere', other)
+    await open(other)
+    await expect(state).toBeVisible({ timeout: 30_000 })
+    await shows('n14-people').click()
+    await expect(shows('p-1')).toBeVisible()
+    await shot('2-another-chat')
+  })
+  await step('3 back in the first one, and after a reload', async () => {
+    await pick(page, stack.ready.session.title, root)
+    await asLeft()
+    await page.reload()
+    await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(2_000)
+    if (!(await page.locator(`[data-chat-session-id="${root}"]`).first().isVisible())) await pick(page, stack.ready.session.title, root)
+    await asLeft()
+    await shot('3-after-a-reload')
+  })
+  await step('4 the key is gone, so its scope is open', async () => {
+    await page.goto('about:blank')
+    await stack.invoke('state::delete', { scope: 'n14-orders', key: 'o-1' })
+    await page.goto(stack.consoleUrl)
+    await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(2_000)
+    if (!(await page.locator(`[data-chat-session-id="${root}"]`).first().isVisible())) await pick(page, stack.ready.session.title, root)
+    await expect(shows('o-2')).toBeVisible({ timeout: 20_000 })
+    await expect(state.getByText('o-1', { exact: true })).toHaveCount(0)
+    await shot('4-key-gone')
+  })
+  ide.kill('SIGTERM')
+  site.close()
+  console.log('TRY failed steps state', JSON.stringify(failed))
   expect(failed).toEqual([])
 })
 
