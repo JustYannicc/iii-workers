@@ -20,13 +20,19 @@ PY
 }
 U=src/hooks/use-unsent-chats.ts; S=src/lib/attachments/store.ts; N=src/lib/attachments/stored-name.ts; D=src/lib/attachments/draft-attachments.ts
 try green "as it is"
-try red "a numbered name isn't known" $U "['same', 'numbered']" "['same']"
-try red "a number counts before the same name" $U "['same', 'numbered']" "['numbered', 'same']"
-try red "a chip with a copy of its own takes another's" $U "    a.id === chip.id ||
-    (!!chip.attachmentId && a.attachmentId === chip.attachmentId)," "    a.id === chip.id,"
+try red "a numbered name isn't known" $U "  match(allStored, numbered)
+" ""
+try red "nor the same name" $U "  match(allStored, same)
+" ""
+try red "a chip with a copy of its own loses it to another" $U "  match(chips, isSureCopy)
+" ""
+try red "one copy is claimed though two chips could" $U "match(allStored, numbered)" "match(untold, numbered)"
+try red "the same with the plain name" $U "match(allStored, same)" "match(untold, same)"
+try red "numbered copies don't count" $U "same(chip, a) || numbered(chip, a)" "same(chip, a)"
 try red "the stored name isn't taken over here" $U "attachmentId: copy.attachmentId, name: copy.name" "attachmentId: copy.attachmentId"
 try red "nor after an upload" src/hooks/use-conversations.ts "name: uploaded.name," ""
 try red "nor for a message that is sent" $S "attachmentId: stored.attachmentId, name: stored.name" "attachmentId: stored.attachmentId"
 try red "nor in the open composer" $D "patch.name = known.name" ""
 try red "names are compared as they are spelled" $N "name.trim().normalize('NFC')" "name.trim()"
+try red "a number counts anywhere" $N "(?=(\\.tar)?(\\.[^.\\s/\\\\]{1,12})?\$)" ""
 exit $bad
