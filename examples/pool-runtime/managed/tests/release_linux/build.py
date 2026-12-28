@@ -15,6 +15,7 @@ MANAGED = HERE.parents[1]
 sys.path.insert(0, str(MANAGED.parent))
 import fixtures
 import offline_stock
+import packaged
 from managed import console_release, engine_release, release, slack_alarms
 from managed.failure_modes import child_modes
 
@@ -25,7 +26,7 @@ BUILDKIT = "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e2
 
 
 def run(*args, **kwargs):
-    result = subprocess.run(args, capture_output=True, check=False, **kwargs)
+    result = packaged.run(args, **kwargs)
     if result.returncode:
         # No raw subprocess output. Keep anonymous rate limits distinguishable.
         for cause in (b"http 429", b"error: 429", b"toomanyrequests", b"rate limit", b"no matching manifest",

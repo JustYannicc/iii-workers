@@ -18,6 +18,7 @@ import path from "node:path";
 import { Schema } from "effect";
 
 import { baseline } from "./baseline.ts";
+import { ensure, git } from "./fetch.ts";
 
 export const root = path.resolve(import.meta.dirname, "../../../..");
 
@@ -53,43 +54,6 @@ const manifest = Schema.decodeUnknownSync(
 const manifestOf = (folder: string) =>
   manifest(readFileSync(path.join(folder, "package.json"), "utf-8"));
 
-const git = (...args: string[]) =>
-  execFileSync("git", args, {
-    cwd: root,
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120_000,
-  });
-
-// CI checks out one commit. The repository is public, so the fetch needs no key.
-const ensure = (commit: string) => {
-  try {
-    git("cat-file", "-e", `${commit}^{commit}`);
-  } catch {
-    try {
-      // Only where the history is cut already: a depth would cut it for every worktree.
-      const shallow =
-        git("rev-parse", "--is-shallow-repository").toString().trim() ===
-        "true";
-      git(
-        "fetch",
-        "--quiet",
-        "--no-tags",
-        "--no-auto-maintenance",
-        "--no-write-fetch-head",
-        ...(shallow ? ["--depth=1"] : []),
-        "origin",
-        commit
-      );
-    } catch (error) {
-      throw new Error(
-        `The previous release ${commit} (workers/pools/previous-release.json) is not in this checkout and could not be fetched. Nothing was checked: whether it still reads the stored data is unknown. Fetch it with "git fetch origin ${commit}" and run the test again.`,
-        { cause: error }
-      );
-    }
-  }
-};
-
 const link = (tree: string, homes: ReadonlyMap<string, string>) => {
   for (const folder of folders) {
     const here = path.join(tree, folder);
@@ -116,7 +80,7 @@ const link = (tree: string, homes: ReadonlyMap<string, string>) => {
 
 /** Unpacks a release's source and links its packages. `remove` deletes it. */
 export const unpack = (commit = baseline.commit) => {
-  ensure(commit);
+  ensure(root, commit);
   const tree = realpathSync(
     mkdtempSync(path.join(tmpdir(), "previous-release-"))
   );
@@ -124,7 +88,7 @@ export const unpack = (commit = baseline.commit) => {
     rmSync(tree, { recursive: true, force: true });
   };
   try {
-    const input = git("archive", commit, ...folders);
+    const input = git(root, "archive", commit, ...folders);
     execFileSync("tar", ["-xf", "-", "-C", tree], { input });
     link(
       tree,

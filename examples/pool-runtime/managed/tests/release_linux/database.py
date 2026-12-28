@@ -15,6 +15,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import packaged
+
 PG_BIN = Path("/usr/lib/postgresql/18/bin")
 ROLES = ("pool_owner", "pool_writer", "pool_access", "pool_watch",
          "pool_ledger", "pool_tools", "pool_sampler")
@@ -23,9 +25,7 @@ POOL = "proof"
 
 def _run(command, *, input=None, env=None, timeout=45, cwd=None):
     try:
-        result = subprocess.run(
-            command, input=input, env=env, cwd=cwd, capture_output=True, timeout=timeout, check=False,
-        )
+        result = packaged.run(command, input=input, env=env, cwd=cwd, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RuntimeError("A PostgreSQL fixture command did not finish.") from error
     if result.returncode:

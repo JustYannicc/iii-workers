@@ -10,6 +10,7 @@ import time
 
 from managed import signals
 from managed.host_schema import CAUSES, CLOSINGS, SERVICES
+from managed.tests.release_linux import packaged
 
 OPERATOR = Path("/var/lib/managed-pool/operator")
 MAX_AGE_MS = 30_000
@@ -42,10 +43,9 @@ def overlaps_operator(path):
 
 def _snapshot(release):
     try:
-        result = subprocess.run(
+        result = packaged.run(
             ["python3", "-IBS", "managed/signals.py", "--operator-state", str(OPERATOR)],
-            cwd=release, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, timeout=10, check=False,
+            cwd=release, stdin=subprocess.DEVNULL, timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
         raise AssertionError("The packaged host observer could not be read") from None
