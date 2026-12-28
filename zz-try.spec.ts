@@ -286,11 +286,17 @@ test('database: it comes back as it was left', async ({ page, stack }) => {
     await shot('4-after-a-reload')
   })
   await step('4b another table opened first after that has no filter', async () => {
-    await db.locator('button[title="customers"]').filter({ visible: true }).or(db.getByRole('button', { name: 'back to the table list' })).first().click()
-    if (await db.locator('button[title="customers"]').filter({ visible: true }).count()) await db.locator('button[title="customers"]').filter({ visible: true }).first().click()
+    const table = async (name: string) => {
+      const back = db.getByRole('button', { name: 'back to the table list' })
+      if (await back.isVisible()) await back.click()
+      await db.locator(`button[title="${name}"]`).filter({ visible: true }).first().click()
+    }
+    await table('customers')
     await expect(db.getByRole('columnheader', { name: /name/ }).first()).toBeVisible({ timeout: 20_000 })
     await expect(chip).toHaveCount(0)
     await shot('4b-another-table')
+    await table('orders')
+    await expect(total).toBeVisible({ timeout: 20_000 })
   })
   await step('5 the table is gone, so the list and no error', async () => {
     await page.goto('about:blank')
