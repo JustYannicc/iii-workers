@@ -389,6 +389,9 @@ if (which === 'back-to-end') {
       : cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
     let at
     const move = async (title, dx, dy = 0, { hold } = {}) => {
+      // On a small phone the row can be further down.
+      await p.getByRole('button', { name: `open ${title}` }).scrollIntoViewIfNeeded()
+      await p.waitForTimeout(100)
       const box = await p.getByRole('button', { name: `open ${title}` }).boundingBox()
       at = [box.x + box.width - 60, box.y + box.height / 2]
       await touch('touchStart', ...at)
