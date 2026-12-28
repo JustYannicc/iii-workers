@@ -1,0 +1,94 @@
+name: Made-up pools whose accounts wait after a refusal
+on:
+  push:
+    branches: ["proof/release-pass-waiting-account-tests-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  suite:
+    name: Watch, part ${{ matrix.part }} of 4
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile --reporter=silent
+      - working-directory: workers/watch
+        run: pnpm exec vitest run --config ../../vitest.config.ts --shard=${{ matrix.part }}/4
+  findings:
+    name: the new tests, ${{ matrix.plan }}
+    strategy:
+      fail-fast: false
+      matrix:
+        plan: [before, now]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - *pnpm
+      - *node
+      - *install
+      - name: Take the source from before the repairs
+        if: matrix.plan == 'before'
+        run: git checkout HEAD~2 -- workers/watch/src
+      - working-directory: workers/watch
+        run: pnpm exec vitest run --config ../../vitest.config.ts --reporter=verbose tests/waiting-account.test.ts
+  same:
+    name: the marks are the same as before
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - run: cd workers/watch && node --max-old-space-size=6000 tests/same-marks.ts
+  measure:
+    name: measure ${{ matrix.kind }} ${{ matrix.tight && 'tight' }} ${{ matrix.from }}
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include:
+          - { kind: busy, tight: "", from: 7001 }
+          - { kind: busy, tight: "1", from: 8001 }
+          - { kind: pair, tight: "1", from: 8001 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WAITS: ${{ matrix.kind }}
+      TIGHT: ${{ matrix.tight }}
+      FROM: ${{ matrix.from }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - name: Plan forty pools three ways
+        working-directory: workers/watch
+        run: |
+          set +e
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/waits-sweep.ts "$((FROM + n * 10))" 10 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 10 of 10')" == 4 ]]
