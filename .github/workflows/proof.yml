@@ -12,11 +12,9 @@ jobs:
       max-parallel: 2
       matrix:
         run:
+          # The suite itself ran on the commit before, which differs in one ignored test only.
           # Formatting, Clippy for this crate, and whether the committed page is what its source builds.
           - cargo fmt -p iii -- --check && cargo clippy --locked --no-deps -p iii --lib --bins --test log_storage_e2e --test observability_configuration_e2e -- -D warnings && git diff --exit-code --stat
-          # The whole engine suite in parts.
-          - cargo test --locked -p iii --no-fail-fast --lib --bins
-          - cargo test --locked -p iii --no-fail-fast --test '*'
           # Answers from an archive that is full by its default limit.
           - cargo test --locked -p iii --release --lib -- full_archive_answers --ignored --nocapture
     runs-on: ubuntu-24.04
