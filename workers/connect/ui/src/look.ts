@@ -253,8 +253,9 @@ export const secretPlace = (
   row: AccountRow
 ): SecretPlace | undefined => {
   const noSignIns = suite.notYet !== undefined || row.renewalBlocked === true;
-  // A default still to be put in use waits for the secret itself: writing its copy renews it.
-  const { deliveryPending: _pending, ...rest } = row;
+  // A default still to be put in use waits for the secret itself: writing its copy renews it. One
+  // that isn't used ends without the secret all the same.
+  const { deliveryPending: _pending, notUsedBy: _unused, ...rest } = row;
   if (
     row.trouble !== "app_secret_missing" ||
     row.siteBlocked === true ||

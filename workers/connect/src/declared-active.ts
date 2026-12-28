@@ -11,14 +11,17 @@ import {
   copies,
   holderOf,
   isFor,
+  nameFor,
   sameHolder,
   sameName,
   sameReaders,
 } from "./declared-copy-records.ts";
 import type { Copy } from "./declared-copy-records.ts";
+import { settled } from "./declared-copy-writes.ts";
 import { acceptedEntries, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { permissionFor } from "./declared-permission.ts";
+import { deliveryKey } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
 import { atSite } from "./sites.ts";
 
@@ -62,6 +65,55 @@ const holdsKeyNow = Effect.fnUntraced(function* holdsKeyNow(
 });
 
 /**
+ * Where an account's copy stands, as connect reads it back: held where its entry puts it, with the
+ * sign-in or key as it is now; gone, when nothing of the account's is there or it may not be; or
+ * unknown, when the store does not say, or has the account's from before a renewal or another sign-in,
+ * which the next hand-over replaces.
+ */
+export const copyState = Effect.fnUntraced(function* copyState(
+  service: Service,
+  handover: Handover,
+  record: AccountRecord
+) {
+  const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
+  const copy = Option.getOrUndefined(yield* copies.get(key));
+  // One it may not write anew is not kept current, whatever it holds now.
+  const permission = yield* permissionFor(service, handover, record).pipe(
+    // Swallowed on purpose: unknown is the answer, and the hand-over, which asks the same, says it.
+    Effect.catchTag("ServiceUnavailable", () =>
+      Effect.succeed("unknown" as const)
+    )
+  );
+  if (copy === undefined || permission === undefined) {
+    return "gone" as const;
+  }
+  const isTheirs = yield* settled(copy).pipe(
+    Effect.flatMap((held) =>
+      holdsOurs(held).pipe(
+        Effect.map((ours) => Option.isSome(ours) && isFor(held, record))
+      )
+    ),
+    // Swallowed on purpose: as above.
+    Effect.catchTag("TokenStoreFailed", () => Effect.void)
+  );
+  if (isTheirs === false) {
+    return "gone" as const;
+  }
+  // Only the sign-in as last renewed, of an account that needs nobody.
+  return isTheirs === true &&
+    permission !== "unknown" &&
+    copy.holder !== undefined &&
+    copy.writing === undefined &&
+    record.status === "connected" &&
+    sameHolder(copy.holder, holderOf(record)) &&
+    sameName(copy.secret, nameFor(handover, record.account)) &&
+    sameReaders(copy.readers, handover.readers) &&
+    (yield* holdsKeyNow(service, record, copy))
+    ? ("held" as const)
+    : ("unknown" as const);
+});
+
+/**
  * Where one fixed-name copy stands for the suite's default account: held, off when the account has
  * not turned that service on and nothing is kept for another, or waits for its person with its own
  * copy still there, or pending.
@@ -88,33 +140,9 @@ const standingOf = Effect.fnUntraced(function* standingOf(
   ) {
     return "off" as const;
   }
-  // Only the sign-in as last renewed, of an account that needs nobody.
-  if (
-    copy?.holder === undefined ||
-    copy.writing !== undefined ||
-    record.status !== "connected" ||
-    !sameHolder(copy.holder, holderOf(record)) ||
-    !sameName(copy.secret, handover.secret) ||
-    !sameReaders(copy.readers, handover.readers) ||
-    !(yield* holdsKeyNow(service, record, copy))
-  ) {
-    return "pending" as const;
-  }
-  // One it may not write anew is not kept current, whatever it holds now.
-  const permission = yield* permissionFor(service, handover, record).pipe(
-    Effect.catchTag("ServiceUnavailable", () => Effect.void)
-  );
-  if (permission === undefined) {
-    return "pending" as const;
-  }
-  return yield* holdsOurs(copy).pipe(
-    Effect.map((held) =>
-      Option.isSome(held) ? ("held" as const) : ("pending" as const)
-    ),
-    Effect.catchTag("TokenStoreFailed", () =>
-      Effect.succeed("pending" as const)
-    )
-  );
+  return (yield* copyState(service, handover, record)) === "held"
+    ? ("held" as const)
+    : ("pending" as const);
 });
 
 /**

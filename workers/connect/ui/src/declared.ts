@@ -1,6 +1,8 @@
 // What a declared service's row says: a service whoever runs the engine declared for a worker that
 // does not register with connect. No sentence names a worker or where a key is kept. Plain data, so
 // its tests need no browser.
+import { logoOf } from "service-logos";
+
 import { failsUntilFixed, lacksInput, proven } from "./suites.ts";
 import type { AccountRow, DeclaredRow, SuiteRow } from "./suites.ts";
 
@@ -51,12 +53,14 @@ export const waitsOnSignIn = (row: AccountRow): boolean =>
 
 /**
  * Whether a declared account's credential is not in use until somebody acts: a sign-in or key on
- * this page, the person's allow on the Allow page, or whoever can remove a key kept in its place.
+ * this page, the person's allow on the Allow page, or whoever can remove a key kept in its place or
+ * put right what uses it.
  */
 export const waitsOnPage = (row: AccountRow): boolean =>
   waitsOnSignIn(row) ||
   row.review !== undefined ||
-  row.copyBlocked !== undefined;
+  row.copyBlocked !== undefined ||
+  row.notUsedBy !== undefined;
 
 /**
  * Whether a key given once is there: given on this page, which has a day, or stored where it goes
@@ -241,6 +245,25 @@ export const lostBySwitch = (
   return lines.length === 0 ? undefined : lines.join(" ");
 };
 
+/**
+ * What is said of an account that works at its service while what it is for doesn't use it. While its
+ * service can't be checked, only what was found before can be.
+ */
+const unusedLine = (
+  suite: SuiteRow,
+  { proof }: AccountRow,
+  by: string
+): string => {
+  const [given, again] =
+    suite.keyHere === undefined
+      ? ["sign-in", "Signing in again"]
+      : ["key", "Another key"];
+  if (proof === "unreachable") {
+    return `iii's ${logoOf(by).title} didn't use this ${given} when it was last checked, and ${suite.name} couldn't be checked just now.`;
+  }
+  return `${suite.name} accepts this ${given}, but iii's ${logoOf(by).title} doesn't use it. ${again} won't change that: whoever runs this server needs to correct its setup.`;
+};
+
 /** Why an account is not in use yet, and what happens next. */
 export const declaredAccountLine = (
   suite: SuiteRow,
@@ -268,7 +291,12 @@ export const declaredAccountLine = (
   if (row.copyBlocked !== undefined) {
     return `A key for ${row.copyBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
   }
-  return row.deliveryPending === true ? pendingLine(suite, row) : undefined;
+  if (row.deliveryPending === true) {
+    return pendingLine(suite, row);
+  }
+  return row.notUsedBy === undefined
+    ? undefined
+    : unusedLine(suite, row, row.notUsedBy);
 };
 
 const PASTE_AGAIN = "Paste the key again.";

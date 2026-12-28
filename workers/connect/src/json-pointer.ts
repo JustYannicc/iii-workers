@@ -4,7 +4,7 @@ import { Schema } from "effect";
 
 export type Json = Schema.Json;
 
-const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+export const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
 export const isList = Schema.is(Schema.Array(Schema.Json));
 export const isText = Schema.is(Schema.NonEmptyString);
 export const isNumber = Schema.is(Schema.Finite);

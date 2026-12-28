@@ -75,7 +75,9 @@ const heldBack = (suite: SuiteRow, row: AccountRow): Status | undefined => {
     suite,
     row,
     said,
-    row.deliveryPending === true ? CHECK : undefined
+    row.deliveryPending === true || row.notUsedBy !== undefined
+      ? CHECK
+      : undefined
   );
 };
 
