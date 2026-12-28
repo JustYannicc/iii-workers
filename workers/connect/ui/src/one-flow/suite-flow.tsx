@@ -11,7 +11,8 @@ import type { Give, Start } from "../actions.ts";
 import { KEPT_ELSEWHERE, lostBySwitch } from "../declared.ts";
 import { calledIn } from "../look.ts";
 import type { Manage } from "../manage.ts";
-import { askedLast, serviceLimits } from "../state.ts";
+import type { OwnAt } from "../own-sign-in.ts";
+import { askedLast, serviceLimits, websiteTries } from "../state.ts";
 import { startsWithApp } from "../suites.ts";
 import type { AccountRow, Mutable, SuiteRow } from "../suites.ts";
 import { AboutSignIn } from "./about-sign-in.tsx";
@@ -22,7 +23,7 @@ import type { Retry } from "./dialog-footer.tsx";
 import type { Entrance } from "./entrance.ts";
 import { addressToCheck, appNow, asksBesidesApp, nextFlow } from "./flow.ts";
 import type { Flow, Happened, MenuEntry } from "./flow.ts";
-import { appsFrom, serviceFrom } from "./from-rows.ts";
+import { accountsFrom, appsFrom, serviceFrom } from "./from-rows.ts";
 import { OpenOnAccount, useNeeds } from "./open-menu.tsx";
 import type { ShownMenu } from "./open-menu.tsx";
 import {
@@ -47,6 +48,7 @@ import {
   whyNotGiven,
 } from "./to-connect.ts";
 import type { Open } from "./to-connect.ts";
+import { useOwnBrowser } from "./use-own-browser.ts";
 import { turnedOn } from "./uses.ts";
 import { forAccount, forNew } from "./ways.ts";
 
@@ -187,6 +189,59 @@ const pickedApp = (
 ): App | undefined =>
   flow && apps.find(({ ref }) => ref === appNow(service, apps, flow));
 
+/**
+ * Where a sign-in from the person's own browser is handed over to: the account it is for by name, a
+ * new one's as the usual sign-in names it, so that it never lands on one that is there.
+ */
+const ownAt = (
+  { suite }: Entrance,
+  { name, ownBrowser: hosts = [] }: Service,
+  open: Open | undefined
+): OwnAt => {
+  const { appAccount, input, origin } =
+    open?.inPlaceOf ??
+    signInFrom(suite, rowIn(suite, open?.own), open?.given ?? NOTHING_ASKED);
+  const at: Mutable<OwnAt> = { hosts, name, service: input.service };
+  const account = open?.own ?? open?.brings ?? input.account;
+  if (account !== undefined) {
+    at.account = account;
+  }
+  if (origin !== undefined) {
+    at.origin = origin;
+  }
+  if (appAccount !== undefined) {
+    at.appAccount = appAccount;
+  }
+  return at;
+};
+
+/** Whether it is the answer to a press or a yes of a sign-in the person brought. */
+const answersBrought = (happened: Happened): boolean =>
+  happened.type === "brought" ||
+  happened.type === "not-brought" ||
+  (happened.type === "connected" && happened.signIn !== undefined);
+
+/**
+ * What a brought sign-in connected, called as the lists call it: connect's own name for an account
+ * can come from an email address. Until they have it, only whose service it is at is said.
+ */
+const landedIn = (
+  flow: Flow | undefined,
+  open: Open | undefined,
+  suite: SuiteRow
+): Flow | undefined => {
+  if (flow?.step.at !== "done" || open?.landed === undefined) {
+    return flow;
+  }
+  const mine = accountsFrom(suite).find(({ id }) => id === open.landed);
+  const account = mine?.name ?? `Your ${suite.name} account`;
+  const step = { account, at: "done" } as const;
+  return {
+    ...flow,
+    step: mine?.called === undefined ? step : { ...step, called: mine.called },
+  };
+};
+
 export const SuiteFlow = ({
   give,
   logo,
@@ -198,6 +253,7 @@ export const SuiteFlow = ({
   ...main
 }: SuiteFlowProps) => {
   const asked = useAtomValue(askedLast);
+  const tries = useAtomValue(websiteTries);
   const refreshLimits = useAtomRefresh(serviceLimits);
   const [open, setOpen] = useState<Open>();
   const [shown, setShown] = useState<ShownMenu>();
@@ -219,7 +275,8 @@ export const SuiteFlow = ({
   const suites = entrances.map((each) => each.suite);
   const service = serviceFor(entrance, suites, own, open);
   const at = { apps, open, service };
-  const { flow, isGone, isInert } = stepNow(give, entrance, apps, open);
+  const { flow: stands, isGone, isInert } = stepNow(give, entrance, apps, open);
+  const flow = landedIn(stands, open, suite);
   useKept(open, flow, setOpen);
   /** Whether the dialog started a sign-in: only that one is its own to show and to stop. */
   const started = open?.before !== undefined;
@@ -319,11 +376,43 @@ export const SuiteFlow = ({
       onStopWaiting(suite);
     }
     // What the person does next answers what was said last: the form is theirs again.
-    setOpen((before) =>
-      before === undefined
-        ? before
-        : afterwards(before, nextFlow(flow ?? before.flow, happened))
-    );
+    setOpen((before) => {
+      if (before === undefined) {
+        return before;
+      }
+      // What the page has not drawn yet counts too: an answer can come before its press is drawn.
+      const onScreen = answersBrought(happened)
+        ? before.flow
+        : (flow ?? before.flow);
+      const next = afterwards(before, nextFlow(onScreen, happened));
+      return happened.type === "connected" && happened.signIn !== undefined
+        ? { ...next, landed: happened.account }
+        : next;
+    });
+  };
+  const brought = useOwnBrowser(flow, ownAt(entrance, service, open), happen);
+  /**
+   * The dialog a sign-in from the person's own browser is handed over in. Without `before`: what the
+   * lists say of the account is no answer to it, only the person's yes is.
+   */
+  const bring = (way: Entrance, row: AccountRow | undefined) => {
+    const tried = tries[way.suite.id];
+    const account = row?.account ?? way.wait?.account ?? tried?.account;
+    const known = rowIn(way.suite, account);
+    const next: Mutable<Open> = {
+      flow: { leftOut: [], step: { at: "bring" } },
+      own: known?.account,
+      way: way.suite.id,
+    };
+    // A new account has a name before the lists have its row.
+    if (known === undefined && account !== undefined) {
+      next.brings = account;
+    }
+    // Which address and app were chosen, where that was for this very account.
+    if (tried !== undefined && tried.account === account) {
+      next.inPlaceOf = tried.click;
+    }
+    setOpen(next);
   };
   const saveApp = (given: AppGiven, editing: string | undefined) => {
     if (flow === undefined) {
@@ -344,6 +433,7 @@ export const SuiteFlow = ({
     void give.saveApp(suite, app);
   };
   const close = () => {
+    brought.leave();
     consents.drop();
     if (wait !== undefined && started) {
       onStopWaiting(suite);
@@ -460,6 +550,7 @@ export const SuiteFlow = ({
         onOffer={(way, account) => {
           begin(way, undefined, account);
         }}
+        onOwnBrowser={bring}
         onStart={onStart}
         onSwitchOn={switchOn}
         saidIn={flow === undefined ? undefined : suite.id}
@@ -474,6 +565,7 @@ export const SuiteFlow = ({
           attempt={attemptOf(entrance)}
           before={open?.given?.asked}
           blockedAction={blockedAction(entrance, close)}
+          brought={brought}
           flow={flow}
           logo={logo}
           onClose={close}

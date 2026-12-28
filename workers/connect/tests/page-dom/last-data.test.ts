@@ -47,7 +47,7 @@ import {
   webDiscardFn,
   webSignInFn,
 } from "../../src/contracts.ts";
-import { forNextVisit } from "../../ui/src/last-visit.ts";
+import { forNextVisit, stepsForNextVisit } from "../../ui/src/last-visit.ts";
 import type { McpAccountRow } from "../../ui/src/mcp-accounts.ts";
 import type { Installation } from "../../ui/src/page-lists.ts";
 import type { StepRow } from "../../ui/src/steps.ts";
@@ -427,6 +427,25 @@ test("what is kept of the lists holds no address that signs in or allows anythin
       ["tunes", undefined],
     ]
   );
+});
+
+test("whose account a brought sign-in is, is asked anew on each visit, never from memory", () => {
+  const kept = stepsForNextVisit({
+    services: [
+      {
+        accounts: [],
+        accounts_kept: "several",
+        id: "chat",
+        name: "Chat",
+        note: "planted",
+        reach: "running",
+        unconfirmed: [{ account: "main", name: "planted", sign_in: "planted" }],
+        worker: "chat-bridge",
+      },
+    ],
+  });
+  assert.doesNotMatch(JSON.stringify(kept), /planted/u);
+  assert.equal(kept.services[0]?.name, "Chat");
 });
 
 test("an account that waits for the person's Allow comes back with its name and no state", async () => {

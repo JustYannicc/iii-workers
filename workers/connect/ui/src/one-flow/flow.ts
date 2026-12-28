@@ -7,6 +7,17 @@ import { AUTOMATIC, ITS_OWN, signsInWithApp } from "./service.ts";
 import type { App, Code, Service } from "./service.ts";
 import type { PageFix } from "./status.ts";
 
+/** What the site says of a sign-in the person brought, for them to say that it is theirs. */
+export interface Whose {
+  readonly account: string;
+  /** Whether the account was another person's until now, as far as the site's names tell. */
+  readonly before: "new" | "other" | "same" | "unknown";
+  /** None where the site does not say it: the person is told that iii cannot tell. */
+  readonly name?: string;
+  /** The sign-in their yes connects, and their no ends. */
+  readonly signIn: string;
+}
+
 export type Step =
   /** What this kind asks before it starts: the app, the key, an address. */
   | { readonly at: "ask"; readonly said?: string }
@@ -17,6 +28,15 @@ export type Step =
   /** They are back, and the account is asked for its first real answer. */
   | { readonly at: "checking" }
   | { readonly at: "failed"; readonly said: string }
+  /** The person hands over the sign-in they have in their own browser. */
+  | {
+      readonly at: "bring";
+      readonly said?: string;
+      /** The site is being asked, once for each press: which press it was. */
+      readonly trying?: string;
+    }
+  /** The site took it. Whose account it is, is the person's to say: nothing is connected yet. */
+  | ({ readonly at: "whose" } & Whose)
   | {
       readonly at: "done";
       /** None where nothing has shown that it works: it is saved, not connected. */
@@ -44,9 +64,17 @@ export interface Flow {
 export type Happened =
   | { readonly type: "add-app" }
   | { readonly type: "back" }
+  /** To hand a sign-in over, or with `trying` its press. A no to whose it is comes back here too. */
+  | { readonly type: "bring"; readonly trying?: string }
+  /** The site took it: the answer to the press `of`. */
+  | { readonly type: "brought"; readonly of: string; readonly whose: Whose }
+  /** Nothing came of a press, or of the yes to a sign-in: `of` is which. */
+  | { readonly type: "not-brought"; readonly of: string; readonly said: string }
   | { readonly type: "checking" }
   | {
       readonly type: "connected";
+      /** For one the person brought: which sign-in their yes was to. */
+      readonly signIn?: string;
       readonly account: string;
       readonly called?: Called;
       readonly off?: string | undefined;
@@ -259,7 +287,47 @@ export const opened = (
   };
 };
 
-export const nextFlow = (flow: Flow, happened: Happened): Flow => {
+const bringStep = ({ trying }: Extract<Happened, { type: "bring" }>): Step =>
+  trying === undefined ? { at: "bring" } : { at: "bring", trying };
+
+/** A form keeps what was typed and says what was wrong with it. */
+const refusedStep = (step: Step, said: string): Step =>
+  step.at === "app" ? { ...step, said } : { at: "ask", said };
+
+/** What only comes of a sign-in that was not brought. */
+const OF_THE_OTHERS: ReadonlySet<Happened["type"]> = new Set([
+  "checking",
+  "kept",
+  "refused",
+  "stopped",
+]);
+
+/**
+ * Whether what happened says nothing of the step on screen. An answer to a press counts only while
+ * that press is waited for. Where a brought sign-in is on screen, what comes of any other changes
+ * nothing, and an account is connected only by the yes to exactly this one.
+ */
+const isOfAnother = (step: Step, happened: Happened): boolean => {
+  const { type } = happened;
+  const pressed = step.at === "bring" ? step.trying : undefined;
+  const asked = step.at === "whose" ? step.signIn : undefined;
+  const isBrought = step.at === "bring" || step.at === "whose";
+  if (type === "brought") {
+    return happened.of !== pressed;
+  }
+  if (type === "not-brought") {
+    return happened.of !== (pressed ?? asked);
+  }
+  if (type === "connected") {
+    // Without a brought one on screen, a yes to one that was is as late as any other answer.
+    return isBrought
+      ? asked === undefined || happened.signIn !== asked
+      : happened.signIn !== undefined;
+  }
+  return isBrought && OF_THE_OTHERS.has(type);
+};
+
+const followed = (flow: Flow, happened: Happened): Flow => {
   switch (happened.type) {
     case "add-app": {
       return { ...flow, step: { at: "app" } };
@@ -285,6 +353,15 @@ export const nextFlow = (flow: Flow, happened: Happened): Flow => {
     case "back": {
       return { ...flow, step: { at: "ask" } };
     }
+    case "bring": {
+      return { ...flow, step: bringStep(happened) };
+    }
+    case "brought": {
+      return { ...flow, step: { ...happened.whose, at: "whose" } };
+    }
+    case "not-brought": {
+      return { ...flow, step: { at: "bring", said: happened.said } };
+    }
     case "started": {
       return {
         ...flow,
@@ -303,15 +380,8 @@ export const nextFlow = (flow: Flow, happened: Happened): Flow => {
     case "connected": {
       return { ...flow, step: connectedStep(happened) };
     }
-    // A form keeps what was typed and says what was wrong with it.
     case "refused": {
-      return {
-        ...flow,
-        step:
-          flow.step.at === "app"
-            ? { ...flow.step, said: happened.said }
-            : { at: "ask", said: happened.said },
-      };
+      return { ...flow, step: refusedStep(flow.step, happened.said) };
     }
     case "stopped": {
       return { ...flow, step: { at: "failed", said: happened.said } };
@@ -321,6 +391,10 @@ export const nextFlow = (flow: Flow, happened: Happened): Flow => {
     }
   }
 };
+
+/** The dialog after what happened; as it was when that was about another sign-in than the one on it. */
+export const nextFlow = (flow: Flow, happened: Happened): Flow =>
+  isOfAnother(flow.step, happened) ? flow : followed(flow, happened);
 
 /** The entries of an account's menu, the same in the same order for every service. */
 export type MenuEntry =

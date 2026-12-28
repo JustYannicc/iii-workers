@@ -38,8 +38,11 @@ import {
 import type { Problems } from "./from-steps.ts";
 import { AccountMenu, noLimits } from "./menu-dialog.tsx";
 import type { AccountMenuEntry } from "./menu-dialog.tsx";
+import { OwnBrowserButton } from "./own-browser-button.tsx";
 import { OwnStep } from "./own-step.tsx";
 import { calledOf } from "./service.ts";
+import { Unconfirmed } from "./unconfirmed.tsx";
+import { useStepOwn } from "./use-step-own.ts";
 
 /** What was said of a row's accounts, by account, from what is kept by `service/account`. */
 const ofRow = (problems: Problems, service: string): Problems =>
@@ -157,7 +160,19 @@ export const StepFlow = ({
     }
     drive(asked);
   };
+  const own = useStepOwn(service, start);
+  /** Hands over the sign-in of the person's own browser in the place of the one that goes on. */
+  const bringOwn = () => {
+    const account = going?.own;
+    setOpen(undefined);
+    if (phase.kind !== "idle") {
+      cancel(null);
+    }
+    own.start(account);
+  };
+  const offered = service.ownBrowser === undefined ? undefined : bringOwn;
   const close = () => {
+    own.leave();
     if (open?.linked === true && stands?.type === "connected") {
       setLinkedAgain(open.own);
     }
@@ -213,17 +228,19 @@ export const StepFlow = ({
         accounts={accounts}
         busy={waits(phase)}
         dialog={{
+          brought: own.brought,
           onClose: close,
           onConnect: () => {
             start(going?.own);
           },
+          onBring: offered,
           onHappen: () => {
             start(going?.own);
           },
           retry: retryOf(),
           shows: step,
         }}
-        flow={tab === undefined ? flow : undefined}
+        flow={own.flow ?? (tab === undefined ? flow : undefined)}
         checkOf={({ id: account }) => ({
           account,
           onAnswered: (answered) => {
@@ -265,8 +282,11 @@ export const StepFlow = ({
         service={service}
       >
         {tab !== undefined && (
-          <WaitingBeside onCancel={close} service={service} shows={step} />
+          <WaitingBeside onCancel={close} service={service} shows={step}>
+            <OwnBrowserButton onPress={offered} />
+          </WaitingBeside>
         )}
+        <Unconfirmed locked={locked} row={row} />
       </FlowRow>
       {menu !== undefined && picked !== undefined && (
         <AccountMenu

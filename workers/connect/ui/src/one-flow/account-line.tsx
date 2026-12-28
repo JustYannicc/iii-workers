@@ -27,6 +27,7 @@ import type { Check } from "./check-now.tsx";
 import { AccountDetails, Covered } from "./covered.tsx";
 import { MENU_WORDS, menuOf } from "./flow.ts";
 import type { MenuEntry } from "./flow.ts";
+import { OwnBrowserButton } from "./own-browser-button.tsx";
 import { PageButton } from "./page-button.tsx";
 import type { Account, Service } from "./service.ts";
 import { FIX_WORDS, STATE_WORDS, workedWords } from "./status.ts";
@@ -463,6 +464,7 @@ export const AccountLine = ({
   onMenu,
   onOffer,
   ownName,
+  onOwnBrowser,
   service,
   showsDefault,
   showsWay,
@@ -489,6 +491,8 @@ export const AccountLine = ({
   readonly onMenu: (entry: MenuEntry) => void;
   /** Signs in to a website for it. */
   readonly onOffer: (website: Service) => void;
+  /** Hands over the sign-in of the person's own browser; none unless this one needs a sign-in. */
+  readonly onOwnBrowser?: (() => void) | undefined;
   readonly service: Service;
   /** Whether it is the default among several. */
   readonly showsDefault: boolean;
@@ -571,6 +575,10 @@ export const AccountLine = ({
           check={check}
           locked={locked}
           onFix={onFix}
+        />
+        <OwnBrowserButton
+          called={called}
+          onPress={locked ? undefined : onOwnBrowser}
         />
       </div>
       {actsOn && (

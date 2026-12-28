@@ -24,6 +24,7 @@ const DETAIL = /example[.-]com/u;
 const ADA = "ada-example-com";
 const BO = "bo-example-com";
 const START = "connect::accounts::web-sign-in";
+const OWN = "Use the sign-in from your own browser";
 
 const APP: ServiceEntry = {
   ...service("shop-app", "Shop", "sign_in"),
@@ -106,7 +107,11 @@ const show = async (
           return { services: [] };
         }
         case "connect::accounts::web-can-sign-in": {
-          return { apps: free.map((account) => ({ account })), ready: true };
+          return {
+            apps: free.map((account) => ({ account })),
+            own_hosts: ["shop.test"],
+            ready: true,
+          };
         }
         case START: {
           // The account that signs in again, or the new one's.
@@ -352,4 +357,24 @@ test("the first of the app's accounts is sent when nothing else is picked", asyn
   await vi.waitFor(() => {
     assert.deepEqual(starts(), [{ app_account: ADA, service: "shop" }]);
   });
+});
+
+test("on its app's account, the sign-in of the person's own browser is offered where the website needs one", async () => {
+  const { container } = await show(
+    [website(ADA, 1, { status: "needs_sign_in" }), website(BO, 2)],
+    []
+  );
+  const offers = [...container.querySelectorAll("button")].filter(
+    ({ textContent }) => textContent === OWN
+  );
+  assert.equal(offers.length, 1, "not where it works, nor for the app itself");
+  const line = offers[0]?.closest("li");
+  assert.match(line?.textContent ?? "", /^Shop website/u);
+  assert.doesNotMatch(everything(), DETAIL);
+  await act(async () => {
+    offers[0]?.click();
+    await Promise.resolve();
+  });
+  assert.match(dialog().textContent, /Copied as cURL/u);
+  assert.doesNotMatch(everything(), DETAIL);
 });

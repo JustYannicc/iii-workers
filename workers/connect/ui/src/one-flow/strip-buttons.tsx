@@ -11,6 +11,7 @@ export const StripButtons = ({
   onCancel,
   onFinish,
   onOpen,
+  onOwnBrowser,
   onPrivate,
   onStartOver,
   open,
@@ -20,6 +21,8 @@ export const StripButtons = ({
   readonly onCancel: (() => void) | undefined;
   readonly onFinish: (() => void) | undefined;
   readonly onOpen: (() => void) | undefined;
+  /** Hands over the sign-in of the person's own browser instead; none where the site takes none. */
+  readonly onOwnBrowser: (() => void) | undefined;
   readonly onPrivate: (() => void) | undefined;
   readonly onStartOver: (() => void) | undefined;
   /** The website sign-in connect keeps, where it is one. */
@@ -67,6 +70,18 @@ export const StripButtons = ({
           variant="ghost"
         >
           Use a private tab
+        </Button>
+      )}
+      {onOwnBrowser !== undefined && (
+        <Button
+          aria-label={`Use the ${which} sign-in from your own browser`}
+          // In a narrow column its words wrap: they are longer than the card is wide.
+          className="h-auto min-h-7 max-w-full py-1 text-left whitespace-normal"
+          onClick={onOwnBrowser}
+          size="sm"
+          variant="ghost"
+        >
+          Use the sign-in from your own browser
         </Button>
       )}
       {onCancel !== undefined && (

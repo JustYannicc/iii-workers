@@ -339,6 +339,14 @@ const forWhatOf = (
   return what;
 };
 
+/** The hosts whose cookies make up a sign-in the person can bring, where the site takes one. */
+const ownBrowserPartOf = ({
+  webOptions,
+}: SuiteRow): Pick<Service, "ownBrowser"> =>
+  webOptions?.own_hosts === undefined
+    ? {}
+    : { ownBrowser: webOptions.own_hosts };
+
 /**
  * A service as the dialog asks for it: for a new account, or for `row`, which signs in again for
  * what it has, or to add to it (`adds`).
@@ -395,6 +403,7 @@ export const serviceFrom = (
   if (note !== undefined) {
     service.note = note;
   }
+  Object.assign(service, ownBrowserPartOf(suite));
   if (takesNoKey(suite)) {
     service.blocked = declaredLines(suite).join(" ");
   }
