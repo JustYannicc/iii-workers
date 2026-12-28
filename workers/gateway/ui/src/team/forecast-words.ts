@@ -60,12 +60,24 @@ const usd = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
   style: "currency",
 });
-const money = (value: number | null) =>
-  value === null ? null : `${usd.format(value)} a month`;
+const money = (value: number | null, prefix: string) =>
+  value === null ? null : `${prefix}${usd.format(value)} a month`;
 
 /** The accounts that the figures leave out, for the forecast and the dial. */
 export const keptApart = (apart: number) =>
   `${plural(apart, "account", "accounts")} kept apart, because ${apart === 1 ? "it" : "they"} had no weekly limit at some time in the last 36 days. The figures leave out ${apart === 1 ? "its" : "their"} quota and use, and hold while ${apart === 1 ? "it goes" : "they go"} on doing ${apart === 1 ? "its" : "their"} share.`;
+
+/** Claude's number holds for today's team. For a larger one it can be off either way. */
+const estimated = (row?: ForecastProviderView) =>
+  row?.provider === "claude" &&
+  row.quality === "ready" &&
+  row.required !== null;
+
+const about = (rows: readonly ForecastProviderView[]) =>
+  rows.some(estimated) ? "about " : "";
+
+const estimateNote =
+  "The number for more people is an estimate, so count at least one account more and look again once they are there.";
 
 const apartNote = (now: ForecastProviderView, added?: ForecastProviderView) => {
   if (now.apart === undefined) {
@@ -77,6 +89,11 @@ const apartNote = (now: ForecastProviderView, added?: ForecastProviderView) => {
   return [note, later && `${later}.`].filter(Boolean).join(" ") || null;
 };
 
+const noteOf = (now: ForecastProviderView, added?: ForecastProviderView) =>
+  [apartNote(now, added), estimated(added) && estimateNote]
+    .filter(Boolean)
+    .join(" ") || null;
+
 const refused = "Blocked work is not quantified";
 export const missed =
   "Some requests were refused or may be missing from the record";
@@ -84,7 +101,7 @@ export const missed =
 const weekly = (row: ForecastProviderView) =>
   row.quality === "review" && row.exactNotComputed === true;
 
-const needs = (row: ForecastProviderView): ForecastCell => {
+const needs = (row: ForecastProviderView, prefix = ""): ForecastCell => {
   if (weekly(row)) {
     return row.minimumAccounts === undefined
       ? null
@@ -97,8 +114,8 @@ const needs = (row: ForecastProviderView): ForecastCell => {
     return { text: "Not sized yet" };
   }
   const extra = row.additional ?? 0;
-  const total = plural(row.required, "account", "accounts");
-  return { text: extra > 0 ? `${total} (${extra} more)` : total };
+  const total = `${prefix}${plural(row.required, "account", "accounts")}`;
+  return { text: extra > 0 ? `${total} (${prefix}${extra} more)` : total };
 };
 
 const reviewReason = (
@@ -124,7 +141,7 @@ const reviewReason = (
     if (partial.reason === largeRequests) {
       return `${largeRequests}.`;
     }
-    return partial.reason ?? "Team too large for an exact answer.";
+    return partial.reason ?? "Team too large for a full forecast.";
   }
   return null;
 };
@@ -178,7 +195,10 @@ const forecastName = (
 };
 
 /** A stage's monthly cost. Rows that cannot be sized already say why it is missing. */
-const month = (stage: ForecastView["stages"][number] | undefined) => {
+const month = (
+  stage: ForecastView["stages"][number] | undefined,
+  prefix = ""
+) => {
   if (!stage || stage.providers.some((row) => row.exactNotComputed === true)) {
     return null;
   }
@@ -186,7 +206,7 @@ const month = (stage: ForecastView["stages"][number] | undefined) => {
     stage.providers.length > 0 &&
     stage.providers.every((row) => row.quality === "ready")
     ? "monthly cost unknown"
-    : money(stage.monthEndUsd);
+    : money(stage.monthEndUsd, prefix);
 };
 
 /** The panel's lines from one answer: stage one is now, stage two the asked addition. */
@@ -206,7 +226,7 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
       view.enrolled === null
         ? null
         : plural(view.enrolled, "person enrolled", "people enrolled"),
-    monthAdded: month(added),
+    monthAdded: month(added, about(added?.providers ?? [])),
     monthNow: month(now),
     rows: providers.map((row) => {
       const later = added?.providers.find(
@@ -219,10 +239,10 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
       );
       return {
         accounts: `${row.healthy} healthy · ${row.paid} paid${row.apart === undefined ? "" : ` · ${row.apart} kept apart`}`,
-        added: later === undefined ? null : needs(later),
+        added: later === undefined ? null : needs(later, about([later])),
         key: row.provider,
         name: forecastName(row, later),
-        note: apartNote(row, later),
+        note: noteOf(row, later),
         now: needs(row),
         review:
           reason === null
