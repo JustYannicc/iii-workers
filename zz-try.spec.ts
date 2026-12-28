@@ -1,0 +1,296 @@
+import { type ChildProcess, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import path from 'node:path'
+import type { Page } from '@playwright/test'
+import { expect, openSession, test } from './harness-stack'
+
+test.use({ scenario: 'streamed-text', viewport: { width: 1600, height: 900 } })
+test.setTimeout(420_000)
+
+const REPO = process.env.TRY_REPO as string
+const BIN = process.env.TRY_BIN as string
+const PICS = process.env.TRY_PICS as string
+type Stack = Parameters<typeof openSession>[1]
+
+function worker(stack: Stack, name: string, cwd: string, args: string[] = []) {
+  const log = openSync(path.join(PICS, `${name}.log`), 'a')
+  return spawn(
+    path.join(BIN, name),
+    [...args, '--url', stack.ready.engine_url],
+    { cwd, stdio: ['ignore', log, log] },
+  )
+}
+
+async function start(page: Page, stack: Stack) {
+  mkdirSync(PICS, { recursive: true })
+  page.setDefaultTimeout(15_000)
+  const root = path.join(mkdtempSync('/tmp/n14-'), 'repo')
+  mkdirSync(root, { recursive: true })
+  writeFileSync(path.join(root, 'README.md'), '# panels demo\n')
+  const site = createServer((request, response) => {
+    const name = decodeURIComponent((request.url ?? '/').slice(1))
+    response.setHeader('content-type', 'text/html')
+    response.end(`<title>${name}</title><h1>${name}</h1>`)
+  })
+  await new Promise<void>((done) => site.listen(0, '127.0.0.1', done))
+  const { port } = site.address() as AddressInfo
+  const ide = worker(stack, 'ide', path.dirname(root), [
+    '--config',
+    path.join(REPO, 'ide/config.yaml'),
+  ])
+  await stack.invoke('session::patch-meta', {
+    session_id: stack.ready.session.id,
+    set: { fs_scope: { root } },
+  })
+  page.on(
+    'console',
+    (m) =>
+      m.type() === 'error' &&
+      console.log('TRY page error', m.text().slice(0, 300)),
+  )
+  page.on('pageerror', (e) => console.log('TRY PAGE THREW', e.message))
+  return { ide, site, home: path.dirname(root), at: (name: string) => `http://127.0.0.1:${port}/${name}` }
+}
+
+function steps(page: Page, name: string) {
+  const failed: string[] = []
+  const shot = async (title: string) => {
+    await page.mouse.move(2, 2)
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: `${PICS}/${name}-${title}.png` })
+  }
+  const step = async (title: string, run: () => Promise<void>) => {
+    try {
+      await run()
+      console.log('TRY OK', name, title)
+    } catch (error) {
+      failed.push(title)
+      console.log('TRY FAILED', name, title, String((error as Error).message).slice(0, 900))
+      await page.screenshot({ path: `${PICS}/${name}-failed-${title}.png` }).catch(() => undefined)
+    }
+  }
+  return { failed, shot, step }
+}
+
+const browserPage = (page: Page) => page.locator('.br-ui-browser:visible')
+const panes = (page: Page) => page.locator('[data-workspace-pane-id]')
+/** The tabs of every browser on screen, those of a sub-agent marked. */
+const strips = (page: Page) =>
+  browserPage(page).evaluateAll((all) =>
+    all.map((one) => [...one.querySelectorAll('.br-ui-tab')].map((tab) => `${tab.textContent?.trim()}${tab.querySelector('.br-ui-tab-part') ? ' (part)' : ''}`)),
+  )
+/** Each pane's share of the window, in per cent. */
+const widths = (page: Page) =>
+  panes(page).evaluateAll((all) =>
+    all.map((pane) =>
+      Math.round((pane.getBoundingClientRect().width / window.innerWidth) * 100),
+    ),
+  )
+
+/** The chat in the first column, from the list. It folds away when space is short. */
+async function pick(page: Page, title: string, id: string) {
+  const row = page.getByRole('button', { name: `open ${title}`, exact: true }).first()
+  if (!(await row.isVisible())) await page.getByRole('button', { name: 'show chats' }).first().click()
+  await row.getByText(title, { exact: true }).click({ position: { x: 4, y: 4 } })
+  await expect(page.locator(`[data-chat-session-id="${id}"]`).first()).toBeVisible()
+  await page.waitForTimeout(1_200)
+}
+
+test('panels: beside the sub-agent, and in another chat', async ({ page, stack }) => {
+  const { ide, site, home, at } = await start(page, stack)
+  const { failed, shot, step } = steps(page, 'panels')
+  const browser: ChildProcess = worker(stack, 'browser', home)
+  const root = stack.ready.session.id
+  const make = async (title: string, metadata: Record<string, unknown> = {}) =>
+    ((await stack.invoke('session::create', { title, metadata })) as { session_id: string }).session_id
+  const startTab = (name: string, chat: string) =>
+    stack.invoke('browser::sessions::start', { url: at(name), conversation_id: chat, preview: false })
+  const open = (screen: string, chat: string) =>
+    stack.invoke('ade::workspace::open', { screen, conversation_id: chat })
+  const ready = (call: () => Promise<unknown>) =>
+    expect(async () => void (await call())).toPass({ timeout: 90_000, intervals: [1_000] })
+  await openSession(page, stack)
+  await ready(() => stack.invoke('browser::sessions::list', {}))
+  await ready(() => stack.invoke('shell::pty::sessions', {}))
+  const sub = await make('Researcher', { parent_session_id: root })
+  const other = await make('Elsewhere')
+  await startTab('Sub notes', sub)
+  await startTab('Own page', root)
+  await open('ext:browser', sub)
+  await open('ext:browser', root)
+  await open('ext:ide', sub)
+  await expect(browserPage(page)).toHaveCount(1, { timeout: 30_000 })
+
+  const ofChat = ['Sub notes (part)', 'Own page']
+  const ofSub = ['Sub notes']
+  const seen = async (expected: string[][]) => {
+    await expect.poll(() => strips(page), { timeout: 20_000 }).toEqual(expected)
+    console.log('TRY strips', JSON.stringify(await strips(page)))
+  }
+  await step('1 the three panels leave the chat its room', async () => {
+    await expect(page.getByText('What are we working on?').first()).toBeVisible({ timeout: 30_000 })
+    const all = await widths(page)
+    console.log('TRY widths', JSON.stringify(all))
+    expect(all[0]).toBeGreaterThan(14)
+    await shot('1-three-panels')
+  })
+  await step('2 beside the sub-agent both of its pages, and only its own tab', async () => {
+    await page.getByText('Researcher', { exact: true }).first().click()
+    await expect(page.locator(`[data-chat-session-id="${sub}"]`).first()).toBeVisible()
+    await page.waitForTimeout(1_200)
+    await shot('2-beside-the-sub-agent')
+    const own = (await stack.invoke('ade::workspace::list', { conversation_id: sub })) as {
+      chat_panels: { screen: string; tabs?: string[] }[]
+    }
+    expect(own.chat_panels.flatMap((panel) => [panel.screen, ...(panel.tabs ?? [])]).sort()).toEqual(['ext:browser', 'ext:ide'])
+    // The chat is still on screen, and its own browser with it. The sub-agent's stands behind its IDE.
+    await expect(browserPage(page)).toHaveCount(1)
+    await page.locator('[data-workspace-pane-id]').filter({ hasText: 'What are we working on?' }).getByText('browser', { exact: true }).first().click()
+    await expect(browserPage(page)).toHaveCount(2)
+    await seen([ofChat, ofSub])
+    await shot('2-its-browser')
+  })
+  await step('3 another chat has none of it, the sub-agent keeps its own', async () => {
+    await pick(page, 'Elsewhere', other)
+    await seen([ofSub])
+    await shot('3-elsewhere')
+  })
+  await step('4 back in the first chat everything is there again', async () => {
+    await pick(page, stack.ready.session.title, root)
+    await seen([ofChat, ofSub])
+    await shot('4-back')
+  })
+  await step('5 after a reload, too', async () => {
+    await page.reload()
+    await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(2_000)
+    if (!(await page.locator(`[data-chat-session-id="${root}"]`).first().isVisible())) await pick(page, stack.ready.session.title, root)
+    await seen([ofChat, ofSub])
+    await shot('5-after-a-reload')
+  })
+  for (const process of [browser, ide]) process.kill('SIGTERM')
+  site.close()
+  console.log('TRY failed steps panels', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})
+
+test('preview: the preview names another chat', async ({ page, stack }) => {
+  const { ide, site, home, at } = await start(page, stack)
+  const { failed, shot, step } = steps(page, 'preview')
+  const browser: ChildProcess = worker(stack, 'browser', home)
+  const root = stack.ready.session.id
+  const make = async (title: string, metadata: Record<string, unknown> = {}) =>
+    ((await stack.invoke('session::create', { title, metadata })) as { session_id: string }).session_id
+  const preview = (name: string, chat: string) =>
+    stack.invoke('browser::sessions::start', { url: at(name), conversation_id: chat })
+  await openSession(page, stack)
+  await expect(async () => void (await stack.invoke('browser::sessions::list', {}))).toPass({ timeout: 90_000, intervals: [1_000] })
+  await page.waitForTimeout(3_000)
+  const sub = await make('Researcher', { parent_session_id: root })
+  const other = await make('Elsewhere')
+  const card = page.getByRole('region', { name: 'Live browser preview' })
+  const label = card.getByText('Another chat', { exact: true })
+  await step('1 a sub-agent of the chat on screen is not another chat', async () => {
+    await preview('Sub notes', sub)
+    await expect(card.locator('img').first()).toBeVisible({ timeout: 40_000 })
+    await page.waitForTimeout(2_000)
+    await shot('1-sub-agent')
+    await expect(label).toHaveCount(0)
+  })
+  await step('2 another chat is named, behind the one on screen', async () => {
+    await preview('Elsewhere page', other)
+    await expect(card.locator('.br-ui-pip-card')).toHaveCount(2, { timeout: 40_000 })
+    await page.waitForTimeout(1_500)
+    await shot('2-folded')
+    // The card behind gets its picture, and its name with it, when the deck is fanned out.
+    await card.getByRole('button', { name: 'Fan the preview out' }).click()
+    await expect(label).toBeVisible({ timeout: 20_000 })
+    await expect(card.locator('.br-ui-pip-card').last().locator('.br-ui-pip-chat')).toHaveCount(0)
+    await shot('2-another-chat')
+    await card.getByRole('button', { name: 'Fold the preview' }).click()
+  })
+  await step('3 with that chat on screen it is the other way round', async () => {
+    await pick(page, 'Elsewhere', other)
+    await expect(label).toHaveCount(1)
+    await expect(card.locator('.br-ui-pip-card').last().locator('.br-ui-pip-chat')).toHaveCount(0)
+    await shot('3-the-other-way')
+  })
+  for (const process of [browser, ide]) process.kill('SIGTERM')
+  site.close()
+  console.log('TRY failed steps preview', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})
+
+test('traces: two chats, two different Traces', async ({ page, stack }) => {
+  mkdirSync(PICS, { recursive: true })
+  page.setDefaultTimeout(15_000)
+  const { failed, shot, step } = steps(page, 'traces')
+  const root = stack.ready.session.id
+  const search = page.getByLabel('search traces')
+  const own = async () => {
+    await page.locator('[data-pane-split-trigger]:visible').last().click()
+    await page.getByRole('menuitemcheckbox', { name: 'Show in every chat' }).click()
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(800)
+  }
+  const done = stack.waitForTurnCompleted()
+  await stack.send()
+  await done
+  const other = ((await stack.invoke('session::create', { title: 'Slow pages' })) as { session_id: string }).session_id
+  await openSession(page, stack)
+  await expect(search).toBeVisible({ timeout: 30_000 })
+
+  await step("1 the first chat's own Traces: a search and the waterfall", async () => {
+    await own()
+    await search.fill('harness')
+    const waterfall = page.getByRole('tab', { name: /waterfall/i }).or(page.getByRole('button', { name: /waterfall/i }))
+    if (await waterfall.first().isVisible()) await waterfall.first().click()
+    await page.waitForTimeout(1_500)
+    await shot('1-first-chat')
+  })
+  await step('2 the second chat gets one of its own, with another search', async () => {
+    await pick(page, 'Slow pages', other)
+    await shot('2-before')
+    expect(await search.count()).toBe(0)
+    await page.keyboard.press('ControlOrMeta+k')
+    const palette = page.getByRole('dialog')
+    await palette.getByRole('textbox').fill('traces')
+    await palette.getByRole('button', { name: /traces/i }).first().click()
+    await expect(search).toHaveValue('')
+    await own()
+    await search.fill('browser')
+    await page.waitForTimeout(1_500)
+    await shot('2-second-chat')
+  })
+  await step('3 back in the first one it is as it was left', async () => {
+    await pick(page, stack.ready.session.title, root)
+    await expect(search).toHaveCount(1)
+    await expect(search).toHaveValue('harness')
+    await shot('3-first-chat-again')
+  })
+  await step('4 and in the second', async () => {
+    await pick(page, 'Slow pages', other)
+    await expect(search).toHaveValue('browser')
+  })
+  await step('5 both after a reload', async () => {
+    await page.reload()
+    await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(2_000)
+    await pick(page, stack.ready.session.title, root)
+    await expect(search).toHaveValue('harness', { timeout: 20_000 })
+    await pick(page, 'Slow pages', other)
+    await expect(search).toHaveValue('browser')
+    await shot('5-after-a-reload')
+  })
+  await step('6 side by side', async () => {
+    await stack.invoke('ade::workspace::open', { screen: 'chat', session_id: root })
+    await page.waitForTimeout(2_500)
+    console.log('TRY searches', JSON.stringify(await search.evaluateAll((all) => all.map((field) => (field as HTMLInputElement).value))))
+    await shot('6-side-by-side')
+    await expect(search).toHaveCount(2)
+  })
+  console.log('TRY failed steps traces', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})
