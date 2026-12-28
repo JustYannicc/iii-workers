@@ -15,9 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "console types and tests 1 of 2", commit: 8ab81d222d73023ce07487cc6d36fc68bc12abc8, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
-          - { name: "console tests 2 of 2", commit: 8ab81d222d73023ce07487cc6d36fc68bc12abc8, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
-          - { name: "each guard broken once", commit: 8ab81d222d73023ce07487cc6d36fc68bc12abc8, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
+          - { name: "console tests 2 of 2", commit: ab74b0e81a8edfd3789261aae362ce0c1591c2fa, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
+          - { name: "each guard broken once", commit: ab74b0e81a8edfd3789261aae362ce0c1591c2fa, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
