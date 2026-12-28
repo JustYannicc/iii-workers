@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
@@ -32,3 +34,34 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           cargo test --locked --all-features --test live_feed --no-run
           bad=0; for i in $(seq 40); do cargo test --locked --all-features --test live_feed > out 2>&1 || { bad=$((bad+1)); [ $bad -gt 1 ] || cat out; }; done; echo "RED $bad of 40"
+
+  rust:
+    name: ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: acp-client, dir: acp-client, commit: e500c7b50f94ae978fa0b9b966a8d469da72760c, only: ""}
+          - {name: harness list, dir: harness, commit: 2fb47ae9f83fca557ae597687176385d62a3eefe, only: "--lib harnesses"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- ${{ matrix.of.dir }}
+      - name: Format, lint, test
+        working-directory: ${{ matrix.of.dir }}
+        env:
+          III_URL: ws://127.0.0.1:9
+          III_ENGINE_WS_URL: ws://127.0.0.1:9
+          III_ENGINE_URL: ws://127.0.0.1:9
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features ${{ matrix.of.only }}
