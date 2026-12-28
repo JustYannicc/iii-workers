@@ -196,6 +196,15 @@ func (l claudeLimit) date() int64 {
 	return l.ResetAt
 }
 
+// told is the end that somebody may hear by the wall, or zero: the date that
+// Claude gave, or else the end of the wait that a refusal named.
+func (l claudeLimit) told(at moment) int64 {
+	if l.estimated && l.said {
+		return l.ResetAt + at.wall - at.run
+	}
+	return l.date()
+}
+
 // over reports that its period has ended, this long ago.
 func (l claudeLimit) over(at moment, slack int64) bool {
 	now := at.wall
@@ -327,10 +336,10 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, at mome
 			continue
 		}
 		w := l.window
-		w.ObservedAt, w.ResetAt = at.wall, l.date()
-		if l.estimated && l.said {
+		w.ObservedAt, w.ResetAt = at.wall, l.told(at)
+		if w.ResetAt != l.date() {
 			// To the next whole minute, so that it stays the same between readings.
-			w.ResetAt = time.UnixMilli(l.ResetAt + at.wall - at.run + 59999).Truncate(time.Minute).UnixMilli()
+			w.ResetAt = time.UnixMilli(w.ResetAt + 59999).Truncate(time.Minute).UnixMilli()
 		}
 		if !capture {
 			w.Remaining = l.counted()
@@ -452,7 +461,7 @@ func (e *claudeEvidence) absorb(r reading, asked int64, at moment) {
 		if o.name == "five_hour" {
 			alone = r.NoSession
 		}
-		if o.Remaining == 0 && !o.over(at, 0) && (o.unlisted || newer(o) || alone && o.date() != 0) {
+		if o.Remaining == 0 && !o.over(at, 0) && (o.unlisted || newer(o) || alone && o.told(at) != 0) {
 			o.unlisted = true
 			e.limits = append(e.limits, o)
 		}
