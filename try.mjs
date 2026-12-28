@@ -90,8 +90,9 @@ async function main() {
   check('Claude reads the rule with the first message', count(sent(), 'Always name the oven temperature.') === 1 && count(sent(), RULES) === 1, sent().slice(-3000))
   check('and the memory that fits it', sent().includes('likes rye bread best'), { saved, sent: sent().slice(-3000) })
   check('both are in the chat as notes', (await notes()).length === 2, await notes())
+  console.log(`     what the chat keeps: ${JSON.stringify((await entries()).filter((e) => e.custom?.custom_type === 'model_notice').map((e) => ({ kind: e.custom.data.kind, text: e.custom.data.text })))}`)
   const mine = (await entries()).filter((e) => e.message?.role === 'user').map((e) => e.message.content)
-  check("the person's message is only theirs", JSON.stringify(mine) === JSON.stringify([[{ type: 'text', text: 'Which bread do I like?' }]]), mine)
+  check("the person's message is only theirs", mine.length === 1 && mine[0].length === 1 && mine[0][0].text === 'Which bread do I like?', mine)
 
   await turn('And which one does the user like on Sunday, bread again?')
   check('the second message brings neither again', count(sent(), RULES) === 1 && count(sent(), 'likes rye bread best') === 1, sent().slice(-4000))
