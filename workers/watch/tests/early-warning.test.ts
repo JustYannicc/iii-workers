@@ -289,3 +289,52 @@ test.each(["critical", "warning"] as const)(
     assert.deepEqual(texts, [opened, recovered()]);
   }
 );
+
+// An owner works half an hour outside the pool. Where the provider rarely says
+// how much an account has left, all of it shows in one minute.
+const outside = (points: number, steps: number) =>
+  Array.from({ length: steps }, (_, step) => ({
+    account: 1,
+    at: start + 3 * hour + step * minute,
+    points: points / steps,
+  }));
+
+test.each([
+  ["at once", 1],
+  ["over half an hour", 30],
+] as const)(
+  "an owner's use of half an account that shows %s gives no notice",
+  async (_, steps) => {
+    const { states, texts } = await capacityOn(
+      {
+        load: usual,
+        outside: outside(5000, steps),
+        weekUsed: () => 3000,
+      },
+      5
+    );
+    assert.deepEqual(texts, []);
+    const known = states.filter((state) => state === "healthy").length;
+    assert.ok(known > states.length * 0.95, `${known} of ${states.length}`);
+  }
+);
+
+// A rate counts for four times as long as it was measured. So one step warns
+// once four of it are more than all accounts have left together.
+test("the same step in a small pool that is nearly used up warns, and ends", async () => {
+  const small = {
+    accounts: 3,
+    load: () => 0.05,
+    weekUsed: () => 8200,
+  };
+  const quiet = await capacityOn(small, 6);
+  assert.deepEqual(quiet.texts, []);
+  const { at, texts } = await capacityOn(
+    { ...small, outside: outside(8000, 1) },
+    9
+  );
+  assert.equal(texts[0], warning());
+  assert.ok((at[0] ?? 0) >= 3 && (at[0] ?? 0) < 3.2, at.join(" "));
+  // Not one message says that nobody can work, and it is over within hours.
+  assert.deepEqual(texts.slice(1), [recovered()]);
+});
