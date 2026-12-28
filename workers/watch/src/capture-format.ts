@@ -12,6 +12,7 @@ import type { Envelope, LayoutCache } from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { replayPosition, withPosition } from "./reading-order.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
+import { refilledFrom } from "./subscription-cycle.ts";
 
 type Minute = typeof RecordedMinute.Type;
 const numberAt = (values: readonly number[], i: number) => {
@@ -251,7 +252,7 @@ export const openCapture = (
       // over in this capture, as in one that lacks the account for that reason
       // (`bridgeReadings`).
       const ended = given > meta.at && reset <= meta.at;
-      values[index] = ended ? Math.max(observed, reset) : observed;
+      values[index] = ended ? refilledFrom(observed, reset) : observed;
       values[index + 1] = ended ? (limit ?? remaining) : remaining;
       values[index + 2] = ended ? 0 : reserved;
       values[index + 3] = ended ? -1 : reset;

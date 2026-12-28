@@ -6,7 +6,8 @@ import { isDeepStrictEqual } from "node:util";
 import { test } from "vitest";
 
 import { bridgeReadings } from "../src/bridged-readings.ts";
-import { compactCapture } from "../src/capture-format.ts";
+import { compactCapture, recapture } from "../src/capture-format.ts";
+import { refusal } from "../src/claude-inventory.ts";
 import { gaugeView } from "../src/gauge-projection.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { projectCapacity } from "../src/projection.ts";
@@ -93,6 +94,74 @@ test("Captures just after an end that was named late promise no more", () => {
   }
 });
 
+// A reading up to 45 seconds old is used again, so it can be over a minute old
+// in the next capture. Then it comes from before the end that was evened out.
+const reused = {
+  accounts: 3,
+  asked: -5 * second,
+  captured: 300,
+  late: wholeMinute,
+  moved: (i: number) => 400 + (i % 5) * 100,
+  people: 6,
+  weeks: 2,
+};
+const endless = (r: Reading["routes"][number]) =>
+  r.windows[0]?.resetAt === null;
+const endedIn = (row: Reading, account: string) =>
+  row.routes.some(
+    (r) =>
+      r.account === account &&
+      r.windows.some((w) => w.resetAt === null && w.observedAt > r.observedAt)
+  );
+// Where a limit ended that way and the next answer is older than that capture.
+const refillsIn = (history: readonly Reading[]) =>
+  history.flatMap((row, at) => {
+    const next = history[at + 1];
+    const own = row.routes.find(
+      ({ account }) =>
+        endedIn(row, account) &&
+        next?.routes.some(
+          (r) => r.account === account && endless(r) && r.observedAt < row.at
+        ) === true
+    );
+    return own && next ? [{ at, next, own }] : [];
+  });
+
+test("The next answer can be older than the end that was evened out", () => {
+  const { history } = readPool(reused);
+  const refills = refillsIn(history);
+  assert.ok(refills.length > 10, `${refills.length} such answers`);
+  const steady = readPool({ ...reused, moved: () => 0 });
+  const figures = comparable(figuresOf(history));
+  assert.ok(figures.accounts > 0);
+  assert.ok(figures.spare !== undefined);
+  assert.deepEqual(figures, comparable(figuresOf(steady.history)));
+});
+
+test("An answer older than the one before still gives no figures", () => {
+  const { history } = readPool(reused);
+  const [refill] = refillsIn(history);
+  assert.ok(refill);
+  const { at, next, own } = refill;
+  // Only its balances are older. With an old answer as well, the age alone
+  // would close the week.
+  const observedAt = own.observedAt - second;
+  const older = recapture(
+    next,
+    next.routes.map((r) =>
+      r.account === own.account
+        ? { ...r, windows: r.windows.map((w) => ({ ...w, observedAt })) }
+        : r
+    ),
+    new Map()
+  );
+  const { dial, plan } = figuresOf(history.with(at + 1, older));
+  assert.equal(plan.stages[0]?.providers[0]?.required ?? 0, 0);
+  const [row] = dial.providers;
+  assert.ok(row && "reason" in row);
+  assert.equal(row.reason, refusal.reset.reason);
+});
+
 const end = start + 5 * 60 * minute;
 const answered = (
   observedAt: number,
@@ -114,12 +183,17 @@ const balanceIn = (row: Reading | undefined) => {
 
 test("An answer that names the old period after its end counts for no new one", () => {
   const at = end + 300;
-  // Asked before the end or just after it, the old balance is left behind.
-  for (const observedAt of [end - 20 * second, end + 100]) {
+  // Asked before the end or just after it, the old balance is left behind. The
+  // next answer can come from before the end too, but never a minute before it.
+  for (const [observedAt, from] of [
+    [end - 90 * second, end - minute],
+    [end - 20 * second, end - 20 * second],
+    [end + 100, end + 100],
+  ] as const) {
     const session = sessionIn(sample(at, [answered(observedAt, end + 800)]));
     assert.equal(session?.resetAt, null);
     assert.equal(session.remaining, 10_000);
-    assert.equal(session.observedAt, Math.max(end, observedAt));
+    assert.equal(session.observedAt, from);
   }
   // With a steady date the proxy refuses that answer. Its account is then
   // missing in the capture, and planning fills it in the same way.
