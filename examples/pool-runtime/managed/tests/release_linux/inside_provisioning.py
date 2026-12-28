@@ -12,6 +12,7 @@ import inside
 import inside_calls
 import inside_replacements
 import observe
+import packaged
 
 PORT = 18372
 PUBLISHED = {"39872/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(PORT)}]}
@@ -179,9 +180,9 @@ def closed(host, tasks, name, release, supervise, wait_ready):
 
 
 def option_known(release):
-    result = subprocess.run([sys.executable, "-IBS", "managed/installed.py", "start", "--help"], cwd=release,
-                            capture_output=True, text=True, timeout=30, check=True)
-    return "--provisioning" in result.stdout
+    result = packaged.run([sys.executable, "-IBS", "managed/installed.py", "start", "--help"], cwd=release,
+                          timeout=30, check=True)
+    return b"--provisioning" in result.stdout
 
 
 def exercise(host, tasks, candidate, previous, cluster, supervise, wait_ready, rollback, check):

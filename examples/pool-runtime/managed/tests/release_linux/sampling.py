@@ -10,6 +10,7 @@ import sys
 import time
 
 import observe
+import packaged
 
 
 def private_file(path, owner):
@@ -19,8 +20,7 @@ def private_file(path, owner):
 
 
 def status(release, task):
-    reply = subprocess.run(["node", "commands/sampling-status.mjs", task], cwd=release,
-                           capture_output=True, check=True, timeout=15)
+    reply = packaged.run(["node", "commands/sampling-status.mjs", task], cwd=release, check=True, timeout=15)
     return reply.stdout.decode().strip()
 
 
@@ -61,7 +61,7 @@ def draft_command(project, start, end):
 
 
 def check_draft(release, command):
-    checked = subprocess.run([*command, "--check"], cwd=release, capture_output=True, check=True, timeout=60)
+    checked = packaged.run([*command, "--check"], cwd=release, check=True, timeout=60)
     assert checked.stdout == b"Draft checks passed. No file written.\n"
     assert not checked.stderr
 
@@ -116,10 +116,11 @@ def bootstrap(host, release, project, task, container):
     end = start + 7 * 86_400_000
     draft = inputs / "draft.json"
     command = draft_command(project, start, end)
+    missing = b"subscription_windows_missing count=1\n"
     for args in (["--check"], ["--output", draft]):
-        refused = subprocess.run([*command, *args], cwd=release, capture_output=True, timeout=60)
+        refused = packaged.run([*command, *args], cwd=release, refusal=missing, timeout=60)
         assert refused.returncode == 1 and not refused.stdout and not os.path.lexists(draft)
-        assert refused.stderr == b"subscription_windows_missing count=1\n"
+        assert refused.stderr == missing
     print("Check and draft refused: subscription_windows_missing count=1. No file written.")
 
     # Change only the synthetic response. Wait for the next passive publication.
@@ -129,8 +130,7 @@ def bootstrap(host, release, project, task, container):
     check_draft(release, command)
     assert not os.path.lexists(draft)
     print("Packaged check passed on the same task without creating a file")
-    accepted = subprocess.run([*command, "--output", draft], cwd=release,
-                              capture_output=True, check=True, timeout=60)
+    accepted = packaged.run([*command, "--output", draft], cwd=release, check=True, timeout=60)
     assert accepted.stdout == b"Private draft written. Review every slot and plan before installing it.\n"
     assert not accepted.stderr
     review(draft, start, end)
