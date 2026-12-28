@@ -1,0 +1,23 @@
+// The installed run's made-up pool against the planner: node plan.ts <pool14.mjs>. Prints WANTED, or why there are no figures.
+import { registerHooks } from "node:module";
+registerHooks({ resolve: (s, c, n) => s === "vitest" ? { url: "data:text/javascript,export const vi={};export const afterAll=()=>{};export const beforeAll=afterAll,afterEach=afterAll,beforeEach=afterAll,onTestFinished=afterAll;export const test=()=>{}", shortCircuit: true } : n(s, c) });
+const pool = await import(process.argv[2]!);
+const { evidenceFor } = await import("./session-pools.ts"), { sample, start } = await import("./claude-data.ts"), { prepareCapacity } = await import("../src/prepare-capacity.ts"), { projectCapacity } = await import("../src/projection.ts"), { gaugeView } = await import("../src/gauge-projection.ts"), { counterName } = await import("../src/capture-layout.ts");
+const cache = new Map(), loads = pool.codexDebits(start); let last: any; const waited: Record<string, [number, number]> = {};
+const row = (at: number, routes: any, now: readonly string[] = []) => sample(at, routes.map(({ aliases: _a, restriction: _r, ...r }: any) => { const ok = pool.current(r, at), waits = pool.waiting(start, r.account, at) !== undefined || now.includes(r.account), b = pool.codexBookings(at, loads); if (ok && waits) { const w = (waited[r.account] ??= [0, 10_000]); w[0] += 1; w[1] = Math.min(w[1], ...r.windows.map((x: any) => x.remaining)); } return { ...r, healthy: ok && r.healthy && !waits, streams: b.streams.filter((s: any) => s.account === r.account).length, ...(!ok && { unavailable: true }), windows: ok ? r.windows.map((w: any) => ({ ...w, ...counterName(r.provider, w.bucket), reserved: b.charges.filter((c: any) => c.bucket === w.bucket).reduce((n: number, c: any) => n + c.amount, 0) })) : [] }; }), cache);
+const h: any[] = []; let low = 10_000;
+for (const { at, routes } of pool.observations(start, pool.debits(start))) { for (const r of routes) for (const w of r.windows) low = Math.min(low, w.remaining); h.push(row(at, routes)); last = routes; }
+if (low < 0) throw new Error(`A limit went below nothing: ${low}`);
+const now = start + 4 * 604_800_000, rest = last.map((r: any) => ({ ...r, observedAt: now, windows: r.windows.map((w: any) => ({ ...w, observedAt: now, remaining: w.resetAt > now ? w.remaining : 10_000, resetAt: w.resetAt > now ? w.resetAt : now + w.periodMs })) }));
+const say = (name: string, waiting: readonly string[]) => {
+  const e: any = { ...evidenceFor([...h, row(now, rest, waiting)], 3, "claude", "claude-a"), now };
+  e.counters = Array.from({ length: 4 * 672 }, (_, i) => ({ blocked: 0, bucket: start + i * 900_000, failures: 0, provider: "", requests: 0, throttles: 0 }));
+  e.policy.prices = ["claude", "codex"].map((provider) => ({ provider, equivalentAccount: `${provider}-a`, priceAsOf: null, monthlyUsdPerAccount: null, fixedMonthlyUsd: null }));
+  const p = prepareCapacity(e, [20], false, true), stages: any[] = projectCapacity(p.request, p.verify, "exhausted").stages, of = (i: number, name: string) => stages[i].providers.find((r: any) => r.provider === name), dials: any[] = gaugeView(prepareCapacity(e, [], true)).providers;
+  const wanted = { dial: dials.map((d) => d.sparePercent), forecast: [of(0, "claude").required], least: [of(0, "codex").minimumAccounts], more: [of(0, "claude").required, of(1, "claude").required], "more least": [of(0, "codex").minimumAccounts, of(1, "codex").minimumAccounts] };
+  console.log(`${name} ${JSON.stringify(wanted)} | ${[0, 1].flatMap((i) => ["claude", "codex"].map((n) => of(i, n).reason ?? "fine")).join(" / ")} | ${dials.map((d) => d.reason ?? d.state).join(" / ")}`);
+  return JSON.stringify(wanted);
+};
+const a = say("CLOSED", []), b = say("NOW", ["claude-a", "codex-c"]);
+console.log("WAITED minutes and the least left:", JSON.stringify(waited));
+console.log(a === b && !a.includes("null") ? `WANTED ${a}` : "NO FIGURES OR NOT THE SAME");
