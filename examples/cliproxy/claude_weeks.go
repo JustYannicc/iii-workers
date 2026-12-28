@@ -348,7 +348,7 @@ func (a *slot) rememberWeeks(data []byte, u *usageWindows, ok bool, order uint64
 		for scope, week := range weeks {
 			if _, listed := shown[scope]; !listed && week.until > u.now {
 				u.blocked.refuseFamily(scope)
-				u.blocked.held = append(u.blocked.held, heldLimit{scope, week.until, week.estimated})
+				u.blocked.held = append(u.blocked.held, heldLimit{scope: scope, until: week.until, estimated: week.estimated})
 			}
 		}
 	}
