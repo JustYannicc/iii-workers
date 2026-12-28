@@ -196,23 +196,41 @@ func (e *claudeEvidence) forgetLocked() {
 	e.claudeState = claudeState{page: pageClock{pace: e.page.pace}, generation: e.generation + 1, turns: e.turns + 1}
 }
 
+// setBack moves the times taken here along with a clock that was set back. The
+// dates that Claude gave stay. Otherwise an account would be out, or its figures
+// not count, for as long as the clock went back.
+func (e *claudeEvidence) setBack(by int64) {
+	earlier := func(times ...*int64) {
+		for _, at := range times {
+			if *at != 0 && *at != math.MaxInt64 {
+				*at -= by
+			}
+		}
+	}
+	earlier(&e.figureAt, &e.offAt, &e.heardAt, &e.paidAt, &e.ended.at, &e.ended.retryAt, &e.oddUntil, &e.blocksUntil)
+	for i := range e.limits {
+		l := &e.limits[i]
+		earlier(&l.heardAt, &l.restUntil, &l.overBy)
+		l.open = slices.Clone(l.open)
+		for n := range l.open {
+			l.open[n] -= by
+		}
+	}
+	for name, h := range e.held {
+		earlier(&h.heardAt)
+		if h.estimated {
+			earlier(&h.until)
+		}
+		e.held[name] = h
+	}
+	e.turns++
+}
+
 // roll ends the periods that are over. A limit is whole then and has no date
 // until its next use, as the page itself shows it.
 func (e *claudeEvidence) roll(now int64) {
-	if now < e.latest-clockSlackMs {
-		// The clock was set back. Times ahead of it would close the account.
-		for _, at := range []*int64{&e.figureAt, &e.offAt, &e.heardAt, &e.paidAt} {
-			*at = min(*at, now)
-		}
-		for i := range e.limits {
-			l := &e.limits[i]
-			l.heardAt, l.restUntil = min(l.heardAt, now), l.restUntil-min(l.restUntil, e.latest-now)
-		}
-		e.ended.at, e.ended.retryAt = min(e.ended.at, now), e.ended.retryAt-(e.latest-now)
-		if e.oddUntil != math.MaxInt64 {
-			e.oddUntil -= e.latest - now
-		}
-		e.turns++
+	if back := e.latest - now; back > clockSlackMs {
+		e.setBack(back)
 	}
 	e.latest = now
 	for i := range e.limits {

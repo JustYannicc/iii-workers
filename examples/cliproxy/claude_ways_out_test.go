@@ -664,3 +664,113 @@ func TestAnUnreadableRowBeforeSilence(t *testing.T) {
 		}
 	})
 }
+
+// A clock that is set back three hours. What was closed for a time stays closed
+// for that time and no longer, and what Claude dated ends at its date.
+func TestWhatIsClosedWhenTheClockIsSetBack(t *testing.T) {
+	const back = 3 * time.Hour
+	type look struct {
+		after time.Duration
+		open  bool
+	}
+	for name, tc := range map[string]struct {
+		model  string
+		undate bool
+		happen func(e *claudeEvidence, at time.Time)
+		looks  []look
+	}{
+		"a refused sign-in": {sonnetModel, false, func(e *claudeEvidence, at time.Time) {
+			e.hear(e.generation, sonnetModel, 401, http.Header{}, at.UnixMilli(), at)
+		}, []look{{0, false}, {9 * time.Minute, false}, {11 * time.Minute, true}}},
+		"an answer without sense": {sonnetModel, false, func(e *claudeEvidence, at time.Time) {
+			e.odd, e.oddUntil = &reading{blocked: usageBlocks{flags: invalidUsage}}, at.Add(endedRetry).UnixMilli()
+		}, []look{{0, false}, {9 * time.Minute, false}, {11 * time.Minute, true}}},
+		"an empty limit without a date": {sonnetModel, true, func(e *claudeEvidence, at time.Time) {
+			e.hear(e.generation, sonnetModel, 429, unified("5h-status", "rejected"), at.UnixMilli(), at)
+		}, []look{{0, false}, {5*time.Hour + 30*time.Second, false}, {5*time.Hour + 2*time.Minute, true}}},
+		"a limit nobody knows": {fableModel, false, func(e *claudeEvidence, at time.Time) {
+			e.hear(e.generation, fableModel, 429, unified("7d_new-status", "rejected"), at.UnixMilli(), at)
+		}, []look{{0, false}, {50 * time.Minute, false}, {62 * time.Minute, true}}},
+		// Its date is three hours after the clock was set back, and three more.
+		"an empty limit with a date": {sonnetModel, false, func(e *claudeEvidence, at time.Time) {
+			e.hear(e.generation, sonnetModel, 429, unified("5h-status", "rejected"), at.UnixMilli(), at)
+		}, []look{{0, false}, {5*time.Hour + 40*time.Minute, false}, {6*time.Hour + 2*time.Minute, true}}},
+		"nothing at all": {sonnetModel, false, func(*claudeEvidence, time.Time) {}, []look{{0, true}, {time.Hour, true}, {9 * time.Hour, true}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+				if tc.undate {
+					c.session, c.sessionEnd = 0, time.Time{}
+				}
+				f.row(t, tc.model)
+				e := a.quota.evidence()
+				e.mu.Lock()
+				e.page.mute = true
+				e.mu.Unlock()
+				now := time.Now()
+				tc.happen(e, now)
+				for _, look := range tc.looks {
+					at := now.Add(look.after - back).UnixMilli()
+					r, _ := e.standing("v", false, at, false)
+					if open := r.usableAt(at) && !r.blocked.denies(tc.model); open != look.open {
+						t.Errorf("%s after the clock was set back: open=%t, %+v", look.after, open, r)
+					}
+				}
+			})
+		})
+	}
+}
+
+// Finished requests go on counting, and figures keep their age.
+func TestFiguresWhenTheClockIsSetBack(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.row(t, sonnetModel)
+		time.Sleep(time.Minute)
+		h := unified("5h-utilization", "0.92", "5h-reset", seconds(c.sessionEnd), "7d-utilization", "0.2", "7d-reset", seconds(c.weekEnd), "overage-status", "rejected")
+		for range 3 {
+			ran(a, sonnetModel, time.Now(), h)()
+		}
+		back := time.Now().Add(-3 * time.Hour)
+		for after, want := range map[time.Duration]int{0: 800, 50 * time.Second: 500} {
+			e := a.quota.evidence()
+			e.mu.Lock()
+			saved := e.claudeState
+			saved.limits = slices.Clone(e.limits)
+			e.mu.Unlock()
+			at := back.Add(after).UnixMilli()
+			r, _ := e.standing("v", false, at, false)
+			if left(r, "five_hour") != want || r.ObservedAt > at || at-r.ObservedAt > figureStandsMs {
+				t.Errorf("%s after: %d left, observed %d ms before, want %d", after, left(r, "five_hour"), at-r.ObservedAt, want)
+			}
+			e.mu.Lock()
+			e.claudeState = saved
+			e.mu.Unlock()
+		}
+	})
+}
+
+// The stop at five percent counts finished requests. Without a date for the
+// limit it ends after a full period, too.
+func TestAStopWithoutADateEnds(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		c.session, c.sessionEnd = 0, time.Time{}
+		f.row(t, sonnetModel)
+		c.refuseFor(24 * time.Hour)
+		time.Sleep(61 * time.Minute)
+		for range 3 {
+			ran(a, sonnetModel, time.Now(), unified("5h-utilization", "0.92", "7d-utilization", "0.2"))()
+		}
+		time.Sleep(46 * time.Second)
+		if serves(f.row(t, sonnetModel), time.Now()) {
+			t.Fatal("no stop at five percent")
+		}
+		time.Sleep(5*time.Hour - time.Minute)
+		if serves(f.row(t, sonnetModel), time.Now()) {
+			t.Error("open before a full period is over")
+		}
+		time.Sleep(3 * time.Minute)
+		if !serves(f.row(t, sonnetModel), time.Now()) {
+			t.Error("a stop without an end")
+		}
+	})
+}
