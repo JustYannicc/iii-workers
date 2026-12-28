@@ -124,6 +124,7 @@ await Promise.all(['desktop', 'phone'].map(async (size) => {
     const stop = s.page.getByRole('button', { name: 'stop generating' }).first(); s.phone ? await stop.tap() : await stop.click()
     await s.until(async () => (await s.box()).includes('Not after all'))
     s.is('Stop gives it back and takes the row away', (await s.box()).includes('Not after all') && (await s.rows.count()) === 0 && s.sends.length === 0, [await s.box(), await s.rows.count(), s.sends.length]); await s.shot('stopped')
+    s.is('and says so', (await s.words()).includes('Stopped before this chat started'), await s.words())
     const again = s.page.locator('.composer-tray [data-new-chat-worktree]')
     s.is('the choice is there, to go without one', (await again.count()) === 1 && (await again.innerText()).includes('New worktree'), await s.words())
     s.is('and no branch of the folder', !(await s.page.locator('.composer-tray [data-project-controls] button').first().isVisible().catch(() => false)), await s.words()); await s.page.waitForTimeout(900); await s.shot('stopped-later')

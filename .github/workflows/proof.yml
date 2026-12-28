@@ -16,10 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "worktree, types and lint", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67, kind: lint }
-          - { name: "worktree, all tests 1", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "worktree, all tests 2", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "worktree, all tests 3", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67, kind: test, tests: "--shard=3/3", times: 1 }
+          - { name: "worktree, types and lint", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467, kind: lint }
+          - { name: "worktree, all tests 1", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467, kind: test, tests: "--shard=1/3", times: 1 }
+          - { name: "worktree, all tests 2", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467, kind: test, tests: "--shard=2/3", times: 1 }
+          - { name: "worktree, all tests 3", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467, kind: test, tests: "--shard=3/3", times: 1 }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -43,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: worktree, on: "worktrees, all scenes", commit: 9d3be9835fd1a56c5d47b3e49e0d1a2531665e67 }
+          - { kind: worktree, on: "worktrees, all scenes", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467 }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
