@@ -57,3 +57,19 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: "pictures ${{ matrix.what }}", path: "${{ runner.temp }}/pictures", retention-days: 3, if-no-files-found: ignore }
+  rust:
+    name: acp-client with Codex's own skills and switches, tests, Clippy and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e120965f75c38edfd42524f2b1eceeba902bf0ea && git checkout -q FETCH_HEAD && git log --oneline -1
+      - working-directory: acp-client
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast; b=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          echo "formatting $a, tests $b, Clippy $c"
+          exit $((a + b + c))
