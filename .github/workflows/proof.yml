@@ -1,0 +1,47 @@
+name: Proof of two public commits
+on:
+  push:
+    branches: ["proof/writing-cases-1"]
+permissions:
+  contents: read
+jobs:
+  kinds:
+    name: the cases of writing, kinds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9265da2ca59e728e763419828f85c976aaf02c6f && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cd writing && cargo fmt --all -- --check || bad=1; cargo clippy --locked --all-targets --all-features -- -D warnings || bad=1; cargo test --locked --all-features || bad=1; [ -z "${bad:-}" ]
+      - run: shellcheck writing/tests/prompts/run.sh
+  items:
+    name: the cases of writing, items
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2dc41882d399d7314eaf6cae4d376dcfe8c2065a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cd writing && cargo fmt --all -- --check || bad=1; cargo clippy --locked --all-targets --all-features -- -D warnings || bad=1; cargo test --locked --all-features || bad=1; [ -z "${bad:-}" ]
+      - run: shellcheck writing/tests/prompts/run.sh
+  ide:
+    name: the rules of ide
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9265da2ca59e728e763419828f85c976aaf02c6f && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && if [ ide = ide ]; then pnpm --dir ide/ui build; fi
+      - run: cd ide && cargo fmt --all -- --check || bad=1; cargo clippy --locked --lib --tests -- -D warnings || bad=1; cargo test --locked --lib texts 2>&1 | tee /tmp/t; grep -q "the_weekly_run_has_the_rules_of_today ... ok" /tmp/t && ! grep -q FAILED /tmp/t || bad=1; [ -z "${bad:-}" ]
+  ade:
+    name: the rules of ade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2dc41882d399d7314eaf6cae4d376dcfe8c2065a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && if [ ade = ide ]; then pnpm --dir ide/ui build; fi
+      - run: cd ade && cargo fmt --all -- --check || bad=1; cargo clippy --locked --lib --tests -- -D warnings || bad=1; cargo test --locked --lib texts 2>&1 | tee /tmp/t; grep -q "the_weekly_run_has_the_rules_of_today ... ok" /tmp/t && ! grep -q FAILED /tmp/t || bad=1; [ -z "${bad:-}" ]
