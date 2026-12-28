@@ -10,13 +10,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: the wait tests, commit: 071a061147cf4775844480569fb63811987261c7, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: the wait lint, commit: 071a061147cf4775844480569fb63811987261c7, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: one function tests, commit: 6ebebdc57812fecb757332136b8891a09b6ba0cc, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: one function lint, commit: 6ebebdc57812fecb757332136b8891a09b6ba0cc, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: provider away tests, commit: 14622fd8e68e6eba16365968374d2a3f31d170b2, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: provider away lint, commit: 14622fd8e68e6eba16365968374d2a3f31d170b2, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: provider away page, commit: d551acf1bde73eb9041c83ad243f48da63f01435, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: the wait tests, commit: 2725244a2efbfb1ed08d1e069d507f8dbadb2ebf, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: the wait lint, commit: 2725244a2efbfb1ed08d1e069d507f8dbadb2ebf, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: one function tests, commit: f2647b3308a8efc17844dfb5a804a5d2c92af2ba, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: one function lint, commit: f2647b3308a8efc17844dfb5a804a5d2c92af2ba, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: provider away tests, commit: 205e0b1d7ca863617cfcbc7e5d4062d692cfdfab, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: provider away lint, commit: 205e0b1d7ca863617cfcbc7e5d4062d692cfdfab, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: provider away page, commit: b32f6e6ed1b1560b581472089ea3b20e38ee375a, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
