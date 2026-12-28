@@ -20,7 +20,7 @@ jobs:
           - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
           - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative HEAD~1 -- . | grep -E '[.]tsx?$')" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 0f1ad2b6bfaef8333695882b8c931e6356d445fb && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git a9844bb95e941f1fef47fe37c29461e51285dc56 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: ${{ matrix.part.run }}
         working-directory: ade/web
@@ -37,7 +37,7 @@ jobs:
           - { name: "clippy, format, schemas", run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo test --locked --all-features --test schemas; s=$?; echo format $f, clippy $c, schemas $s; exit $((f + c + s))" }
     steps:
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2e9dee978a62a2dde827ce5590509b7aee4254fa && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cc9b3e68f7ea0f0c81137c88bacea2a4cc68602b && git checkout -q FETCH_HEAD
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in ui native-ui; do [ ! -f harness/$p/package.json ] || pnpm --dir harness/$p build; done
           rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
@@ -80,7 +80,7 @@ jobs:
           for w in harness queue iii-directory session-manager context-manager cron state database; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
           cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
           # Our console on top: its program and its page, which writes the marks.
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0f1ad2b6bfaef8333695882b8c931e6356d445fb && git checkout -q -f FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a9844bb95e941f1fef47fe37c29461e51285dc56 && git checkout -q -f FETCH_HEAD
           pnpm install --frozen-lockfile --ignore-scripts
           (cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ATTACHMENT_MARKS=on pnpm exec vite build | tail -1)
           pnpm --dir ade/ui build
@@ -97,7 +97,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0f1ad2b6bfaef8333695882b8c931e6356d445fb && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a9844bb95e941f1fef47fe37c29461e51285dc56 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/iii-hq/workers.git 3733715863af42fe71c9b8c57ff4b67536fe18dd && git checkout -q FETCH_HEAD -- ade/web/e2e
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131

@@ -7,11 +7,13 @@ fn the_marks_of_our_console_are_read() {
     let (a, b) = (mark("a_1"), mark("b_2"));
     for (text, ids, read) in [
         (format!("make {b} look like {a}"), vec!["b_2", "a_1"], "make image-2.png look like image.png"),
-        (format!("{a} hi {b} {a}"), vec!["a_1", "b_2", "a_1"], "image.png hi image-2.png image.png"),
+        (format!("{a}hi {b}{a}"), vec!["a_1", "b_2", "a_1"], "\"image.png\"hi \"image-2.png\"\"image.png\""),
         (format!("Now {a} and"), vec!["a_1"], "Now image.png and"),
-        (format!("snake_ {a} case"), vec!["a_1"], "snake_ image.png case"),
+        (format!("snake_ {a}case"), vec!["a_1"], "snake_ \"image.png\"case"),
+        (format!("これ {a}を"), vec!["a_1"], "これ \"image.png\"を"),
         (format!("see ({a}), ok"), vec!["a_1"], "see (image.png), ok"),
-        (format!("run `a b` {b} now"), vec!["b_2"], "run `a b` image-2.png now"),
+        (format!("run `a b` {b}now"), vec!["b_2"], "run `a b` \"image-2.png\"now"),
+        (format!("/review {b} this"), vec!["b_2"], "/review image-2.png this"),
         (format!("/review this {b}"), vec!["b_2"], "/review this image-2.png"),
         (format!("not `{a}`"), vec![], "not `@attachment(id=\"a_1\")`"),
     ] {
