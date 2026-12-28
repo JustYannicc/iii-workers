@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ae7e83a1987d0494edf6eb6680b57ced5156106d && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 22ea48e96d397049df0383b49f695d5ed50eaf67 && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - name: Run it
         working-directory: ade/web
