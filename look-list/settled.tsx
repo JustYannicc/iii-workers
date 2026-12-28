@@ -80,7 +80,7 @@ function List() {
       <PageSidebar style={{ width }} narrow={width > 360}>
         <ConversationSidebar conversations={conversations} settle={settle} activeId={openId} narrow={width > 360} chatProjects={projects} onSelect={setOpenId} onRename={none} onRemove={none} onMoveToProject={async () => {}} badgesOf={conversationBadges} modelOptions={[{ id: 'anthropic::claude-opus-5-6', label: 'Opus 5.6' }] as never} />
       </PageSidebar>
-      {width > 360 ? null : <div data-open-chat={openId} style={{ padding: 24, width: 320 }}>{view.state !== 'open' && openId ? <SettledLine state={view.state} onReopen={() => settle.reopen([openId])} /> : null}</div>}
+      {width > 360 ? null : <div data-open-chat={openId} style={{ padding: 24, width: 320 }}>{view.state !== 'open' && openId ? <SettledLine {...view} onReopen={() => settle.reopen([openId])} /> : null}</div>}
     </div>
   )
 }

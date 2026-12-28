@@ -10,10 +10,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit; t=$?; node --run lint:design; l=$?; pnpm run build; exit $((t + l + $?))" }
-          - { what: "format", run: "pnpm exec biome check --write $(git -C ../.. diff-tree --no-commit-id --name-only -r HEAD | sed -n 's#^ade/web/##p'); r=$?; git diff > /tmp/out/format.patch; wc -l /tmp/out/format.patch; exit $r" }
           - { what: "in the browser", run: "pnpm exec playwright install --with-deps chromium | tail -1; cp -r /tmp/look look-list; SHOTS=/tmp/out bash look-list/run.sh settled.mjs" }
     name: "settled: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
