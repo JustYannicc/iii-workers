@@ -110,6 +110,28 @@ test("GitLab away before is offline, and after may have changed it", async () =>
   assert.equal(endOf(await edit(after)).code, "unavailable");
 });
 
+test("a change connect never took is offline, and nobody says that it may have happened", async () => {
+  const untaken = new ServiceUnavailable({
+    reason:
+      "connect could not take the request, so nothing was sent; try again",
+    said: { args: {}, id: "kit.connect-not-asked" },
+    service: "gitlab",
+  });
+  for (const [act, method] of [
+    [edit, "PUT"],
+    [remove, "DELETE"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- both spend an approval of the one gate.
+    const { result, went } = await act(
+      having({}, (at) => (at === `${method} ${NOTE}` ? untaken : undefined))
+    );
+    const { code, message } = endOf({ result });
+    assert.equal(code, "offline");
+    assert.match(message, /nothing was sent; try again\.$/u);
+    assert.equal(went.filter((one) => !isRead(one)).length, 1);
+  }
+});
+
 const OPEN = [
   ["no answer", new ServiceUnavailable({ reason: "away", service: "GitLab" })],
   ["an error of its own", refused(500)],

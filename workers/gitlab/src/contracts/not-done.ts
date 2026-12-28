@@ -20,7 +20,7 @@ export class NotDone extends Schema.TaggedError<NotDone>()("NotDone", {
     "unavailable",
   ]).annotate({
     description:
-      "changed: the text says something else by now than was, and nothing was changed. head_moved: somebody pushed since sha was read, and nothing was done. offline: GitLab did not answer before the change, so nothing was sent. half_done: a part of it is done, or may be, and the rest is not, as reason says; do not send it again as it was. timeout, unavailable: GitLab was asked and did not answer in time, or failed: it may have happened, so look before sending it again.",
+      "changed: the text says something else by now than was, and nothing was changed. head_moved: somebody pushed since sha was read, and nothing was done. offline: GitLab did not answer before the change, or connect did not take it, so nothing was sent. half_done: a part of it is done, or may be, and the rest is not, as reason says; do not send it again as it was. timeout, unavailable: GitLab was asked and did not answer in time, or failed: it may have happened, so look before sending it again.",
   }),
   reason: Schema.String,
 }) {

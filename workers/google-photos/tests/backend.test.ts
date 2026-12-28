@@ -437,6 +437,22 @@ test("a page token the contract's cursor cannot carry is a failure, not a broken
   assert.equal(result.failure.code, "unusable_cursor");
 });
 
+test("a change that certainly was not sent did not happen, and the failure says only that", async () => {
+  const untaken = withConnect(
+    functions,
+    new ServiceUnavailable({
+      reason: "connect could not take the request, so nothing was sent",
+      said: { args: {}, id: "kit.connect-not-asked" },
+      service: "google-photos-library",
+    })
+  );
+  const result = await untaken.run(call(libraryCreateAlbum, { title: "Trip" }));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "LibraryUnavailable");
+  assert.match(result.failure.message, /nothing was sent/u);
+  assert.doesNotMatch(result.failure.message, /look before/u);
+});
+
 test("a failure connect adds later is passed on for a read and may have happened for a change", () => {
   // A tag this worker does not know, as a later connect could send.
   const later = { _tag: "QuotaWaiting", message: "Google asked to wait." };

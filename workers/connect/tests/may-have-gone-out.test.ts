@@ -10,7 +10,12 @@ import { onTestFinished, test } from "vitest";
 
 import { request, requestExact, requestSecret } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
-import { defineService, ServiceUnavailable } from "../src/kit.ts";
+import {
+  defineService,
+  ServiceUnavailable,
+  wasNotAsked,
+  wasNotSent,
+} from "../src/kit.ts";
 import { UNSURE } from "./redirecting.ts";
 
 const books: Service = {
@@ -68,7 +73,7 @@ const saysTo = async (code: string, asked: Asked, origin?: string) => {
   assert.ok(failure instanceof ServiceUnavailable, String(failure));
   assert.equal(failure.service, "books");
   assert.doesNotMatch(JSON.stringify(failure), new RegExp(ENGINE_SAID, "u"));
-  return { called, reason: failure.reason };
+  return { called, failure, reason: failure.reason };
 };
 
 const CHANGES = [
@@ -155,6 +160,20 @@ test("one connect never ran was not sent, and says so, unless what did not fit w
   }
   const further = await saysTo("invalid_input", kit.send(change), "state::get");
   assert.match(further.reason, UNSURE);
+});
+
+test("what a worker may go by agrees with the words: a change was not sent, or may have been made, never both", async () => {
+  payloadsOff();
+  const codes = [...OPEN, ...REFUSED, UNFIT, "answer_unwritten"];
+  for (const { code, failure } of await eachOf(CHANGES, codes)) {
+    assert.equal(
+      /nothing was sent/u.test(failure.message),
+      wasNotSent(failure)
+    );
+    assert.equal(UNSURE.test(failure.message), !wasNotSent(failure), code);
+    // Only one connect never took is worth making again as it is.
+    assert.equal(wasNotAsked(failure), REFUSED.includes(code), code);
+  }
 });
 
 test("one that does not fit connect's contract is not even sent, and says so", async () => {

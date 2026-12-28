@@ -7,8 +7,11 @@ import type { Options } from "./harness.ts";
 
 const Asked = Schema.Struct({ method: Schema.String });
 
-/** What a look or a send meets: `never` started, `lost` its answer, or not started `further` in than connect. */
-export type Meets = "further" | "goes" | "lost" | "never";
+/**
+ * What a look or a send meets: `never` started, `lost` its answer, not started `further` in than connect,
+ * or `unfit`, no request connect takes.
+ */
+export type Meets = "further" | "goes" | "lost" | "never" | "unfit";
 
 const failed = (code: string, functionId = request.id) =>
   new CallFailed({ code, functionId, message: "from the engine" });
@@ -39,6 +42,9 @@ export const sendsMeet = (
     }
     if (met === "further") {
       return Effect.fail(failed("caller_unanswered", "elsewhere::gone"));
+    }
+    if (met === "unfit") {
+      return Effect.fail(failed("invalid_input"));
     }
     return met === "lost"
       ? proceed.pipe(Effect.andThen(Effect.fail(failed("TIMEOUT"))))

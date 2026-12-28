@@ -11,7 +11,7 @@ import {
   toolFailed,
   toolRefused,
 } from "../src/failures.ts";
-import { ServiceUnavailable } from "../src/kit.ts";
+import { ServiceUnavailable, wasNotAsked, wasNotSent } from "../src/kit.ts";
 import { say } from "../src/said.ts";
 import { signedIn } from "./redirecting.ts";
 
@@ -59,6 +59,7 @@ test("so it is through the kit: the connection broke off, the answer did, or it 
   for (const failure of failures) {
     assert.equal(looks(failure), 1, failure.message);
     assert.ok(!("may_have_run" in failure));
+    assert.ok(!wasNotAsked(failure) && !wasNotSent(failure), failure.message);
   }
   assert.ok(failures[0] instanceof ServiceUnavailable);
 });

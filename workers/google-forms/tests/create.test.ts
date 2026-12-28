@@ -4,6 +4,7 @@
 // what it made, moves that to the bin, and says of each form what became of it.
 import assert from "node:assert/strict";
 
+import { ServiceUnavailable } from "connect/service";
 import type { updateFile } from "google-drive/contracts";
 import { copyFile } from "google-drive/contracts";
 import { test } from "vitest";
@@ -457,6 +458,19 @@ test("a sign-in that was taken back is said as such, with its link, whatever is 
     { id: firstId, in_bin: false, title: "still_in" },
   ]);
   assert.doesNotMatch(failure.message, /try again/u);
+});
+
+test("a form whose request certainly was not sent is not there, and nobody says that it may be", async () => {
+  const untaken = new ServiceUnavailable({
+    reason: "connect could not take the request, so nothing was sent",
+    said: { args: {}, id: "kit.connect-not-asked" },
+    service: "google-forms",
+  });
+  const { failure } = await making([OWNER], undefined, {
+    answer: (sent) => (sent.path === "/v1/forms" ? untaken : google(sent)),
+  });
+  assert.ok(failure instanceof ServiceUnavailable, failure?.message);
+  assert.match(failure.message, /nothing was sent$/u);
 });
 
 test("a form Google may have made without saying so is told of", async () => {
