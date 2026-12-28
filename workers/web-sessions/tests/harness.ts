@@ -26,6 +26,11 @@ import {
   sweepEnding,
 } from "../src/account-functions.ts";
 import { freshNonce } from "../src/approval.ts";
+import {
+  bringSignInLive,
+  confirmBroughtLive,
+  dropBroughtLive,
+} from "../src/brought.ts";
 import { downloadLive, jsonLive } from "../src/calls.ts";
 import type { Step } from "../src/contracts.ts";
 import { discoverLive, discoveriesLive } from "../src/discovery.ts";
@@ -257,6 +262,9 @@ export const harness = (
     canSignInLive,
     continueSignInLive,
     endSignInLive,
+    bringSignInLive,
+    confirmBroughtLive,
+    dropBroughtLive,
     checkLive,
     forgetLive,
     discardLive,

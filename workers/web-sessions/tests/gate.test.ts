@@ -18,14 +18,17 @@ import { KEEP_ALIVE, RENEW_ENDING } from "../src/account-functions.ts";
 import * as browserContracts from "../src/browser-contracts.ts";
 import * as contracts from "../src/contracts.ts";
 import {
+  bringSignIn,
   canSignIn,
   changed,
   check,
+  confirmBrought,
   continueSignIn,
   discard,
   discover,
   discoveries,
   download,
+  dropBrought,
   endSignIn,
   forHost,
   handOverCancel,
@@ -176,6 +179,8 @@ const packages = new Map<string, readonly string[] | "anywhere">(
     "node:dns": ["addresses.ts"],
     "node:net": ["addresses.ts"],
     undici: ["addresses.ts", "http.ts"],
+    // Which part of a host is a public suffix: a list inside the package, read by a pure function.
+    tldts: ["brought-cookies.ts"],
   })
 );
 
@@ -535,6 +540,17 @@ const reading = {
 
 /** Each function that can reach a site, called for the account. */
 const reaches = {
+  [bringSignIn.id]: call(bringSignIn, {
+    ...as,
+    secret_cookies: [
+      {
+        domain: new URL(site.origin).hostname,
+        host_only: true,
+        name: "sid",
+        value: "brought for route checks",
+      },
+    ],
+  }),
   [check.id]: call(check, as),
   [discover.id]: call(discover, as),
   [download.id]: call(download, { ...as, path: "/api/tickets/T1.pdf" }),
@@ -550,9 +566,11 @@ const reaches = {
 const sendsNothing = new Set([
   canSignIn.id,
   changed.id,
+  confirmBrought.id,
   continueSignIn.id,
   discard.id,
   discoveries.id,
+  dropBrought.id,
   endSignIn.id,
   handOverCancel.id,
   handOverOnDone.id,

@@ -114,6 +114,15 @@ const signedInOnAfter = (
   return [...new Set([...stored.signed_in_on, ...added])];
 };
 
+/** Whose account it is after a call: only a sign-in says it anew, or that the site did not say. */
+const nameAfter = (stored: Saved, before: Saved, after: Saved) => {
+  const name =
+    after.signed_in_as === before.signed_in_as
+      ? stored.signed_in_as
+      : after.signed_in_as;
+  return name === undefined ? {} : { signed_in_as: name };
+};
+
 /** `rebased` without the origins a session was signed in on. */
 const mergedOnto = (stored: Saved, before: Saved, after: Saved): Saved => ({
   cookies: [
@@ -134,6 +143,7 @@ const mergedOnto = (stored: Saved, before: Saved, after: Saved): Saved => ({
   ...((stored.hosts ?? after.hosts) === undefined
     ? {}
     : { hosts: stored.hosts ?? after.hosts }),
+  ...nameAfter(stored, before, after),
   // The newer of the two: a call never makes the store look older than it is.
   saved_at: after.saved_at > stored.saved_at ? after.saved_at : stored.saved_at,
   session_storage: toStores(

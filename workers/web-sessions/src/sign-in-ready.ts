@@ -9,6 +9,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { canSignIn, continueSignIn } from "./account-contracts.ts";
 import { siteFor } from "./account-of.ts";
+import { broughtHosts } from "./brought-cookies.ts";
 import type { BrowserFailed } from "./browser.ts";
 import type { UnknownSite } from "./contracts.ts";
 import { browserAnswers, tabRoute } from "./gate.ts";
@@ -257,7 +258,8 @@ export const canSignInLive = implement(
         };
       }
       log.set({ web: { ready: "ready" } });
-      return { ready: true };
+      const brings = broughtHosts(site.value);
+      return brings.length === 0 ? { ready: true } : { brings, ready: true };
     })
 );
 
