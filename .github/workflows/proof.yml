@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      COMMIT: fde7d1fbbb73e9c1335df4db6911629d5764f4ab
+      COMMIT: 8611c406359e9c9ddfa424f51937b1e64efe6349
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -35,8 +35,8 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           set +e; cd harness; cargo fmt --all -- --check; f=$?
           cargo clippy --locked --workspace --all-targets -- -D warnings; c=$?
-          cargo test --locked -p harness --lib --no-fail-fast -- turn_answer status switch delegation stack_tests; t=$?
-          cargo test --locked -p harness --test schemas; s=$?
+          cargo test --locked -p harness --lib --no-fail-fast -- turn_answer status switch delegation stack_tests ext_turn window; t=$?
+          cargo test --locked -p harness --test schemas --test foreign_session_status --test compact_command --test delete_session_tree; s=$?
           cargo test --locked -p harness-integration; i=$?
           echo "fmt $f clippy $c tests $t schemas $s suite $i"; [ $((f + c + t + s + i)) = 0 ]
       - name: Build the stack
