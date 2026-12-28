@@ -18,13 +18,6 @@ export {
 } from "./contracts/errors.ts";
 export { NeedsPerson, SiteUnavailable, TooFast } from "web-sessions/contracts";
 export { NeedsPersonApproval, QuoteRefused } from "person-approval/contract";
-export {
-  JourneyDisrupted,
-  TravelcardExpiring,
-  onJourneyDisrupted,
-  onTicketBought,
-  onTravelcardExpiring,
-} from "./contracts/events.ts";
 export { IMPOSSIBLE, PHONE, ROUTES, WEB } from "./contracts/shared.ts";
 export {
   Offer,

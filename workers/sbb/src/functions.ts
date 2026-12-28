@@ -30,9 +30,6 @@ import {
   listOffers,
   NeedsAnotherRoute,
   NotPossible,
-  onJourneyDisrupted,
-  onTicketBought,
-  onTravelcardExpiring,
   ROUTES,
   presentTicket,
   quoteParking,
@@ -167,10 +164,6 @@ export const functions = [
   buyParkingLive,
   claimCompensationLive,
   reportLostPropertyLive,
-  // The events hand back what they were raised with. The worker does not raise them yet.
-  implement(onTicketBought, (event) => Effect.succeed(event)),
-  implement(onTravelcardExpiring, (event) => Effect.succeed(event)),
-  implement(onJourneyDisrupted, (event) => Effect.succeed(event)),
   implement(presentTicket, () =>
     Effect.gen(function* presentHandler() {
       const log = yield* EvlogLogger;
