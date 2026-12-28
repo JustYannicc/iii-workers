@@ -1,0 +1,102 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.crate }} ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - { crate: github, part: "2807", commit: c4c47961a45eed4ab6d90e3e2b6134c93592e7b2 }
+          - { crate: github, part: "2811", commit: 806ef4cedb8f2772fb6c33d456cff5e122d86ea7 }
+          - { crate: github, part: "2816", commit: 47614ce555785c990a573300a084cd1a2da4f896 }
+          - { crate: github, part: "2837", commit: 9bf03636b6469933ee4ff2dd6afe81f616ec0e90 }
+          - { crate: github, part: "2838", commit: 2945640996e20a5ed166d5bd962f5c1001df8a53 }
+          - { crate: github, part: "3039", commit: 169fb8d0983747d961440030960de2f19644b566 }
+          - { crate: github, part: "3042", commit: 4c4ab3259d5e523a4646b45d6bc70d4836f9b52f }
+          - { crate: github, part: "3045", commit: e9e8e7d85c9fc2ce8cb653b5918299bd02aa69ae }
+          - { crate: github, part: "3046", commit: be4fc1aebb34a6ba66ca9d2966e04c7c17af3bc6 }
+          - { crate: github, part: "3047", commit: 9526ad52d49941b0c2090ff5bb48936d556e12f9 }
+          - { crate: github, part: "3313", commit: 4e747bae82ac1f0505d80d6822d5e960e0771e40 }
+          - { crate: web, part: "2755", commit: 21eec19379712626495f51b66e7971985746e2c9 }
+          - { crate: email, part: "3063", commit: b1e336bab75caa7509d25bfca07c1131540f7827 }
+          - { crate: fp, part: "3063", commit: b1e336bab75caa7509d25bfca07c1131540f7827 }
+          - { crate: approval-gate, part: "3063", commit: b1e336bab75caa7509d25bfca07c1131540f7827 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      REPOSITORY: JustYannicc/workers
+      III_TELEMETRY_ENABLED: "false"
+      III_E2E_REQUIRE: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "4"
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.crate }}
+    steps:
+      - name: Get the commit
+        working-directory: .
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: matrix.crate == 'github' || matrix.crate == 'web'
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the worker's pages
+        if: matrix.crate == 'github' || matrix.crate == 'web'
+        run: |
+          npm install -g pnpm@11.13.1
+          for page in ui native-ui; do [ ! -d $page ] || (cd $page && pnpm install --frozen-lockfile && pnpm build); done
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: ${{ matrix.crate == 'harness' && 'iii/v0.28.0' || 'iii/v0.27.0' }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          dirname "$(command -v iii)" >> "$GITHUB_PATH"
+          iii --version
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Cron and Queue, for the test on a real engine
+        if: ${{ matrix.crate == 'github' }}
+        run: |
+          [ -f tests/watch_on_a_real_engine.rs ] || exit 0
+          cargo build --locked --manifest-path ../cron/Cargo.toml --bin cron
+          cargo build --locked --manifest-path ../queue/Cargo.toml --bin queue
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
+      - name: State, and the tests of the website watch that need it
+        if: ${{ !cancelled() && matrix.crate == 'web' }}
+        run: |
+          (cd ../state/ui && pnpm install --frozen-lockfile && pnpm build)
+          cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+          bash tests/run-page-reader-engine.sh 2>&1 | tee /tmp/engine.out
+          ! grep -q skipping /tmp/engine.out
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
+      - name: The CI scripts' own tests
+        if: ${{ !cancelled() && matrix.part == 1 }}
+        run: cd .. && python3 -m pip install --quiet --break-system-packages pytest pyyaml && python3 -m pytest -q .github/scripts/tests
+      - name: Say what failed
+        if: ${{ failure() }}
+        run: |
+          grep -hE -A9 '^error|panicked at|^test .*FAILED|^failures:' /tmp/*.out | head -c 40000 | split -b 3500 - /tmp/part. || true
+          for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
+            echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
+          done
