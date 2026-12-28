@@ -1295,10 +1295,7 @@ const switchStopsOf = (
   );
   const named = (which: (member: ServiceEntry) => boolean) =>
     kept.flatMap((each) => (which(each) ? [each.name] : []));
-  return {
-    ...(kept.some((each) => isOn(each) && elsewhere(each))
-      ? { fromElsewhere: true }
-      : {}),
+  const stops: Mutable<SwitchStops> = {
     allowsEnded: named(onAllow),
     notOn: named((each) => !isOn(each) && (onAllow(each) || moves)),
     notOnYetKept: named((each) => !(isOn(each) || onAllow(each) || moves)),
@@ -1307,6 +1304,10 @@ const switchStopsOf = (
       (each) => isOn(each) && !onAllow(each) && !signedIn(each)
     ),
   };
+  if (kept.some((each) => isOn(each) && elsewhere(each))) {
+    stops.fromElsewhere = true;
+  }
+  return stops;
 };
 
 /**
