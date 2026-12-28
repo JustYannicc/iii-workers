@@ -375,14 +375,13 @@ test("with new messages not passed on, invitations are accepted all the same and
     Effect.scoped(
       Effect.gen(function* running() {
         yield* Layer.build(events);
-        yield* Effect.promise(async () => {
-          await vi.waitFor(() => {
-            assert.ok(w.hs.isJoined(ROOM) && w.hs.isJoined(GROUP));
-          });
-        });
+        yield* Effect.promise(
+          async () => await Promise.all([ROOM, GROUP].map(w.hs.whenJoined))
+        );
       })
     ).pipe(
-      Effect.provide(Layer.provideMerge(w.layer("messages"), TestClock.layer()))
+      // On the real clock: closing lets the look finish, and looks by the clock whether it has.
+      Effect.provide(w.layer("messages"))
     )
   );
   assert.deepEqual(w.handed, []);
