@@ -114,10 +114,14 @@ export const GaugeView = gaugeViewSchema(GaugeRow);
 export type Gauges = typeof GaugeView.Type;
 export type Gauge = typeof GaugeRow.Type;
 
-const withoutSignedOut = (row: Exclude<Gauge, { sparePercent: number }>) =>
-  row.state === "unavailable" && row.accounts?.signedOut !== undefined
-    ? { observedAt: null, provider: row.provider, state: row.state }
-    : row;
+// What a signed-out account looked like before the dial could say so.
+const withoutSignedOut = (row: Gauge): Gauge => {
+  if (row.state !== "unavailable" || row.accounts?.signedOut === undefined) {
+    return row;
+  }
+  const { accounts: _accounts, ...known } = row;
+  return { ...known, observedAt: null };
+};
 
 const onlyAsked = (
   { gap, speed, subscriptions, ...ordinary }: typeof estimate.Type,
@@ -145,7 +149,8 @@ export const forGaugeReader = (
   ...(input.live === true &&
     input.speed === true &&
     view.speedUnavailable === true && { speedUnavailable: true as const }),
-  providers: view.providers.map((row) => {
+  providers: view.providers.map((given) => {
+    const row = input.gaps === true ? given : withoutSignedOut(given);
     // An older page would take the figures for those of all accounts.
     if ("apart" in row && row.apart !== undefined && input.apart !== true) {
       return {
@@ -157,7 +162,7 @@ export const forGaugeReader = (
       };
     }
     if (!("sparePercent" in row)) {
-      return input.gaps === true ? row : withoutSignedOut(row);
+      return row;
     }
     // An older page would not say that an account is missing.
     if (row.accounts && !(input.accounts && input.bounds)) {

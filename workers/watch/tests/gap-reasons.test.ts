@@ -183,6 +183,32 @@ test("while an account is signed out both say so", () => {
   });
 });
 
+const besideApart = (page: Parameters<typeof forGaugeReader>[1]) =>
+  forGaugeReader(
+    {
+      providers: [
+        {
+          accounts: { measured: 2, signedOut: 1, unknown: 0 },
+          apart: 1,
+          observedAt: 1000,
+          provider: "claude",
+          state: "unavailable",
+        },
+      ],
+    },
+    page
+  ).providers;
+
+test("beside an account kept apart, an older page gets the signed-out row it always got", () => {
+  const known = {
+    observedAt: null,
+    provider: "claude",
+    state: "unavailable",
+  };
+  assert.deepEqual(besideApart({ apart: true }), [{ ...known, apart: 1 }]);
+  assert.deepEqual(besideApart({}), [known]);
+});
+
 test("an account left out for paid use is not signed out", () => {
   const { dial, row } = read(
     edited(whole, whole.now - 10 * minute, Infinity, {
