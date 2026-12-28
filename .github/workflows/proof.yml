@@ -16,10 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "like T3, types and lint", commit: b26005956581226c3449364868b917aa48ee5dd4, kind: lint }
-          - { name: "like T3, all tests 1", commit: b26005956581226c3449364868b917aa48ee5dd4, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "like T3, all tests 2", commit: b26005956581226c3449364868b917aa48ee5dd4, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "like T3, all tests 3", commit: b26005956581226c3449364868b917aa48ee5dd4, kind: test, tests: "--shard=3/3", times: 1 }
+          - { name: "like T3, types and lint", commit: 49e9ccf401fb05f41101a4a45e7bac3b4fbaa07d, kind: lint }
+          - { name: "like T3, all tests 1", commit: 49e9ccf401fb05f41101a4a45e7bac3b4fbaa07d, kind: test, tests: "--shard=1/3", times: 1 }
+          - { name: "like T3, all tests 2", commit: 49e9ccf401fb05f41101a4a45e7bac3b4fbaa07d, kind: test, tests: "--shard=2/3", times: 1 }
+          - { name: "like T3, all tests 3", commit: 49e9ccf401fb05f41101a4a45e7bac3b4fbaa07d, kind: test, tests: "--shard=3/3", times: 1 }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -43,8 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: like, on: "like T3, desktop", commit: b26005956581226c3449364868b917aa48ee5dd4 }
-          - { kind: like, on: "like T3, other sizes", commit: b26005956581226c3449364868b917aa48ee5dd4 }
+          - { kind: like, on: "like T3, desktop", commit: 49e9ccf401fb05f41101a4a45e7bac3b4fbaa07d }
+          - { kind: like, on: "like T3, other sizes", commit: 49e9ccf401fb05f41101a4a45e7bac3b4fbaa07d }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
