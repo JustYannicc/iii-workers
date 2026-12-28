@@ -1271,18 +1271,21 @@ const switchStopsOf = (
       declared.kept_elsewhere !== true &&
       declared.kept_unreadable !== true
   );
-  const kept = follows.filter(
-    ({ declared }) =>
-      declared?.kept_for !== undefined && declared.kept_for !== account?.account
-  );
   const onAllow = ({ declared }: ServiceEntry) => declared?.on_allow === true;
-  if (kept.length === 0) {
-    return undefined;
-  }
   const elsewhere = ({ declared }: ServiceEntry) =>
     declared?.sign_in_to_switch_accounts?.some(
       (each) => each === account?.account
     ) === true;
+  // One it has already is renewed no more either while its sign-in began somewhere else.
+  const kept = follows.filter(
+    (each) =>
+      each.declared?.kept_for !== undefined &&
+      (each.declared.kept_for !== account?.account ||
+        (isOn(each) && !onAllow(each) && elsewhere(each)))
+  );
+  if (kept.length === 0) {
+    return undefined;
+  }
   const signedIn = (member: ServiceEntry) =>
     account?.status !== "needs_sign_in" && !elsewhere(member);
   // Once one copy has moved by itself, those left with another account are taken back. Until then

@@ -443,6 +443,85 @@ test("a switch to an account connected somewhere other than the page is said to 
   assert.ok(Exit.isSuccess(result), String(result));
 });
 
+test("switching back to an account connected somewhere other than the page says its own copies are not kept current", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* back() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInToBoth("work");
+      yield* signInToBoth("home");
+      for (const name of ["work", "home"]) {
+        made.changeAccount("slack", name, (stored) => {
+          const { begun_on_page: _mark, ...rest } = stored;
+          return rest;
+        });
+      }
+      yield* choose("home");
+      const work = accessOf(made, "work");
+      assert.equal(made.secrets.get(FIXED), work);
+      assert.equal(
+        yield* asked("work"),
+        "This account was connected somewhere other than this page. Sign it in again here first. Until then Slack and Slack files can stop working on this server."
+      );
+      yield* choose("work");
+      assert.deepEqual(yield* status, { active: [], pending: ["work"] });
+    }).pipe(under(both))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("a key connect took over moves with a switch, and is signed in on the page first only for a copy that waits for an Allow", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* takenOver() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInToBoth("work");
+      yield* signInToBoth("home");
+      assert.equal((yield* allow("work", "slack-files")).status_code, 200);
+      made.changeAccount("slack", "home", (stored) => {
+        const { begun_on_page: _mark, ...rest } = stored;
+        return {
+          ...rest,
+          secret: "secret://KEPT_KEY",
+          taken_over: "secret://KEPT_KEY",
+        };
+      });
+      const { services } = yield* listServicesLive.handler({});
+      assert.deepEqual(
+        services.map(({ declared, id }) => [
+          id,
+          declared?.sign_in_to_switch_accounts,
+        ]),
+        [
+          ["slack", undefined],
+          ["slack-files", ["home"]],
+        ]
+      );
+      assert.equal(
+        yield* asked("home"),
+        "Slack files stops working on this server at once, until you sign in to this account again on this page, then review and allow it. Switching back needs a new Allow too."
+      );
+      yield* choose("home");
+      assert.equal(made.secrets.get(FIXED), accessOf(made, "home"));
+      assert.equal(made.secrets.has(FILES), false);
+    }).pipe(
+      under(
+        readOf(
+          { ...team, description: { ...slack, suite: SUITE } },
+          {
+            deliver_on_allow: { reader: "slack", secret: FILES },
+            description: files,
+            owner: "slack",
+          }
+        )
+      )
+    )
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
 test("a switch to an account with none of the copied services on is said to be able to stop them, and leaves their copies to run out", async () => {
   const { made, run } = world();
   const chats = {

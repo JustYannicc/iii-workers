@@ -229,7 +229,7 @@ export const lostBySwitch = (
     const [stop, it] =
       untilAllowed.length === 1 ? ["stops", "it"] : ["stop", "them"];
     const until = signInFirst
-      ? `you sign in to this account again, then review and allow ${it}`
+      ? `you sign in to this account again${fromElsewhere === true ? " on this page" : ""}, then review and allow ${it}`
       : `you review and allow ${it} for this account`;
     lines.push(
       `${said(untilAllowed)} ${stop} working on this server at once, until ${until}.`
