@@ -36,8 +36,8 @@ await Promise.all(['light', 'dark'].flatMap((theme) => [['desktop', 1280], ['pho
   if (await box.count()) {
     const at = async (what) => console.log(theme, name, 'KEYS', what, JSON.stringify(await page.evaluate(() => { const i = document.querySelector('[data-part="side"] input'); return { value: i.value, focus: i === document.activeElement, active: !!i.getAttribute('aria-activedescendant'), picked: document.querySelector('[data-part="side"] [data-picked]').dataset.picked } })))
     for (const part of ['side', 'narrow']) console.log(theme, name, 'FIELD', part, JSON.stringify(await page.locator(`[data-part="${part}"] input`).evaluate((i) => { const c = getComputedStyle(i); return { height: c.height, font: c.fontSize, left: c.paddingLeft, right: c.paddingRight } })))
-    await box.focus(); await page.keyboard.type('a'); await at('typed'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await at('down, enter'); await page.keyboard.press('Escape'); await at('escape')
-    await page.keyboard.type('cron'); await page.locator('[data-part="side"] button[aria-label="Clear"]').click(); await at('clear button')
+    await box.focus(); const calm = () => page.waitForTimeout(500); await page.keyboard.type('a'); await calm(); await at('typed'); await page.keyboard.press('Enter'); await calm(); await at('enter'); await page.keyboard.press('ArrowDown'); await calm(); await page.keyboard.press('Enter'); await calm(); await at('down, enter'); await page.keyboard.press('ArrowUp'); await calm(); await page.keyboard.press('Enter'); await calm(); await at('up, enter'); await page.keyboard.press('Escape'); await calm(); await at('escape'); await page.evaluate(() => document.activeElement.blur()); await page.keyboard.press('/'); await calm(); await at('slash')
+    await box.focus(); await page.keyboard.type('cron'); await calm(); await page.locator('[data-part="side"] button[aria-label="Clear"]').click(); await at('clear button')
   }
 })))
 await browser.close(); process.exit(bad ? 1 : 0)
