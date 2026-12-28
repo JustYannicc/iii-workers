@@ -5,6 +5,7 @@ import type {
   MissedReason,
   OutsideWord,
   RenewalTrouble,
+  SilentPage,
   StoreState,
   TeamAvailability,
   UsageCheck,
@@ -200,6 +201,7 @@ export const writerSignals = (
   let renewals: readonly RenewalTrouble[] | null | undefined;
   let leftOut: LeftOut | undefined;
   let accountsOut: readonly AccountOut[] | null | undefined;
+  let usagePages: readonly SilentPage[] | undefined;
   const usage = usageHistory();
   let observation = 0;
   let sample:
@@ -243,6 +245,9 @@ export const writerSignals = (
       }),
       ...(accountsOut !== undefined && {
         accountsOut: JSON.stringify({ ...binding, accounts: accountsOut }),
+      }),
+      ...(usagePages && {
+        usagePages: JSON.stringify({ ...binding, accounts: usagePages }),
       }),
     };
   };
@@ -405,6 +410,9 @@ export const writerSignals = (
     },
     accountsOut(accounts: readonly AccountOut[] | null | undefined) {
       accountsOut = accounts;
+    },
+    usagePages(pages: readonly SilentPage[] | undefined) {
+      usagePages = pages;
     },
     outside(what: OutsideWord | undefined) {
       if (closePromise || (what === undefined && outside === undefined)) {

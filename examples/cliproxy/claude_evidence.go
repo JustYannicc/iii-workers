@@ -166,6 +166,9 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 		return r, true
 	case e.paid:
 		r.blocked.flags, r.paidAt = usageChecked|extraEnabled, now
+		if e.disputed {
+			r.blocked.flags |= extraDisputed
+		}
 		return r, true
 	case e.odd != nil:
 		r.blocked, r.closedAt = e.odd.blocked, now

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -323,6 +324,9 @@ func TestClaudeMoney(t *testing.T) {
 			if c.posts != 2 || c.paid != 0 {
 				t.Fatalf("%d sent, %d paid, %+v", c.posts, c.paid, got)
 			}
+			if out := leftOutHeader(f.inventory(t.Context())); out != "v1;one=extra_usage_unclear" {
+				t.Error("told", out)
+			}
 			// The page has to say that it is on, and later that it is off.
 			c.set(func() { c.pageHidesExtra = false })
 			f.live(t, a, sonnetModel, time.Hour, 20*time.Second)
@@ -518,5 +522,38 @@ func TestSharedClaudeKeysKnowTheSame(t *testing.T) {
 		checkAdmission(t, b, false)
 		f.inventory(t.Context())
 		checkAdmission(t, a, false)
+	})
+}
+
+// Who runs the pool can see that a page is silent, and since when.
+func TestSilentUsagePagesAreNamed(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		pages := func() string { return f.usagePages(time.Now()) }
+		if pages() != "v1" {
+			t.Fatal("named before anybody asked:", pages())
+		}
+		c.refuseFor(3 * time.Hour)
+		begun := time.Now().UnixMilli()
+		f.row(t, sonnetModel)
+		if want := fmt.Sprintf("v1;one=never,%d", begun); pages() != want {
+			t.Fatalf("got %s, want %s", pages(), want)
+		}
+		f.live(t, a, sonnetModel, 5*time.Hour, 0)
+		if pages() != "v1" {
+			t.Fatal("still named after an answer:", pages())
+		}
+		c.refuseFor(24 * time.Hour)
+		f.live(t, a, sonnetModel, 2*time.Hour, 20*time.Second)
+		e := a.quota.evidence()
+		if want := fmt.Sprintf("v1;one=silent,%d", e.page.heard.UnixMilli()); pages() != want {
+			t.Fatalf("got %s, want %s", pages(), want)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/inventory", nil)
+		r.Header.Set("Authorization", "Bearer "+f.key)
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		if w.Header().Get(usagePagesName) != pages() {
+			t.Error("the writer is not told")
+		}
 	})
 }

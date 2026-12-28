@@ -9,7 +9,12 @@ import type { ExpectedSlot } from "./client.ts";
 import { readNamed } from "./named-accounts.ts";
 
 export const leftOutHeader = "x-pool-left-out";
-const reasons = ["extra_usage_enabled", "credits_available"] as const;
+const reasons = [
+  "extra_usage_enabled",
+  // Claude's page says that it is off, and its answers that it can be spent.
+  "extra_usage_unclear",
+  "credits_available",
+] as const;
 
 interface Place {
   /** The account's place in the deployment's accounts file, from one. */
