@@ -20,8 +20,10 @@ const resetLeadMs int64 = 60000
 // Only exhaustion is portable across unknown limits. Keep it off the wire
 // and out of the capture, without inventing a balance for a common window.
 type usageBlocks struct {
-	flags     usageFlags
-	all       bool
+	flags usageFlags
+	all   bool
+	// Every model is out, but the balances are known and shown.
+	shutAll   bool
 	models    []string
 	noSession bool
 	noWeek    bool
@@ -53,7 +55,7 @@ func (b usageBlocks) heldFor(model string) heldLimit {
 }
 
 func (b usageBlocks) denies(model string) bool {
-	if b.all || model == "" && len(b.models) > 0 {
+	if b.all || b.shutAll || model == "" && len(b.models) > 0 {
 		return true
 	}
 	id := strings.ToLower(model)
@@ -71,6 +73,15 @@ func (b *usageBlocks) refuse(name string) {
 		return
 	}
 	b.models = append(b.models, name)
+}
+
+// shut keeps the models of a scope out beside balances that are still shown.
+func (b *usageBlocks) shut(scope string) {
+	if scope == "" {
+		b.shutAll = true
+		return
+	}
+	b.refuseFamily(scope)
 }
 
 type usageWindows struct {

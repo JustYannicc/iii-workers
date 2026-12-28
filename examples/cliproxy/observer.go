@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"time"
 )
 
@@ -176,12 +175,7 @@ func (a *slot) deferObservation(value string, status int) {
 	g := &a.gate
 	o := &a.usage
 	now := time.Now()
-	until, err := http.ParseTime(value)
-	if err != nil {
-		if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
-			until = now.Add(time.Duration(seconds) * time.Second)
-		}
-	}
+	until := retryTime(value, now)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if status == http.StatusTooManyRequests {
