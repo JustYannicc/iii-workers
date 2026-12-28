@@ -557,3 +557,129 @@ func TestSilentUsagePagesAreNamed(t *testing.T) {
 		}
 	})
 }
+
+// The page can lag behind the answers. It must not open an account that an
+// answer closed a moment ago, but the next one may.
+func TestALaggingPageOpensNothing(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.row(t, sonnetModel)
+		due := a.quota.evidence().page.next
+		time.Sleep(time.Until(due) - 20*time.Second)
+		told(a, sonnetModel, 429, unified("5h-utilization", "1", "5h-status", "rejected", "5h-reset", seconds(c.sessionEnd)))
+		if serves(f.row(t, sonnetModel), time.Now()) {
+			t.Fatal("an empty limit serves")
+		}
+		// The page still says 40 percent.
+		time.Sleep(time.Until(due) + time.Second)
+		row := f.row(t, sonnetModel)
+		if len(c.asked) != 2 || serves(row, time.Now()) || left(row.reading, "five_hour") != 0 {
+			t.Fatalf("a page that lags opened it after %d questions: %+v", len(c.asked), row.reading)
+		}
+		if f.send(t, a, sonnetModel).Code != 503 || c.posts != 0 {
+			t.Fatal("sent to an empty account")
+		}
+		// Half an hour later it says so still, so there is room after all.
+		time.Sleep(36 * time.Minute)
+		if row := f.row(t, sonnetModel); len(c.asked) != 3 || !serves(row, time.Now()) || left(row.reading, "five_hour") != 6000 {
+			t.Fatalf("never opened again: %+v", row.reading)
+		}
+	})
+}
+
+// Claude can empty everybody's limits ahead of time. An answer shows that only
+// by a later date. With the same date it could be an old answer as well.
+func TestALimitEmptiedAheadOfTime(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		c.week = 80
+		f.row(t, sonnetModel)
+		c.refuseFor(3 * time.Hour)
+		say := func(end time.Time) int {
+			time.Sleep(time.Minute)
+			told(a, sonnetModel, 200, unified("5h-utilization", "0.4", "5h-reset", seconds(c.sessionEnd), "7d-utilization", "0.01", "7d-reset", seconds(end), "overage-status", "rejected"))
+			return left(f.row(t, sonnetModel).reading, "seven_day")
+		}
+		if got := say(c.weekEnd); got != 2000 {
+			t.Errorf("%d left on the word of an answer with the same date", got)
+		}
+		if got := say(c.weekEnd.Add(48 * time.Hour)); got != 9900 {
+			t.Errorf("%d left after an answer with a later date", got)
+		}
+		// With the same date the page says it, as soon as it answers.
+		c.set(func() { c.session = 1 })
+		time.Sleep(6 * time.Hour)
+		if got := left(f.row(t, sonnetModel).reading, "seven_day"); got != 2000 {
+			t.Errorf("%d left on the page's word", got)
+		}
+	})
+}
+
+// If Claude ever left its limits out of the answers, a pool would close on what
+// it counts, while its page is silent. How long 14 busy accounts last like that,
+// and that somebody can see why.
+func TestFourteenAccountsWithoutAWordOnTheirLimits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		byToken := map[string]*strictClaude{}
+		f, seed := quotaSlot(t, "claude", func(w http.ResponseWriter, r *http.Request) {
+			byToken[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")].ServeHTTP(w, r)
+		})
+		var accounts []string
+		for i := range 14 {
+			accounts = append(accounts, fmt.Sprintf(`{"account":"a%d","provider":"claude","bucket":"b%[1]d","shared":false,"maxStreams":3,"models":[{"model":%q,"aliases":[],"restriction":null}]}`, i, sonnetModel))
+		}
+		p, err := configure([]byte("["+strings.Join(accounts, ",")+"]"), f.key, seed.vault, seed.transport)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.pool = p
+		for i, name := range p.order {
+			a, c := p.slots[name], newStrictClaude()
+			usualPace(a)
+			c.silentAnswers, c.cost = true, 0.05
+			token := fmt.Sprintf("token-%d", i)
+			byToken[token] = c
+			if _, err := a.swap(t.Context(), "empty", credential{Access: token, Refresh: token, Subject: token, Organization: "org", Issued: time.Now(), Expires: time.Now().Add(30 * 24 * time.Hour)}, signIn); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() { close(p.slots["a0"].report.(reporter)) })
+		f.inventory(t.Context())
+		for _, c := range byToken {
+			c.refuseFor(24 * time.Hour)
+		}
+		start, served := time.Now(), 0
+		for time.Since(start) < 12*time.Hour {
+			var best route
+			for _, r := range f.inventory(t.Context()) {
+				if serves(r, time.Now()) && (best.Account == "" || left(r.reading, "seven_day") > left(best.reading, "seven_day")) {
+					best = r
+				}
+			}
+			if best.Account == "" {
+				break
+			}
+			if f.send(t, p.slots[best.Account], sonnetModel).Code != 200 {
+				t.Fatal("refused with room left")
+			}
+			served++
+			time.Sleep(4 * time.Second)
+		}
+		t.Logf("%d answers in %s, 15 a minute", served, time.Since(start))
+		// Without a word on extra usage either, each stops at five percent.
+		if served != 14*95 {
+			t.Errorf("served %d, want 95 on each account", served)
+		}
+		if named := f.usagePages(time.Now()); strings.Count(named, ",counted") != 14 {
+			t.Error("nobody is told why:", named)
+		}
+		// The page's next answer opens them again.
+		for _, c := range byToken {
+			c.refuseFor(0)
+		}
+		time.Sleep(3 * time.Hour)
+		for _, r := range f.inventory(t.Context()) {
+			if !serves(r, time.Now()) {
+				t.Errorf("%s stays closed: %+v", r.Account, r.reading)
+			}
+		}
+	})
+}

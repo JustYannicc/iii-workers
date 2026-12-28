@@ -17,14 +17,22 @@ export interface SilentPage {
   /** Whether the page has answered since this sign-in or start. The account
    * serves on after that, and cannot serve before. */
   readonly answered: boolean;
+  /** Claude's answers to requests do not name a limit they use either. The
+   * proxy counts 1% for each, so the account closes after about 100. */
+  readonly counted: boolean;
 }
 
-const words = /^(?<word>silent|never),(?<since>[1-9]\d{0,14})$/u;
+const words =
+  /^(?<word>silent|never),(?<since>[1-9]\d{0,14})(?<counted>,counted)?$/u;
 const parse = (detail: string) => {
-  const { word, since } = words.exec(detail)?.groups ?? {};
+  const { word, since, counted } = words.exec(detail)?.groups ?? {};
   return since === undefined
     ? undefined
-    : { since: Number(since), answered: word === "silent" };
+    : {
+        since: Number(since),
+        answered: word === "silent",
+        counted: counted !== undefined,
+      };
 };
 
 const kept = new WeakMap<readonly Route[], readonly SilentPage[] | undefined>();

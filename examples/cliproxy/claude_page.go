@@ -4,6 +4,7 @@ import (
 	"context"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -258,9 +259,14 @@ func (a *slot) captured(last evidence, now time.Time) evidence {
 
 const usagePagesName = "X-Pool-Usage-Pages"
 
+// One answer without its limits is no news. This many show that Claude does not
+// name them, and that the account closes on what the pool counts instead.
+const countedFrom = 10
+
 // Which Claude accounts have a usage page that was asked and gives no answer,
 // and since when. "never" means that none came since this sign-in or this start
-// of the proxy, so the account does not serve.
+// of the proxy, so the account does not serve. "counted" means that answers do
+// not name a limit they use either.
 func (p *pool) usagePages(now time.Time) string {
 	parts := []string{"v1"}
 	for _, name := range p.order {
@@ -269,14 +275,17 @@ func (p *pool) usagePages(now time.Time) string {
 			continue
 		}
 		e.mu.Lock()
-		page := e.page
+		page, counted := e.page, ""
+		if slices.ContainsFunc(e.limits, func(l claudeLimit) bool { return l.unnamed >= countedFrom }) {
+			counted = ",counted"
+		}
 		e.mu.Unlock()
 		switch {
 		case page.begun.IsZero():
 		case page.heard.IsZero():
 			parts = append(parts, name+"=never,"+strconv.FormatInt(page.begun.UnixMilli(), 10))
 		case now.Sub(page.heard) > page.pace.every+2*page.pace.spread:
-			parts = append(parts, name+"=silent,"+strconv.FormatInt(page.heard.UnixMilli(), 10))
+			parts = append(parts, name+"=silent,"+strconv.FormatInt(page.heard.UnixMilli(), 10)+counted)
 		}
 	}
 	return strings.Join(parts, ";")
