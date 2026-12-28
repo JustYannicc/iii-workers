@@ -120,6 +120,8 @@ rules:
   - connect::vault-keys::find
   - connect::vault-keys::use
   - connect::vault-keys::copy-for
+  # Run by connect's observer of the onepassword worker's settings.
+  - "!connect::vault-keys::on-settings-changed"
   - connect::services::list
   - connect::accounts::list
   - connect::accounts::check

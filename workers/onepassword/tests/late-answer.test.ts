@@ -59,7 +59,12 @@ const exercise = async (
   const worker = serve(statusLive).pipe(
     Layer.provide(
       Layer.mergeAll(
-        settings.of({ logins_vault: "", offer_keys: false, vault: "Secrets" }),
+        settings.of({
+          copy_keys: false,
+          logins_vault: "",
+          offer_keys: false,
+          vault: "Secrets",
+        }),
         callersLayer
       )
     ),

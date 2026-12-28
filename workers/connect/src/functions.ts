@@ -125,7 +125,7 @@ import { findForStart } from "./start-service.ts";
 import { accountForRead, accountsIncludingSteps } from "./steps-accounts.ts";
 import { stepServices } from "./steps-records.ts";
 import { WORKER } from "./token-store.ts";
-import { sweepVaultCopies } from "./vault-copies.ts";
+import { DELETING_COPIES, sweepVaultCopies } from "./vault-copies.ts";
 import { keptSignIns } from "./web-kept.ts";
 import { appAccounts, changingAccount, requireUnlinked } from "./web-links.ts";
 import { openSignIns } from "./web-open.ts";
@@ -356,7 +356,7 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     // The copies whoever runs the engine declared: kept current, or taken back.
     yield* syncDeclared();
     // Copies of vault keys nobody used, on their own: what stops them stops nothing else here.
-    yield* sweepVaultCopies.pipe(saidOnce("Deleting copies of vault keys"));
+    yield* sweepVaultCopies.pipe(saidOnce(DELETING_COPIES));
     yield* syncWebSessions;
     // An open page reads its rows, and what stops a sign-in, again after every round, whatever it
     // found. It is told by a call of its own: the schedule gives a round up after 30 seconds, and

@@ -118,6 +118,7 @@ export const SCOPES = [
   "connect.step-accounts",
   "connect.told",
   "connect.told-over",
+  "connect.vault-copies",
   "connect.limits-low",
   "connect.limits-over",
 ] as const;
@@ -134,6 +135,8 @@ export interface World {
   readonly refuseReads: Set<string>;
   /** Names whose value the store cannot read while it still says who may, as a slow backend does. */
   readonly refuseValues: Set<string>;
+  /** Names of which the store does not say what is there, as one that does not answer. */
+  readonly refuseMarks: Set<string>;
   /** Names the store refuses to write, as it does when it cannot answer. */
   readonly refuseWrites: Set<string>;
   /**
@@ -215,6 +218,7 @@ type StoreWorld = Pick<
   | "hangs"
   | "refuseReads"
   | "refuseValues"
+  | "refuseMarks"
   | "refuseWrites"
   | "forbidden"
   | "listsDown"
@@ -245,10 +249,29 @@ const callerByName = Layer.succeed(CallingWorker, {
   }),
 });
 
+const FIRST_MADE = Date.parse("2026-12-26T12:00:00.000Z");
+
+/** What the store holds, each with when it was made: another each time, as nothing keeps its time. */
+class Kept extends Map<string, string> {
+  readonly madeAt = new Map<string, string>();
+  #made = 0;
+
+  override set(name: string, value: string) {
+    if (!this.has(name)) {
+      this.#made += 1;
+      this.madeAt.set(
+        name,
+        new Date(FIRST_MADE + this.#made * 1000).toISOString()
+      );
+    }
+    return super.set(name, value);
+  }
+}
+
 const makeLayer = (
   world: StoreWorld,
   changes: PubSub.PubSub<string>,
-  secrets: Map<string, string>,
+  secrets: Kept,
   state: MemoryState,
   events: AccountEvent[],
   changed: WorldOptions,
@@ -379,17 +402,17 @@ const makeLayer = (
         readersOf.set(name, [reader]);
         return Effect.succeed(true);
       }),
-    // A fingerprint that names nothing of the value, and changes with it.
+    // A fingerprint that names nothing of the value, and changes with it; the time is the secret's own.
     markOf: (name) =>
       Effect.suspend(() => {
         const value = secrets.get(name);
-        return world.readsDown
+        return world.readsDown || world.refuseMarks.has(name)
           ? cannotSay
           : Effect.succeed(
               value === undefined
                 ? Option.none<StoredMark>()
                 : Option.some({
-                    created_at: "2026-12-26T12:00:00.000Z",
+                    created_at: secrets.madeAt.get(name) ?? "",
                     fingerprint: createHash("sha256")
                       .update(value)
                       .digest("hex")
@@ -430,6 +453,15 @@ const makeLayer = (
           );
         }
         world.beforeWrite?.(name);
+        // As iii's secrets worker does before it compares anything: not for one of its readers alone.
+        if (world.forbidden.has(name)) {
+          return Effect.fail(
+            new TokenStoreFailed({
+              operation: "save a sign-in",
+              reason: "forbidden",
+            })
+          );
+        }
         const current = Option.fromNullishOr(secrets.get(name));
         const same = Option.match(expected, {
           onNone: () => Option.isNone(current),
@@ -615,7 +647,7 @@ export const makeWorld = (
   intercept?: Intercept,
   state = memoryState()
 ): World => {
-  const secrets = new Map<string, string>();
+  const secrets = new Kept();
   const events: AccountEvent[] = [];
   const world: StoreWorld = {
     whileRemoving: undefined,
@@ -636,6 +668,7 @@ export const makeWorld = (
     hangs: new Set<string>(),
     refuseReads: new Set<string>(),
     refuseValues: new Set<string>(),
+    refuseMarks: new Set<string>(),
     refuseWrites: new Set<string>(),
     forbidden: new Set<string>(),
     listsDown: false,

@@ -306,7 +306,6 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
         ),
         scope
       );
-      // Every name, not only sign-ins: an account that is a key points at a name of its own.
       // iii's secrets worker refuses a name nothing is stored under: that is false here.
       const readableBy = (name: string, consumers: readonly string[]) =>
         presentManagerToken.pipe(
@@ -321,6 +320,7 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
           Effect.mapError(failed("set who may read a secret")),
           provide
         );
+      // Every name, not only sign-ins: an account that is a key points at a name of its own.
       yield* observe(
         { capture: ["input"], function_id: "secrets::on-changed" },
         storeChanged

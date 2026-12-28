@@ -52,7 +52,12 @@ const exercise = async (
   let listed = 0;
   let failure: string | undefined;
   let tag = "first";
-  const wanted = { logins_vault: "", offer_keys: false, vault: "Secrets" };
+  const wanted = {
+    copy_keys: false,
+    logins_vault: "",
+    offer_keys: false,
+    vault: "Secrets",
+  };
   const answers = async <A>(value: A) =>
     await (failure === undefined
       ? Promise.resolve(value)

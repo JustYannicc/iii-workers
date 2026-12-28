@@ -7,16 +7,21 @@ import { createHash } from "node:crypto";
 import type { Layer } from "effect";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve } from "iii-effect";
+import { call, CallFailed, serve } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { listKeys, releaseKey } from "onepassword/contracts";
 import { onTestFinished, test } from "vitest";
 
+import { functionsList } from "../src/callees.ts";
 import { copyVaultKeyFor } from "../src/contracts.ts";
 import { patternOf, reserved } from "../src/declared-names.ts";
 import { checkAccountsLive } from "../src/functions.ts";
 import { keyName } from "../src/token-store.ts";
 import { vaultCopies } from "../src/vault-copies.ts";
-import { copyVaultKeyForLive } from "../src/vault-keys.ts";
+import {
+  copyVaultKeyForLive,
+  vaultSettingsChangedLive,
+} from "../src/vault-keys.ts";
 import { makeWorld, open } from "./harness.ts";
 import { recordingTracer } from "./listed-world.ts";
 
@@ -31,11 +36,40 @@ interface Item {
   readonly websites?: readonly string[];
 }
 
+/** What the vault's worker and the engine answer; `listed` and `released` count what 1Password is asked. */
+interface Vault {
+  /** Whether the person turned copying on; `unsaid` by a worker from before that setting. */
+  copies: boolean | "unsaid";
+  functions: readonly string[];
+  listed: number;
+  offered: boolean;
+  released: number;
+  /** 1Password does not answer. */
+  silent: boolean;
+  /** The nth note connect makes of a copy fails: connect stops there. */
+  stopsAtNote?: number;
+}
+const TAKES_ONE = "github::actions-secret::set";
+const isOfCopies = Schema.is(
+  Schema.Struct({ scope: Schema.Literal("connect.vault-copies") })
+);
+
+const refused = (code: string) =>
+  Effect.succeed({ error: { code, message: "vault-words" } });
+
 /** Connect beside a vault with these items; `vault` can change while it runs. */
 const world = (items: Item[]) => {
   const events: WideEvent[] = [];
   const logs: string[] = [];
-  const vault = { asked: 0, offered: true };
+  const vault: Vault = {
+    copies: true,
+    functions: [TAKES_ONE],
+    listed: 0,
+    offered: true,
+    released: 0,
+    silent: false,
+  };
+  let notes = 0;
   const made = makeWorld(
     {
       caller: { worker: "harness" },
@@ -47,17 +81,48 @@ const world = (items: Item[]) => {
       },
     },
     ({ functionId, payload }, proceed) => {
+      if (functionId === functionsList.id) {
+        const isWhole = Schema.is(
+          Schema.Struct({ include_internal: Schema.Literal(true) })
+        )(payload);
+        return Effect.succeed({
+          functions: vault.functions
+            // The engine leaves an internal function out unless it is asked for those too.
+            .filter(() => isWhole)
+            .map((id) => ({ function_id: id, worker_name: "github" })),
+        });
+      }
+      if (functionId === stateSet.id && isOfCopies(payload)) {
+        notes += 1;
+        return notes === vault.stopsAtNote
+          ? Effect.fail(
+              new CallFailed({ code: "TIMEOUT", functionId, message: "late" })
+            )
+          : proceed;
+      }
       if (functionId !== listKeys.id && functionId !== releaseKey.id) {
         return proceed;
       }
-      vault.asked += 1;
+      if (vault.silent) {
+        return refused("ONEPASSWORD_UNAVAILABLE");
+      }
       if (!vault.offered) {
-        return Effect.succeed({
-          error: { code: "KEYS_NOT_OFFERED", message: "vault-words" },
-        });
+        return refused("KEYS_NOT_OFFERED");
       }
       if (functionId === listKeys.id) {
+        const also = vault.copies === true ? { copies: true } : {};
+        // One from before the setting takes no notice of a field it does not know.
+        if (
+          vault.copies !== "unsaid" &&
+          Schema.is(Schema.Struct({ without_keys: Schema.Literal(true) }))(
+            payload
+          )
+        ) {
+          return Effect.succeed({ ...also, keys: [] });
+        }
+        vault.listed += 1;
         return Effect.succeed({
+          ...also,
           keys: items.map(({ title, websites = [] }, index) => ({
             id: `i${index}`,
             title,
@@ -65,9 +130,16 @@ const world = (items: Item[]) => {
           })),
         });
       }
-      const { id } = Schema.decodeUnknownSync(
-        Schema.Struct({ id: Schema.String })
+      const { for: purpose, id } = Schema.decodeUnknownSync(
+        Schema.Struct({
+          for: Schema.optionalKey(Schema.String),
+          id: Schema.String,
+        })
       )(payload);
+      if (purpose === "copy" && vault.copies === false) {
+        return refused("COPIES_NOT_OFFERED");
+      }
+      vault.released += 1;
       const item = items[Number(id.slice(1))];
       return Effect.succeed(
         item?.value === undefined
@@ -98,6 +170,11 @@ const world = (items: Item[]) => {
 const copy = (name: string) =>
   call(copyVaultKeyFor, { name, worker: "github" });
 const check = checkAccountsLive.handler({});
+/** The onepassword worker took a change of its settings. */
+const settingsChanged = vaultSettingsChangedLive.handler({});
+/** The copies there are, or were cut short. */
+const copiesIn = (secrets: ReadonlyMap<string, string>) =>
+  [...secrets.keys()].filter((name) => name.startsWith("copy."));
 
 const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
   assert.ok(Exit.isFailure(exit), "it was refused");
@@ -155,6 +232,13 @@ test("a secret connect did not make is neither written over nor deleted", async 
   assert.ok(Exit.isSuccess(await run(check)));
   assert.equal(made.secrets.get("copy.github.npm"), "theirs");
 
+  // One for the GitHub worker alone, which connect may not read: still said as what it is.
+  made.forbidden.add("copy.github.npm");
+  assert.match(failureOf(await run(copy("npm"))), /vault-keys\.copy-taken/u);
+  assert.equal(made.secrets.get("copy.github.npm"), "theirs");
+  assert.deepEqual(made.records("connect.vault-copies"), []);
+  made.forbidden.delete("copy.github.npm");
+
   // One of connect's was used, and somebody made another under its name since.
   made.secrets.delete("copy.github.npm");
   assert.ok(Exit.isSuccess(await run(copy("npm"))));
@@ -194,16 +278,16 @@ test("an item is refused for a name no secret can have, a new title, no value or
     { title: "Big", value: "x".repeat(48 * 1024 + 1) },
     { title: "Just fits", value: "x".repeat(48 * 1024) },
   ]);
-  const refused = [
+  const cases = [
     ["Schlüssel", "copy-title"],
     ["n".repeat(120), "copy-title"],
-    ["Renamed", "not-found"],
-    ["Nowhere", "not-found"],
+    ["Renamed", "copy-not-found"],
+    ["Nowhere", "copy-not-found"],
     ["Empty", "empty"],
     ["Big", "copy-too-big"],
   ] as const;
   await Promise.all(
-    refused.map(async ([name, phrase]) => {
+    cases.map(async ([name, phrase]) => {
       const said = failureOf(await run(copy(name)));
       assert.ok(said.includes(`vault-keys.${phrase}`), `${name}: ${said}`);
     })
@@ -229,13 +313,22 @@ test("a copy goes after a day and not before, and one that was used is forgotten
   const left = await run(vaultCopies.list);
   assert.ok(Exit.isSuccess(left));
   assert.deepEqual(left.value, []);
-  // With no copy left, the vault is not asked at all.
-  vault.asked = 0;
-  assert.ok(Exit.isSuccess(await run(check)));
-  assert.equal(vault.asked, 0);
+  // No look asked 1Password for anything.
+  assert.equal(vault.listed, 2);
 });
 
-test("a copy that is gone after its use is forgotten at the next look, and the vault is not asked for it", async () => {
+test("the same value put back under a copy's name is another secret, and stays", async () => {
+  const { made, run } = world([{ title: "npm", value: KEY }]);
+  assert.ok(Exit.isSuccess(await run(copy("npm"))));
+  made.secrets.delete("copy.github.npm");
+  made.secrets.set("copy.github.npm", KEY);
+  await run(agedBy(DAY_MS));
+  assert.ok(Exit.isSuccess(await run(check)));
+  assert.equal(made.secrets.get("copy.github.npm"), KEY);
+  assert.deepEqual(made.records("connect.vault-copies"), []);
+});
+
+test("a copy that is gone after its use is forgotten at the next look, whatever the vault says", async () => {
   const { made, run, vault } = world([
     { title: "used", value: KEY },
     { title: "replaced", value: KEY },
@@ -245,23 +338,70 @@ test("a copy that is gone after its use is forgotten at the next look, and the v
   // The worker it was for deleted each, and somebody keeps another secret under one name since.
   made.secrets.delete("copy.github.used");
   made.secrets.set("copy.github.replaced", "theirs");
-  vault.asked = 0;
+  vault.silent = true;
   assert.ok(Exit.isSuccess(await run(check)));
   const left = await run(vaultCopies.list);
   assert.ok(Exit.isSuccess(left));
   assert.deepEqual(left.value, []);
-  assert.ok(Exit.isSuccess(await run(check)));
-  assert.equal(vault.asked, 0);
   assert.equal(made.secrets.get("copy.github.replaced"), "theirs");
 });
 
-test("every copy goes once the person turned the offer off, and none is made", async () => {
+test.each([
+  ["copying", { copies: false }],
+  ["finding their keys", { offered: false }],
+  ["neither, and its worker is from before copying", { copies: "unsaid" }],
+] as const)(
+  "with %s turned off every copy goes at once, and none is made",
+  async (_, off) => {
+    const { made, run, vault } = world([{ title: "npm", value: KEY }]);
+    assert.ok(Exit.isSuccess(await run(copy("npm"))));
+    Object.assign(vault, { ...off, released: 0 });
+    // Its worker says of no other kind of change that anything goes.
+    assert.ok(Exit.isSuccess(await run(settingsChanged)));
+    assert.deepEqual(copiesIn(made.secrets), []);
+    assert.deepEqual(made.records("connect.vault-copies"), []);
+    const said = failureOf(await run(copy("npm")));
+    assert.match(said, /not_set_up.*vault-keys\.copies-off/u);
+    assert.equal(vault.released, 0);
+    assert.deepEqual(copiesIn(made.secrets), []);
+  }
+);
+
+test("the regular look finds it too, and a vault that does not answer or a change of another kind takes no copy", async () => {
   const { made, run, vault } = world([{ title: "npm", value: KEY }]);
   assert.ok(Exit.isSuccess(await run(copy("npm"))));
-  vault.offered = false;
+  assert.ok(Exit.isSuccess(await run(settingsChanged)));
+  vault.copies = false;
+  vault.silent = true;
+  assert.ok(Exit.isSuccess(await run(settingsChanged)));
   assert.ok(Exit.isSuccess(await run(check)));
-  assert.equal(made.secrets.has("copy.github.npm"), false);
-  assert.match(failureOf(await run(copy("npm"))), /vault-keys\.off/u);
+  assert.deepEqual(copiesIn(made.secrets), ["copy.github.npm"]);
+  vault.silent = false;
+  assert.ok(Exit.isSuccess(await run(check)));
+  assert.deepEqual(copiesIn(made.secrets), []);
+});
+
+test("turned off between the look and the key being read, no copy is made", async () => {
+  const { made, run, vault } = world([{ title: "npm", value: KEY }]);
+  // The vault's worker lists the key while copying is on, and is asked for it a moment later.
+  Object.defineProperty(vault, "copies", {
+    get: () => vault.listed === 0,
+  });
+  const said = failureOf(await run(copy("npm")));
+  assert.match(said, /vault-keys\.copies-off/u);
+  assert.equal(vault.listed, 1);
+  assert.equal(vault.released, 0);
+  assert.deepEqual(copiesIn(made.secrets), []);
+  assert.deepEqual(made.records("connect.vault-copies"), []);
+});
+
+test("without the function a copy is for, nothing is read from the vault", async () => {
+  const { made, run, vault } = world([{ title: "npm", value: KEY }]);
+  vault.functions = ["github::repo::list"];
+  const said = failureOf(await run(copy("npm")));
+  assert.match(said, /not_set_up.*vault-keys\.copy-no-use/u);
+  assert.deepEqual([vault.listed, vault.released], [0, 0]);
+  assert.deepEqual(copiesIn(made.secrets), []);
 });
 
 test("a copy that cannot be deleted stops neither the others nor the check, and is said once", async () => {
@@ -301,6 +441,36 @@ test("a copy cut short on its way is found again, whichever step it stopped at",
   kept.made.refuseReaders.clear();
   assert.ok(Exit.isSuccess(await kept.run(copy("npm"))));
   assert.equal(kept.made.handedOver.get("copy.github.npm"), "github");
+});
+
+test.each([
+  ["before it was written", 1, false],
+  ["before its mark was noted", 2, true],
+  ["after it was handed over, before that was noted", 3, true],
+] as const)(
+  "connect stopping %s leaves nothing the next look does not delete",
+  async (_, note, isThere) => {
+    const { made, run, vault } = world([{ title: "npm", value: KEY }]);
+    vault.stopsAtNote = note;
+    assert.ok(Exit.isFailure(await run(copy("npm"))));
+    assert.equal(made.secrets.has("copy.github.npm"), isThere);
+    assert.equal(made.handedOver.has("copy.github.npm"), note === 3);
+    assert.ok(Exit.isSuccess(await run(check)));
+    assert.deepEqual(copiesIn(made.secrets), []);
+    assert.deepEqual(made.records("connect.vault-copies"), []);
+  }
+);
+
+test("a store that does not say what it wrote leaves a copy the next look deletes", async () => {
+  const { made, run } = world([{ title: "npm", value: KEY }]);
+  made.afterWrite = (name) => {
+    made.refuseMarks.add(name);
+  };
+  assert.ok(Exit.isFailure(await run(copy("npm"))));
+  assert.deepEqual(copiesIn(made.secrets), ["copy.github.npm"]);
+  made.refuseMarks.clear();
+  assert.ok(Exit.isSuccess(await run(check)));
+  assert.deepEqual(copiesIn(made.secrets), []);
 });
 
 test("a copy that was cut short goes at the next look, and nothing connect says holds its value", async () => {

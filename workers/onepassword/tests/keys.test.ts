@@ -136,6 +136,7 @@ const WORKERS = [
 const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   options: {
+    readonly copies?: boolean;
     readonly offered?: boolean;
     readonly token?: string;
     /** Records what the calls and the functions behind them trace. */
@@ -149,6 +150,7 @@ const run = async <A, E>(
     Layer.provide(
       Layer.mergeAll(
         settings.of({
+          copy_keys: options.copies ?? false,
           logins_vault: "",
           offer_keys: options.offered ?? true,
           vault: options.vault ?? "Keys",
@@ -306,6 +308,51 @@ test("while the person has not turned it on, nothing is listed or released", asy
   assert.equal(codeOf(listed.answer), "KEYS_NOT_OFFERED");
   assert.equal(codeOf(released.answer), "KEYS_NOT_OFFERED");
   assert.deepEqual([...listed.asked, ...released.asked], []);
+});
+
+const releaseToCopy = (id: string) =>
+  call(releaseKey, { for: "copy", id }, from(CONNECT));
+
+test("a key is released to be copied only while the person turned that on too, and connecting one stays as it was", async () => {
+  const off = await run(releaseToCopy("api"));
+  assert.equal(codeOf(off.answer), "COPIES_NOT_OFFERED");
+  assert.deepEqual(off.asked, []);
+  const connecting = await run(release("api"));
+  assert.ok("value" in connecting.answer);
+  const alone = await run(releaseToCopy("api"), {
+    copies: true,
+    offered: false,
+  });
+  assert.equal(codeOf(alone.answer), "KEYS_NOT_OFFERED");
+  assert.deepEqual(alone.asked, []);
+  const on = await run(releaseToCopy("api"), { copies: true });
+  assert.ok("value" in on.answer);
+  assert.equal(on.answer.value, VALUE);
+});
+
+test("the list says that copying is on only while it is, and by itself without asking 1Password", async () => {
+  const on = await run(list(), { copies: true });
+  assert.ok("keys" in on.answer);
+  assert.equal(on.answer.copies, true);
+  assert.equal(on.answer.keys.length, 4);
+  const bare = call(listKeys, { without_keys: true }, from(CONNECT));
+  const alone = await run(bare, { copies: true });
+  assert.deepEqual(alone.answer, { copies: true, keys: [] });
+  assert.deepEqual(alone.asked, []);
+  const off = await run(bare);
+  assert.deepEqual(off.answer, { keys: [] });
+  const none = await run(bare, { copies: true, offered: false });
+  assert.equal(codeOf(none.answer), "KEYS_NOT_OFFERED");
+});
+
+test("settings kept before copying had one of its own read as off", () => {
+  const kept = Schema.decodeUnknownSync(settings.schema)({
+    logins_vault: "",
+    offer_keys: true,
+    vault: "Keys",
+  });
+  assert.equal(kept.offer_keys, true);
+  assert.equal(kept.copy_keys, false);
 });
 
 test("without a vault, or with a token 1Password refuses, it says which", async () => {

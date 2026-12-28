@@ -4,7 +4,7 @@
 // keeps, checks and binds it as one pasted on the Connections page. The wide event gets counts, the
 // service and codes, never a name or a value.
 import { Effect, Option, Redacted } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement, saidOnce } from "iii-effect";
 import { listKeys, releaseKey } from "onepassword/contracts";
 
 import {
@@ -17,13 +17,16 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBound } from "./api.ts";
+import { functionsList } from "./callees.ts";
 import { canConnect } from "./connection-status.ts";
 import {
+  COPIED_FOR,
   copyVaultKeyFor,
   findVaultKeys,
   MOST_KEY_LENGTH,
   useVaultKey,
   VaultKeysAlike,
+  vaultSettingsChanged,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { closedSuite } from "./declared-gate.ts";
@@ -37,7 +40,14 @@ import { ownerOf } from "./service-owners.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
 import { keyName, secretRef, TokenStore } from "./token-store.ts";
-import { copyNameOf, makeCopy, plainTitle } from "./vault-copies.ts";
+import {
+  copyNameOf,
+  DELETING_COPIES,
+  makeCopy,
+  NOT_OFFERED,
+  plainTitle,
+  sweepVaultCopies,
+} from "./vault-copies.ts";
 import { answersTo, connectsByKey, isFor } from "./vault-key-match.ts";
 import { changingLinks } from "./web-links.ts";
 
@@ -56,16 +66,33 @@ const PASSING: ReadonlySet<string> = new Set([
   "RATE_LIMITED",
 ]);
 
+/** What a key of the vault is asked for: to connect a service, or to be copied for another worker. */
+type Purpose = "connect" | "copy";
+
+const notOn = (purpose: Purpose) =>
+  signInFailed(
+    "not_set_up",
+    say(purpose === "copy" ? "vault-keys.copies-off" : "vault-keys.off")
+  );
+
+const notFound = (purpose: Purpose) =>
+  signInFailed(
+    "key",
+    say(
+      purpose === "copy" ? "vault-keys.copy-not-found" : "vault-keys.not-found"
+    )
+  );
+
 /** A refusal the vault's worker answered: only its code goes on the wide event. */
-const refusedWith = (code: string) =>
+const refusedWith = (code: string, purpose: Purpose) =>
   Effect.gen(function* vaultRefused() {
     const log = yield* EvlogLogger;
     log.set({ connect: { vault_refused: code } });
-    if (code === "KEYS_NOT_OFFERED") {
-      return yield* signInFailed("not_set_up", say("vault-keys.off"));
+    if (NOT_OFFERED.has(code)) {
+      return yield* notOn(purpose);
     }
     if (code === "KEY_NOT_FOUND") {
-      return yield* signInFailed("key", say("vault-keys.not-found"));
+      return yield* notFound(purpose);
     }
     if (code === "VALUE_MISSING") {
       return yield* signInFailed("key", say("vault-keys.empty"));
@@ -78,22 +105,27 @@ const refusedWith = (code: string) =>
       : signInFailed("store", say("vault-keys.needs-setup"));
   });
 
-const keysInVault = call(listKeys, {}, { timeout: ASK_WITHIN }).pipe(
-  Effect.mapError(unreachable),
-  Effect.flatMap((answer) =>
-    "error" in answer
-      ? refusedWith(answer.error.code)
-      : Effect.succeed(answer.keys)
-  )
-);
-
-/** An item with its key, read now. */
-const opened = (id: string) =>
-  call(releaseKey, { id }, { timeout: ASK_WITHIN }).pipe(
+/** What the vault's worker lists: the keys, and whether the person lets them be copied. */
+const listedFor = (purpose: Purpose) =>
+  call(listKeys, {}, { timeout: ASK_WITHIN }).pipe(
     Effect.mapError(unreachable),
     Effect.flatMap((answer) =>
       "error" in answer
-        ? refusedWith(answer.error.code)
+        ? refusedWith(answer.error.code, purpose)
+        : Effect.succeed(answer)
+    )
+  );
+const keysInVault = Effect.map(listedFor("connect"), ({ keys }) => keys);
+
+/** An item with its key, read now. */
+const opened = (id: string, purpose: Purpose = "connect") =>
+  call(releaseKey, purpose === "copy" ? { for: purpose, id } : { id }, {
+    timeout: ASK_WITHIN,
+  }).pipe(
+    Effect.mapError(unreachable),
+    Effect.flatMap((answer) =>
+      "error" in answer
+        ? refusedWith(answer.error.code, purpose)
         : Effect.succeed(answer)
     )
   );
@@ -394,16 +426,50 @@ const hostOf = (website: string) => {
 /** A person takes "NPM Publish" and "npm-publish" for one, and is shown only the copy's name. */
 const foldedTitle = (title: string) => plainTitle(title)?.toLowerCase();
 
+/**
+ * Whether the engine has the function a copy for this worker is for. It came after that worker's
+ * refusal to take a copy for anything else: without it, a copy could only be misused.
+ */
+const canTakeCopies = (worker: keyof typeof COPIED_FOR) =>
+  call(functionsList, { include_internal: true }, { timeout: ASK_WITHIN }).pipe(
+    Effect.mapError(() =>
+      signInFailed("store", say("vault-keys.copy-engine-silent"))
+    ),
+    Effect.map(({ functions }) =>
+      functions.some(({ function_id: id }) => id === COPIED_FOR[worker])
+    )
+  );
+
+/** The key of an item for a copy: whole, with its line breaks. A key file is no key without its last one. */
+const keyForCopy = (id: string, wanted: string) =>
+  Effect.gen(function* readWhole() {
+    const released = yield* opened(id, "copy");
+    if (released.title.trim() !== wanted) {
+      return yield* notFound("copy");
+    }
+    if (Buffer.byteLength(released.value) > MOST_COPY_BYTES) {
+      return yield* signInFailed("key", say("vault-keys.copy-too-big"));
+    }
+    return Redacted.make(released.value);
+  });
+
 export const copyVaultKeyForLive = implement(
   copyVaultKeyFor,
   ({ name, worker }) =>
     Effect.gen(function* copyFor() {
       const wanted = name.trim();
       const secret = yield* copyNameOf(worker, wanted);
-      const listed = yield* keysInVault;
+      if (!(yield* canTakeCopies(worker))) {
+        return yield* signInFailed("not_set_up", say("vault-keys.copy-no-use"));
+      }
+      const { copies, keys: listed } = yield* listedFor("copy");
+      // A vault's worker from before the setting does not say, and would release the key all the same.
+      if (copies !== true) {
+        return yield* notOn("copy");
+      }
       const only = listed.find(({ title }) => title.trim() === wanted);
       if (only === undefined) {
-        return yield* signInFailed("key", say("vault-keys.not-found"));
+        return yield* notFound("copy");
       }
       const alike = listed.filter(
         ({ title }) => foldedTitle(title) === foldedTitle(wanted)
@@ -416,18 +482,10 @@ export const copyVaultKeyForLive = implement(
           })),
         });
       }
-      const released = yield* opened(only.id);
-      if (released.title.trim() !== wanted) {
-        return yield* signInFailed("key", say("vault-keys.not-found"));
-      }
-      // Whole, with its line breaks: a key file is no key without its last one.
-      if (Buffer.byteLength(released.value) > MOST_COPY_BYTES) {
-        return yield* signInFailed("key", say("vault-keys.copy-too-big"));
-      }
       const until = yield* makeCopy(
         secret,
         worker,
-        Redacted.make(released.value)
+        keyForCopy(only.id, wanted)
       ).pipe(
         Effect.catchTag("TokenStoreFailed", (failure) =>
           Effect.fail(signInFailed("store", fromSaid(failure)))
@@ -437,4 +495,8 @@ export const copyVaultKeyForLive = implement(
       log.set({ connect: { vault_key_copied_for: worker } });
       return { until, value_from: secretRef(secret) };
     })
+);
+
+export const vaultSettingsChangedLive = implement(vaultSettingsChanged, () =>
+  sweepVaultCopies.pipe(saidOnce(DELETING_COPIES), Effect.as({}))
 );

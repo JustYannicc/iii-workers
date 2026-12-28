@@ -344,12 +344,25 @@ export const listKeys = defineFunction({
   description:
     "The keys a person put in the vault themselves (API Credential and Password items this worker did not make), by title and website. Never a value, a website login or a secret iii keeps. Answers only the connect worker.",
   id: "onepassword::keys::list",
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    without_keys: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Only what the person turned on: keys is empty, and 1Password is not asked.",
+      })
+    ),
+  }),
   internal: true,
   // An observer would receive the titles of the person's items.
   observable: false,
   output: Schema.Union([
     Schema.Struct({
+      copies: Schema.optionalKey(
+        Schema.Literal(true).annotate({
+          description:
+            "The person also lets a key be copied for another worker. Left out while they don't, and by a worker from before that setting: both are a no.",
+        })
+      ),
       keys: Schema.Array(Schema.Struct({ id: keyId, ...keyFacts })),
     }),
     ErrorReply,
@@ -362,7 +375,15 @@ export const releaseKey = defineFunction({
   description:
     "The value of one key a person put in the vault, with the title and websites the item has now, for connect to check before it keeps the key for a service or copies it for another worker. Answers only the connect worker.",
   id: "onepassword::keys::release",
-  input: Schema.Struct({ id: keyId }),
+  input: Schema.Struct({
+    for: Schema.optionalKey(
+      Schema.Literal("copy").annotate({
+        description:
+          "To be copied for another worker: refused with COPIES_NOT_OFFERED while the person has not turned that on.",
+      })
+    ),
+    id: keyId,
+  }),
   internal: true,
   // An observer would receive the value.
   observable: false,
