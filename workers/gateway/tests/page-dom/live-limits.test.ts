@@ -126,6 +126,20 @@ test("each reported limit counts a subscription once, including empty accounts a
   assert.equal(tip.hidden, false);
 });
 
+test("resets stated a second apart come back together, and one an hour later does not", () => {
+  const restored = (apart: number) =>
+    personalLimits(
+      [
+        account("a", win("7d", 40)),
+        account("b", win("7d", 20, 130 * minute + apart)),
+      ],
+      SAMPLE_NOW
+    )[0]?.rows.find((row) => row.name === "Weekly")?.balance?.restored;
+  assert.equal(restored(0), 70);
+  assert.equal(restored(1000), 70);
+  assert.equal(restored(60 * minute), 30);
+});
+
 test("all personal bars use the configured weekly reserve, including its boundary", async () => {
   const { section } = await start(
     () => [account("a", win("5h", 45), win("7d", 46), win("7d_opus", 44))],

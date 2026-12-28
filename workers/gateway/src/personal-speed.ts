@@ -8,6 +8,7 @@ import type { Account, PersonalSpeed } from "./contracts.ts";
 import { present } from "./fields.ts";
 import { allowanceOf } from "./limits-allowances.ts";
 import { meaningOf } from "./limits-windows.ts";
+import { isSameResetTime } from "./same-reset.ts";
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -104,7 +105,7 @@ const valid = (
   }
   const span = meter.at - prior.at;
   return (
-    meter.reset === prior.reset &&
+    isSameResetTime(meter.reset, prior.reset) &&
     span >= 0 &&
     (meter.used === prior.used ||
       (meter.used > prior.used && span > 0 && span <= (live ? 2 : 15) * minute))

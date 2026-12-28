@@ -100,6 +100,39 @@ test("a reset between two readings is not counted as use, and no use lasts", () 
   assert.equal(runway.pacePercentPerHour, 0);
 });
 
+test("a reset the vendor states a second earlier or later is the same window, and its use counts", () => {
+  // 20 points an hour, 30 left. Read exactly, no two readings here would share a window.
+  const second = 1 / 3600;
+  const runway = runwayOf(
+    [
+      sample(-1, claude("a", 50, at(48))),
+      sample(-0.5, claude("a", 60, at(48 + second))),
+      sample(0, claude("a", 70, at(48 - second))),
+    ],
+    "claude",
+    NOW,
+    3
+  );
+  assert.equal(runway.pacePercentPerHour, 20);
+  assert.equal(runway.status, "runs-dry");
+  assert.equal(runway.dryAt, at(1.5));
+});
+
+test("a new window that is already further used than the old one was is not joined to it", () => {
+  // Only the ten points since -0.5 are use of one window: 10 in the hour the readings span.
+  const runway = runwayOf(
+    [
+      sample(-1, claude("a", 20, at(-0.6))),
+      sample(-0.5, claude("a", 45, at(4.4))),
+      sample(0, claude("a", 55, at(4.4))),
+    ],
+    "claude",
+    NOW,
+    3
+  );
+  assert.equal(runway.pacePercentPerHour, 10);
+});
+
 test("readings older than the pace's hours are not read", () => {
   const runway = runwayOf(
     [

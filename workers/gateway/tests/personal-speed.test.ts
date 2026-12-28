@@ -82,6 +82,51 @@ test("a five-hour reading stops at the next reset and can run dry before it", ()
   assert.equal(empty?.multiple, 10);
 });
 
+/** The same rows with the resets of some, every second one by default, moved by `by` milliseconds. */
+const moved = (
+  rows: readonly Sample[],
+  by: number,
+  isMoved = (i: number) => i % 2 === 1
+): Sample[] =>
+  rows.map((row, i) => ({
+    ...row,
+    meters: (row.meters ?? []).map(
+      ({ session: short, weekly: long, ...m }) => ({
+        ...m,
+        ...(short && {
+          session: { ...short, reset: short.reset + (isMoved(i) ? by : 0) },
+        }),
+        ...(long && {
+          weekly: { ...long, reset: long.reset + (isMoved(i) ? by : 0) },
+        }),
+      })
+    ),
+  }));
+
+test("resets that a vendor states a second later now and then leave the speed as it is", () => {
+  for (const short of [true, false]) {
+    const rows = live(20, short);
+    const speeds = personalSpeeds(rows, previous, now);
+    assert.equal(speeds.length, 1);
+    assert.deepEqual(
+      personalSpeeds(moved(rows, 1000), moved(previous, 1000), now),
+      speeds
+    );
+  }
+});
+
+test("a new five-hour window among the live readings gives no speed", () => {
+  const rows = live(20);
+  assert.deepEqual(
+    personalSpeeds(
+      moved(rows, 300 * minute, (i) => i >= 3),
+      previous,
+      now
+    ),
+    []
+  );
+});
+
 test("steady work, one spike, recovery and incomplete readings leave the weekly dial alone", () => {
   for (const rows of [
     live(5),
