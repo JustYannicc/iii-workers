@@ -48,6 +48,7 @@ jobs:
       matrix:
         include:
           - { name: provider away cron tests, commit: 6459dadda4539d41fe6fc479948a13dd8dc6aec5, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: agents only on a real engine, commit: a0d87e0f603483d9af3e58b9388270557688c2b4, folder: cron, also: state, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && III_E2E_REQUIRE=1 timeout 1500 cargo test --locked --all-features --test e2e_saved" }
           - { name: provider away page, commit: a85fb5dc545afb28b4ab5a313697e317fd6b005c, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
           - { name: provider away cron lint, commit: 6459dadda4539d41fe6fc479948a13dd8dc6aec5, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
