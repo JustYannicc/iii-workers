@@ -1,86 +1,51 @@
-name: Reviews of the project icons and own folders
+name: A swapped link on Windows
 on:
   push:
     branches: ["proof/icons-review"]
 permissions:
   contents: read
-  actions: read
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        include:
-          - { name: "found: ide", folder: ide, commit: da430dea29b578cd4cedf6038eac95d8e0c77eb6, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "wider: ide", folder: ide, commit: b0c64fb4f3af3ebc5abe0db17f6858d26a0de3da, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "file: ide", folder: ide, commit: 2521f6fb4526f586c2cee6d86538be521d51f35c, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "clone: permissions", folder: approval-gate, commit: 9aa6b51279a692d1b2a5795366ca8b670e153d54, also: "state queue session-manager harness", run: "cargo test --locked --all-features --no-fail-fast" }
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: ${{ matrix.commit }}
-      FOLDER: ${{ matrix.folder }}
-      ALSO: ${{ matrix.also }}
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the pages of everything that is compiled
-        run: |
-          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
-          need="$FOLDER $ALSO"; seen=
-          while set -- $need; [ $# -gt 0 ]; do
-            w=$1; shift; need="$*"
-            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
-            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
-          done
-          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
-          echo "compiled:$seen"; echo "pages: $pages"
-          [ -n "$pages$(echo "$FOLDER" | grep web)" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Build the programs the tests start
-        if: env.ALSO != ''
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
   windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: found, commit: da430dea29b578cd4cedf6038eac95d8e0c77eb6 }
-          - { name: file, commit: 2521f6fb4526f586c2cee6d86538be521d51f35c }
-    name: "${{ matrix.name }}: a swapped link on Windows"
+    name: "found: a swapped link on Windows"
     runs-on: windows-2025
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    timeout-minutes: 15
     defaults: { run: { shell: bash } }
     steps:
       - run: |
           git config --global core.longpaths true
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
-          rustup show active-toolchain || rustup toolchain install
-          cd ide && cargo test --locked --lib a_link_that_came_meanwhile_is_not_followed | tee out.txt && grep -q '1 passed' out.txt
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git da430dea29b578cd4cedf6038eac95d8e0c77eb6 && git checkout -q FETCH_HEAD
+          cd ide && (rustup show active-toolchain || rustup toolchain install) && cd ..
+          # The ide's own test suite doesn't compile on Windows (other tests in it are for Unix only),
+          # so this takes the function and its test out of the source as they are and runs them alone.
+          set -euo pipefail
+          cut() { awk -v start="$2" '!on && $0 ~ start { on = 1 } on { print } on && /^}/ { exit }' "$1"; }
+          src=$(grep -rlE '^(pub(\([a-z]+\))? )?fn open_itself' ide/src); tests=ide/src/functions/workspace_icon/tests.rs
+          {
+            cat <<'R'
+          #![allow(dead_code)]
+          use std::path::{Path, PathBuf};
+          #[cfg(unix)]
+          mod libc { pub const O_NONBLOCK: i32 = 0o4000; pub const O_NOFOLLOW: i32 = 0o400000; }
+          struct Dir(PathBuf);
+          impl Dir { fn path(&self) -> &Path { &self.0 } }
+          impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+          fn tempdir() -> std::io::Result<Dir> {
+              static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+              let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+              let dir = std::env::temp_dir().join(format!("alone-{}-{next}", std::process::id()));
+              std::fs::create_dir(&dir).map(|()| Dir(dir))
+          }
+          fn put(dir: &Dir, name: &str, bytes: &[u8]) { std::fs::write(dir.path().join(name), bytes).unwrap() }
+          fn png(n: u8) -> Vec<u8> { vec![n; 40] }
+          R
+            cut $src '^(pub([(][a-z]+[)])? )?fn open_itself' | sed -E '1s/^pub(\([a-z]+\))? //'
+            echo '#[test]'; cut $tests '^fn a_link_that_came_meanwhile_is_not_followed'
+          } > alone.rs
+          grep -q '^fn open_itself' alone.rs
+          grep -q '^fn a_link_that' alone.rs
+          rustc --edition 2021 --test alone.rs -o alone.exe && ./alone.exe | tee out.txt && grep -q '1 passed' out.txt
+          # And the test sees it when the link would be followed.
+          grep -v 'custom_flags(' alone.rs > follows.rs
+          rustc --edition 2021 -A unused --test follows.rs -o follows.exe
+          if ./follows.exe > out2.txt; then echo 'THE TEST DOES NOT NOTICE A FOLLOWED LINK'; exit 1; fi
+          grep 'panicked\|test result' out2.txt; echo 'without the flag the test fails, as it should'
