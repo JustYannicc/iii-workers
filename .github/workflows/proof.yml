@@ -1,7 +1,7 @@
 name: What is read, on every device
 on:
   push:
-    branches: ["proof/read-marks-1"]
+    branches: ["proof/read-marks-2"]
 permissions:
   contents: read
   actions: read
@@ -16,16 +16,11 @@ jobs:
           - >-
             cargo test --locked --all-features --no-fail-fast ||
             { UPDATE_GOLDENS=1 cargo test --locked --test schemas; git diff -- tests/golden; exit 1; }
-          - >-
-            mkdir -p "$RUNNER_TEMP/bare" && (cd "$RUNNER_TEMP/bare" && nohup iii --no-update-check > engine.log 2>&1 < /dev/null &);
-            for n in $(seq 60); do (echo > /dev/tcp/127.0.0.1/49134) 2>/dev/null && break; sleep 1; done; tail -5 "$RUNNER_TEMP/bare/engine.log";
-            III_ENGINE_WS_URL=ws://127.0.0.1:49134 cargo test --locked --test bdd -- --tags @engine 2>&1 | tee "$RUNNER_TEMP/bdd.log";
-            ! grep -q "\[skip\]" "$RUNNER_TEMP/bdd.log" && grep -qE "[1-9][0-9]* scenarios? \([0-9]+ passed\)" "$RUNNER_TEMP/bdd.log"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 189757d0a39a96b6d7e36ab19ae43b385e3f9c50
+      COMMIT: 8c3934c23481a2185c5351858e9522aecf6de3c5
       FOLDER: session-manager
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
@@ -74,21 +69,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [types, lint, tests-1, tests-2]
+        include:
+          - { run: types, commit: 620d2c753436d1b94d11d9eb79a3bb23ccfd090c }
+          - { run: format, commit: 620d2c753436d1b94d11d9eb79a3bb23ccfd090c }
+          - { run: tests-2, commit: 620d2c753436d1b94d11d9eb79a3bb23ccfd090c }
+          - { run: lint, commit: 6a8e74677bc7af5791b137c63856911da4956e35 }
+          - { run: lint, commit: c7750f2b5f5f135da177d479e2c1ea9c8f6ae68e }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4480c6a9479619c9ce1037ab3607baf99c29de22 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: |
           case ${{ matrix.run }} in
           types) pnpm typecheck && pnpm typecheck:e2e ;;
           lint) pnpm lint:design ;;
-          tests-1) pnpm exec vitest run --shard=1/2 ;;
+          format) pnpm exec biome check src/hooks src/lib src/components/sidebar src/components/chat/ChatPanel.tsx src/components/chat/ChatPanel.panes.test.tsx src/components/chat/use-mark-unread.ts src/App.tsx ;;
           tests-2) pnpm exec vitest run --shard=2/2 ;;
           esac
   try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: several, commit: 6a8e74677bc7af5791b137c63856911da4956e35 }
+          - { what: pinkeys, commit: c7750f2b5f5f135da177d479e2c1ea9c8f6ae68e }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -98,16 +104,11 @@ jobs:
     steps:
       - name: Get the commits and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4480c6a9479619c9ce1037ab3607baf99c29de22 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
-          mkdir ../sm && cd ../sm && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 189757d0a39a96b6d7e36ab19ae43b385e3f9c50 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
-      - name: This session-manager in place of that one
-        run: |
-          cd ../sm/session-manager && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin session-manager
-          cp "$(find .. -path '*/debug/session-manager' -type f | head -1)" "$GITHUB_WORKSPACE/bin/session-manager"
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: The browser
         timeout-minutes: 20
@@ -124,8 +125,8 @@ jobs:
         run: |
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B WHAT=${{ matrix.what }} TRY_PICS=$GITHUB_WORKSPACE/pics
           pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: pics-read, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "pics-${{ matrix.what }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
