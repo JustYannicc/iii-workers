@@ -11,22 +11,22 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - commit: f781201d0ed67549db7d0ebbcd70fb9501701510
+          - commit: a7b38c07dc7dfd155313579022bf9e295ae04eeb
             run: >-
               cd acp-client && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
-          - commit: f781201d0ed67549db7d0ebbcd70fb9501701510
+          - commit: a7b38c07dc7dfd155313579022bf9e295ae04eeb
             run: >-
               cd harness && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
-          - commit: f781201d0ed67549db7d0ebbcd70fb9501701510
+          - commit: a7b38c07dc7dfd155313579022bf9e295ae04eeb
             run: >-
               cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked -p harness-integration
-          - commit: dc5e01ea0a9cf1c01060a4330b645f8597736b24
+          - commit: ad5b7a09ba3d4f060488380f2cf4dd587d9e15de
             run: >-
               cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: bb3ef28180336f5eb37600e993612272644029c7
+          - commit: b3d2f0c1953a6bd3f6f4adb4971efe22d536a63a
             run: >-
               cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: 04b9a2e0815c4276a4d70f77b68ba70b03a48de1
+          - commit: 6c31b7b59bc2186407f9a903c635d1352a00900c
             run: >-
               cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
     runs-on: ubuntu-24.04
