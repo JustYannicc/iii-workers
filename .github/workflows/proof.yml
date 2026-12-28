@@ -13,7 +13,7 @@ jobs:
       matrix:
         run:
           # Formatting, and Clippy for this crate.
-          - cargo fmt -p iii -- --check && cargo clippy --locked --no-deps -p iii --lib --bins --test engine_identity_e2e -- -D warnings
+          - rustup toolchain install 1.97.1 --profile minimal -c clippy,rustfmt && cargo +1.97.1 fmt -p iii -- --check && cargo +1.97.1 clippy --locked --no-deps -p iii --lib --bins --test engine_identity_e2e -- -D warnings
           # The whole engine suite in parts.
           - cargo test --locked -p iii --no-fail-fast --lib --bins
           - cargo test --locked -p iii --no-fail-fast --test '*'
