@@ -10,6 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: agents only cron tests, commit: 2877a2ccbeb6714de88d712b611dfd76139e7cc2, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: agents only cron lint, commit: 2877a2ccbeb6714de88d712b611dfd76139e7cc2, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: waits cron tests, commit: 2459450272095c2b923c5b78433876ac0447e7ad, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
           - { name: waits cron lint, commit: 2459450272095c2b923c5b78433876ac0447e7ad, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
