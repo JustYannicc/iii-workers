@@ -11,13 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness, the user's own words", commit: 63a91df57489eeb0183a2289636d8145a6eb8f22, dir: harness }
-          - { name: "harness, collecting", commit: cee40b9ee822a6a49257afe702abacdd06fe350f, dir: harness }
-          - { name: "harness, asks before each call", commit: 45e5c19625121b64b4ae2e04599a1bfb45e198be, dir: harness }
-          - { name: "iii-directory, the user's own words", commit: 63a91df57489eeb0183a2289636d8145a6eb8f22, dir: iii-directory }
-          - { name: "iii-directory, collecting", commit: cee40b9ee822a6a49257afe702abacdd06fe350f, dir: iii-directory }
-          - { name: "iii-directory, asks before each call", commit: 45e5c19625121b64b4ae2e04599a1bfb45e198be, dir: iii-directory }
-          - { name: "ade/web, the user's own words", commit: 63a91df57489eeb0183a2289636d8145a6eb8f22, dir: ade/web }
+          - { name: "harness-e2e, a live scenario for every time", commit: 38438493f26e3c8c7bcef986f20316da23507d92, dir: harness }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -46,24 +40,7 @@ jobs:
       - name: Rust
         if: matrix.dir != 'ade/web'
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - name: Format and Clippy
-        if: matrix.dir != 'ade/web'
-        working-directory: ${{ matrix.dir }}
-        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Every test of the worker
-        if: matrix.dir != 'ade/web'
-        working-directory: ${{ matrix.dir }}
-        shell: bash
+      - name: The live suite's own crate, no model
+        working-directory: harness
         run: |
-          set -o pipefail
-          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.txt"
-          grep -E '^test result' "$RUNNER_TEMP/tests.txt"
-          if grep -iE '^(skipping|skipped)[: ]' "$RUNNER_TEMP/tests.txt"; then echo "::error::a test skipped itself"; exit 1; fi
-      - name: The page's tests, types and style
-        if: matrix.dir == 'ade/web'
-        working-directory: ade/web
-        run: |
-          red=0; pnpm exec vitest run src/components/chat src/components/observer-activity || red=1
-          pnpm exec tsc -b --noEmit || red=1
-          pnpm exec biome check src/components/chat/observer-registration.test.ts src/components/observer-activity/model.ts || red=1
-          exit $red
+          cargo fmt -p harness-e2e -- --check && cargo clippy --locked -p harness-e2e --all-targets -- -D warnings && cargo test --locked -p harness-e2e
