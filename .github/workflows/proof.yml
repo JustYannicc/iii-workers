@@ -1,0 +1,20 @@
+name: The shared step that builds a worker's pages
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+jobs:
+  step:
+    name: ${{ matrix.w }}
+    strategy: { fail-fast: false, matrix: { w: [tmux, github, acp-client, approval-gate, queue] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git main && git checkout -q FETCH_HEAD
+          curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- ${{ matrix.w }}
+          cd ${{ matrix.w }} && cargo check --locked --tests
