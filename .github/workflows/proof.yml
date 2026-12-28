@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         # The suggested next prompt in the weekly run: both workers it touches.
-        folder: [writing]
+        folder: [writing, harness]
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 03bc91320ffb29a1f006f8c426e8cef4ff39b23a
+      COMMIT: 04d5b9c091e2cb2e528b150eaee6b4c464621370
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
