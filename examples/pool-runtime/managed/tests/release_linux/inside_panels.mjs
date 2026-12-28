@@ -108,17 +108,20 @@ const reads = panels.map(({ name, input, seeded: alternative, waiting }) => {
 // request takes 2,300 points of one. No figure lies on a threshold, where the
 // estimate for what nobody saw at the end of a period could tip it.
 const weekly = 2 * 6 * 925;
-// Codex answers in whole percents, which can hide one more in each period. The week
-// before ends in this one, and this one's own period still runs at its close.
-const hidden = 2 * 2 * 100;
-const spare = Math.floor(100 - (100 * (weekly + hidden)) / 20_000);
+// Codex answers in whole percents, which can hide one more in each period. It counts
+// at the period's last answer, and a period ends in the week after it began. So the
+// newest week counts it twice: for the period before, and for its own, which the
+// readings end in. The weeks before it count it once.
+const spareWith = (periods) =>
+  Math.floor(100 - (100 * (weekly + periods * 2 * 100)) / 20_000);
+const spare = spareWith(complete ? 2 : 1);
 const paid = 2;
 // With a five-hour limit the forecast names what the week alone needs, and no exact
 // number. Three people need 1.4 accounts, six need 2.8.
 const least = (people) => Math.ceil((people * weekly) / (3 * 8000));
 // A quarter missing from the newest week leaves three complete weeks of the
-// same use. Whatever the fourth used can only lower the spare share, so the
-// same share is the most there is. The least stays the same.
+// same use. Whatever the fourth used can only lower the spare share, so theirs is
+// the most there is. The least stays the same.
 
 function checked(spec, result) {
   if (spec === contracts.teamPool) {
