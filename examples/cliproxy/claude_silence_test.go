@@ -37,6 +37,7 @@ type strictClaude struct {
 	status                  int    // answer every request with this
 	pageStatus              int    // answer every question with this
 	oddOnce                 string // answer one question with this, or this status, then refuse
+	oddAlways               string // answer every question with this
 	listsApps               bool   // the page lists a week that no answer names
 	tokens                  int
 	posts, paid, sentEmpty  int
@@ -103,6 +104,10 @@ func (c *strictClaude) page(w http.ResponseWriter, now time.Time) {
 			return
 		}
 		io.WriteString(w, odd)
+		return
+	}
+	if c.oddAlways != "" {
+		io.WriteString(w, c.oddAlways)
 		return
 	}
 	if c.pageStatus != 0 {

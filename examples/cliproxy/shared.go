@@ -135,7 +135,13 @@ func (m *quotaMember) withdrawEvidence() {
 
 // A refresh keeps the subscription. A confirmed vacancy or sign-in
 // withdraws the previous member's terms, preserving its fresh zeros.
-func (m *quotaMember) fence(order uint64, withdraw bool) {
+func (m *quotaMember) fence(order uint64, withdraw bool) { m.replace(order, withdraw, false) }
+
+// vacate notes that nobody is signed in with this key. Every look at its record
+// says so again, so it takes away only what the key itself has brought.
+func (m *quotaMember) vacate(order uint64) { m.replace(order, true, true) }
+
+func (m *quotaMember) replace(order uint64, withdraw, vacant bool) {
 	if m == nil {
 		return
 	}
@@ -153,7 +159,9 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 	m.signedIn = max(m.signedIn, order)
 	delete(m.group.weeks, m.index)
 	prior := (*m.group.view.Load())[m.index]
-	m.withdrawEvidence()
+	if !vacant || len(prior.active) > 0 {
+		m.withdrawEvidence()
+	}
 	if len(prior.active) == 0 {
 		return
 	}

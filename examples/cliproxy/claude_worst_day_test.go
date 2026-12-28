@@ -68,8 +68,11 @@ func (d *worstDay) send(t *testing.T, f *lab, a *slot, r route, model string) {
 }
 
 func TestTheWorstClaudeDay(t *testing.T) {
-	for seed := range uint64(8) {
-		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+	for run := range uint64(16) {
+		// In every second one the page answers again at noon, but nobody can use
+		// what it says for the rest of the day.
+		seed, unusable := run/2, run%2 == 1
+		t.Run(fmt.Sprintf("%d, unusable from noon=%t", seed, unusable), func(t *testing.T) {
 			bubble(t, func(t *testing.T) {
 				draw, waits := rand.New(rand.NewPCG(seed, 346)), rand.New(rand.NewPCG(seed, 347))
 				c := newStrictClaude()
@@ -108,6 +111,11 @@ func TestTheWorstClaudeDay(t *testing.T) {
 					case 5*time.Hour + 45*time.Minute:
 						// One answer without sense, and then silence for the rest.
 						c.set(func() { c.oddOnce = `{"five_hour":{"utilization":700}}` })
+					case 12 * time.Hour:
+						if unusable {
+							c.refuseFor(0)
+							c.set(func() { c.oddAlways = `{"five_hour":{"utilization":700}}` })
+						}
 					case 13 * time.Hour:
 						// Its owner takes a fifth of five hours outside the pool.
 						c.set(func() { c.session = min(99, c.session+20) })
@@ -166,6 +174,12 @@ func TestTheWorstClaudeDay(t *testing.T) {
 				// hours are idle, and the odd answer costs ten minutes.
 				if d.served < 2300 {
 					t.Errorf("served only %d requests", d.served)
+				}
+				// Extra usage is off again and the page as it was.
+				c.refuseFor(0)
+				c.set(func() { c.extra, c.oddAlways = false, "" })
+				if f.live(t, a, sonnetModel, 6*time.Hour, 20*time.Second); !serves(f.row(t, sonnetModel), time.Now()) {
+					t.Error("never came back")
 				}
 			})
 		})

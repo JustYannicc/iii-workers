@@ -119,7 +119,7 @@ func (a *slot) readNamed(ctx context.Context, q question, vacantMark bool) (stri
 		mark = a.vault.mark(raw)
 	}
 	if same && vacantMark || !same && vacant(raw) {
-		a.quota.fence(order, true)
+		a.quota.vacate(order)
 	}
 	// Only the exact sealed replacement confirms a lost write reply.
 	// A refresh claim proves nothing about a previous sign-in.

@@ -114,8 +114,10 @@ func (w window) MarshalJSON() ([]byte, error) {
 
 type reading struct {
 	// Set on what is known of a Claude account between two answers of its page
-	// (claude_evidence.go): what was closed when it was put together.
+	// (claude_evidence.go): what was closed when it was put together, and
+	// whether the account is out all the same and one request may try.
 	shut    string
+	trying  bool
 	blocked usageBlocks
 	version string
 	paused  bool
@@ -571,6 +573,10 @@ func (p *pool) describe(rows []route, now int64) []capability {
 		// Scope affects model eligibility, not account connectivity.
 		if r.modelRefused && len(r.Windows) > 0 {
 			r.Healthy = true
+		}
+		if r.trying {
+			// Only once that worked it counts as good.
+			r.Healthy, r.Connected, r.denied = false, r.why == "", r.why == deniedSignIn
 		}
 		c := capability{r.Provider, r.Account, "loopback", "connected"}
 		if p.slots[r.Account].meter != nil {

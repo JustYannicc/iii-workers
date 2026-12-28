@@ -79,7 +79,7 @@ SENTENCES = {
                        "use beyond its plan would be paid. See \"leftOut\" in the operator report for what to do."),
     "unserved_claude_back": "An account serves Claude again.",
     "unserved_codex_back": "An account serves Codex again.",
-    "page": ("An account's usage page at Claude has not answered for six hours. The pool serves on by what Claude's "
+    "page": ("An account's usage page at Claude has given no complete answer for six hours. The pool serves on by what Claude's "
              "answers say. Until the page answers, nobody sees that an owner uses an account outside the pool, changes "
              "its plan or switches on extra usage while the pool does not use it. This is not said again. See "
              "\"usagePages\" in the operator report for which ones."),

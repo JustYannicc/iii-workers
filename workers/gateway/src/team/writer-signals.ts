@@ -137,8 +137,8 @@ export interface WriterRecorder {
   readonly accountsOut?: (
     accounts: readonly AccountOut[] | null | undefined
   ) => void;
-  /** Claude accounts whose usage page gives no answer, by the last inventory.
-   * Undefined if the proxy named no list. */
+  /** Claude accounts whose usage page gives no complete answer, by the last
+   * inventory. Undefined if the proxy named no list. */
   readonly usagePages?: (pages: readonly SilentPage[] | undefined) => void;
   /** What the pool has to wait for by the last readiness check, if anything. */
   readonly outside?: (what: OutsideWord | undefined) => void;
