@@ -2,12 +2,13 @@
 // worker the engine lists is asked for its `<worker>::connections`; one that serves none is left out.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, Logger, Schema } from "effect";
 import { createLogger } from "evlog";
 import {
   call,
   CallFailed,
   connectionsContract,
+  defineFunction,
   EvlogLogger,
   implement,
   serve,
@@ -233,5 +234,143 @@ test("an earlier declaration gets the unique 1Password form without reading a se
   assert.deepEqual(
     await listed(ready, true),
     rowWith("working", "Your 1Password vault is available.")
+  );
+});
+
+const failure = <const Tag extends string>(tag: Tag) =>
+  Schema.TaggedStruct(tag, { detail: Schema.String });
+const Failure = Schema.Union([
+  failure("NoKey"),
+  failure("KeyRefused"),
+  failure("Unreachable"),
+]);
+
+const PRIVATE = "PRIVATE_WORDS";
+const ownStatus = defineFunction({
+  description: "Reads what the key opens.",
+  error: Failure,
+  id: "keyed::status",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ account: Schema.String }),
+  readOnly: true,
+});
+const keyed = {
+  needs: [{ key: { setting: "api_key" } }],
+  settings: { configuration_id: "keyed", field: "api_key" },
+};
+const works = {
+  not_set: ["NoKey"],
+  read: ownStatus.id,
+  refused: ["KeyRefused"],
+};
+
+/** The row of a worker that declares `declares`, what was called for it, and all that was logged. */
+const keyedRow = async (
+  answer: Effect.Effect<{ account: string }, typeof Failure.Type>,
+  declares: Partial<ReturnType<typeof connectionsContract>["output"]["Type"]>
+) => {
+  const asked: string[] = [];
+  const logged: unknown[] = [];
+  const layer = Layer.mergeAll(
+    serve(listConnectionsLive).pipe(
+      Layer.provide([
+        stockConnectionsLayer,
+        sharedAnswersLayer,
+        operatorLayer({}),
+      ])
+    ),
+    serve(
+      implement(workersList, () =>
+        Effect.succeed({ workers: [{ name: "keyed", status: "connected" }] })
+      ),
+      implement(connectionsContract("keyed"), () =>
+        Effect.succeed({ ...keyed, ...declares })
+      ),
+      implement(ownStatus, () => answer)
+    )
+  ).pipe(
+    Layer.provideMerge(
+      testLayer({
+        caller: { worker: "connect" },
+        intercept: ({ functionId }, proceed) => {
+          asked.push(functionId);
+          return proceed;
+        },
+        name: "connect",
+        onEvent: (event) => {
+          logged.push(event);
+        },
+      })
+    ),
+    Layer.provideMerge(
+      Logger.layer([
+        Logger.make(({ message }) => {
+          logged.push(message);
+        }),
+      ])
+    )
+  );
+  const { workers } = await Effect.runPromise(
+    call(listConnections, {}).pipe(Effect.provide(layer))
+  );
+  return { asked, logged, workers };
+};
+
+const detail = PRIVATE;
+test.each([
+  ["working", "working", Effect.succeed({ account: PRIVATE })],
+  [
+    "not_set",
+    "needs_attention",
+    Effect.fail({ _tag: "NoKey" as const, detail }),
+  ],
+  [
+    "refused",
+    "needs_attention",
+    Effect.fail({ _tag: "KeyRefused" as const, detail }),
+  ],
+  [
+    "cant_check",
+    "cant_check",
+    Effect.fail({ _tag: "Unreachable" as const, detail }),
+  ],
+  ["cant_check", "cant_check", Effect.die(new Error(PRIVATE))],
+] as const)(
+  "a worker's own key is %s (%s), in connect's words and with nothing of the answer",
+  async (said, state, answer) => {
+    const { asked, logged, workers } = await keyedRow(answer, { works });
+    assert.deepEqual(workers, [
+      {
+        ...keyed,
+        status: {
+          said: connectionsListPhrases[`connections-list.key.${said}`],
+          state,
+        },
+        worker: "keyed",
+      },
+    ]);
+    assert.equal(asked.filter((id) => id === ownStatus.id).length, 1);
+    // What the worker itself logs of a crash is its own; connect's words hold none of it.
+    const connects = logged.filter(
+      (each) => !JSON.stringify(each).includes(ownStatus.id)
+    );
+    assert.doesNotMatch(JSON.stringify([workers, connects]), /PRIVATE_WORDS/u);
+  }
+);
+
+test("a worker that names no read of its own keeps its row without a status, and no other's is called", async () => {
+  const answer = Effect.succeed({ account: PRIVATE });
+  const row = { ...keyed, worker: "keyed" };
+  const none = await keyedRow(answer, {});
+  assert.deepEqual(none.workers, [row]);
+  assert.ok(!none.asked.includes(ownStatus.id));
+  await Promise.all(
+    ["other::status", "keyed-too::status", "keyed"].map(async (read) => {
+      const { asked, workers } = await keyedRow(answer, {
+        works: { ...works, read },
+      });
+      assert.deepEqual(workers, [row]);
+      assert.ok(!asked.includes(read), read);
+    })
   );
 });

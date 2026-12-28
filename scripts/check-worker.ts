@@ -733,10 +733,12 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...serviceCheckProblems(services, pendingChecks[folder] ?? {}),
     ...serviceLimitProblems(services, pendingLimitsOf(folder)),
     ...connectionsProblems({
+      contracts: specs,
       declared: pkg.connections,
       dependencies: isRecord(pkg.dependencies)
         ? Object.keys(pkg.dependencies)
         : [],
+      name,
       sources,
     }),
     ...projects.flatMap((project) =>

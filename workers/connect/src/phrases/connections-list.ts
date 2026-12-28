@@ -6,6 +6,13 @@ export const connectionsListPhrases = {
     "Set the API key in TypeSafe's settings.",
   "connections-list.typesafe.cant_check":
     "Could not check TypeSafe. Try again later.",
+  "connections-list.key.working": "Its key works.",
+  "connections-list.key.not_set":
+    "No usable key was found. Set it in the settings.",
+  "connections-list.key.refused":
+    "Its key was not accepted. Give it again in the settings.",
+  "connections-list.key.cant_check":
+    "Could not check just now whether it works. Try again later.",
   "connections-list.ok": "Your 1Password vault is available.",
   "connections-list.auth_failed":
     "Access to 1Password was refused. Check how it is set up on the server.",

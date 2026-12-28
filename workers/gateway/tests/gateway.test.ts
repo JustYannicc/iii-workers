@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
+import manifest from "../package.json" with { type: "json" };
 import {
   accountsList,
   InstanceUnreachable,
+  KeyUnavailable,
   ManagementRefused,
   modelsList,
   status,
@@ -14,6 +17,7 @@ import {
   UnknownInstance,
   usageRead,
 } from "../src/contracts.ts";
+import { workerOptions } from "../src/managed/worker-options.ts";
 import {
   accountList,
   apiKey,
@@ -207,4 +211,126 @@ test("a broken connection is InstanceUnreachable, a strange answer UnexpectedAns
     notFound._tag === "Failure" && notFound.failure instanceof UnexpectedAnswer
   );
   assert.equal(notFound.failure.status, 404);
+});
+
+const refusedKey = {
+  body: { error: "invalid management key" },
+  status: 401,
+} as const;
+
+test("a key the proxy stops accepting is refused once by a status read, not once per request", async () => {
+  let accepts = true;
+  const { run, seen } = harness(
+    {
+      "auth-files": { body: { files: [] } },
+      "routing/strategy": { body: { strategy: "round-robin" } },
+      "usage-statistics-enabled": {
+        body: { "usage-statistics-enabled": true },
+      },
+    },
+    { respond: () => (accepts ? undefined : refusedKey) }
+  );
+  const result = await run(
+    Effect.gen(function* turned() {
+      yield* call(status, {});
+      accepts = false;
+      seen.length = 0;
+      return yield* Effect.flip(call(status, {}));
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.ok(result.success instanceof ManagementRefused);
+  assert.equal(seen.length, 1);
+});
+
+test("a wrong key asked about all day never reaches the five refusals that ban the address", async () => {
+  const at: number[] = [];
+  let minute = 0;
+  const { run } = harness(
+    {},
+    {
+      respond: () => {
+        at.push(minute);
+        return refusedKey;
+      },
+    }
+  );
+  const result = await run(
+    Effect.gen(function* allDay() {
+      for (minute = 0; minute < 24 * 60; minute += 5) {
+        yield* Effect.flip(call(status, {}));
+        yield* TestClock.adjust("5 minutes");
+      }
+    })
+  );
+  assert.ok(result._tag === "Success");
+  // CLIProxyAPI counts on until two hours passed without one, looked at once an hour.
+  let counted = 0;
+  let most = 0;
+  let last = 0;
+  for (const each of at) {
+    counted = each - last >= 180 ? 1 : counted + 1;
+    most = Math.max(most, counted);
+    last = each;
+  }
+  assert.deepEqual(at.slice(0, 5), [0, 30, 60, 260, 290]);
+  assert.equal(most, 3);
+});
+
+const refusedForTwoHours = Effect.gen(function* asking() {
+  for (let half = 0; half < 4; half += 1) {
+    yield* Effect.flip(call(status, {}));
+    yield* TestClock.adjust("30 minutes");
+  }
+});
+
+test("a new key is tried at once after three refusals, and not repeated when it is wrong too", async () => {
+  let key = "first-wrong-key";
+  const { run, seen } = harness(
+    { "auth-files": refusedKey },
+    { secret: () => key }
+  );
+  const result = await run(
+    Effect.gen(function* twoKeys() {
+      yield* refusedForTwoHours;
+      const first = seen.length;
+      key = "second-wrong-key";
+      yield* refusedForTwoHours;
+      return [first, seen.length];
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, [3, 4]);
+});
+
+/** The tag a status read fails with. */
+const tagOf = async (
+  answers: Parameters<typeof harness>[0],
+  options: Parameters<typeof harness>[1] = {}
+) => {
+  const result = await harness(answers, options).run(call(status, {}));
+  assert.ok(result._tag === "Failure");
+  return result.failure._tag;
+};
+
+test("the failures connect is told of are those of an unusable and of a refused key", async () => {
+  const { not_set, read, refused } = manifest.connections.works;
+  assert.equal(read, status.id);
+  assert.ok(not_set.includes(await tagOf({}, { instances: [] })));
+  assert.ok(not_set.includes(await tagOf({}, { secret: () => " " })));
+  assert.ok(
+    not_set.includes(new KeyUnavailable({ code: "", instance: "" })._tag)
+  );
+  assert.ok(refused.includes(await tagOf({ "auth-files": refusedKey })));
+  const away = await tagOf({ "auth-files": "unreachable" });
+  assert.ok(![...not_set, ...refused].includes(away), away);
+});
+
+test("a managed gateway, which serves no status, names none", () => {
+  const { connections } = workerOptions({ console: false, page: "team" });
+  assert.deepEqual(connections, {
+    needs: manifest.connections.needs,
+    settings: manifest.connections.settings,
+  });
+  assert.equal(workerOptions({ page: "personal" }).connections, undefined);
 });

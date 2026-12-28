@@ -7,10 +7,11 @@ import { useState } from "react";
 
 import { settingsOf } from "../app-settings.ts";
 import { RowLogo } from "../connection-logo.tsx";
+import { isVault } from "../keeper.ts";
 import { useIsOld } from "../outdated.tsx";
 import type { Installation } from "../page-lists.ts";
 import { installationName } from "../service-list.ts";
-import { checkInstalledVault, installed } from "../state.ts";
+import { checkInstalled, checkInstalledVault, installed } from "../state.ts";
 import { Said } from "./app-form.tsx";
 import { FlowRow } from "./flow-row.tsx";
 import { opened } from "./flow.ts";
@@ -21,7 +22,10 @@ const nothing = () => {
 };
 
 export const AppRow = ({ app }: { readonly app: Installation }) => {
-  const [check, request] = useAtom(checkInstalledVault);
+  // Only the vault has a check of its own. Any other app is asked by reading the list again.
+  const [check, request] = useAtom(
+    isVault(app) ? checkInstalledVault : checkInstalled
+  );
   const listing = useAtomValue(installed);
   const locked = useIsOld(installed);
   const [open, setOpen] = useState<{ readonly own?: string }>();

@@ -27,6 +27,13 @@ import { readError } from "./fields.ts";
 import { settings } from "./settings.ts";
 
 const REFUSED_MINUTES = 30;
+/** Refusals by one proxy after which no refused key is sent again: two are left for new keys. */
+const MOST_REFUSALS = 3;
+/** CLIProxyAPI forgets an address's refusals two hours after the last, looking once an hour. */
+const FORGOTTEN_MINUTES = 200;
+
+const minutesMs = (minutes: number) =>
+  Duration.toMillis(Duration.minutes(minutes));
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 /** The proxy serves its configuration by path under v8, everything else under v0. */
@@ -56,6 +63,9 @@ interface Raw {
  * once, saying so. A rotated key is a different key and is tried. Once a key is accepted its
  * reads run in parallel; if the proxy then starts refusing it, the requests already on their way
  * are the most that can be refused before the guard closes again.
+ *
+ * The proxy adds up refusals of any key until two quiet hours have passed. So once an instance
+ * refused three, a refused key waits until those are forgotten, however often it is asked about.
  */
 export class ManagementKeys extends Context.Service<
   ManagementKeys,
@@ -72,24 +82,36 @@ export class ManagementKeys extends Context.Service<
       string,
       {
         accepted: boolean;
-        refusedUntil: number;
+        refusedAt: number | undefined;
         readonly gate: Semaphore.Semaphore;
       }
     >();
+    /** What each instance refused since it last accepted a key or forgot, and when last. */
+    const refusals = new Map<string, { count: number; last: number }>();
     return {
       guard: (instance, key, send) => {
         const id = `${instance}\u0000${createHash("sha256").update(key).digest("hex")}`;
         const state = keys.get(id) ?? {
           accepted: false,
           gate: Semaphore.makeUnsafe(1),
-          refusedUntil: 0,
+          refusedAt: undefined,
         };
         keys.set(id, state);
         const once = Effect.gen(function* guarded() {
-          if (state.refusedUntil > (yield* Clock.currentTimeMillis)) {
+          const now = yield* Clock.currentTimeMillis;
+          const before = refusals.get(instance);
+          if (
+            state.refusedAt !== undefined &&
+            (now < state.refusedAt + minutesMs(REFUSED_MINUTES) ||
+              (!state.accepted &&
+                before !== undefined &&
+                before.count >= MOST_REFUSALS &&
+                now < before.last + minutesMs(FORGOTTEN_MINUTES)))
+          ) {
             return yield* new ManagementRefused({
               instance,
-              reason: `this key was refused less than ${REFUSED_MINUTES} minutes ago; rotate it to try again`,
+              reason:
+                "this key was refused before and is not sent again yet; rotate it to try again",
               remembered: true,
               status: 401,
             });
@@ -97,11 +119,21 @@ export class ManagementKeys extends Context.Service<
           const raw = yield* send;
           if (raw.status === 401) {
             state.accepted = false;
-            state.refusedUntil =
-              (yield* Clock.currentTimeMillis) +
-              Duration.toMillis(Duration.minutes(REFUSED_MINUTES));
+            const at = yield* Clock.currentTimeMillis;
+            const known = refusals.get(instance);
+            const counted =
+              known !== undefined &&
+              at < known.last + minutesMs(FORGOTTEN_MINUTES)
+                ? known.count
+                : 0;
+            refusals.set(instance, { count: counted + 1, last: at });
+            state.refusedAt = at;
           } else if (raw.status !== 403) {
             state.accepted = true;
+            // The proxy starts its count again, unless one was refused while this was on its way.
+            if (refusals.get(instance) === before) {
+              refusals.delete(instance);
+            }
           }
           return raw;
         });

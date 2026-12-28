@@ -349,6 +349,18 @@ export const checkInstalledVault = consoleRuntime.fn<"settings" | undefined>()(
     })
 );
 
+/** Reads the listing again, for an app whose own worker says how it is. Whether it answered. */
+export const checkInstalled = consoleRuntime.fn<undefined>()(() =>
+  Effect.gen(function* refreshInstalled() {
+    const registry = yield* AtomRegistry;
+    registry.refresh(installed);
+    const answer = yield* getResult(registry, installed, {
+      suspendOnWaiting: true,
+    }).pipe(Effect.option);
+    return Option.isSome(answer);
+  })
+);
+
 // The listing reads a cached status (a vault is remembered for minutes). A
 // fresh answer that disagrees replaces its state until anything changes again; the
 // listing's sentence describes the cached state, so it goes with it.

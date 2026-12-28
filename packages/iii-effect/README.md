@@ -568,6 +568,14 @@ A worker can also declare a display `name` and a settings destination, for examp
 
 A need is `"account"` (an account signed in or a key linked through connect), `"sign_in_by_hand"` (a site signed in by hand through web-sessions), `{ "key": { "setting": "<name>" } }` (a `SecretRef` setting of its own, a nested one by its path), or `{ "key": { "env": "<NAME>", "why": "…" } }` (a key read from its environment, with why it is not a setting); `[]` needs nothing. The declaration is decoded when the layer is built, and one that is not a declaration stops the worker. `servedConnections(given)` is the same layer on its own, its failure typed.
 
+A worker with a key in its settings can also name a read that tells whether the key works:
+
+```json
+"works": { "read": "gateway::status", "not_set": ["KeyUnavailable"], "refused": ["ManagementRefused"] }
+```
+
+`read` is a read-only function of the worker's own. It needs no input and succeeds only while the key works. `not_set` lists the tags of its failures that mean there is no usable key, and `refused` those that mean the key was refused. Any other failure means that it could not be checked. Connect calls `read` when its page lists the connections and uses only whether it succeeded and the failure's tag. The page may ask often, so a read must not get the worker banned for a wrong key.
+
 ## Shutdown
 
 On SIGINT or SIGTERM, `runMain` closes the layer: each `serve` unregisters its functions and answers calls that still arrive as `interrupted`, lets running invocations finish for `shutdownGrace` (an option of `layer`, 5 seconds by default), then interrupts each one as soon as it may be interrupted. An invocation inside an uninterruptible region is let finish it, and if its result arrives within one more second it is its caller's result. After that second the worker stops waiting: the callers left get `CallFailed{code: "interrupted"}`, and each of those invocations one event with what it had recorded, `outcome: "interrupted"` (at `warn`) and `iii.abandoned: true`. `interrupted` means the worker stopped before the handler returned: work done in an uninterruptible region may have completed, so a caller that retries needs the work to be safe to repeat. Then the wide events are flushed and the engine left (at most 3 seconds); the process exits 0. A second signal exits at once (130).

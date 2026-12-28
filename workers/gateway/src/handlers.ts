@@ -42,14 +42,11 @@ const Strategy = Schema.Struct({ strategy: Schema.String });
 export const statusLive = implement(status, ({ instance: name }) =>
   Effect.gen(function* statusHandler() {
     const { connection, log } = yield* open(name);
-    const [{ entries, headers }, statistics, routing] = yield* Effect.all(
-      [
-        readAccounts(connection),
-        connection.read("usage-statistics-enabled", Flag),
-        connection.read("routing/strategy", Strategy),
-      ],
-      { concurrency: 3 }
-    );
+    // One after the other: connect asks this while its page is open, and a key the proxy stops
+    // accepting is then refused once here, not three times (it bans an address at five).
+    const { entries, headers } = yield* readAccounts(connection);
+    const statistics = yield* connection.read("usage-statistics-enabled", Flag);
+    const routing = yield* connection.read("routing/strategy", Strategy);
     const version = headers["x-cpa-version"];
     log.set({
       gateway: {

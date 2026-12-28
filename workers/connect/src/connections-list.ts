@@ -13,7 +13,7 @@ import { downOnOwnServer } from "./own-server.ts";
 import { say } from "./said.ts";
 import { RUNNING } from "./service-owners.ts";
 import { SharedAnswers } from "./shared-answers.ts";
-import type { Connected } from "./shared-answers.ts";
+import type { Connected, Declaration, Worked } from "./shared-answers.ts";
 import { StockConnections } from "./stock-connections.ts";
 import { VAULT_APP } from "./vault-app.ts";
 
@@ -31,6 +31,50 @@ const onePasswordStatus = onePasswordAvailability(false).pipe(
   })
 );
 
+type Works = NonNullable<Declaration["works"]>;
+
+/** The row's state by what was found of the worker's own key. */
+const KEY_STATES = {
+  cant_check: "cant_check",
+  not_set: "needs_attention",
+  refused: "needs_attention",
+  working: "working",
+} as const;
+
+/** What the worker's own read says of its key: of a failure, by its tag alone. */
+const keyFound = (
+  { not_set, refused }: Works,
+  answer: Worked
+): keyof typeof KEY_STATES => {
+  if (answer.works) {
+    return "working";
+  }
+  const names = (tags: readonly string[]) =>
+    Option.isSome(answer.tag) && tags.includes(answer.tag.value);
+  if (names(not_set)) {
+    return "not_set";
+  }
+  return names(refused) ? "refused" : "cant_check";
+};
+
+/** Whether the worker's own key works, as its row shows it; none when it names no read of its own. */
+const keyStatus = Effect.fnUntraced(function* keyStatus(
+  worker: string,
+  works: Works
+) {
+  const answers = yield* SharedAnswers;
+  const answered = yield* answers.works(worker, works.read);
+  return answered.pipe(
+    Option.map((answer) => {
+      const found = keyFound(works, answer);
+      return {
+        said: say(`connections-list.key.${found}`).text,
+        state: KEY_STATES[found],
+      };
+    })
+  );
+});
+
 const declaration = (connected: Connected) =>
   Effect.gen(function* readDeclaration() {
     const worker = connected.name;
@@ -45,7 +89,13 @@ const declaration = (connected: Connected) =>
       worker,
     };
     if (worker !== VAULT_APP.worker) {
-      return Option.some(row);
+      const works =
+        declared.works === undefined
+          ? Option.none()
+          : yield* keyStatus(worker, declared.works);
+      return Option.some(
+        Option.isNone(works) ? row : { ...row, status: works.value }
+      );
     }
     const [status, destination] = yield* Effect.all(
       [

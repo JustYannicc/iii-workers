@@ -8,6 +8,8 @@ import path from "node:path";
 import { Option, Schema } from "effect";
 
 import { Connections } from "../packages/iii-effect/src/connections-contract.ts";
+import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import { jsonFormat } from "../packages/iii-effect/src/json-format.ts";
 
 /** A file of the worker's `src/`, its path relative to the worker. */
 export interface SourceFile {
@@ -21,6 +23,10 @@ export interface ConnectionsInput {
   readonly declared: unknown;
   /** package.json's `dependencies`' names. */
   readonly dependencies: readonly string[];
+  /** The contracts the worker exports. */
+  readonly contracts: readonly AnySpec[];
+  /** The worker's name. */
+  readonly name: string;
   /** Every file of src/. */
   readonly sources: readonly SourceFile[];
 }
@@ -60,6 +66,66 @@ const readsEnv = (sources: readonly SourceFile[], env: string) => {
   return sources.some((file) => read.test(file.text));
 };
 
+/** Whether a tagged failure of that name is in the contract's error schema. */
+const failsWith = (spec: AnySpec, tag: string) =>
+  spec.error !== undefined &&
+  JSON.stringify(jsonFormat(spec.error)).includes(JSON.stringify(tag));
+
+/** Why `connections.works` names a function connect cannot ask, or failures it never has. */
+const worksProblems = (
+  { needs, settings, works }: typeof Connections.Type,
+  { contracts, name }: ConnectionsInput
+): string[] => {
+  if (works === undefined) {
+    return [];
+  }
+  const problems: string[] = [];
+  // Connect's words send the person to the settings, and its page links there.
+  if (
+    settings === undefined ||
+    !needs.some(
+      (need) =>
+        need !== "account" &&
+        need !== "sign_in_by_hand" &&
+        "setting" in need.key
+    )
+  ) {
+    problems.push(
+      'its connections.works is about a key in its settings, and connections does not name both. Fix: add { "key": { "setting": "<name>" } } to needs and "settings": { "field": "<name>" }, or drop works'
+    );
+  }
+  const spec = contracts.find(({ id }) => id === works.read);
+  if (!works.read.startsWith(`${name}::`) || spec === undefined) {
+    return [
+      ...problems,
+      `its connections.works.read is ${works.read}, which is no function of its own in src/contracts.ts. Fix: name one, ${name}::<name>`,
+    ];
+  }
+  if (spec.readOnly !== true) {
+    problems.push(
+      `its connections.works.read is ${works.read}, which is not readOnly, and connect calls it whenever its page is read. Fix: name a function that changes nothing`
+    );
+  }
+  if (spec.private || spec.callers === "app") {
+    problems.push(
+      `its connections.works.read is ${works.read}, which connect may not call. Fix: name a function that is neither private nor callers: "app"`
+    );
+  }
+  if (Option.isNone(Schema.decodeUnknownOption(spec.json.input)({}))) {
+    problems.push(
+      `its connections.works.read is ${works.read}, which refuses {}, all connect sends. Fix: name a function that needs no input`
+    );
+  }
+  for (const tag of [...works.not_set, ...works.refused]) {
+    if (!failsWith(spec, tag)) {
+      problems.push(
+        `its connections.works names the failure ${tag}, which ${works.read} does not declare. Fix: name the tag of one in its error schema`
+      );
+    }
+  }
+  return problems;
+};
+
 const FIX =
   'Fix: "connections": { "needs": [...] } in package.json: "account" (connect), "sign_in_by_hand" (web-sessions), { "key": { "setting": "<secret:// setting>" } }, { "key": { "env": "<NAME>", "why": "<why not a setting>" } }, or [] for nothing';
 
@@ -75,7 +141,7 @@ export const connectionsProblems = (input: ConnectionsInput): string[] => {
     return [`package.json's connections is not a declaration. ${FIX}`];
   }
   const { needs } = decoded.value;
-  const problems: string[] = [];
+  const problems = worksProblems(decoded.value, input);
   const says = (need: "account" | "sign_in_by_hand") =>
     needs.some((each) => each === need);
   const keys = needs.flatMap((each) =>

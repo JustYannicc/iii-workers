@@ -2522,7 +2522,9 @@ export const listConnections = defineFunction({
     ),
     workers: Schema.Array(
       Schema.Struct({
-        ...ConnectionDeclaration.fields,
+        name: ConnectionDeclaration.fields.name,
+        needs: ConnectionDeclaration.fields.needs,
+        settings: ConnectionDeclaration.fields.settings,
         status: Schema.optionalKey(
           Schema.Struct({
             state: Schema.Literals([

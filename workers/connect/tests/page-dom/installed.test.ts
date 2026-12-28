@@ -7,6 +7,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
+import { connectionsListPhrases } from "../../src/phrases/connections-list.ts";
 import { AppRow } from "../../ui/src/one-flow/app-row.tsx";
 import type { Installation } from "../../ui/src/page-lists.ts";
 import { answers, vault } from "../service-answers.ts";
@@ -159,4 +160,43 @@ test("TypeSafe opens only a uniquely identified settings form without asking for
     "#/configuration/workers/demo-judge-typesafe/api_key",
   ]);
   assert.deepEqual(connecting(app).links, []);
+});
+
+test("a worker that says whether its own key works shows that in place of the note", () => {
+  const app = {
+    worker: "gateway",
+    needs: [
+      { key: { setting: "managementKey" } },
+      { key: { env: "HISTORY_KEY", why: "On the machine" } },
+    ],
+    settings: { configuration_id: "gateway", field: "instances" },
+  } as const;
+  const works = draw({
+    ...app,
+    status: {
+      said: connectionsListPhrases["connections-list.key.working"],
+      state: "working",
+    },
+  });
+  assert.match(works.textContent, /Connected/u);
+  assert.match(works.textContent, /Its key works\./u);
+  assert.doesNotMatch(works.textContent, /can't see whether/u);
+  for (const said of [
+    connectionsListPhrases["connections-list.key.not_set"],
+    connectionsListPhrases["connections-list.key.refused"],
+  ]) {
+    const { links, page } = connecting({
+      ...app,
+      status: { said, state: "needs_attention" },
+    });
+    assert.match(page.textContent, /Needs sign-in/u);
+    assert.ok(page.textContent.includes(said));
+    assert.doesNotMatch(page.textContent, /can't see whether/u);
+    assert.deepEqual(links, ["#/configuration/workers/gateway/instances"]);
+  }
+  const said = connectionsListPhrases["connections-list.key.cant_check"];
+  const unknown = draw({ ...app, status: { said, state: "cant_check" } });
+  assert.match(unknown.textContent, /Error/u);
+  assert.ok(unknown.textContent.includes(said));
+  assert.doesNotMatch(unknown.textContent, /can't see whether|refused/u);
 });

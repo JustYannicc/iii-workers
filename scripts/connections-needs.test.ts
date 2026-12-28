@@ -1,8 +1,11 @@
 // What a worker needs to be connected, held to what its source shows.
 import assert from "node:assert/strict";
 
+import { Schema } from "effect";
 import { test } from "vitest";
 
+import type { Works } from "../packages/iii-effect/src/connections-contract.ts";
+import { defineFunction } from "../packages/iii-effect/src/contract.ts";
 import { connectionsProblems } from "./connections-needs.ts";
 import type { ConnectionsInput } from "./connections-needs.ts";
 
@@ -38,8 +41,10 @@ const keySetting = (setting: string) => ({
 });
 
 const worker = (overrides: Partial<ConnectionsInput>): ConnectionsInput => ({
+  contracts: [],
   declared: { needs: [] },
   dependencies: [],
+  name: "sample",
   sources: [WIRED],
   ...overrides,
 });
@@ -149,5 +154,72 @@ test("a declaration its layer is not handed is never served", () => {
   assert.match(
     connectionsProblems(worker({ sources: [KIT] })).join("\n"),
     /is not handed its declaration/u
+  );
+});
+
+const read = {
+  description: "Reads what the key opens.",
+  error: Schema.Union([
+    Schema.TaggedStruct("KeyMissing", {}),
+    Schema.TaggedStruct("KeyRefused", {}),
+  ]),
+  id: "sample::status",
+  input: Schema.Struct({ fresh: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({}),
+  readOnly: true,
+} as const;
+const WORKS: typeof Works.Type = {
+  not_set: ["KeyMissing"],
+  read: read.id,
+  refused: ["KeyRefused"],
+};
+const declaring = (works: typeof WORKS) => ({
+  contracts: [defineFunction(read)],
+  ...keySetting("apiKey"),
+  declared: {
+    needs: [{ key: { setting: "apiKey" } }],
+    settings: { field: "apiKey" },
+    works,
+  },
+});
+
+test("how to tell whether its key works names a read of its own that connect can call", () => {
+  assert.deepEqual(connectionsProblems(worker(declaring(WORKS))), []);
+  const said = (overrides: Partial<ConnectionsInput>) =>
+    connectionsProblems(worker(overrides)).join("\n");
+  for (const id of ["other::status", "sample::missing"]) {
+    assert.match(
+      said(declaring({ ...WORKS, read: id })),
+      /no function of its own/u
+    );
+  }
+  const served = (contracts: ConnectionsInput["contracts"]) =>
+    said({ ...declaring(WORKS), contracts });
+  assert.match(
+    served([
+      defineFunction({ ...read, onBehalf: "nobody_else", readOnly: false }),
+    ]),
+    /is not readOnly/u
+  );
+  assert.match(
+    served([defineFunction({ ...read, callers: "app" })]),
+    /connect may not call/u
+  );
+  assert.match(
+    served([
+      defineFunction({ ...read, input: Schema.Struct({ id: Schema.String }) }),
+    ]),
+    /refuses \{\}/u
+  );
+  assert.match(
+    said(declaring({ ...WORKS, refused: ["KeyRefusd"] })),
+    /names the failure KeyRefusd/u
+  );
+  assert.match(
+    said({
+      ...declaring(WORKS),
+      declared: { needs: [{ key: { setting: "apiKey" } }], works: WORKS },
+    }),
+    /does not name both/u
   );
 });

@@ -317,3 +317,43 @@ test("a 1Password server of the person's own that is down is said as theirs, wit
   assert.doesNotMatch(row.textContent, /sets up access/u);
   assert.match(row.textContent, /Check now$/u);
 });
+
+test("Check now on an app with a key of its own reads the list again, without a check of 1Password", async () => {
+  let works = false;
+  const other = answers([]);
+  const client = fakeConsole((id, payload) =>
+    id === "connect::connections::list"
+      ? {
+          workers: [
+            {
+              needs: [{ key: { setting: "managementKey" } }],
+              settings: { configuration_id: "gateway", field: "instances" },
+              status: { state: works ? "working" : "cant_check" },
+              worker: "gateway",
+            },
+          ],
+        }
+      : other(id, payload)
+  );
+  const row = await mount(client, "Gateway");
+  const checks = () =>
+    client.calls.filter(
+      ({ functionId }) => functionId === "connect::keeper::status"
+    ).length;
+  const before = checks();
+  const press = async () => {
+    await act(async () => {
+      buttonOf(row(), "Check now: Account at Gateway").click();
+      await Promise.resolve();
+    });
+  };
+  await press();
+  assert.match(row()?.textContent ?? "", /Error/u);
+  assert.doesNotMatch(row()?.textContent ?? "", /The check failed/u);
+  works = true;
+  await press();
+  await vi.waitFor(() => {
+    assert.match(row()?.textContent ?? "", /Connected/u);
+  });
+  assert.equal(checks(), before);
+});
