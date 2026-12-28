@@ -55,3 +55,50 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
         with: { name: "browser-${{ matrix.commit }}", path: target/console-e2e/, retention-days: 5, if-no-files-found: ignore }
+  next-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { part: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"] }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cd42e21601d3243726fba26dd7dbe05472223185 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}
+  next-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cd42e21601d3243726fba26dd7dbe05472223185 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm typecheck && pnpm typecheck:e2e && pnpm exec biome check src/lib/window-layout.ts src/lib/window-layout.test.ts src/hooks/use-workspace-tabs.ts src/hooks/use-workspace-tabs.ring.test.tsx e2e/workspace-tabs.spec.ts && pnpm lint:design
+  next-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cd42e21601d3243726fba26dd7dbe05472223185 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: 52051151288, github-token: "${{ github.token }}", path: got }
+      - run: tar --zstd -xf got/bin.tar.zst bin && chmod +x bin/*
+      - name: This commit's ADE worker
+        run: |
+          pnpm --dir ade/ui build; rustup show active-toolchain || rustup toolchain install
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build > /tmp/vite.log 2>&1) || { tail -40 /tmp/vite.log; exit 1; }
+          CARGO_TARGET_DIR=$PWD/target/ade cargo build --locked --manifest-path ade/Cargo.toml --bin ade && cp target/ade/debug/ade bin/ade
+      - name: Tabs and keys in a real console
+        working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs && pnpm exec vite build > /tmp/vite.log 2>&1 || { tail -40 /tmp/vite.log; exit 1; }
+          timeout 300 pnpm exec playwright install chromium
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database III_TELEMETRY_ENABLED=false CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm exec playwright test e2e/workspace-tabs.spec.ts e2e/keyboard-first.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with: { name: browser-next, path: target/console-e2e/, retention-days: 5, if-no-files-found: ignore }
