@@ -345,25 +345,29 @@ func TestClaudeMoney(t *testing.T) {
 			}
 		})
 	})
-	t.Run("the two contradict each other, and then the page refuses the sign-in for an hour: one more", func(t *testing.T) {
-		withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
-			c.extra, c.pageHidesExtra = true, true
-			f.live(t, a, sonnetModel, 2*time.Hour, 20*time.Second)
-			c.set(func() { c.pageStatus = 401 })
-			before := c.posts
-			if f.live(t, a, sonnetModel, time.Hour, 20*time.Second); c.posts != before {
-				t.Fatalf("%d sent while the page refuses the sign-in", c.posts-before)
-			}
-			c.set(func() { c.pageStatus, c.session, c.sessionEnd = 0, 99, time.Now().Add(4*time.Hour) })
-			f.live(t, a, sonnetModel, 3*time.Hour, 20*time.Second)
-			if c.posts != before+1 || c.paid > 1 {
-				t.Fatalf("%d sent, %d paid", c.posts-before, c.paid)
-			}
-			if out := leftOutHeader(f.inventory(t.Context())); out != "v1;one=extra_usage_unclear" {
-				t.Error("told", out)
-			}
+	for name, odd := range map[string]func(*strictClaude){
+		"refuses the sign-in": func(c *strictClaude) { c.pageStatus = 401 },
+		"denies access":       func(c *strictClaude) { c.pageStatus = 403 },
+		"cannot be used":      func(c *strictClaude) { c.oddAlways = senseless },
+	} {
+		t.Run("the two contradict each other, and then the page "+name+" for an hour: none", func(t *testing.T) {
+			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+				c.extra, c.pageHidesExtra = true, true
+				f.live(t, a, sonnetModel, 2*time.Hour, 20*time.Second)
+				c.set(func() { odd(c) })
+				before := c.posts
+				f.live(t, a, sonnetModel, time.Hour, 20*time.Second)
+				c.set(func() { c.pageStatus, c.oddAlways, c.session, c.sessionEnd = 0, "", 99, time.Now().Add(4*time.Hour) })
+				f.live(t, a, sonnetModel, 3*time.Hour, 20*time.Second)
+				if c.posts != before || c.paid != 0 {
+					t.Fatalf("%d sent, %d paid", c.posts-before, c.paid)
+				}
+				if out := leftOutHeader(f.inventory(t.Context())); out != "v1;one=extra_usage_unclear" {
+					t.Error("told", out)
+				}
+			})
 		})
-	})
+	}
 	t.Run("switched on by mistake and off again: back within minutes", func(t *testing.T) {
 		withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
 			f.live(t, a, sonnetModel, 20*time.Minute, 20*time.Second)

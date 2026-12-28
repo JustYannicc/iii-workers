@@ -30,12 +30,9 @@ type claudeState struct {
 	plan   reading
 	limits []claudeLimit
 	out    outage
+	extra  extraUsage
 	// When something last said anything, and last that extra usage is off.
 	heardAt, offAt int64
-	// When an answer last said that extra usage can be spent, unless one has
-	// said since then that it is off. If the page opens the account and an
-	// answer says it again, nobody can tell which of them is right.
-	extraSaid int64
 	// Requests refused with 403 since the last one that was served. What the page
 	// says changes nothing about that.
 	forbidden int
@@ -61,8 +58,43 @@ func momentOf(at time.Time) moment {
 // words count only that much later. Nothing else here compares the two.
 func counts(from, since, lag int64) bool { return from >= since+lag }
 
+// Whether use beyond the plan can be spent. Unless that is off, no request
+// leaves, whatever else is known. It has a record of its own, so that nothing
+// that says something else about the account can end it.
+type extraUsage struct {
+	is extraState
+	// When something last said that it can be spent.
+	since int64
+	// An answer said so then, and none has said since that it is off. If the
+	// page says off and an answer says it again, nobody can tell which is right.
+	doubt bool
+}
+
+type extraState int
+
+const (
+	spendOff extraState = iota
+	spendOn
+	spendUnclear
+)
+
+// possible takes over an answer's word that extra usage can be spent.
+func (e *claudeEvidence) possible(sent int64, at moment) {
+	x := &e.extra
+	switch {
+	case x.is != spendOff && !counts(sent, x.since, 0):
+		return
+	case x.is == spendOff && x.doubt && counts(sent, e.offAt, 0):
+		x.is = spendUnclear
+	case x.is == spendOff:
+		x.is = spendOn
+	}
+	x.since, x.doubt = at.run, true
+}
+
 // The account is out because of why, since then. From until on, one request may
-// try. Only a word from since or later ends it or moves it.
+// try. Only a word from since or later ends it or moves it. In service, since is
+// from when the word was that ended the last one.
 type outage struct {
 	why                 outReason
 	began, since, until int64
@@ -77,8 +109,6 @@ const (
 	outRefused
 	outDenied
 	outUnusable
-	outExtra
-	outExtraUnclear
 )
 
 const neverTried int64 = math.MaxInt64
@@ -171,7 +201,7 @@ func (e *claudeEvidence) shuts(l claudeLimit, at moment) bool {
 // shut says in one word what is closed now. A reading from when that was
 // something else is not used again.
 func (e *claudeEvidence) shut(at moment) string {
-	word := fmt.Sprint(e.generation, e.out.why, e.mayTry(at))
+	word := fmt.Sprint(e.generation, e.extra.is, e.out.why, e.mayTry(at))
 	for _, l := range e.limits {
 		if e.shuts(l, at) {
 			word += " " + l.name
@@ -230,6 +260,14 @@ func (e *claudeEvidence) standing(version string, notRotated bool, at moment, ca
 func (e *claudeEvidence) standingLocked(version string, notRotated bool, at moment, capture bool) (reading, bool) {
 	e.roll(at)
 	r := reading{version: version, Connected: true, notRotated: notRotated, shut: e.shut(at), Windows: []window{}}
+	if e.extra.is != spendOff {
+		// Named first, since it takes a person to change it.
+		r.blocked.all, r.blocked.flags, r.paidAt, r.ObservedAt = true, extraEnabled, at.wall, at.wall
+		if e.extra.is == spendUnclear {
+			r.blocked.flags |= extraDisputed
+		}
+		return r, true
+	}
 	if e.out.why == inService && !e.known {
 		return r, false
 	}
@@ -279,16 +317,10 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, at mome
 
 // closed is the reading of an account that is out.
 func (e *claudeEvidence) closed(r reading, at moment) reading {
-	switch e.out.why {
-	case outRefused, outDenied:
-		r.Connected, r.denied = false, e.out.why == outDenied
-	case outUnusable:
+	if e.out.why == outUnusable {
 		r.blocked, r.closedAt = e.out.blocked, at.wall
-	default:
-		r.blocked.all, r.blocked.flags, r.paidAt = true, extraEnabled, at.wall
-		if e.out.why == outExtraUnclear {
-			r.blocked.flags |= extraDisputed
-		}
+	} else {
+		r.Connected, r.denied = false, e.out.why == outDenied
 	}
 	if r.blocked.all {
 		// Closes a reading that another key of the subscription still holds.
@@ -314,13 +346,14 @@ func (b *usageBlocks) hold(l claudeLimit, at moment) {
 }
 
 // leave takes the account out on a word from a time. The newest reason is the
-// one it goes by, and the longest wait holds. One that is out already stays as it
-// is for an older word, unless that says that no request may try any more.
+// one it goes by, and the longest wait holds. An older word changes nothing,
+// unless it says that no request may try any more.
 func (e *claudeEvidence) leave(why outReason, from, until int64, at moment) {
+	if closes := until == neverTried && e.out.until != neverTried; !closes && !counts(from, e.out.since, 0) {
+		return
+	}
 	if e.out.why == inService {
 		e.out = outage{began: at.run}
-	} else if closes := until == neverTried && e.out.until != neverTried; !closes && !counts(from, e.out.since, 0) {
-		return
 	}
 	wait := min(longestOutMs, max(shortestOutMs, at.run-e.out.began))
 	e.out.why, e.out.since, e.out.blocked = why, at.run, usageBlocks{}
@@ -330,7 +363,7 @@ func (e *claudeEvidence) leave(why outReason, from, until int64, at moment) {
 // mayTry reports whether one request may find out if the account is still out.
 // It must have been known before.
 func (e *claudeEvidence) mayTry(at moment) bool {
-	return e.out.why != inService && e.known && at.run >= e.out.until
+	return e.extra.is == spendOff && e.out.why != inService && e.known && at.run >= e.out.until
 }
 
 // renewed notes a new credential for the same sign-in. What was refused was the
@@ -343,8 +376,10 @@ func (e *claudeEvidence) renewed(now time.Time) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.forbidden = 0
-	if (e.out.why == outRefused || e.out.why == outDenied) && e.out.until != neverTried {
-		run := momentOf(now).run
+	run := momentOf(now).run
+	if e.out.why == inService {
+		e.out.since = run
+	} else if e.out.why != outUnusable && e.out.until != neverTried {
 		e.out.began, e.out.since, e.out.until = run, run, run
 		if !now.Before(e.page.refused) {
 			e.page.next = now
@@ -386,17 +421,16 @@ func (e *claudeEvidence) absorb(r reading, asked int64, at moment) {
 		}
 	}
 	e.plan, e.known, e.heardAt, e.offAt = r, true, at.run, at.run
-	// Only somebody who switches it on and off again can settle that.
-	unclear, lag := e.out.why == outExtraUnclear, int64(0)
-	if e.out.why == outExtra {
-		lag = pageLagMs
+	if e.out.why != inService && counts(asked, e.out.since, 0) {
+		e.out = outage{since: asked}
 	}
-	if e.out.why != inService && !unclear && counts(asked, e.out.since, lag) {
-		e.out = outage{}
+	// If it is unclear, only somebody who switches it on and off can settle that.
+	if e.extra.is == spendOn && counts(asked, e.extra.since, pageLagMs) {
+		e.extra.is = spendOff
 	}
 	// Blocks without an end wait for the page alone.
 	endless := len(r.blocked.after(neverTried-endSlackMs).models) > 0
-	if contradicted || endless || e.out.why != inService && !unclear {
+	if contradicted || endless || e.out.why != inService || e.extra.is == spendOn {
 		e.page.sooner(time.Now())
 	}
 }
@@ -453,13 +487,22 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 		changed = e.shut(at) != before
 	}()
 	words := readClaudeWords(h, model)
+	switch words.extra {
+	case extraOff:
+		if counts(sent, e.extra.since, 0) {
+			e.offAt, e.extra.doubt = at.run, false
+		}
+	case extraPossible:
+		e.possible(sent, at)
+		e.page.sooner(now)
+	}
 	served := status == http.StatusOK
 	if served {
 		e.forbidden = 0
 	}
 	// Claude names a limit only to somebody whose sign-in it took.
-	if (served || status == http.StatusTooManyRequests && words.anyFigure()) && counts(sent, e.out.since, 0) && e.out.until != neverTried {
-		e.out = outage{}
+	if (served || status == http.StatusTooManyRequests && words.anyFigure()) && e.out.why != inService && e.out.until != neverTried && counts(sent, e.out.since, 0) {
+		e.out = outage{since: sent}
 	}
 	switch status {
 	case http.StatusUnauthorized:
@@ -492,20 +535,6 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 	}
 	if served || len(words.limits) > 0 || words.extra != extraUnsaid {
 		e.heardAt = at.run
-	}
-	switch words.extra {
-	case extraOff:
-		if counts(sent, e.extraSaid, 0) {
-			e.offAt, e.extraSaid = at.run, 0
-		}
-	case extraPossible:
-		why := outExtra
-		if e.out.why == outExtraUnclear || e.out.why == inService && e.extraSaid != 0 && counts(sent, e.offAt, 0) {
-			why = outExtraUnclear
-		}
-		e.extraSaid = at.run
-		e.leave(why, sent, neverTried, at)
-		e.page.sooner(now)
 	}
 	return
 }
@@ -584,11 +613,15 @@ func (e *claudeEvidence) refuses(model string, at moment) bool {
 
 // alone lets one request go first where nobody knows how the account stands:
 // after an hour without a word, or while it is out. Others follow once its
-// answer has begun. It reports false for those, else what ends the wait and
-// which sign-in the request goes out on.
+// answer has begun. It reports false for those, and for everybody while extra
+// usage can be spent, else what ends the wait and which sign-in the request goes
+// out on.
 func (e *claudeEvidence) alone(at moment) (generation uint64, done func(), ok bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.extra.is != spendOff {
+		return 0, nil, false
+	}
 	if !e.known || e.out.why == inService && at.run-e.heardAt <= wordHolds {
 		return e.generation, func() {}, true
 	}
