@@ -79,7 +79,7 @@ func TestClaudeUsageShape(t *testing.T) {
 }
 
 func TestDuplicateCommonWeek(t *testing.T) {
-	now := time.Now().UTC().Truncate(time.Second)
+	now := time.Now().UTC().Truncate(time.Minute)
 	reset := now.Add(time.Hour)
 	for _, tc := range []struct {
 		skew              int
@@ -87,7 +87,7 @@ func TestDuplicateCommonWeek(t *testing.T) {
 		remaining, offset int
 		notice            bool
 	}{
-		{-60, 10.5, 8950, -60, false}, {60, 9, 9000, 0, false}, {61, 100, 0, 0, true}, {-61, 30, 7000, 0, true}, {0, 80, 2000, 0, true},
+		{-60, 10.5, 8950, -60, false}, {60, 9, 9000, 0, false}, {70, 100, 0, 0, true}, {-70, 30, 7000, 0, true}, {0, 80, 2000, 0, true},
 	} {
 		var report bytes.Buffer
 		a := slot{account: account{Provider: "claude"}, report: &report}

@@ -22,6 +22,10 @@ export interface Pool {
   readonly extra?: number;
   /** How late the provider dates a session, from its true end. */
   readonly late?: (end: number) => number;
+  /** How far the date of each limit in an answer lies from its end. */
+  readonly moved?: (index: number, place: number) => number;
+  /** When in its minute a capture is taken, second 1 unless given. */
+  readonly captured?: number;
   /** Which accounts a minute cannot read. */
   readonly unread?: (index: number, account: number) => boolean;
   /** The first account opens a session here. */
@@ -122,13 +126,14 @@ const layoutFor = (
   return { order: routes.map((_, i) => i), raw };
 };
 
-const answerAge = 26_000;
+const askedAt = 35_000;
 
 /** The proxy asks at second 35, and the capture follows at the next second 1.
  * An account whose session ends in between has no reading in that capture. */
 export const readPool = (pool: Pool) => {
   const count = ((pool.weeks ?? 4) * week) / minute + (pool.extra ?? 30);
-  const first = start - minute + 1000;
+  const captured = pool.captured ?? 1000;
+  const first = start - minute + captured;
   const quiet = start + (pool.quietFrom ?? Infinity) * minute;
   const accounts = Array.from({ length: pool.accounts }, (_, i) => ({
     at: 0,
@@ -147,7 +152,8 @@ export const readPool = (pool: Pool) => {
   const answer = (
     account: (typeof accounts)[number],
     seen: number,
-    works: boolean
+    works: boolean,
+    moved: (place: number) => number
   ) => {
     const number = Math.floor((seen - start) / week);
     if (number !== Math.floor((seen - minute - start) / week)) {
@@ -166,27 +172,30 @@ export const readPool = (pool: Pool) => {
       account.weekly += used;
       burn[number] = (burn[number] ?? 0) + used;
     }
-    const reset = start + (number + 1) * week;
-    const weekly = [limit - account.weekly, 0, reset];
+    const end = start + (number + 1) * week;
+    const resets = [end + moved(1), end + moved(2)];
+    const date = open && open.date + moved(0);
     return {
-      until: Math.min(reset, open?.date ?? Infinity),
+      until: Math.min(...resets, date ?? Infinity),
       values: [
-        ...(account.session
-          ? [limit - account.spent, 0, open?.date ?? -1]
-          : []),
-        ...weekly,
-        ...weekly,
+        ...(account.session ? [limit - account.spent, 0, date ?? -1] : []),
+        ...resets.flatMap((reset) => [limit - account.weekly, 0, reset]),
       ],
     };
   };
 
   for (let i = 0; i < count; i += 1) {
     const at = first + i * minute;
-    const seen = at - answerAge;
+    const seen = at - captured - minute + askedAt;
     const left = new Set<number>();
     const values: number[] = [];
     for (const [a, account] of accounts.entries()) {
-      const own = answer(account, seen, i % 3 === 0);
+      const own = answer(
+        account,
+        seen,
+        i % 3 === 0,
+        (place) => pool.moved?.(i, place) ?? 0
+      );
       values.push(0);
       if (own.until <= at || pool.unread?.(i, a) === true) {
         left.add(a);

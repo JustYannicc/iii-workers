@@ -34,8 +34,9 @@ func (u *usageWindows) rememberSession(usable bool, listed sessionListing, repea
 			if w.PeriodMs >= weekMs || w.Remaining > 0 || slices.Contains(u.implied, w.Bucket) {
 				continue
 			}
-			until := w.ResetAt
-			if until == 0 {
+			// Only its date ends it later on, so take the later of both.
+			until := max(w.ResetAt, u.sessionEnd)
+			if w.ResetAt == 0 {
 				until = u.now + w.PeriodMs
 			}
 			if until > seen.until {
