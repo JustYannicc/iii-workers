@@ -334,6 +334,16 @@ export const Site = Schema.Struct({
         "The site sometimes says for a while that an account is signed out though it is not. web-sessions then opens the saved session again a few times over the next hours and looks, without typing or pressing anything; a yes connects the account again",
     })
   ),
+  // No contract bump: a web-sessions that ignores it says that it cannot tell.
+  signed_in_as: Schema.optionalKey(
+    Schema.Struct({
+      attr: Schema.optionalKey(Schema.String),
+      css: Css,
+    }).annotate({
+      description:
+        "Where the page the signed_in check ends on says whose account it is, such as the name in its account menu. The person sees it before a sign-in from their own browser counts; without it they are told that iii cannot tell",
+    })
+  ),
   // No contract bump: a web-sessions that ignores it opens the site's home, as before.
   sign_in_start: Schema.optionalKey(
     Schema.Struct({

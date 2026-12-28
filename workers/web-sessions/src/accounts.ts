@@ -29,6 +29,7 @@ import { boundTo, differs, empty, rebased, strayHosts } from "./saved.ts";
 import { withSessionLock } from "./session-lock.ts";
 import { capture, needsPerson, restore } from "./session.ts";
 import { settings } from "./settings.ts";
+import { countSignIn } from "./sign-in-count.ts";
 import { isSignedIn, vaultSignIn } from "./signing.ts";
 import type { Turn } from "./steps.ts";
 import { Sessions } from "./store.ts";
@@ -269,6 +270,9 @@ const persist = (
       keys: storageKeys(site),
       signedIn: signIn,
     });
+    if (signIn) {
+      countSignIn(site.id, account);
+    }
     return next;
   });
 

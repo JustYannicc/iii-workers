@@ -17,6 +17,7 @@ import { openTab } from "./gate.ts";
 import { keepSignIn, onceMore } from "./keep-sign-in.ts";
 import { attemptFailed } from "./marking.ts";
 import { noteMissed } from "./missed.ts";
+import { nameOn } from "./named.ts";
 import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import type { Account, SignInFinished } from "./records.ts";
@@ -64,6 +65,8 @@ const saveSignIn = (
     // A site whose origins sign in on their own keeps the others' sessions beside this one.
     const stored = yield* sessions.read(site.id, rec.account).pipe(onceMore);
     const base = signInBase(site, Option.getOrUndefined(stored), empty);
+    // Kept to tell a sign-in brought later for another person from one for the same.
+    const name = yield* nameOn(tab, site);
     const captured = yield* captureLogin(
       tab,
       base,
@@ -85,7 +88,11 @@ const saveSignIn = (
       site,
       rec,
       Option.getOrElse(stored, () => empty),
-      signedInHere(site, base, saved),
+      signedInHere(
+        site,
+        base,
+        name === undefined ? saved : { ...saved, signed_in_as: name }
+      ),
       { finished, endsAt }
     ).pipe(onceMore);
     yield* noteExpiry(site, written);
