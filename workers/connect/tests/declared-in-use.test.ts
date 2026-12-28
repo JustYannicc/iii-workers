@@ -511,6 +511,34 @@ test("an account found unused stays so in a list that does not wait for the next
   );
 });
 
+test("an account found unused stays so while its worker fails or says nothing in time", async () => {
+  const { called, exercise, state } = slackWorld();
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* silent() {
+      yield* connects("ada");
+      assert.deepEqual(yield* told, UNUSED);
+      state.fails = true;
+      yield* TestClock.adjust("2 minutes");
+      assert.deepEqual(yield* told, UNUSED);
+      state.fails = false;
+      const speaks = yield* Deferred.make<undefined>();
+      state.silent = speaks;
+      yield* TestClock.adjust("2 minutes");
+      called.length = 0;
+      const page = yield* Effect.forkChild(told);
+      yield* waitFor("the question", () => called.includes(STATUS));
+      yield* TestClock.adjust("4 seconds");
+      assert.deepEqual(yield* Fiber.join(page), UNUSED);
+      yield* Deferred.succeed(speaks, undefined);
+      state.silent = undefined;
+      state.workspaces = { main: ADA };
+      yield* TestClock.adjust("3 seconds");
+      assert.deepEqual(yield* told, NOTHING);
+    })
+  );
+});
+
 test("while one account's service gives no yes, another found unused stays so", async () => {
   const { exercise, state } = slackWorld();
   state.workspaces = { two: BO };

@@ -337,6 +337,8 @@ const lookAt = Effect.fnUntraced(function* lookAt(
     return;
   }
   const { found } = yield* InUse;
+  // What was found stands while the worker says nothing.
+  note(said, found, { expected, missing: expected }, new Set());
   const answers = yield* SharedAnswers;
   const first = yield* answers.acting(asked.taken.owner, asked.actsAs);
   if (Option.isNone(first)) {
