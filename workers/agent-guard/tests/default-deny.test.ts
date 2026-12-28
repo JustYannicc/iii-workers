@@ -559,15 +559,22 @@ const GateEntry = Schema.Struct({
   always_ask: Schema.Array(Schema.String),
   default_mode: Schema.String,
   rules: Schema.optionalKey(Schema.Array(Schema.String)),
+  always_judge: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 /** What approval::pinned answers, as approval-gate's own PinnedReport has it. */
 const Pin = Schema.Struct({
   always_ask: Schema.Array(Schema.String),
+  always_judge: Schema.optionalKey(Schema.Array(Schema.String)),
   ask_each_time: Schema.Array(Schema.String),
   never: Schema.Array(Schema.String),
   pinned: Schema.Boolean,
-  policy: Schema.NullOr(Schema.Struct({ function_id: Schema.String })),
+  policy: Schema.NullOr(
+    Schema.Struct({
+      function_id: Schema.String,
+      judged_only: Schema.optionalKey(Schema.Boolean),
+    })
+  ),
   stored_entry_refused: Schema.optionalKey(Schema.String),
 });
 
@@ -1153,6 +1160,32 @@ test("on the worker: what the gate pinned and stores alike is held without a pro
 });
 
 const ONE = "kanban::ticket::move-1";
+/** A policy the gate asks about nothing but its always_judge list. */
+const JUDGE = { function_id: "rules::check", judged_only: true };
+test("on the worker: a policy asked only about always_judge leaves the other functions held without a probe", async () => {
+  const pin = { ...PIN, always_judge: ["web::*"], policy: JUDGE };
+  assert.deepEqual(await listMoves(MOVES, STORED, pin), {
+    listed: MOVES.length,
+    notHeld: [],
+    probes: 0,
+    reads: 1,
+  });
+});
+test.each([
+  ["pinned", { always_judge: [ONE] }, {}],
+  ["only stored", {}, { always_judge: [ONE] }],
+])(
+  "on the worker: a function on the always_judge list, %s, is asked about, since the policy may refuse it",
+  async (_, pin, stored) => {
+    const { notHeld, probes } = await listMoves(
+      MOVES,
+      { ...STORED, ...stored },
+      { ...PIN, policy: JUDGE, ...pin }
+    );
+    assert.deepEqual({ notHeld, probes }, { notHeld: [], probes: 1 });
+  }
+);
+
 const without = MOVES.filter((id) => id !== ONE);
 /** One function in doubt: what the gate pinned and stores, and what its probe says of it. */
 const inDoubt: readonly {
@@ -1200,6 +1233,16 @@ const unsure: readonly (readonly [
   ["pinned nothing", { pinned: false }, {}],
   ["did not take its entry", { stored_entry_refused: "not read" }, {}],
   ["asks a policy", { policy: { function_id: "policy::decide" } }, {}],
+  [
+    "asks a policy about more than a list",
+    { policy: { ...JUDGE, judged_only: false } },
+    {},
+  ],
+  [
+    "judges a namespace",
+    { always_judge: ["laptop/web::*"], policy: JUDGE },
+    {},
+  ],
   ["cannot say what it pinned", undefined, {}],
   // Built from parts: the gate expands a variable that the entry holds as written.
   ["stores a variable", {}, { never: [["$", "{HELD_BACK}"].join("")] }],

@@ -72,6 +72,7 @@ const pinnedFloor = defineFunction({
     pinned: Schema.Boolean,
     never: Schema.Array(Schema.String),
     always_ask: Schema.Array(Schema.String),
+    always_judge: Schema.optionalKey(Schema.Array(Schema.String)),
     policy: Schema.optionalKey(Schema.NullOr(Schema.Json)),
     stored_entry_refused: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
@@ -87,6 +88,16 @@ const Rules = Schema.Struct({
   ),
 });
 const decodeRules = Schema.decodeUnknownOption(Rules);
+
+/** What the gate asks its policy function about, by the arguments of each call. */
+const Judged = Schema.Struct({
+  always_judge: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+});
+const decodeJudged = Schema.decodeUnknownOption(Judged);
+/** A policy the gate asks about nothing but its always_judge list. */
+const isForItsListOnly = Schema.is(
+  Schema.Struct({ judged_only: Schema.Literal(true) })
+);
 
 /** What the person decided for one session, as the gate keeps it. */
 const sessionSettings = defineFunction({
@@ -184,40 +195,46 @@ const deniedBy = (rule: (typeof Rules.Type)["rules"][number]) => {
  * What the gate surely holds, for a list of over a thousand functions, since it answers one probe
  * at a time. A function is on it only when always_ask names it both where the gate pinned it, so it
  * holds whatever the gate has loaded of its entry, and in that entry, which `gateHolds` goes by; and
- * when no `never` and no rule that denies names it. Nothing is sure when the gate pinned no floor,
- * did not take its entry, asks a policy function, or has a pattern it may read differently. What is
- * not on it may be held all the same: the gate is asked.
+ * when no `never` and no rule that denies names it, nor always_judge, since the policy function may
+ * refuse what is on that list. Nothing is sure when the gate pinned no floor, did not take its entry,
+ * asks a policy function about more than that list, or has a pattern it may read differently. What
+ * is not on it may be held all the same: the gate is asked.
  */
 export const surelyHeld: Effect.Effect<SurelyHeld, never, IIIWorker> =
   Effect.all([call(pinnedFloor, {}), readGate], { concurrency: 2 }).pipe(
     Effect.map(([pin, { value }]): SurelyHeld => {
       const stored = decodeFloor(value);
       const rules = decodeRules(value);
+      const judged = decodeJudged(value);
+      const policy = pin.policy ?? null;
       if (
         !pin.pinned ||
         (pin.stored_entry_refused ?? null) !== null ||
-        (pin.policy ?? null) !== null ||
+        !(policy === null || isForItsListOnly(policy)) ||
         stored._tag === "None" ||
-        rules._tag === "None"
+        rules._tag === "None" ||
+        judged._tag === "None"
       ) {
         return NOTHING_SURE;
       }
-      const refusing = [
+      const mayRefuse = [
         ...pin.never,
         ...(stored.value.never ?? []),
         ...rules.value.rules.flatMap(deniedBy),
+        ...(pin.always_judge ?? []),
+        ...(judged.value.always_judge ?? []),
       ];
       const asking = stored.value.always_ask ?? [];
-      if (![...refusing, ...asking, ...pin.always_ask].every(readsAlike)) {
+      if (![...mayRefuse, ...asking, ...pin.always_ask].every(readsAlike)) {
         return NOTHING_SURE;
       }
-      const refuses = inventoryMatcher(refusing);
+      const inDoubt = inventoryMatcher(mayRefuse);
       const pinned = inventoryMatcher(pin.always_ask);
       const named = inventoryMatcher(asking);
       return (functionId, namespace) =>
         namespace === DEFAULT_NAMESPACE &&
         !refusedAnyway(functionId) &&
-        refuses(functionId, namespace) === undefined &&
+        inDoubt(functionId, namespace) === undefined &&
         pinned(functionId, namespace) !== undefined &&
         named(functionId, namespace) !== undefined;
     }),
