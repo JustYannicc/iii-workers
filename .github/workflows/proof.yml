@@ -51,3 +51,37 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  console:
+    name: "2872 console and voice page"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: 4168d05f93073a5d23dda6402de5bdfb61a3ee75
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
+      - name: Type check
+        if: "!cancelled()"
+        working-directory: ade/web
+        run: pnpm typecheck
+      - name: Design rules
+        if: "!cancelled()"
+        working-directory: ade/web
+        run: pnpm lint:design
+      - name: Formatting of the composer
+        if: "!cancelled()"
+        working-directory: ade/web
+        run: pnpm exec biome check src/components/chat src/lib
+      - name: Console tests
+        if: "!cancelled()"
+        working-directory: ade/web
+        run: pnpm test
+      - name: Voice's page tests
+        if: "!cancelled()"
+        working-directory: voice/ui
+        run: node node_modules/vitest/vitest.mjs run
