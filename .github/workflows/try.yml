@@ -11,11 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: light, commit: 8c5b1389c0cacfa7c0a0608acae124cfd0cffb9e }
-          - { name: button, commit: 7d0a1f3f4f7c4ec1f01095685bda3ef3c7c4f907 }
-          - { name: player, commit: 16a20b036cec0d8ed30b3a39417abe1846d9443c }
-          - { name: settings, commit: b0cafdecb2934cbefb21fc2436759d380b559323 }
-          - { name: switches, commit: 42d81905923bb1fded2bc7954d9f84de3ea8997a }
+          - { name: light, commit: 841fb230221726d3a2ed174516f0974516f3aca4 }
+          - { name: button, commit: 7c698a9a7d1cbd1be2fe97862d87e70641095099 }
+          - { name: player, commit: 11691e3b661702deeb8d6bd664918fe1ce447908 }
+          - { name: settings, commit: 1bb5764a494424d2957eb0d80c5b3f694a7da0b5 }
+          - { name: switches, commit: a0869a6ef7d76a857f38faf0cfdf2d6c63609efe }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -26,27 +26,15 @@ jobs:
       - run: pnpm --dir voice/ui build
       - if: always()
         run: pnpm --dir voice/ui test
-  console:
-    name: the console's own part
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 42d81905923bb1fded2bc7954d9f84de3ea8997a && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - if: always()
-        run: pnpm --dir ade/web exec vitest run src/lib/voice-setup.test.ts src/components/chat/MessageList src/components/chat/tail-scroll
   try:
     name: ${{ matrix.what }} in the console${{ matrix.lost && ', lost on main' || '' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: words, commit: 42d81905923bb1fded2bc7954d9f84de3ea8997a, voice: "" }
-          - { what: under, commit: 1c0b2722af18ccfc5d7335ee3f77dc9813327d93, voice: "42d81905923bb1fded2bc7954d9f84de3ea8997a" }
-          - { what: settings, commit: 42d81905923bb1fded2bc7954d9f84de3ea8997a, voice: "" }
+          - { what: words, commit: a0869a6ef7d76a857f38faf0cfdf2d6c63609efe, voice: "" }
+          - { what: under, commit: 1c0b2722af18ccfc5d7335ee3f77dc9813327d93, voice: "a0869a6ef7d76a857f38faf0cfdf2d6c63609efe" }
+          - { what: settings, commit: a0869a6ef7d76a857f38faf0cfdf2d6c63609efe, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
