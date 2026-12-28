@@ -1,0 +1,52 @@
+name: Repository settings and the writing help with iii's new main
+on:
+  push:
+    branches: ["proof/n36-main"]
+permissions:
+  contents: read
+jobs:
+  harness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: [4e86d83e2c710be6e75af5c24fac895e69f2f9bc, cf2648f137cf6f6839aa5763c386d38ea36a483e]
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - run: |
+          for p in ui native-ui; do [ -d harness/$p ] && mkdir -p harness/$p/dist && touch harness/$p/dist/page.js harness/$p/dist/styles.css; done
+          rustup show active-toolchain || rustup toolchain install
+          cd harness && cargo fmt -- --check
+      - if: always()
+        run: cd harness && cargo test --locked --test schemas
+      - if: always()
+        run: cd harness && cargo test --locked --lib
+      - if: always()
+        run: cd harness && cargo clippy --locked --lib --tests -- -D warnings
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: [4e86d83e2c710be6e75af5c24fac895e69f2f9bc, cf2648f137cf6f6839aa5763c386d38ea36a483e, 1ea28c66d622236103daf6cb35fde117a0f662ba]
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm lint:design
+        working-directory: ade/web
+      - if: always()
+        run: pnpm exec vitest run
+        working-directory: ade/web
+  ade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1ea28c66d622236103daf6cb35fde117a0f662ba && git checkout -q FETCH_HEAD
+      - run: |
+          mkdir -p ade/web/dist ade/ui/dist && touch ade/web/dist/index.html ade/web/dist/NOTICE.txt ade/ui/dist/config-form.js ade/ui/dist/catalog-page.js ade/ui/dist/workspace-proposal.js ade/ui/dist/styles.css
+          rustup show active-toolchain || rustup toolchain install
+          cd ade && cargo test --locked texts
