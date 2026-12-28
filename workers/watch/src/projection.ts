@@ -50,6 +50,8 @@ export interface ProjectionProvider {
   /** The order of large requests decides the exact number, so only what the
    * week alone needs is told. */
   readonly largeRequests?: true;
+  /** At least three people were enrolled at any time of these weeks. */
+  readonly enoughPeople?: true;
   /** The readings show how the periods of every limit begin. */
   readonly periodsKnown?: true;
   readonly minimumTemplate?: MinimumTemplate;
@@ -1256,10 +1258,10 @@ const leastPlan = (
   );
   const refused = plan.reason === refusedWork;
   const counted = plan.quality === "review" && plan.reason === null;
-  // The use of one or two people stays with them. Refused work can only have
-  // needed more.
+  // The use of one or two people stays with them, also after the team has grown.
+  // Refused work can only have needed more.
   const minimumAccounts =
-    (counted || refused) && enrolled >= 3
+    (counted || refused) && enrolled >= 3 && provider.enoughPeople
       ? leastOf(provider, headcount, reserve)
       : undefined;
   if (refused && named && minimumAccounts !== undefined) {
