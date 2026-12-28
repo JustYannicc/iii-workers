@@ -147,6 +147,7 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 	m.replaced = order
 	m.fenced = max(m.fenced, order)
 	if !withdraw {
+		m.group.claude.renewed(time.Now())
 		return
 	}
 	m.signedIn = max(m.signedIn, order)
@@ -256,7 +257,7 @@ func bounds(r reading) exhaustion {
 		}
 	}
 	zero := exhaustion{at: r.ObservedAt, until: until, commonUntil: until, blocked: r.blocked}
-	if r.blocked.all || r.blocked.shutAll || len(r.blocked.models) > 0 {
+	if r.blocked.all || r.blocked.shutAll || len(r.blocked.models)+len(r.blocked.single) > 0 {
 		zero.until = r.ObservedAt + quotaAgeMs + 1
 	}
 	return zero

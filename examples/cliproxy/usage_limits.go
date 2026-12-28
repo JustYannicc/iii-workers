@@ -23,7 +23,9 @@ type usageBlocks struct {
 	flags usageFlags
 	all   bool
 	// Every model is out, but the balances are known and shown.
-	shutAll   bool
+	shutAll bool
+	// Models that are out by themselves, without others whose names begin alike.
+	single    []string
 	models    []string
 	noSession bool
 	noWeek    bool
@@ -39,6 +41,8 @@ type heldLimit struct {
 	until int64
 	// The provider gave no reset, so this is the end of a full period.
 	estimated bool
+	// The scope is this one model.
+	single bool
 }
 
 // The held limit that keeps a model out the longest, or none.
@@ -47,6 +51,9 @@ func (b usageBlocks) heldFor(model string) heldLimit {
 	for _, h := range b.held {
 		var own usageBlocks
 		own.refuseFamily(h.scope)
+		if h.single {
+			own = usageBlocks{single: []string{h.scope}}
+		}
 		if h.until > last.until && own.denies(model) {
 			last = h
 		}
@@ -69,6 +76,16 @@ func (b usageBlocks) after(now int64) usageBlocks {
 	return b
 }
 
+// heldOnly keeps of the closed models those that a held limit closed.
+func (b usageBlocks) heldOnly() usageBlocks {
+	var held usageBlocks
+	for _, h := range b.held {
+		held.refuseFamily(h.scope)
+	}
+	b.models = held.models
+	return b
+}
+
 // closedUntil says from when on a request may try an account that an unusable
 // answer closed. An answer that says so for a limit without an end, or that
 // could mean that every request is paid, is never tried.
@@ -84,7 +101,7 @@ func (b usageBlocks) closedUntil(now int64) int64 {
 }
 
 func (b usageBlocks) denies(model string) bool {
-	if b.all || b.shutAll || model == "" && len(b.models) > 0 {
+	if b.all || b.shutAll || model == "" && len(b.models)+len(b.single) > 0 || slices.Contains(b.single, model) {
 		return true
 	}
 	id := strings.ToLower(model)

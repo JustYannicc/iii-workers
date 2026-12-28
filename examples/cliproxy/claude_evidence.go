@@ -35,6 +35,8 @@ type claudeState struct {
 	// when on a request may try whether it still does.
 	odd      *reading
 	oddUntil int64
+	// The same for models that its last complete answer closed without an end.
+	blocksUntil int64
 	// When an answer last gave figures, last said that extra usage is off, and
 	// last said anything.
 	figureAt, offAt, heardAt int64
@@ -85,7 +87,8 @@ type heldUntil struct {
 type endedSignIn struct {
 	is, denied bool
 	tries      int
-	retryAt    int64
+	// When it was refused last, and from when on a request may try again.
+	at, retryAt int64
 }
 
 const (
@@ -100,11 +103,16 @@ const (
 	endSlackMs = 60000
 	// The page can show a use this much later than the answers do.
 	pageLagMs = 60000
+	// And answers this much later than the end of another request.
+	answerLagMs = 2000
 	// A figure keeps its own time this long. Then the time moves on with it.
 	figureStandsMs = reuseMs
 	// A reading made of it is reused this long even so.
 	standingReuseMs = 10000
 	endedRetry      = 10 * time.Minute
+	// Requests alone can also be forbidden for what one client asks. Then the
+	// account is tried again sooner.
+	forbiddenRetry = time.Minute
 	// One request can be forbidden for what it asks. This many in a row are
 	// about the account.
 	forbiddenFrom = 3
@@ -197,14 +205,19 @@ func (e *claudeEvidence) roll(now int64) {
 			*at = min(*at, now)
 		}
 		for i := range e.limits {
-			e.limits[i].heardAt = min(e.limits[i].heardAt, now)
+			l := &e.limits[i]
+			l.heardAt, l.restUntil = min(l.heardAt, now), l.restUntil-min(l.restUntil, e.latest-now)
+		}
+		e.ended.at, e.ended.retryAt = min(e.ended.at, now), e.ended.retryAt-(e.latest-now)
+		if e.oddUntil != math.MaxInt64 {
+			e.oddUntil -= e.latest - now
 		}
 		e.turns++
 	}
 	e.latest = now
 	for i := range e.limits {
 		l := &e.limits[i]
-		if l.ResetAt == 0 && l.overBy == 0 && l.left() <= unwordedRest {
+		if l.ResetAt == 0 && l.overBy == 0 && l.besides(now) <= unwordedRest {
 			l.overBy = now + l.PeriodMs
 		}
 		end := cmp.Or(l.ResetAt, l.overBy)
@@ -245,7 +258,9 @@ func (e *claudeEvidence) standing(version string, notRotated bool, now int64, ca
 func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int64, capture bool) (reading, bool) {
 	r := reading{version: version, Connected: true, notRotated: notRotated, madeAt: now, turn: e.turns, Windows: []window{}}
 	switch {
-	case e.ended.is && !e.mayRetry(e.ended.retryAt, now):
+	// A capture says what is known. Only an inventory lets the one request
+	// through that may find out more.
+	case e.ended.is && (capture || !e.mayRetry(e.ended.retryAt, now)):
 		r.Connected, r.denied, r.why = false, e.ended.denied, e.ended.why()
 		return r, true
 	case e.paid:
@@ -256,7 +271,7 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 			r.blocked.flags |= extraDisputed
 		}
 		return r, true
-	case e.odd != nil && !e.mayRetry(e.oddUntil, now):
+	case e.odd != nil && (capture || !e.mayRetry(e.oddUntil, now)):
 		r.blocked, r.closedAt = e.odd.blocked, now
 		if r.blocked.all {
 			r.ObservedAt = now
@@ -274,8 +289,17 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 	}
 	r.Healthy, r.ObservedAt = true, at
 	r.NoSession, r.NoWeek = e.plan.NoSession, e.plan.NoWeek
+	if e.ended.is {
+		// It may be tried, and still counts as out until that worked.
+		r.why = e.ended.why()
+	}
 	r.blocked = e.plan.blocked.after(now)
 	r.blocked.session = sessionZero{}
+	if r.blocked.flags&unknownExhausted == 0 && e.mayRetry(e.blocksUntil, now) {
+		// One row of the page made no sense, and the page is silent since then.
+		// Every answer names the limits, so requests find out by themselves.
+		r.blocked = r.blocked.heldOnly()
+	}
 	for _, l := range e.limits {
 		w := l.window
 		w.Remaining, w.ObservedAt = l.left(), at
@@ -296,8 +320,15 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 		}
 	}
 	for name, h := range e.held {
-		r.blocked.shut(limitScope(name))
-		r.blocked.held = append(r.blocked.held, heldLimit{scope: limitScope(name), until: h.until, estimated: h.estimated})
+		scope := limitScope(name)
+		// One that nobody knows is about the model it refused, not its siblings.
+		single := scope == name
+		if single {
+			r.blocked.single = append(r.blocked.single, name)
+		} else {
+			r.blocked.shut(scope)
+		}
+		r.blocked.held = append(r.blocked.held, heldLimit{scope: scope, single: single, until: h.until, estimated: h.estimated})
 	}
 	return r, true
 }
@@ -351,7 +382,12 @@ func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 			e.hold(o.name, heldUntil{until: o.ResetAt})
 		}
 	}
-	e.plan, e.known, e.odd, e.ended, e.forbidden = r, true, nil, endedSignIn{}, 0
+	e.plan, e.known, e.odd, e.blocksUntil = r, true, nil, now+int64(endedRetry/time.Millisecond)
+	// A sign-in that was refused while the page was asked is over all the same.
+	endedSince := e.ended.is && e.ended.at >= askedAt
+	if !endedSince {
+		e.ended, e.forbidden = endedSignIn{}, 0
+	}
 	e.figureAt, e.offAt, e.heardAt = now, now, now
 	e.turns++
 	// An answer said that extra usage can be spent, and the page says that it
@@ -364,7 +400,7 @@ func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 	}
 	// Blocks without an end wait for the page alone.
 	endless := len(r.blocked.after(math.MaxInt64-endSlackMs).models) > 0
-	if contradicted || endless || e.paid && !e.disputed {
+	if contradicted || endless || endedSince || e.paid && !e.disputed {
 		e.page.sooner(time.UnixMilli(now))
 	}
 }
@@ -378,12 +414,29 @@ func (e *claudeEvidence) hold(name string, h heldUntil) {
 	}
 }
 
-// end takes the account out for a refused sign-in or access.
-func (e *claudeEvidence) end(denied bool, now int64) {
-	e.ended.is, e.ended.denied = true, denied
-	e.ended.retryAt = now + int64(min(time.Hour, endedRetry<<min(e.ended.tries, 3))/time.Millisecond)
+// end takes the account out for a refused sign-in or access, and lets one
+// request try again after a while, ever more rarely.
+func (e *claudeEvidence) end(denied bool, retry time.Duration, now int64) {
+	e.ended.is, e.ended.denied, e.ended.at = true, denied, now
+	e.ended.retryAt = now + int64(min(time.Hour, retry<<min(e.ended.tries, 6))/time.Millisecond)
 	e.ended.tries++
 	e.turns++
+}
+
+// renewed notes a new credential for the same sign-in. What was refused was the
+// old one, so the next request or the page may find out at once.
+func (e *claudeEvidence) renewed(at time.Time) {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.forbidden = 0
+	if e.ended.is {
+		e.ended.retryAt, e.ended.tries = at.UnixMilli(), 0
+		e.page.sooner(at)
+		e.turns++
+	}
 }
 
 // Dates of one period differ by at most this, and one without a date can be
@@ -407,22 +460,22 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 	e.reshut(now)
 	switch status {
 	case http.StatusUnauthorized:
-		e.end(false, now)
+		e.end(false, endedRetry, now)
 		e.page.sooner(at)
 		return true, nil
 	case http.StatusForbidden:
 		e.page.sooner(at)
 		if e.forbidden++; e.forbidden >= forbiddenFrom {
-			e.end(true, now)
+			e.end(true, forbiddenRetry, now)
 			return true, nil
 		}
 	case http.StatusOK:
 		e.forbidden = 0
-		if e.ended.is {
+		// One that was already out when it was refused decides nothing.
+		if e.ended.is && sent >= e.ended.at {
 			e.ended = endedSignIn{}
 			e.turns++
 		}
-		// One that was already out when the page said so decides nothing.
 		if e.odd != nil && now >= e.oddUntil {
 			e.odd = nil
 			e.turns++
@@ -467,15 +520,16 @@ func (e *claudeEvidence) hear(generation uint64, model string, status int, h htt
 	return e.reshut(now), used
 }
 
-// over notes the end of a request that an answer had begun for.
-func (e *claudeEvidence) over(generation uint64, used []string, at int64) {
+// over notes the end of a request, with the limits that its answer named. A
+// request that left and got no answer may have used every limit of its model.
+func (e *claudeEvidence) over(generation uint64, model string, used []string, heard bool, at int64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if generation != e.generation {
 		return
 	}
 	for i := range e.limits {
-		if l := &e.limits[i]; slices.Contains(used, l.name) {
+		if l := &e.limits[i]; heard && slices.Contains(used, l.name) || !heard && claudeBinds(model, l.name) {
 			l.open = append(slices.Clone(l.open), at)
 		}
 	}
@@ -531,7 +585,7 @@ func (e *claudeEvidence) take(name string, word limitWord, sent, now int64) bool
 		return false
 	}
 	l.unnamed, l.heardAt = 0, now
-	l.covered(sent)
+	l.covered(sent - answerLagMs)
 	e.figureAt = now
 	return true
 }
