@@ -1,0 +1,29 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n37-undo-6"]
+permissions:
+  contents: read
+jobs:
+  ide:
+    name: "${{ matrix.os }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 0539405d595cded08bf97bc748de3eb91ad6ac13 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+      - name: All tests of the program
+        run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
+      - name: Clippy and format
+        if: runner.os == 'Linux'
+        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The new test fails on the commit before
+        run: |
+          cp ide/src/turns/undo_tests.rs /tmp/; git checkout -q HEAD~1; cp /tmp/undo_tests.rs ide/src/turns/; cd ide; cargo test --locked --bin ide --no-run
+          for t in the_files_of_an_adopted_project_stay adopting_a_folder_forgets_nothing; do if cargo test --locked --bin ide -- $t; then echo "green without it: $t"; exit 1; fi; done; cargo test --locked --bin ide -- undo_tests 2>&1 | grep -c 'undo_tests.*ok'
