@@ -401,7 +401,8 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
     state: weeks === 4 ? "ready" : "limited",
     weeks,
     ...share,
-    ...(source.runs && source.cause === "gap" && { gap: true as const }),
+    // With an account disconnected there is no dial at all.
+    ...(source.runs && source.cause && { gap: true as const }),
   };
 };
 

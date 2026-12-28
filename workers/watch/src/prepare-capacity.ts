@@ -564,6 +564,10 @@ export const prepareCapacity = (
     ) {
       return {};
     }
+    // One that only waits after a refusal was read, and is none of these.
+    if (inventoryNow && unreadAccounts(inventoryNow, name).size > 0) {
+      return { cause: "unread" as const };
+    }
     // Two complete weeks can still lack the minutes between them.
     const brokenAt = (at: number) => {
       const last = closed.findLast((row) => row.at < at);
@@ -576,9 +580,7 @@ export const prepareCapacity = (
     };
     const missing =
       weeks.some((w) => w.enrolmentKnown && !w.complete) ||
-      weeks.slice(1).some((w) => brokenAt(w.from)) ||
-      (inventoryNow !== undefined &&
-        unreadAccounts(inventoryNow, name).size > 0);
+      weeks.slice(1).some((w) => brokenAt(w.from));
     return missing ? { cause: "gap" as const } : {};
   };
   const providers = planned.map((row) => ({

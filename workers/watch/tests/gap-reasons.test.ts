@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
-import { missingMinutes } from "health-contract/forecast-view";
+import { missingMinutes, missingNow } from "health-contract/forecast-view";
 import { forGaugeReader } from "health-contract/gauges";
 import { test } from "vitest";
 
@@ -317,4 +317,19 @@ test("a pool with one closed week needs the second, whatever is missing", () => 
     row?.reason,
     "Fewer than two complete comparable periods are available"
   );
+});
+
+test("after a gap, only an account that is really unread is told as such", () => {
+  const gap = without(whole, inThirdWeek, inThirdWeek + 5 * minute);
+  const waits = read(
+    changed(gap, whole.now, Infinity, (r) => ({ ...r, healthy: false }))
+  );
+  assert.deepEqual([waits.row?.healthy, waits.row?.paid], [2, 3]);
+  assert.equal(waits.row?.reason, missingMinutes);
+  const unread = edited(gap, whole.now - 3 * minute, Infinity, notRead);
+  const now = read(unread);
+  assert.equal(now.row?.reason, missingNow);
+  assert.ok(now.dial && "sparePercent" in now.dial);
+  assert.equal(now.dial.gap, true);
+  assert.equal(read(unread, false).row?.reason, refusedWork);
 });

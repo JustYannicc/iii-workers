@@ -7,6 +7,7 @@ import {
   ForecastAdditionLimit,
   largeRequests,
   missingMinutes,
+  missingNow,
 } from "health-contract/forecast-view";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
@@ -170,14 +171,14 @@ test("missing minutes say that they end by themselves, and speak of no refusal",
     { minimum: "3" },
     `${missingMinutes}, so this is a minimum. ${ends}`,
   ]);
-  // This lasts as long as an account can't be read, so nothing is back by itself.
+  // An account that isn't healthy can just wait after a refusal. Only Watch knows.
   assert.deepEqual(saidOf({ ...gapRow(3), healthy: 2 }, gapRow(5)), [
     { minimum: "3" },
-    `${missingMinutes}, so this is a minimum. 1 of 3 accounts can't be read now. Once it can be read again, the usual number is back after four to five weeks.`,
+    `${missingMinutes}, so this is a minimum. ${ends}`,
   ]);
-  assert.deepEqual(saidOf({ ...gapRow(3), healthy: 1 }, gapRow(5)), [
+  assert.deepEqual(saidOf({ ...gapRow(3), reason: missingNow }, gapRow(5)), [
     { minimum: "3" },
-    `${missingMinutes}, so this is a minimum. 2 of 3 accounts can't be read now. Once they can be read again, the usual number is back after four to five weeks.`,
+    `${missingNow}, so this is a minimum. Once every account can be read again, the usual number is back after four to five weeks.`,
   ]);
   assert.deepEqual(saidOf(gapRow(), gapRow(5)), [
     null,
