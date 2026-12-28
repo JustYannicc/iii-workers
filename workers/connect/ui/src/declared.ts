@@ -184,9 +184,19 @@ const NAMES = new Intl.ListFormat("en-GB", {
   type: "conjunction",
 });
 
-/** What one switch says of the Allows it ends, after what it said of their services. */
-const allowsLine = (ended: number, saidAllow: boolean): string => {
-  if (ended > 1) {
+/**
+ * What one switch says of the Allows it ends, after what it said of their services: by name once it
+ * named others too.
+ */
+const allowsLine = (
+  ended: readonly string[],
+  saidAllow: boolean,
+  saidOthers: boolean
+): string => {
+  if (saidOthers) {
+    return `Switching back needs a new Allow for ${NAMES.format(ended)}.`;
+  }
+  if (ended.length > 1) {
     return "Switching back needs a new Allow for each.";
   }
   return saidAllow
@@ -207,15 +217,22 @@ export const lostBySwitch = (
   if (switchStops === undefined) {
     return undefined;
   }
-  const { allowsEnded, notOn, notOnYetKept, untilAllowed, untilSignedIn } =
-    switchStops;
+  const {
+    allowsEnded,
+    fromElsewhere,
+    notOn,
+    notOnYetKept,
+    untilAllowed,
+    untilSignedIn,
+  } = switchStops;
+  const signInFirst = needsPerson || fromElsewhere === true;
   const said = (names: readonly string[]) =>
     suite.services.length === 1 ? suite.name : NAMES.format(names);
   const lines: string[] = [];
   if (untilAllowed.length > 0) {
     const [stop, it] =
       untilAllowed.length === 1 ? ["stops", "it"] : ["stop", "them"];
-    const until = needsPerson
+    const until = signInFirst
       ? `you sign in to this account again, then review and allow ${it}`
       : `you review and allow ${it} for this account`;
     lines.push(
@@ -223,8 +240,14 @@ export const lostBySwitch = (
     );
   }
   if (untilSignedIn.length > 0) {
+    const why =
+      fromElsewhere === true
+        ? "This account was connected somewhere other than this page. Sign it in again here first."
+        : "This account needs a sign-in first.";
     lines.push(
-      `This account needs a sign-in first. Until then ${said(untilSignedIn)} can stop working on this server.`
+      untilAllowed.length > 0
+        ? `${said(untilSignedIn)} can stop working too until you have signed in.`
+        : `${why} Until then ${said(untilSignedIn)} can stop working on this server.`
     );
   }
   if (notOn.length > 0) {
@@ -239,8 +262,15 @@ export const lostBySwitch = (
       `${said(notOnYetKept)} ${notOnYetKept.length === 1 ? "isn't" : "aren't"} turned on for this account and can stop working on this server.`
     );
   }
-  if (allowsEnded > 0) {
-    lines.push(allowsLine(allowsEnded, untilAllowed.length > 0));
+  if (allowsEnded.length > 0) {
+    const named = [untilAllowed, untilSignedIn, notOn, notOnYetKept].flat();
+    lines.push(
+      allowsLine(
+        allowsEnded,
+        untilAllowed.length > 0,
+        named.length > allowsEnded.length
+      )
+    );
   }
   return lines.length === 0 ? undefined : lines.join(" ");
 };

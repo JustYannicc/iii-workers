@@ -411,6 +411,38 @@ test("a switch to an account that needs a sign-in is said to be able to stop its
   assert.ok(Exit.isSuccess(result), String(result));
 });
 
+test("a switch to an account connected somewhere other than the page is said to move nothing to it, which is so until it is signed in there", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* elsewhere() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInToBoth("work");
+      yield* signInToBoth("home");
+      assert.equal(yield* asked("home"), undefined);
+      // As an account is that was signed in anywhere else: without the page's mark.
+      made.changeAccount("slack", "home", (stored) => {
+        const { begun_on_page: _mark, ...rest } = stored;
+        return rest;
+      });
+      assert.equal(
+        yield* asked("home"),
+        "This account was connected somewhere other than this page. Sign it in again here first. Until then Slack and Slack files can stop working on this server."
+      );
+      yield* choose("home");
+      const work = accessOf(made, "work");
+      assert.equal(made.secrets.get(FIXED), work);
+      assert.equal(made.secrets.get(FILES), work);
+      yield* signInToBoth("home");
+      const home = accessOf(made, "home");
+      assert.equal(made.secrets.get(FIXED), home);
+      assert.equal(made.secrets.get(FILES), home);
+      assert.equal(yield* asked("work"), undefined);
+    }).pipe(under(both))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
 test("a switch to an account with none of the copied services on is said to be able to stop them, and leaves their copies to run out", async () => {
   const { made, run } = world();
   const chats = {
