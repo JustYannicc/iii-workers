@@ -436,7 +436,8 @@ function wire(page: Page) {
     console.log('WIRE opened', new Date().toISOString().slice(17, 23), ws.url().slice(0, 60))
     ws.on('close', () => console.log('WIRE closed', new Date().toISOString().slice(17, 23)))
     ws.on('framesent', ({ payload }) => {
-      try { const f = JSON.parse(String(payload)); if (f.type === 'invokefunction') { names.set(f.invocation_id, f.function_id); if (/pty::(attach|open|detach)/.test(f.function_id)) console.log('WIRE sent', new Date().toISOString().slice(17, 23), f.function_id, 'after', f.data?.after_sequence) } } catch {}
+      try { const f = JSON.parse(String(payload)); if (f.type === 'invokefunction') { names.set(f.invocation_id, f.function_id); if (f.function_id === 'shell::pty::write') console.log('WIRE typed', new Date().toISOString().slice(17, 23), JSON.stringify(Buffer.from(f.data?.data ?? '', 'base64').toString()));
+        if (/pty::(attach|open|detach)/.test(f.function_id)) console.log('WIRE sent', new Date().toISOString().slice(17, 23), f.function_id, 'after', f.data?.after_sequence) } } catch {}
     })
     ws.on('framereceived', ({ payload }) => {
       const text = String(payload); let kind = 'other'
@@ -492,9 +493,10 @@ test('slow: Ctrl+C after a flood of output on a slow line', async ({ page, stack
     console.log('MEASURED', old ? 'old' : 'new', 'fast line, 20 MB in', Date.now() - from, 'ms')
   })
   await step('2 the line is slow, and Ctrl+C shows', async () => {
-    await run(page, 'clear')
+    // One click only: two in a row mark a word, and Ctrl+C would copy it.
+    await page.waitForTimeout(1_000)
     rate = 100_000
-    await run(page, `yes 'some output, sixty characters of it, again and again' | head -c 30000000`)
+    await run(page, `clear; yes 'some output, sixty characters of it, again and again' | head -c 30000000`)
     await page.waitForTimeout(6_000)
     look('slow, before Ctrl+C')
     const ms = await stop()

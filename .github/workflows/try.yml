@@ -1,7 +1,7 @@
 name: Try a public commit in a running console
 on:
   push:
-    branches: ["proof/terminals-files-2"]
+    branches: ["proof/terminals-files-3"]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b13c5ae9a11d48446c000baf786845d0bc520fc5 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 411255b0de7a21cc9743f8d9cbd06e487ae7359f && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ide/ui build
       - run: rustup show active-toolchain || rustup toolchain install
       - working-directory: ide
@@ -26,20 +26,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b13c5ae9a11d48446c000baf786845d0bc520fc5 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 411255b0de7a21cc9743f8d9cbd06e487ae7359f && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ide/ui exec tsc --noEmit
       - run: pnpm --dir ide/ui exec vitest run
       - run: pnpm --dir ide/ui build
   try:
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [files, slow, slow-old] } }
+    strategy: { fail-fast: false, matrix: { part: [slow, slow-old] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bae68d78a93771dd7eb2640e065d9ef6ed2c2d48 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1e8989e4cbb04d7042fbac750a5dbfe19e4baf4f && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52163904119, github-token: "${{ github.token }}", path: got }
@@ -64,6 +64,9 @@ jobs:
           pnpm --dir ide/ui build
           rustup show active-toolchain || rustup toolchain install
           cargo build --locked --manifest-path ide/Cargo.toml && mv bin/ide bin/ide-old && cp target/all/debug/ide bin/ide
+          # The console with the relay that holds nothing back; the old one stays for the comparison.
+          pnpm --dir ade/ui build; mkdir -p ade/web/dist; [ -f ade/web/dist/index.html ] || echo > ade/web/dist/index.html
+          SKIP_WEB_BUILD=1 cargo build --locked --manifest-path ade/Cargo.toml && mv bin/ade bin/ade-old && cp target/all/debug/ade bin/ade
       - name: The console's pages
         working-directory: ade/web
         run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
@@ -73,7 +76,7 @@ jobs:
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          PART=${{ matrix.part }}; if [ "$PART" = slow-old ]; then PART=slow; export TRY_OLD=1; cp $B/ide-old $B/ide; fi
+          PART=${{ matrix.part }}; if [ "$PART" = slow-old ]; then PART=slow; export TRY_OLD=1; cp $B/ide-old $B/ide; cp $B/ade-old $B/ade; fi
           pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1 --grep "^.*$PART:"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
