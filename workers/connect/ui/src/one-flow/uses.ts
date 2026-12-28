@@ -17,6 +17,13 @@ import type {
 } from "../suites.ts";
 import type { Use } from "./service.ts";
 
+/** Whose a service is that another worker added to the suite, and what it could use. */
+const whoseOf = (
+  { name }: SuiteRow,
+  { could_use: couldUse, worker }: NonNullable<ServiceChoice["addedBy"]>
+): string =>
+  `From ${worker === undefined ? "a worker iii can't name" : `the worker ${worker}`}. It could use ${couldUse ?? `this whole ${name} account`} as you`;
+
 const aboutOf = (
   suite: SuiteRow,
   use: ServiceChoice,
@@ -24,6 +31,8 @@ const aboutOf = (
 ): string | undefined => {
   const { choice } = row ?? {};
   const notes = [
+    // First, before anything its worker says of itself.
+    use.addedBy === undefined ? undefined : whoseOf(suite, use.addedBy),
     choice?.on.includes(use.id) === true ? "Already on" : undefined,
     choice?.cannot.includes(use.id) === true
       ? "Can't be used with this account"

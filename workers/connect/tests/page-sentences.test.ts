@@ -263,6 +263,14 @@ const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
     "The renewed sign-in is kept beside the export, under its name with _RENEWED at the end. Bring it in under that name.",
     "importer.parked's page words, excepted above.",
   ],
+  [
+    "the worker Cloudflare DNS",
+    "Whose a service is that a worker added to another's suite: the person decides by that name.",
+  ],
+  [
+    "a worker iii can't name",
+    "The same, where connect does not know the worker or its name is no plain one.",
+  ],
 ]);
 
 /** The sentences of a text, compared without case or the space around them. */

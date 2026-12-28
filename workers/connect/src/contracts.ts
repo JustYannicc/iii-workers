@@ -2695,6 +2695,25 @@ export const listServices = defineFunction({
               "For an OAuth service of a suite: a host outside the provider's own domains the account's token would be sent to. The page does not tick such a service by itself.",
           })
         ),
+        added_by: Schema.optionalKey(
+          Schema.Struct({
+            could_use: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "The one other service of the suite it could use as the person, by name. Missing when it could use more of the account than that.",
+              })
+            ),
+            worker: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "That worker. Missing when connect does not know it, or its name is no plain worker's name.",
+              })
+            ),
+          }).annotate({
+            description:
+              "For an OAuth service in a suite that is not its worker's: who added it, and what it could use as the person. The page does not tick such a service by itself.",
+          })
+        ),
         also_sent_by: Schema.optionalKey(
           Schema.Array(Schema.String).annotate({
             description:
