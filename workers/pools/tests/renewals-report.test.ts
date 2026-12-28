@@ -98,7 +98,15 @@ test.for([
   ["knows of no list", undefined],
   [
     "names a silent page",
-    [{ answered: true, position: 2, provider: "claude", since: 7 }],
+    [
+      {
+        answered: true,
+        counted: false,
+        position: 2,
+        provider: "claude",
+        since: 7,
+      },
+    ],
   ],
 ] as const)(
   "a writer that %s says no more about usage pages",

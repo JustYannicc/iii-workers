@@ -18,15 +18,25 @@ const read = (raw: string | null) => {
 };
 
 test("a silent usage page is passed on by position, and whether it ever answered", () => {
-  assert.deepEqual(read("v1;three=silent,1790000000000;two-b=never,7"), [
-    {
-      answered: true,
-      position: 3,
-      provider: "claude",
-      since: 1_790_000_000_000,
-    },
-    { answered: false, position: 2, provider: "claude", since: 7 },
-  ]);
+  assert.deepEqual(
+    read("v1;three=silent,1790000000000,counted;two-b=never,7"),
+    [
+      {
+        answered: true,
+        counted: true,
+        position: 3,
+        provider: "claude",
+        since: 1_790_000_000_000,
+      },
+      {
+        answered: false,
+        counted: false,
+        position: 2,
+        provider: "claude",
+        since: 7,
+      },
+    ]
+  );
   assert.deepEqual(read("v1"), []);
 });
 

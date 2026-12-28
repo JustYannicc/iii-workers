@@ -477,9 +477,9 @@ def _usage_pages(directory, uid, snapshot, report, now):
     if type(rows) is not list or len(rows) > 512:
         return None
     for row in rows:
-        if (type(row) is not dict or row.keys() != {"position", "provider", "since", "answered"}
+        if (type(row) is not dict or row.keys() != {"position", "provider", "since", "answered", "counted"}
                 or not _safe_integer(row["position"]) or not _safe_integer(row["since"])
-                or type(row["answered"]) is not bool or row["provider"] != "claude"):
+                or type(row["answered"]) is not bool or type(row["counted"]) is not bool or row["provider"] != "claude"):
             return None
     return sorted(rows, key=lambda row: (row["since"], row["position"]))
 
