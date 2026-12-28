@@ -3,16 +3,23 @@
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-const [, , url, scratch, shots, web, which] = process.argv
+const [, , url, scratch, shots, web, which, only] = process.argv
 const engines = createRequire(`${web}/package.json`)('@playwright/test')
 const call = (fn, input = {}) => JSON.parse(execFileSync(scratch, ['call', fn, JSON.stringify(input)], { encoding: 'utf8', cwd: web, maxBuffer: 1 << 28 }))
 const results = [], problems = []
 const check = (name, ok, seen) => { results.push(!!ok); console.log(`${ok ? 'ok   ' : 'WRONG'} ${name}${ok ? '' : `   saw ${JSON.stringify(seen)?.slice(0, 600)}`}`) }
 const browser = await engines[which].launch()
 const page = await (await browser.newContext({ viewport: { width: 1180, height: 860 }, colorScheme: 'dark' })).newPage(); page.setDefaultTimeout(20_000)
+// A model's question always takes the person's own words; one without them comes from a worker. The page is told that this
+// one takes none. The harness keeps it as an ordinary open question.
+await page.routeWebSocket(/.*/, (ws) => {
+  const server = ws.connectToServer()
+  ws.onMessage((m) => server.send(m))
+  server.onMessage((m) => ws.send(typeof m === 'string' ? m.replace(/(\\*")question\1:\1Which bush\?\1/g, '$&,$1free_text$1:false') : m))
+})
 page.on('pageerror', (e) => problems.push(e.message.slice(0, 300)))
 const shot = async (name) => { await page.waitForTimeout(500); await page.locator('[data-chat-session-id]').first().screenshot({ path: join(shots, `${which}-${name}.png`) }).catch(() => {}) }
-const part = async (name, run) => { try { await run() } catch (e) { await page.screenshot({ path: join(shots, `${which}-failed-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {}); check(name, false, e.message.split('\n').slice(0, 6).join(' ')) } }
+const part = async (name, run) => { if (only && name !== only) return; try { await run() } catch (e) { await page.screenshot({ path: join(shots, `${which}-failed-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {}); check(name, false, e.message.split('\n').slice(0, 6).join(' ')) } }
 const box = page.locator('[data-chat-session-id] footer [contenteditable="true"]').first()
 const panel = page.locator('[data-question-panel]').first()
 const at = () => page.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return 'the page'; if (a.closest('[data-question-panel]')) return `question: ${a.getAttribute('aria-label') ?? a.textContent.trim().slice(0, 40)}`; if (a.closest('footer') && a.isContentEditable) return 'the box'; return `${a.tagName} ${a.getAttribute('aria-label') ?? a.getAttribute('placeholder') ?? a.textContent.trim().slice(0, 40)}` })
@@ -41,14 +48,31 @@ for (const keys of ['Tab', 'Shift+Tab']) await part(keys, async () => {
   check(`${keys}: the question goes on waiting after it`, (await panel.isVisible()) && (await open()) === 1, [await panel.isVisible(), await open()])
   await done()
 })
+/** What gets and loses the focus, in order. */
+const watchFocus = () => page.evaluate(() => {
+  const name = (n) => (n === null ? 'nothing' : n === document.body ? 'the page' : n.isContentEditable ? 'the box' : `${n.tagName} ${n.getAttribute?.('aria-label') ?? n.className?.toString().slice(0, 40)} ${n.textContent?.trim().slice(0, 12)}`)
+  window.seen = []
+  for (const type of ['focusin', 'focusout', 'keydown']) document.addEventListener(type, (e) => window.seen.push(`${type} ${name(e.target)}${type === 'keydown' ? ` ${e.key}${e.defaultPrevented ? ' (taken)' : ''}` : ` with ${name(e.relatedTarget)}`}`), true)
+})
 await part('the way back', async () => {
-  await typing(); await page.keyboard.press('Tab'); await panel.waitFor(); await page.waitForTimeout(400)
-  await page.keyboard.press('Shift+Tab'); const now = await at()
+  await typing(); await page.keyboard.press('Tab'); await panel.waitFor(); await page.waitForTimeout(700); await watchFocus()
+  await page.keyboard.press('Shift+Tab'); await page.waitForTimeout(400); const now = await at()
   check('Shift+Tab leads from the answer box to the answers', /question: .*Plum/.test(now), now)
-  await page.keyboard.press('Tab'); check('and Tab back into the box', (await at()) === 'the box', await at()); await done()
+  await page.keyboard.press('Tab'); await page.waitForTimeout(400); check('and Tab back into the box', (await at()) === 'the box', await at())
+  console.log((await page.evaluate(() => window.seen)).map((line) => `      ${line}`).join('\n')); await done()
+})
+await part('the way back', async () => {
+  const bare = await (await browser.newContext()).newPage()
+  await bare.setContent('<button>before</button><div id="e" contenteditable="true"><p><br></p></div><button>after</button>')
+  for (const words of ['', 'pear']) {
+    await bare.click('#e'); if (words) await bare.keyboard.type(words)
+    await bare.keyboard.press('Shift+Tab'); await bare.waitForTimeout(200)
+    console.log(`      a bare text field ${words ? 'with words' : 'without words'}: Shift+Tab leads to ${await bare.evaluate(() => document.activeElement.textContent || document.activeElement.id)}`)
+  }
+  await bare.close()
 })
 await part('a locked box', async () => {
-  const tree = { questions: [{ header: 'Tree', question: 'Which tree?', free_text: false, options: [{ label: 'Pear' }, { label: 'Plum' }] }] }
+  const tree = { questions: [{ header: 'Tree', question: 'Which bush?', options: [{ label: 'Pear' }, { label: 'Plum' }] }] }
   await typing(`call harness::ask ${JSON.stringify(tree)}`); await page.keyboard.press('Tab'); await panel.waitFor()
   // At once: the first keys after it came.
   for (const key of ['Enter', 'Space', '1', '2', 'Enter']) await page.keyboard.press(key)
