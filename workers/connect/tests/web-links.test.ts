@@ -270,6 +270,53 @@ test("only this site's exact homes reach sign-in, and omission keeps the default
   );
 });
 
+test("what is asked ahead for an app's account stays its own beside the website signed in for it", async () => {
+  await exercise(({ finish }) =>
+    Effect.gen(function* joined() {
+      yield* webSignInLive.handler(chosen);
+      yield* webContinueLive.handler(web);
+      yield* placeSession;
+      finish("2026-01-02T00:00:00Z");
+      yield* read();
+      const until = new Date(Date.now() + 3_600_000).toISOString();
+      const asked = (input: string) => [
+        { for: { id: "u-2", name: "Bo Lee" }, input, until },
+      ];
+      for (const [at, input] of [
+        [work, "for-the-app"],
+        [web, "for-the-website"],
+      ] as const) {
+        yield* modifyAccount(at, (record) =>
+          Option.some({ ...record, inputs_ahead: asked(input) })
+        );
+      }
+
+      const { accounts } = yield* listAccountsLive.handler({});
+      const told = accounts.map((row) => ({
+        at: `${row.service}/${row.account}`,
+        for_app: "app_account" in row ? row.app_account : undefined,
+        inputs: "inputs_ahead" in row ? row.inputs_ahead : undefined,
+      }));
+      assert.deepEqual(
+        told.toSorted((one, two) => one.at.localeCompare(two.at)),
+        [
+          { at: `${app}/main`, for_app: undefined, inputs: undefined },
+          {
+            at: `${app}/work`,
+            for_app: undefined,
+            inputs: asked("for-the-app"),
+          },
+          {
+            at: `${site}/work`,
+            for_app: "work",
+            inputs: asked("for-the-website"),
+          },
+        ].toSorted((one, two) => one.at.localeCompare(two.at))
+      );
+    })
+  );
+});
+
 test("a worker sign-in sharing an app label inherits neither its website nor its identity", async () => {
   await exercise(({ finish }) =>
     Effect.gen(function* sharedLabel() {
