@@ -12,7 +12,7 @@ jobs:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ad0e1fd6319cbb74b37b58e8c15355a17bb73853 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22 }
+        with: { node-version: 22, package-manager-cache: false }
       - name: Install, as iii's own job does
         run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
       - name: Design rules
