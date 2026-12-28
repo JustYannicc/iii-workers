@@ -2424,7 +2424,10 @@ test("the page asks for a service kept apart since, though the account's old rec
       yield* services.set("projects", member("google", "projects"));
       yield* press({ service: "mail", services: ["mail", "projects"] });
       yield* services.set("projects", member("google-cloud", "projects"));
-      const suite = yield* googleRow;
+      // Its own worker's: another worker's is not asked for by itself (suite-workers.test.ts).
+      const suite = yield* googleRow.pipe(
+        Effect.provideService(PinnedOwners, { projects: "google-cloud" })
+      );
       const [row] = suite?.accounts ?? [];
       assert.ok(suite !== undefined && row !== undefined);
       assert.ok(missingFrom(suite, row).some(({ id }) => id === "projects"));
