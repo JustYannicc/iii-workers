@@ -1,7 +1,7 @@
-name: A new chat offers a worktree
+name: A first message, typed and sent
 on:
   push:
-    branches: ["proof/new-chat-8"]
+    branches: ["proof/new-chat-9"]
 permissions:
   contents: read
   actions: read
@@ -11,33 +11,6 @@ env:
   III_CONSOLE_URL: http://127.0.0.1:9
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "worktree, types and lint", commit: c82cfe7451587e9f8e474fdb62c8e0629e4d38b8, kind: lint }
-          - { name: "worktree, all tests 1", commit: c82cfe7451587e9f8e474fdb62c8e0629e4d38b8, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "worktree, all tests 2", commit: c82cfe7451587e9f8e474fdb62c8e0629e4d38b8, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "worktree, all tests 3", commit: c82cfe7451587e9f8e474fdb62c8e0629e4d38b8, kind: test, tests: "--shard=3/3", times: 1 }
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Types, browser specs included
-        if: always() && matrix.kind == 'lint'
-        working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
-      - name: Lint of what changed
-        if: always() && matrix.kind == 'lint'
-        working-directory: ade/web
-        run: git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00d44e85020ce1187d8816258b485c11dcad7f90 && git diff --name-only --relative --diff-filter=AM FETCH_HEAD HEAD -- src e2e | grep -E '\.(tsx?|css)$' | xargs pnpm exec biome check && pnpm lint:design
-      - name: Tests
-        if: always() && matrix.kind == 'test'
-        working-directory: ade/web
-        run: for i in $(seq ${{ matrix.times }}); do pnpm exec vitest run ${{ matrix.tests }} || exit 1; done
   try:
     strategy:
       fail-fast: false
