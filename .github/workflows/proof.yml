@@ -1,0 +1,40 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n37-undo-2"]
+permissions:
+  contents: read
+jobs:
+  ide:
+    name: "${{ matrix.os }}: ${{ matrix.part }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, part: tests, old: refs/tags/ide/v0.13.20 }
+          - { os: macos-15, part: tests, old: 51151c0358b597c0783b8780ea57e054edbfcdb6 }
+          - { os: ubuntu-24.04, part: clippy }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9e04ff58952b0e3f6ecd3e25fc3b1a0c0a2b8a38 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+      - name: All tests of the program
+        if: matrix.part == 'tests'
+        run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
+      - name: On the released version the files are gone
+        if: matrix.part == 'tests'
+        run: |
+          cp ide/src/turns/undo_tests.rs /tmp/; git fetch -q --depth 1 https://github.com/iii-hq/workers.git ${{ matrix.old }} && git checkout -q -f FETCH_HEAD && grep -m1 ^version ide/Cargo.toml
+          cp /tmp/undo_tests.rs ide/src/turns/; perl -0pi -e 's/^mod maintenance;$/mod maintenance;\n#[cfg(test)]\nmod undo_tests;/m' ide/src/turns.rs
+          cd ide; cargo test --locked --bin ide --no-run; cargo test --locked --bin ide --no-fail-fast -- undo_tests 2>&1 | tee /tmp/old.log || true
+          for t in a_file_in_an_inner_repository_stays a_file_nobody_committed_in_an_inner_repository_stays a_file_in_a_submodule_stays a_file_in_a_worktree_stays a_file_that_was_ignored_before_the_turn_stays a_file_that_was_too_large_before_the_turn_stays without_a_snapshot_what_may_have_been_there_stays a_file_made_by_somebody_else_during_the_turn_stays a_file_that_was_only_moved_stays a_path_that_is_written_another_way_is_the_same_file a_tools_look_after_a_command_is_not_from_before_the_turn where_a_link_leads_is_not_written_into_a_file a_snapshot_holds_what_is_in_a_file_and_not_what_a_filter_makes_of_it in_a_folder_that_was_there_an_adopted_project_stays a_file_that_was_moved_and_then_changed_stays a_later_look_is_not_taken_for_the_text_of_before; do grep -q "$t ... FAILED" /tmp/old.log || { echo "not red: $t"; bad=1; }; done
+          grep -q "what_the_turn_made_goes ... ok" /tmp/old.log || bad=1; [ -z "${bad:-}" ]
+      - name: The page's note
+        if: matrix.part == 'clippy'
+        run: git checkout -q 9e04ff58952b0e3f6ecd3e25fc3b1a0c0a2b8a38 && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ide/ui && npx vitest run src/page/__tests__/turn-revert.test.ts
+      - name: Clippy and format
+        if: matrix.part == 'clippy'
+        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
