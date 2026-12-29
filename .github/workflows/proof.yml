@@ -1,0 +1,52 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "tailscale, tests", folder: tailscale, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "tailscale, clippy", folder: tailscale, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - name: tailscale, policy and keys end to end
+            folder: tailscale
+            run: |
+              curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+              III_RELEASE_TAG=iii/v0.27.0 sh /tmp/install-iii.sh
+              export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+              iii --version
+              cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+              cargo build --locked --manifest-path ../secrets/Cargo.toml --bin secrets
+              export III_ENGINE_BIN="$(command -v iii)" III_STATE_BIN="$PWD/../state/target/debug/state" III_SECRETS_BIN="$PWD/../secrets/target/debug/secrets" III_E2E_REQUIRE=1
+              cargo test --locked --test e2e_policy --test e2e_secrets
+          - { name: "home, tests", folder: home, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "approval-gate, the tests this touches", folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: eab12ba25b5a2963e3fc2d7b0758b3221adecced
+      SKIP_UI_BUILD: "1"
+      GITHUB_TOKEN: ${{ github.token }} # read-only, for the installer's download limit
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages these need
+        run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- ${{ matrix.folder }} state secrets
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
