@@ -1,11 +1,11 @@
 name: Office files with the real document worker
 on:
   push:
-    branches: ["proof/office-real-2"]
+    branches: ["proof/office-real-3"]
 permissions:
   contents: read
 env:
-  COMMIT: a8277502cc0098b3720a56f21a7e644aef1b622e
+  COMMIT: 1f1b0151e89854587081bc412000c82cce075de3
   III_URL: ws://127.0.0.1:9
   III_ENGINE_WS_URL: ws://127.0.0.1:9
 jobs:
