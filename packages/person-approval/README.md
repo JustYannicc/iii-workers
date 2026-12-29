@@ -65,7 +65,7 @@ In the second case the function itself refuses nobody. What keeps agents out is 
 
 ## Administers
 
-Some writes cannot be bounded by any approval of one call: running arbitrary code with an account's rights (`aws::script::run`), replacing a whole system's setup (`home::backups::restore`), changing who else may use a system, other people's accounts (`home::users::manage`), changing how the person's own account is signed in to (`gitlab::user::password`). Showing the person one describe line does not tell them what they agree to. Such a write is `onBehalf: "administers"`:
+Some writes cannot be bounded by any approval of one call: running arbitrary code with an account's rights (`aws::script::run`), replacing a whole system's setup (`smart-home::backups::restore`), changing who else may use a system, other people's accounts (`smart-home::users::manage`), changing how the person's own account is signed in to (`gitlab::user::password`). Showing the person one describe line does not tell them what they agree to. Such a write is `onBehalf: "administers"`:
 
 - it is never reachable through an agent, whatever the receipt: its id is in agent-guard's `DEFAULT_DENY`, and its worker's `iii-permissions.yaml` denies it with a `!<id>` rule before anything allows it;
 - until a decider's own call can be told apart from one an agent released, it always refuses: `defineFunction` throws when it lacks `refuses: "…"`, and it is served by `refusing(<contract>, …)` alone, which `implement` and `serve` hold at run time as for any `refuses` (above);

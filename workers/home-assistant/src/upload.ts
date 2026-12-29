@@ -2,7 +2,7 @@
 // HTTP PUT: it never crosses the engine. Home Assistant's token never goes there, no redirect is
 // followed, and the address is never told back: it signs a write.
 import { Effect } from "effect";
-import { Unavailable } from "home/errors";
+import { Unavailable } from "smart-home/errors";
 
 const UPLOAD_SECONDS = 30;
 

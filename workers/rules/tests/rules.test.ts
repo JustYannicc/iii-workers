@@ -589,7 +589,7 @@ test("rules::check in watch or off asks the person, as the gate does with no pol
 
 // plays-from-own-storage: home plays a stored file only on this rule's continue, so the decision
 // must name the rule exactly when the rule let it through, and never otherwise.
-const PLAY = "home::media::play-from-storage";
+const PLAY = "smart-home::media::play-from-storage";
 const playing = withSettings({
   rules: {
     "plays-from-own-storage": {
@@ -669,7 +669,7 @@ test("plays-from-own-storage answers for its one function only, whatever its fun
     {
       caller: { kind: "agent", worker: "example" },
       facts: { effect: "write" },
-      function: "home::media::play",
+      function: "smart-home::media::play",
       input: { bucket: "briefings", players: ["ha:media_player.kitchen"] },
     },
     widened

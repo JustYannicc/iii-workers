@@ -44,7 +44,7 @@ import type { Named } from "./worker-contracts.ts";
 export const GUARDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["fromConnect", ["connect/removal-costs", "connect/worker-steps"]],
   ["fromHub", ["messages/hub-only"]],
-  ["fromLayer", ["home/backend", "photos/layer-only"]],
+  ["fromLayer", ["smart-home/backend", "photos/layer-only"]],
 ]);
 
 /** What iii-effect exports to tell who called. */

@@ -14,9 +14,6 @@ import {
 } from "effect";
 import { constVoid } from "effect/Function";
 import type { WideEvent } from "evlog";
-import { Unavailable } from "home/errors";
-import { LAYER, reportChanges } from "home/provider";
-import type { Change } from "home/shapes";
 import {
   CallFailed,
   CurrentInvocation,
@@ -25,6 +22,9 @@ import {
   testLayer,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { Unavailable } from "smart-home/errors";
+import { LAYER, reportChanges } from "smart-home/provider";
+import type { Change } from "smart-home/shapes";
 
 import manifest from "../package.json" with { type: "json" };
 import { functions } from "../src/functions.ts";
@@ -719,7 +719,7 @@ export const newFake = (): FakeHa => ({
 
 /**
  * The backend against the fake: Home Assistant's connection through a Connector handed the
- * fake's address and token, and its state changes reported to home::changes::report, which the
+ * fake's address and token, and its state changes reported to smart-home::changes::report, which the
  * caller serves.
  */
 export const backendLayer = (
@@ -777,7 +777,7 @@ export const run = async <A, E>(
     /** The worker's own connector, and Connect answers the account once `linked` turns true. */
     account?: { linked: boolean };
     timeoutSeconds?: number;
-    /** Every batch home::changes::report received. */
+    /** Every batch smart-home::changes::report received. */
     reported?: Change[][];
     /** Every warning the worker logs, collected here. */
     warnings?: string[];

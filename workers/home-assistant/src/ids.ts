@@ -2,8 +2,8 @@
 // path (a camera's picture) and in Home Assistant's commands, so only Home Assistant's own shape
 // passes: no slash, percent, dot-dot, `?` or `#`, nothing upper case.
 import { Effect } from "effect";
-import { NotFound } from "home/errors";
-import type { Target } from "home/shapes";
+import { NotFound } from "smart-home/errors";
+import type { Target } from "smart-home/shapes";
 
 /** Home Assistant's entity id: `domain.object_id`, both lower-case letters, digits and `_`. */
 const ENTITY = /^[a-z0-9_]+\.[a-z0-9_]+$/u;

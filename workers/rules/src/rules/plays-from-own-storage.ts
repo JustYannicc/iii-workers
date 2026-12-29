@@ -1,5 +1,5 @@
 // A stored file played on named media players without a person each time: home's
-// home::media::play-from-storage runs only on this rule's continue, so the players and buckets
+// smart-home::media::play-from-storage runs only on this rule's continue, so the players and buckets
 // listed here are the only way it runs. Everything else is refused (deny, never hold: a call the
 // agent harness makes skips every hold, never a deny). The reason names what did not match,
 // never the object's key.
@@ -8,7 +8,7 @@ import { Effect, Schema } from "effect";
 import { continues, defineRule, denies, skips } from "../rule.ts";
 
 /** The one function this rule answers for: its continue means nothing to any other. */
-const PLAY_FROM_STORAGE = "home::media::play-from-storage";
+const PLAY_FROM_STORAGE = "smart-home::media::play-from-storage";
 
 const listed = (title: string, description: string) =>
   Schema.Array(Schema.String)

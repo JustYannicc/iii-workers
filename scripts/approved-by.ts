@@ -14,7 +14,7 @@ import { isRecord, matches, ruleOf } from "./worker-shape.ts";
 
 /**
  * The helpers that refuse every caller but the hub's worker, by name: messages' `fromHub`
- * (`messages/hub-only`) and home's `fromLayer` (`home/backend`). iii-effect's `callerIs` only
+ * (`messages/hub-only`) and home's `fromLayer` (`smart-home/backend`). iii-effect's `callerIs` only
  * answers whether the caller is allowed, so `yield* callerIs(…)` alone refuses nothing and is not
  * one of them.
  */

@@ -175,7 +175,7 @@ test("in files, a worker's own words pass: NotOffered routes, model ids, a servi
     "reviewers: found.reviewerResponses?.length ?? 0,",
     "Two rounds of a chat: the tool call and its result.",
     "From a laptop to an engine on another machine: 7.3 ms added.",
-    "node --test workers/home/tests/*.test.ts",
+    "node --test workers/smart-home/tests/*.test.ts",
     j(".claude/settings", ".local.json is a person's own."),
     "A passkey check would close that; it is not built.",
   ]) {

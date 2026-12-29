@@ -1,7 +1,7 @@
 // What an action on a target reaches, and the facts about each entity the home layer judges it
 // by. Pure: the layer holds the rules; this only says what is there.
 import { Schema } from "effect";
-import type { Reached } from "home/provider";
+import type { Reached } from "smart-home/provider";
 
 import type { Registry } from "./ha/backend.ts";
 import type { RawDevice, RawEntity, RawState } from "./ha/raw.ts";

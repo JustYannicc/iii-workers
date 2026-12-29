@@ -15,7 +15,7 @@ import {
   Schema,
 } from "effect";
 import type { Scope } from "effect";
-import { Unavailable } from "home/errors";
+import { Unavailable } from "smart-home/errors";
 
 import { scrub } from "../model.ts";
 

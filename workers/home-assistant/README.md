@@ -1,30 +1,30 @@
 # home-assistant
 
-Home Assistant as a backend of the [`home`](https://github.com/JustYannicc/iii-workers/tree/main/workers/home) layer. It keeps one WebSocket connection to a Home Assistant instance open and serves the layer's provider operations under `home-assistant::home::…`: areas, devices, states, actions, what an action would reach, running it, history, camera pictures, and searching and browsing media. It reports state changes received while connected to the layer, which raises `home::on-change`. Ids are Home Assistant's own (`light.ceiling`, a device id, `kitchen`); the layer writes them as `home-assistant:light.ceiling`. The layer holds every rule about what may run without a person; this worker only reports what is there.
+Home Assistant as a backend of the [`smart-home`](https://github.com/JustYannicc/iii-workers/tree/main/workers/smart-home) layer. It keeps one WebSocket connection to a Home Assistant instance open and serves the layer's provider operations under `home-assistant::home::…`: areas, devices, states, actions, what an action would reach, running it, history, camera pictures, and searching and browsing media. It reports state changes received while connected to the layer, which raises `smart-home::on-change`. Ids are Home Assistant's own (`light.ceiling`, a device id, `kitchen`); the layer writes them as `home-assistant:light.ceiling`. The layer holds every rule about what may run without a person; this worker only reports what is there.
 
 ## Install
 
 ```sh
-iii call compose::add worker=home-assistant worker=home worker=connect
+iii call compose::add worker=home-assistant worker=smart-home worker=connect
 ```
 
 It needs a Home Assistant that answers the WebSocket command `extract_from_target` (Home Assistant 2026.12 does), served over HTTPS at an address Connect takes as a site (a public host name, or a device of Connect's own tailnet with a port), and [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), which keeps its address and token.
 
 Connect lets a service's own worker read its key only when whoever runs the engine names the service, so set `CONNECT_OWNER_READS=home-assistant` in the environment of the `connect` worker (add it to the ids already there). Without it, Connect refuses the description this worker registers, and the worker stays at `needs_connect_account`.
 
-`home` takes only the backends its machine names, so set `HOME_BACKENDS=home-assistant` in the environment of the `home` worker (add it to the names already there, comma-separated).
+`smart-home` takes only the backends its machine names, so set `HOME_BACKENDS=home-assistant` in the environment of the `smart-home` worker (add it to the names already there, comma-separated).
 
 ## Quickstart
 
 ```sh
-iii call home::backends::list
+iii call smart-home::backends::list
 # { "backends": [ { "backend": "home-assistant", "connected": false, "usable": false, "contract": 2, "version": null, "entities": 0, "reason": "needs_connect_account: …" } ], "contract": 2 }
 ```
 
-Until a person links Home Assistant on Connect's Accounts page, every call fails with `BackendFailed` and code `needs_connect_account`, and `home::backends::list` shows that code. Once linked, the worker connects within a minute, without a restart. Agents and other workers call `home::…`, and the layer finds this worker by its function ids:
+Until a person links Home Assistant on Connect's Accounts page, every call fails with `BackendFailed` and code `needs_connect_account`, and `smart-home::backends::list` shows that code. Once linked, the worker connects within a minute, without a restart. Agents and other workers call `smart-home::…`, and the layer finds this worker by its function ids:
 
 ```sh
-iii call home::states::list --json '{"kind":"light"}'
+iii call smart-home::states::list --json '{"kind":"light"}'
 # { "states": [ { "entity": "home-assistant:light.ceiling", "state": "off", "area": "home-assistant:kitchen", … } ], "next_cursor": null, "problems": [] }
 ```
 
@@ -53,7 +53,7 @@ The worker connects to one Home Assistant. An engine runs one worker per name, s
 
 A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing.
 
-Every function is a provider operation of the home layer, marked internal; agents are denied them and call `home::…` instead.
+Every function is a provider operation of the home layer, marked internal; agents are denied them and call `smart-home::…` instead.
 
 | Function | Does |
 | --- | --- |
@@ -69,9 +69,9 @@ Every function is a provider operation of the home layer, marked internal; agent
 | `home-assistant::home::media::search` | Searches through Music Assistant when Home Assistant has it, else through a player that searches |
 | `home-assistant::home::media::browse` | A player's media library, a level at a time |
 
-`reach` says, for each entity, its kind and device class, its own name and the name of its device, for a heater or a hot-water tank the unit Home Assistant keeps temperatures in (from `get_config`), whether it is hidden (the switch behind a "Switch as X" lock or cover, or an add-on's own switch), whether it is opaque (a script, an automation, a scene from an integration, an entity of a platform that runs its author's words or works a switch its author chose, such as `template`, `universal`, `command_line`, `switch_as_x` or `generic_thermostat`, one of a kind these can make that has no registry entry to say so, and a scene that lists nothing it sets), whether a light dims or changes colour, and the other entities on its device; and whether nobody is home (no `person` is `home`).
+`reach` says, for each entity, its kind and device class, its own name and the name of its device, for a heater or a hot-water tank the unit Home Assistant keeps temperatures in (from `get_config`), whether it is hidden (the switch behind a "Switch as X" lock or cover, or an add-on's own switch), whether it is opaque (a script, an automation, a scene from an integration, an entity of a platform that runs its author's words or works a switch its author chose, such as `template`, `universal`, `command_line`, `switch_as_x` or `generic_thermostat`, one of a kind these can make that has no registry entry to say so, and a scene that lists nothing it sets), whether a light dims or changes colour, and the other entities on its device; and whether nobody is home (no `person` is `smart-home`).
 
-Every operation (`act`, `reach`, `image` and each read: `info`, `areas`, `devices`, `states`, `actions`, `history`, `media::search`, `media::browse`) takes calls from the worker `home` alone, read from the invocation: any other caller is refused before anything reaches Home Assistant. `on-config-change` is the configuration worker's. A named old-style `group.*` is reported beside the members Home Assistant expands it to, since the layer wants every entity a call names reported back.
+Every operation (`act`, `reach`, `image` and each read: `info`, `areas`, `devices`, `states`, `actions`, `history`, `media::search`, `media::browse`) takes calls from the worker `smart-home` alone, read from the invocation: any other caller is refused before anything reaches Home Assistant. `on-config-change` is the configuration worker's. A named old-style `group.*` is reported beside the members Home Assistant expands it to, since the layer wants every entity a call names reported back.
 
 An action waits a second at most for a connection to Home Assistant, so that none runs for a caller that waits that long and gave up. One that found no connection says that it was not sent. One that Home Assistant took on and then failed may have acted on some of its entities, and its failure says so. That goes for data it refused too: a scene, a script, a template or `homeassistant.*` hands data on to other actions, and some may have run before one refused it.
 
@@ -89,33 +89,33 @@ What each thing a person does at home takes from this worker; agents ask the lay
 | Switch, dim and set lights, heating, blinds, fans | `home-assistant::home::act` |  |  |
 | Know what an action would reach before it runs | `home-assistant::home::reach` |  |  |
 | See when something happened | `home-assistant::home::history`, as far back as Home Assistant's recorder keeps |  |  |
-| Start something when the washer finishes | each state change, reported to `home::changes::report` |  |  |
-| See an appliance's programme and time left | `home-assistant::home::states::list`, from the appliance integration's sensors |  | `home::appliances::start`: a programme the appliance was not armed for remotely |
-| Run, switch on or off scenes, automations, scripts | `home-assistant::home::act` | `home::automations::edit`: create or edit them in Home Assistant's own interface or its MCP server |  |
+| Start something when the washer finishes | each state change, reported to `smart-home::changes::report` |  |  |
+| See an appliance's programme and time left | `home-assistant::home::states::list`, from the appliance integration's sensors |  | `smart-home::appliances::start`: a programme the appliance was not armed for remotely |
+| Run, switch on or off scenes, automations, scripts | `home-assistant::home::act` | `smart-home::automations::edit`: create or edit them in Home Assistant's own interface or its MCP server |  |
 | What plays where; play, pause, volume, group | `home-assistant::home::states::list`, `home-assistant::home::act` |  |  |
 | Find music to play | `home-assistant::home::media::search`, `home-assistant::home::media::browse` |  |  |
-| Announce a clip over the music | `home-assistant::home::act` with `announce` (Home Assistant accepted it) | `home::media::confirm`: confirmed playback needs a worker on the home network that hears the speaker |  |
+| Announce a clip over the music | `home-assistant::home::act` with `announce` (Home Assistant accepted it) | `smart-home::media::confirm`: confirmed playback needs a worker on the home network that hears the speaker |  |
 | Start, send home and map a vacuum, and its own room or zone commands | `home-assistant::home::act`, `home-assistant::home::image`; a robot's own commands once the layer's `ask` and `call-sensitive` allow them |  |  |
-| See a camera's picture | `home-assistant::home::image` | `home::cameras::stream`: a live stream, in Home Assistant's own interface |  |
-| Pair a new device |  | `home::devices::pair`: Home Assistant's own interface takes over | `home::devices::pair`: someone presses pair on the device |
+| See a camera's picture | `home-assistant::home::image` | `smart-home::cameras::stream`: a live stream, in Home Assistant's own interface |  |
+| Pair a new device |  | `smart-home::devices::pair`: Home Assistant's own interface takes over | `smart-home::devices::pair`: someone presses pair on the device |
 | See whether Home Assistant answers | `home-assistant::home::info` |  |  |
 | See energy use | `home-assistant::home::states::list` (energy, power, gas and water sensors), `home-assistant::home::history` |  |  |
-| See who is home | `home-assistant::home::states::list` (`person`, `device_tracker`), `home-assistant::home::history`, each change reported to `home::changes::report` |  |  |
+| See who is home | `home-assistant::home::states::list` (`person`, `device_tracker`), `home-assistant::home::history`, each change reported to `smart-home::changes::report` |  |  |
 | Send a notification | `home-assistant::home::act` (`notify.*`), once the layer's `ask` and `call-sensitive` allow it |  |  |
 | Ask the voice assistant | `home-assistant::home::act` (`conversation.process`), once the layer's `ask` and `call-sensitive` allow it |  |  |
-| Arrange a dashboard |  | `home::dashboards::edit`: Home Assistant's own interface |  |
-| Start, stop or restart an add-on; install one | `home-assistant::home::act` (`hassio.addon_*`), once the layer allows it | `home::addons::install`: Home Assistant's own interface |  |
-| Take a backup; restore one | `home-assistant::home::act` (`backup.create`), once the layer allows it | `home::backups::restore`: Home Assistant's own interface |  |
-| Manage who may use the home |  | `home::users::manage`: Home Assistant's own interface |  |
+| Arrange a dashboard |  | `smart-home::dashboards::edit`: Home Assistant's own interface |  |
+| Start, stop or restart an add-on; install one | `home-assistant::home::act` (`hassio.addon_*`), once the layer allows it | `smart-home::addons::install`: Home Assistant's own interface |  |
+| Take a backup; restore one | `home-assistant::home::act` (`backup.create`), once the layer allows it | `smart-home::backups::restore`: Home Assistant's own interface |  |
+| Manage who may use the home |  | `smart-home::users::manage`: Home Assistant's own interface |  |
 
 Through an API: 19 rows. Another route: 8. Not possible: 2.
 
 ## Permissions
 
-`iii-permissions.yaml` denies agents every `home-assistant::home::…` function, and agent-guard denies `home-assistant::*` by default: `act` runs any action, a lock's included, and only the layer judges a call first. Neither is the only defence: every operation refuses every caller but `home` itself (`fromLayer()`), and `act` runs only the entities the layer judged, by id: the layer sends it what `reach` resolved an area or a device to, never the area or device to resolve again. That check is a name: the engine's name for the calling worker. While `home` is not running, another process the engine lets in (a worker of the same user, say) can register as `home` and pass it; it holds as far as the engine's workers are trusted to be who they say. `home-assistant::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+`iii-permissions.yaml` denies agents every `home-assistant::home::…` function, and agent-guard denies `home-assistant::*` by default: `act` runs any action, a lock's included, and only the layer judges a call first. Neither is the only defence: every operation refuses every caller but `smart-home` itself (`fromLayer()`), and `act` runs only the entities the layer judged, by id: the layer sends it what `reach` resolved an area or a device to, never the area or device to resolve again. That check is a name: the engine's name for the calling worker. While `smart-home` is not running, another process the engine lets in (a worker of the same user, say) can register as `smart-home` and pass it; it holds as far as the engine's workers are trusted to be who they say. `home-assistant::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 
 Each invocation is one wide event in the engine's logs, with an `act` action and the counts of targeted entities, devices and areas, never their ids or its data, which may hold a code. List, history, search and browse calls log result counts. The worker imports `iii-effect/private` before anything else, so every function's input and output, and with them what a home holds, stays out of the engine's traces.
 
-A state change during a reconnect gap, such as while Home Assistant restarts or the connection drops, is never reported. `home::states::list` and `home::history` are the record; `home::on-change` is a signal of the moment. Unreadable WebSocket messages, invalid `state_changed` events and changes displaced by buffer overflow are counted on a wide event as `dropped_unreadable_message`, `dropped_bad_change` and `dropped_overflow`. The change buffer keeps the newest changes when it fills. A report the layer refuses (`HOME_BACKENDS` does not name this worker, or `home` is down), a connection that fails and Connect answering no account are each logged once per reason, by its code, and once when they work again, never at every batch or attempt; reporting and connecting go on.
+A state change during a reconnect gap, such as while Home Assistant restarts or the connection drops, is never reported. `smart-home::states::list` and `smart-home::history` are the record; `smart-home::on-change` is a signal of the moment. Unreadable WebSocket messages, invalid `state_changed` events and changes displaced by buffer overflow are counted on a wide event as `dropped_unreadable_message`, `dropped_bad_change` and `dropped_overflow`. The change buffer keeps the newest changes when it fills. A report the layer refuses (`HOME_BACKENDS` does not name this worker, or `smart-home` is down), a connection that fails and Connect answering no account are each logged once per reason, by its code, and once when they work again, never at every batch or attempt; reporting and connecting go on.

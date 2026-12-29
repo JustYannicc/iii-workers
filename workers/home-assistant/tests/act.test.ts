@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 
 import { Cause, Deferred, Effect, Option, Queue } from "effect";
-import { Unavailable } from "home/errors";
 import { call } from "iii-effect";
+import { Unavailable } from "smart-home/errors";
 import { test } from "vitest";
 
 import {
@@ -360,6 +360,7 @@ test("act and reach refuse any caller but the home layer, sending nothing", asyn
   const runs = await Promise.all(
     [
       { caller: "stranger" },
+      { caller: "home" },
       { caller: "home-assistant" },
       { caller: null },
     ].flatMap(({ caller }) => [
@@ -381,7 +382,7 @@ test("act and reach refuse any caller but the home layer, sending nothing", asyn
   );
   for (const { fake, result } of runs) {
     assert.ok(result._tag === "Failure");
-    assert.match(JSON.stringify(result.failure), /only the home layer/u);
+    assert.match(JSON.stringify(result.failure), /only the smart-home layer/u);
     assert.ok(
       !fake.sent.some(
         (m) => m.type === "call_service" || m.type === "extract_from_target"
@@ -391,7 +392,7 @@ test("act and reach refuse any caller but the home layer, sending nothing", asyn
   }
 });
 
-// Each read as another caller would make it: another worker, this backend, no worker at all.
+// Each read as another caller would make it: another worker, iii's own `home`, this backend, no worker at all.
 const readsAs = (caller: string | null) => [
   run(call(info, {}), { caller }),
   run(call(areas, {}), { caller }),
@@ -411,11 +412,11 @@ const readsAs = (caller: string | null) => [
 
 test("every read refuses any caller but the home layer, asking Home Assistant nothing", async () => {
   const runs = await Promise.all(
-    ["stranger", "home-assistant", null].flatMap(readsAs)
+    ["stranger", "home", "home-assistant", null].flatMap(readsAs)
   );
   for (const { fake, result } of runs) {
     assert.ok(result._tag === "Failure");
-    assert.match(JSON.stringify(result.failure), /only the home layer/u);
+    assert.match(JSON.stringify(result.failure), /only the smart-home layer/u);
     // The connection subscribes to registry changes by itself; no read was sent.
     assert.deepEqual(
       fake.sent.filter((m) => m.type !== "subscribe_events"),

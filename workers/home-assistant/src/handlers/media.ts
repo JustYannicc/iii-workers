@@ -1,10 +1,10 @@
 // Searching and browsing what the players can play: through Music Assistant when Home Assistant
 // has it, else through a player that searches itself.
 import { Effect, Schema } from "effect";
-import { fromLayer } from "home/backend";
-import { NotFound, Refused } from "home/errors";
-import type { Found } from "home/shapes";
 import { EvlogLogger, implement } from "iii-effect";
+import { fromLayer } from "smart-home/backend";
+import { NotFound, Refused } from "smart-home/errors";
+import type { Found } from "smart-home/shapes";
 
 import { browse, search } from "../contracts.ts";
 import { HomeAssistant } from "../ha/backend.ts";

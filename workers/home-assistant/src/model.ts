@@ -1,7 +1,14 @@
 // From Home Assistant's registries and states to the home layer's shapes, ids left as Home
 // Assistant writes them. Pure: no connection, no Effect.
 import { Schema } from "effect";
-import type { Area, Change, Device, Floor, State, Target } from "home/shapes";
+import type {
+  Area,
+  Change,
+  Device,
+  Floor,
+  State,
+  Target,
+} from "smart-home/shapes";
 
 import type { Registry } from "./ha/backend.ts";
 import type { RawState, RawStateChanged } from "./ha/raw.ts";

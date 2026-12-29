@@ -720,11 +720,19 @@
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },
   {
+    "glob": "smart-home::backups::restore",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
+  },
+  {
     "glob": "grafana::plugins::install",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): new code on a Grafana server, for everybody who uses it. It refuses every call for now."
   },
   {
     "glob": "home::users::manage",
+    "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
+  },
+  {
+    "glob": "smart-home::users::manage",
     "why": "Writes no approval of one call bounds (onBehalf \"administers\"): arbitrary code with an account's rights, a whole system's setup, who else may use it. Never through an agent, whatever a person allowed; each refuses every call for now."
   },
   {
@@ -749,7 +757,7 @@
   },
   {
     "glob": "*::home::*",
-    "why": "A home backend's own operations: `act` runs any action, a lock's included, and only the home layer judges a call before it. Agents call `home::…`."
+    "why": "A home backend's own operations: `act` runs any action, a lock's included, and only the home layer judges a call before it. Agents call `smart-home::…`."
   },
   {
     "glob": "gateway::accounts::remove",

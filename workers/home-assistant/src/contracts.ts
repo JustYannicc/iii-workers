@@ -1,6 +1,6 @@
 // What the worker serves: the home layer's provider operations under home-assistant::home::…,
-// marked internal. Their shapes are the layer's (home/provider); agents call home::… instead.
-import { providerContracts } from "home/provider";
+// marked internal. Their shapes are the layer's (smart-home/provider); agents call smart-home::… instead.
+import { providerContracts } from "smart-home/provider";
 
 /** The backend's name at the layer, which is the worker's: one Home Assistant per engine. */
 export const BACKEND = "home-assistant";
