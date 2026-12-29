@@ -4,34 +4,55 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env:
-  COMMIT: 8372421a59417bd2f114d8e2d18faa9a5a411dd0
 jobs:
-  look:
-    name: Pictures of the page
+  prove:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Collecting", commit: 448699285157f187ad31a478c7a30629b10b192c, dir: harness, what: tests }
+          - { name: "Collecting, Clippy and format", commit: 448699285157f187ad31a478c7a30629b10b192c, dir: harness, what: lint }
+          - { name: "Asks before each call", commit: c951a198a92185b79b695486b885c5d2886d4be8, dir: harness, what: tests }
+          - { name: "Asks before each call, Clippy and format", commit: c951a198a92185b79b695486b885c5d2886d4be8, dir: harness, what: lint }
+          - { name: "A session's end", commit: 22306fad1c3afd778a357896b6e502275d20af91, dir: harness, what: tests }
+          - { name: "A session's end, Clippy and format", commit: 22306fad1c3afd778a357896b6e502275d20af91, dir: harness, what: lint }
+          - { name: "A session's end, iii-directory", commit: 22306fad1c3afd778a357896b6e502275d20af91, dir: iii-directory, what: tests }
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      III_E2E_REQUIRE: "1"
     steps:
-      - name: Get the commit and the stand
+      - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = $COMMIT
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
-          for f in stand.html stand.tsx shots.mjs; do git show "$GITHUB_SHA:stand/$f" > ade/web/$f; done
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ${{ matrix.commit }} && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: Build the page
+      - name: Build the pages the worker embeds
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
+      - name: Get the engine the tests start
+        if: matrix.what == 'tests'
         run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --dir workflow/ui build && mkdir -p ade/web/public/stand-page && cp workflow/ui/dist/* ade/web/public/stand-page/
-          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
-      - name: Take the pictures
-        working-directory: ade/web
-        env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV" && dirname "$bin" >> "$GITHUB_PATH"
+      - name: Rust
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Format and Clippy
+        if: matrix.what == 'lint'
+        working-directory: ${{ matrix.dir }}
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Every test of the worker
+        if: matrix.what == 'tests'
+        working-directory: ${{ matrix.dir }}
+        shell: bash
         run: |
-          pnpm exec vite --host 127.0.0.1 --port 5199 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
-          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:5199/stand.html && break; sleep 1; done
-          node shots.mjs "$RUNNER_TEMP/pictures" || { tail -40 "$RUNNER_TEMP/vite.log"; exit 1; }
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
-        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
+          set -o pipefail
+          cargo test --locked --all-features --no-fail-fast > "$RUNNER_TEMP/tests.txt" 2>&1; s=$?
+          grep -E '^(test result|failures:|test .* FAILED|error)|panicked at' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
+          [ $s = 0 ] || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -400; tail -30 "$RUNNER_TEMP/tests.txt"; }
+          exit $s
