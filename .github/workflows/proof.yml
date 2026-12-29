@@ -17,8 +17,8 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2989", worker: acp-client, commit: 64f429273a28823ef97f2c7515f300d4e2101dd1 }
-          - { what: "the parts on top", worker: acp-client, commit: 7ee92376b9654a82724db3de56209e04627c2cec }
+          - { what: "read and lost, on main", worker: acp-client, commit: 5ac870c6bdf2972efd73b28f5dfd3879c0651536 }
+          - { what: "the bridge, on 2989", worker: acp-client, commit: 35ff9e1e982610d277e89d09fecf2c0a4c0a92a8 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -54,8 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "2989", commit: 64f429273a28823ef97f2c7515f300d4e2101dd1 }
-          - { what: "the parts on top", commit: 7ee92376b9654a82724db3de56209e04627c2cec }
+          - { what: "the bridge, on 2989", commit: 35ff9e1e982610d277e89d09fecf2c0a4c0a92a8 }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
