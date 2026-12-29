@@ -15,6 +15,7 @@ import {
   editLine,
   editWrong,
   markReadLine,
+  markReadWrong,
   reactLine,
   removeLine,
   removeWrong,
@@ -116,16 +117,18 @@ export const Shown = {
 };
 const inChat = <F extends op.WireFields>(fields: F) =>
   Schema.Struct({ ...fields, ...Shown });
+/** What a message says, for a write about it: the words the person who approves it knows it by. */
+const messageText = optional(
+  Schema.String.check(Schema.isMaxLength(200)).annotate({
+    description:
+      'How the message reads now, as messages::get gives its text: all of it, or of a longer one the first 30 to 200 characters, unchanged; "" for one without text. Checked before anything is done. Where agents may not read the network leave it out: a call with it is refused, and the person is told that it is not given.',
+  })
+);
 /** The same for a write that changes a message: which one it is, in words the person knows it by. */
 const ofMessage = <F extends op.WireFields>(fields: F) =>
   inChat({
     ...fields,
-    message_text: optional(
-      Schema.String.check(Schema.isMaxLength(200)).annotate({
-        description:
-          'How the message reads now, as messages::get gives its text: all of it, or of a longer one the first 30 to 200 characters, unchanged; "" for one without text. Checked before anything is done. Where agents may not read the network leave it out: a call with it is refused, and the person is told that it is not given.',
-      })
-    ),
+    message_text: messageText,
     sent_at: said(
       "When the message was sent, exactly as messages::get, messages::list or messages::on-message gives it. Checked before anything is done."
     ),
@@ -400,7 +403,12 @@ export const chatsArrange = defineFunction({
   output: op.Done,
 });
 
-const markReadAsk = asked(inChat(op.MarkReadInput.fields), markReadLine);
+const markReadAsk = asked(
+  inChat({ ...op.MarkReadInput.fields, message_text: messageText }),
+  markReadLine,
+  markReadWrong,
+  "it needs a shorter message_text or none, or the person marks it read, in the network's own app"
+);
 export const markRead = defineFunction({
   ...sends("messages::chats::mark-read"),
   description:
@@ -470,7 +478,7 @@ const sendAsk = asked(
   }),
   sendLine,
   sendWrong,
-  "it needs a shorter text or file name, or the person sends it themselves"
+  "it needs a shorter text or file name, or no reply_to, or the person sends it themselves"
 );
 export const send = defineFunction({
   ...sends("messages::send"),
@@ -516,7 +524,12 @@ export const remove = defineFunction({
   output: op.Done,
 });
 
-const reactAsk = asked(inChat(op.ReactInput.fields), reactLine);
+const reactAsk = asked(
+  inChat({ ...op.ReactInput.fields, message_text: messageText }),
+  reactLine,
+  undefined,
+  "it needs a shorter message_text or none, or the person reacts, in the network's own app"
+);
 export const react = defineFunction({
   ...sends("messages::react"),
   description:

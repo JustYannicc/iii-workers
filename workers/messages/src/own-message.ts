@@ -1,7 +1,8 @@
-// Which message an edit or a deletion is about, checked against the network before anything is
-// done. An id says nothing to the person who approves it, so the call shows when the message was
-// sent and how its text begins, and the hub reads the message and holds both to it. It also has to
-// be the person's own: where they are an admin, a network lets them delete somebody else's.
+// Which message a write is about, checked against the network before anything is done. An id says
+// nothing to the person who approves it, so an edit or a deletion shows when the message was sent
+// and how its text begins, and the hub reads the message and holds both to it. It also has to be
+// the person's own: where they are an admin, a network lets them delete somebody else's. A reaction
+// and a read mark are about anybody's message, and may show how it begins.
 import { Effect } from "effect";
 
 import { hidingFrom, reader, refused } from "./agents.ts";
@@ -19,6 +20,74 @@ const begins = (text: string, shown: string) =>
   text.trim() === shown.trim() ||
   (isStart(shown) && text.trimStart().startsWith(shown.trimStart()));
 
+/**
+ * Whether the network is closed to the caller. Refuses a call that shows any of `fields` of a
+ * message there, right or not and before the message is read, so that nothing can be guessed.
+ */
+const closedTo = (network: string, shows: boolean, fields: string) =>
+  Effect.gen(function* deciding() {
+    const { closed, decided, why } = yield* reader;
+    const isClosed = closed(network);
+    if (isClosed && shows) {
+      return yield* refused(
+        decided
+          ? `leave out ${fields}: ${why(network)}`
+          : "Messages has not read its settings yet: make the same call again in a moment"
+      );
+    }
+    return isClosed;
+  });
+
+/** That a message reads as the call shows it, else what it says. */
+const saysSo = (id: string, { text = "" }: Message, shown: string) =>
+  begins(text, shown)
+    ? Effect.void
+    : Effect.fail(
+        new NotWhatWasShown({
+          actual: START.exec(text.trimStart())?.[0] ?? "",
+          field: "message_text",
+          id,
+          shown,
+        })
+      );
+
+/**
+ * Before a reaction or a read mark: that the message, whoever sent it, reads as the call shows it.
+ * A call may leave that out, and the line then says so.
+ */
+export const checkedWords = ({
+  chat,
+  message: id,
+  message_text: shown,
+  network,
+}: {
+  readonly chat: string;
+  readonly message?: string;
+  readonly message_text?: string;
+  readonly network: string;
+}) =>
+  Effect.gen(function* checking() {
+    if (id === undefined || shown === undefined) {
+      return;
+    }
+    yield* closedTo(network, true, "message_text");
+    const { backend, native } = yield* split(chat);
+    const { message } = yield* ask(backend, (b) => b.get, {
+      chat: native,
+      message: id,
+    });
+    // Its words are gone, which is not the same as having none.
+    if (message.deleted === true) {
+      return yield* new NotWhatWasShown({
+        actual: "a deleted one",
+        field: "message",
+        id,
+        shown: "one that is still there",
+      });
+    }
+    yield* saysSo(id, message, shown);
+  }).pipe(hidingFrom(network));
+
 /** The message a write changes, after checking that it is the person's own and the one shown. */
 export const checkedMessage = (input: {
   readonly chat: string;
@@ -29,19 +98,11 @@ export const checkedMessage = (input: {
   readonly sent_at: string;
 }) =>
   Effect.gen(function* checking() {
-    const { closed, decided, why } = yield* reader;
-    const isClosed = closed(input.network);
-    // Refused whether it is right or not, before the message is read, so that nothing can be guessed.
-    if (
-      isClosed &&
-      (input.message_text !== undefined || input.message_kind !== undefined)
-    ) {
-      return yield* refused(
-        decided
-          ? `leave out message_text and message_kind: ${why(input.network)}`
-          : "Messages has not read its settings yet: make the same call again in a moment"
-      );
-    }
+    const isClosed = yield* closedTo(
+      input.network,
+      input.message_text !== undefined || input.message_kind !== undefined,
+      "message_text and message_kind"
+    );
     const { backend, native } = yield* split(input.chat);
     const { message } = yield* ask(backend, (b) => b.get, {
       chat: native,
@@ -66,15 +127,7 @@ export const checkedMessage = (input: {
     if (isClosed) {
       return { isClosed, message };
     }
-    const { message_text: shown = "" } = input;
-    const { text = "" } = message;
-    if (!begins(text, shown)) {
-      return yield* differs(
-        "message_text",
-        shown,
-        START.exec(text.trimStart())?.[0] ?? ""
-      );
-    }
+    yield* saysSo(input.message, message, input.message_text ?? "");
     return { isClosed, message };
   }).pipe(hidingFrom(input.network));
 

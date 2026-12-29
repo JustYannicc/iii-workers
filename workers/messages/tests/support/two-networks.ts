@@ -409,6 +409,14 @@ export const twoNetworks = (options: Options = {}) => {
         answering(b.delete.id, () => ({ done: true as const }))
       ),
       implement(
+        b.react,
+        answering(b.react.id, () => ({ done: true as const }))
+      ),
+      implement(
+        b.markRead,
+        answering(b.markRead.id, () => ({ done: true as const }))
+      ),
+      implement(
         b.arrange,
         answering(b.arrange.id, () => ({ done: true as const }))
       ),
