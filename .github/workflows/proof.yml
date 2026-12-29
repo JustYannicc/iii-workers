@@ -1,0 +1,36 @@
+name: The message box's menus, one corrected test
+on:
+  push:
+    branches: ["proof/menus-1229-test"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  III_CONSOLE_URL: http://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - {"name": "menu-commands", "commit": "2d8f344dabd562877bbe92254541c99a631fc436", "run": "pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx"}
+          - {"name": "menu-descriptions", "commit": "332ee07c78f89908329fc58f64afed96f704bcae", "run": "pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx"}
+          - {"name": "skill-signs", "commit": "25ef86f8d7826c9e1b30d5cbf0dd4315958c6c75", "run": "pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx"}
+          - {"name": "hash-pull-requests", "commit": "01fb44fc4bcae8bc39a4cd82057cad78e4172b6b", "run": "pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx"}
+          - {"name": "at-menu-spaces", "commit": "c6b443186348a1e5494719cc62bbdbae941c11b4", "run": "pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx"}
+          - {"name": "dollar-secrets", "commit": "5e8d0be7dd5bc4cdc2ea35c0776c321b9ee99627", "run": "pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx"}
+          - {"name": "long-menus", "commit": "cc8d939478f819e013264ab382961afc60dc574b", "run": "pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx"}
+          - {"name": "top, types and lint", "commit": "5e8d0be7dd5bc4cdc2ea35c0776c321b9ee99627", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design && pnpm exec biome check --diagnostic-level=error src/components/chat/composer/tiptap src/components/chat/lexical"}
+          - {"name": "long menus, types and lint", "commit": "cc8d939478f819e013264ab382961afc60dc574b", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design && pnpm exec biome check --diagnostic-level=error src/components/chat/composer/tiptap src/components/chat/lexical"}
+    name: ${{ matrix.part.name }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
