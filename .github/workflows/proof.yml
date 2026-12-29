@@ -24,6 +24,7 @@ jobs:
           - { name: page tests 4, run: "pnpm exec vitest run --shard=4/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-4.json" }
           - { name: page tests 5, run: "pnpm exec vitest run --shard=5/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-5.json" }
           - { name: types, run: "node_modules/.bin/tsc -b --noEmit" }
+          - { name: the page itself, run: "node_modules/.bin/vite build && mkdir -p $RUNNER_TEMP/page && cp -r dist/. $RUNNER_TEMP/page/" }
           - { name: phone and widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-phone composer-width composer-taps --browser=chromium" }
     steps:
       - name: Get the commit
@@ -40,4 +41,4 @@ jobs:
         run: ${{ matrix.run }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "part-${{ strategy.job-index }}", path: "${{ runner.temp }}/tests-*.json\ntarget/console-e2e", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "part-${{ strategy.job-index }}", path: "${{ runner.temp }}/tests-*.json\ntarget/console-e2e\n${{ runner.temp }}/page", retention-days: 3, if-no-files-found: ignore }
