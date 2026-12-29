@@ -267,6 +267,8 @@ test('full: a panel fills the workspace and goes back', async ({ page, stack }) 
     await field.click()
     await page.keyboard.press('Alt+Shift+E')
     await expect(shown()).toHaveCount(1)
+    // This one stands down while a field has the caret.
+    await field.evaluate((element) => (element as HTMLElement).blur())
     await page.keyboard.press('Alt+Shift+C')
     await expect(shown()).toHaveCount(3)
     const inChat = () =>
