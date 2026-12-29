@@ -1,12 +1,12 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/apps-north"]
+    branches: ["proof/apps-topic"]
 permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 57e18695c5ac7a0a34c99cd83f9810d6f42d44be
+  COMMIT: 8306e2e7a774e888ea71ac6e3a9dd831871949ce
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        worker: [harness]
+        worker: [harness, mcp-client, code-runner]
         what: [tests, clippy]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -50,6 +50,9 @@ jobs:
           else
             cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"
           fi
+      - name: The test of the three refusals ran
+        if: matrix.worker == 'harness' && matrix.what == 'tests'
+        run: grep -E 'beside_or_inside_each_other_each_refusal_holds \.\.\. ok' "$RUNNER_TEMP/tests.log"
       - name: The tests of the stdio programs ran
         if: matrix.worker == 'mcp-client' && matrix.what == 'tests'
         run: grep -A1 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" && grep -A2 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" | grep -E 'running [1-9][0-9]* tests'
@@ -74,5 +77,6 @@ jobs:
       - name: Its own tests
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git branch -f main && git log --oneline -1
+          sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh
           pip install --quiet pytest pytest-xdist pyyaml
           pytest -n auto .github/scripts/tests/test_discover_changed_workers.py
