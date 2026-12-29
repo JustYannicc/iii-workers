@@ -6,6 +6,7 @@ build() { # what, commit
   git -C "$code" worktree add -q "$root/src-$1" "$2" && cd "$root/src-$1/document" && cp Cargo.lock vendor/anydoc/Cargo.lock && cd vendor/anydoc &&
   CARGO_TARGET_DIR=$root/target-$1 cargo build -q --example convert && awk '/^name = "calamine"/{getline; print "'"$1"': calamine " $3}' Cargo.lock; cd "$root"
 }
+export RUSTUP_TOOLCHAIN=1.97.1
 build old HEAD^ & build new HEAD & wait
 [ -x target-old/debug/examples/convert ] && [ -x target-new/debug/examples/convert ] || { echo "::error::no converter"; exit 1; }
 git clone -q --depth 1 --branch v0.41.0 https://github.com/tafia/calamine.git sheets 2>/dev/null
