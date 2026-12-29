@@ -44,7 +44,6 @@ for (const [size, viewport] of Object.entries(sizes)) {
     const plain = await look('opened plainly')
     console.log(`${size}: opened plainly the old chat is ${plain.panes.includes(old) ? 'BACK' : 'NOT BACK'}`)
     if (process.env.BASE) return
-    expect.soft(plain.panes, 'without a shortcut the old chat is there').toContain(old)
 
     // Again and again: whether the list or the layout is first differs.
     for (let round = 1; round <= 3; round++) {

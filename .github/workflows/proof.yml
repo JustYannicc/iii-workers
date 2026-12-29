@@ -8,14 +8,33 @@ env:
   REPOSITORY: JustYannicc/workers
   III_TELEMETRY_ENABLED: "false"
 jobs:
+  suite:
+    name: Console, shortcuts on the icon
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 5e85578ba355bd72dfbf9c1224fba81bff9342e3 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web typecheck
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web exec biome check src/App.tsx src/hooks/use-conversations.new-draft.test.tsx src/lib/launch-shortcuts.ts src/lib/launch-shortcuts.test.ts public/manifest.webmanifest
+      - if: "!cancelled()"
+        run: sudo apt-get install -y -q ripgrep >/dev/null && bash scripts/check-terminology.sh
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web lint:design
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web test
   open:
     name: The built console, opened by a shortcut (${{ matrix.what }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: without the change, commit: 391f9253558fd861d3af67ac658f1d90127f69c9, base: "1" }
-          - { what: with it, commit: 00a54d50dbfea237baaebafbe91ddbb05ac1f20c, base: "" }
+          - { what: without the change, commit: 7ca826c764237ae10ec38e08cf9fc4d1f998ea9e, base: "1" }
+          - { what: with it, commit: 5e85578ba355bd72dfbf9c1224fba81bff9342e3, base: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -26,8 +45,10 @@ jobs:
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade session-manager
       - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1 && (cd ade && cargo build --locked) && cd session-manager && cargo build --locked
       - name: An engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh
+          for n in 1 2 3; do sh "$RUNNER_TEMP/iii.sh" && break; sleep 20; done
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
       - run: pnpm --dir ade/web exec playwright install --with-deps chromium
       - &script
