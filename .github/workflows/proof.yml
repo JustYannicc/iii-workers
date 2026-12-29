@@ -1,0 +1,34 @@
+name: Proof that a job of the ide worker may end by itself
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  ide:
+    name: "kill with a grace: tests, format, clippy"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a49fd6dbec12b13c315a3604b5c562334ec14ebc && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff && git apply "$RUNNER_TEMP/2933.diff"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - name: Rust
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: The whole suite
+        working-directory: ide
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: The tests about ending, twenty times
+        working-directory: ide
+        run: for i in $(seq 20); do cargo test --locked --all-features --lib -q -- functions::kill || exit 1; done
+      - name: Format and clippy
+        if: always()
+        working-directory: ide
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
