@@ -61,6 +61,10 @@ export const useStepOwn = (
   const flow: Flow | undefined =
     open === undefined ? undefined : { leftOut: [], step: open.step };
   const brought: Brought = {
+    another:
+      open?.own === undefined
+        ? undefined
+        : `If this is a different ${name} account from the one connected here, iii refuses it and ${name} signs it out in your browser too.`,
     busy: false,
     // Its question stands on the row, never in the dialog.
     confirm: constVoid,

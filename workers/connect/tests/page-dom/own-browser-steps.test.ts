@@ -10,7 +10,14 @@ import { test, vi } from "vitest";
 import type { StepRow } from "../../ui/src/steps.ts";
 import { answers } from "../service-answers.ts";
 import { mountConnections } from "./connections-page.ts";
-import { buttonIn, dialog, dialogIsOpen, pressIn, send } from "./flow-dom.ts";
+import {
+  buttonIn,
+  dialog,
+  dialogIsOpen,
+  fix,
+  pressIn,
+  send,
+} from "./flow-dom.ts";
 
 const STEP = "connect::steps::step";
 const BRING = "connect::steps::bring";
@@ -35,7 +42,8 @@ const CHAT: StepRow = {
 const show = async (
   waits = false,
   /** What its worker's answer to a hand-over waits for. */
-  held: Promise<unknown> = Promise.resolve()
+  held: Promise<unknown> = Promise.resolve(),
+  accounts: StepRow["accounts"] = []
 ) => {
   const reply = answers([]);
   const now = { answered: false, brought: waits };
@@ -53,7 +61,9 @@ const show = async (
         ];
         return {
           services: [
-            now.brought && !now.answered ? { ...CHAT, unconfirmed } : CHAT,
+            now.brought && !now.answered
+              ? { ...CHAT, accounts, unconfirmed }
+              : { ...CHAT, accounts },
           ],
         };
       }
@@ -108,6 +118,33 @@ const settles = async (done: () => void) => {
     done();
   });
 };
+
+const ANOTHER =
+  "If this is a different Chat account from the one connected here, iii refuses it and Chat signs it out in your browser too.";
+
+test("for an account that is there, what another one's sign-in does is said before the press", async () => {
+  const { calls, container } = await show(false, undefined, [
+    { account: "main", name: "@ada", status: "needs_sign_in" },
+  ]);
+  await fix(container, "@ada", "Sign in again");
+  await settles(() => {
+    buttonIn(container, OFFER);
+  });
+  await pressIn(container, OFFER);
+  assert.ok(dialog().textContent.includes(ANOTHER));
+  assert.deepEqual(calls(BRING), []);
+});
+
+test("for a new account there is no other to mistake it for", async () => {
+  const { container } = await show();
+  await pressIn(container, "Add account for Chat");
+  await settles(() => {
+    buttonIn(container, OFFER);
+  });
+  await pressIn(container, OFFER);
+  assert.ok(dialog().textContent.includes("Copied as cURL"));
+  assert.equal(dialog().textContent.includes("different Chat account"), false);
+});
 
 const handOver = async (container: ParentNode) => {
   await pressIn(container, "Add account for Chat");

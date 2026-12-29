@@ -16,6 +16,8 @@ const NOT_CONNECTED = {
 
 /** What a dialog does with a sign-in from the person's own browser. */
 export interface Brought {
+  /** What handing over another account's sign-in does, read before the press; none where nothing. */
+  readonly another?: string | undefined;
   /** The person's yes is on its way. */
   readonly busy: boolean;
   readonly confirm: () => void;
