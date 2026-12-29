@@ -1,0 +1,798 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 9089df9804..55657a4e79 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -25,6 +25,8 @@
+   the last one is read again as text arrives.
+ - **A chat opens where you left it.** Also after a reload, and in older messages that aren't loaded
+   yet. A chat left at its end opens at its end. The place is kept in this browser tab only.
++- **Or at your last message.** A switch in Settings, General, Chat: a chat you left at its end opens
++  with your last message at the top and the reply below it, so you read a long one from its start.
+ - Opening the console no longer installs `voice` in the background. Click the
+   microphone in the composer to install it and start dictation.
+ 
+diff --git a/ade/web/e2e/stress/transcript-place.spec.ts b/ade/web/e2e/stress/transcript-place.spec.ts
+index 6b8462f6fd..62d147450d 100644
+--- a/ade/web/e2e/stress/transcript-place.spec.ts
++++ b/ade/web/e2e/stress/transcript-place.spec.ts
+@@ -722,3 +722,62 @@ test('a selection survives the answer it is in being written on', async ({
+     expect(await selected()).toBe(chosen)
+   }
+ })
++
++test.describe('chosen: open at your last message', () => {
++  test.beforeEach(({ page }) =>
++    page.addInitScript(() =>
++      localStorage.setItem('iii-open-chats-at-your-message', 'true'),
++    ),
++  )
++
++  /** Where the last question stands, from the top of the view. */
++  const lastQuestion = (page: Page) =>
++    page.evaluate(() => {
++      const list = document.querySelector('[data-message-list]') as HTMLElement
++      const row = list.querySelector('[data-message-row="user-99"]')
++      return (
++        (row?.getBoundingClientRect().top ?? Number.NaN) -
++        list.getBoundingClientRect().top
++      )
++    })
++
++  test('it stands at the top, and a longer answer does not move it', async ({
++    page,
++  }) => {
++    await open(page, 'turns=100')
++    expect(Math.abs((await lastQuestion(page)) - 16)).toBeLessThan(2)
++    expect((await place(page)).tail).toBe('paused')
++    await drive(page, "t.stream('A streaming sentence. '.repeat(200))")
++    await settle(page)
++    expect(Math.abs((await lastQuestion(page)) - 16)).toBeLessThan(2)
++  })
++
++  test('it is the newest one again when somebody only looked', async ({
++    page,
++  }) => {
++    await open(page, 'turns=100')
++    await leaveAndReturn(page, 't.append(1)')
++    await expect(page.locator('[data-message-row="user-100"]')).toBeInViewport()
++    expect((await place(page)).tail).toBe('paused')
++  })
++
++  test('a chat left in the middle still opens there', async ({ page }) => {
++    await open(page, 'turns=100')
++    await scrollTo(page, 0.5)
++    const before = await place(page)
++    await leaveAndReturn(page)
++    const after = await place(page)
++    expect(after.row).toBe(before.row)
++    expect(Math.abs(after.offset - before.offset)).toBeLessThan(2)
++  })
++
++  test('a short answer, all in view, is followed as it grows', async ({
++    page,
++  }) => {
++    await open(page, 'turns=2')
++    await expect(page.locator('[data-message-row="user-1"]')).toBeInViewport()
++    const { tail, end } = await place(page)
++    expect(end).toBeLessThan(2)
++    expect(tail).toBe('following')
++  })
++})
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index 9caf89540f..a20240af3b 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -4151,10 +4151,11 @@ export function ChatView({
+       Boolean(quoteFocusId ?? chatFocus) ||
+       entryFocus !== null ||
+       awaitingQuestionIds.length > 0,
++    byAgent: conversation.parentId !== undefined,
+     loadBackTo: useMemo(() => {
+       const load = conversationsCtx?.loadOlderMessages
+       return load
+-        ? (untilEntryId: string) => load(conversation.id, { untilEntryId })
++        ? (untilEntryId?: string) => load(conversation.id, { untilEntryId })
+         : undefined
+     }, [conversationsCtx?.loadOlderMessages, conversation.id]),
+   })
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index 425618e401..454dcc5ba3 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -1226,6 +1226,9 @@ export function MessageList({
+   const [opening, setOpening] = useState(true)
+   const openingRef = useRef(true)
+   const [openingIndicator, setOpeningIndicator] = useState(false)
++  const followOpened = useCallback(() => {
++    if (tailStateRef.current === 'paused') transitionTailState('following')
++  }, [transitionTailState])
+   const readingPlace = useReadingPlace({
+     remembered,
+     containerRef,
+@@ -1233,6 +1236,7 @@ export function MessageList({
+     tailStateRef,
+     openingRef,
+     moveTo: writeScrollTop,
++    follow: followOpened,
+   })
+   const {
+     start: openAtPlace,
+diff --git a/ade/web/src/components/chat/reading-place.test.ts b/ade/web/src/components/chat/reading-place.test.ts
+index 32ada9aa61..152cf79e84 100644
+--- a/ade/web/src/components/chat/reading-place.test.ts
++++ b/ade/web/src/components/chat/reading-place.test.ts
+@@ -4,6 +4,7 @@ import type { Message } from '@/types/chat'
+ import {
+   currentReadingPlace,
+   findReadingPlace,
++  findYourMessage,
+   readReadingPlace,
+   saveReadingPlace,
+ } from './reading-place'
+@@ -90,6 +91,33 @@ describe('finding it again', () => {
+   })
+ })
+ 
++describe('the last message of the person', () => {
++  it('stands a little below the top, whatever came after it', () => {
++    const reply = row('r2', 4)
++    const rows = [row('q1', 1), row('q2', 2), reply, row('r3', 5)]
++    for (const answer of [rows[2], rows[3]])
++      if (answer.kind === 'message') answer.message.role = 'assistant'
++    expect(findYourMessage(rows)).toEqual({
++      index: 1,
++      offset: -16,
++      exact: true,
++    })
++    expect(findYourMessage(rows.slice(2))).toBeNull()
++  })
++
++  it('is one a person wrote', () => {
++    const rows = [row('q1', 1), row('nudge', 2), row('task', 3)]
++    for (const [index, mark] of [
++      [1, { validation: true }],
++      [2, { spawn: true }],
++    ] as const) {
++      const flat = rows[index]
++      if (flat.kind === 'message') Object.assign(flat.message, mark)
++    }
++    expect(findYourMessage(rows)?.index).toBe(0)
++  })
++})
++
+ it('loses nothing of the place to rounding, however often it is left', () => {
+   // A row half a pixel off, as lines of 25.5px make them.
+   const rowTop = 1000.5
+diff --git a/ade/web/src/components/chat/reading-place.ts b/ade/web/src/components/chat/reading-place.ts
+index c8196f9da3..91b3ac4245 100644
+--- a/ade/web/src/components/chat/reading-place.ts
++++ b/ade/web/src/components/chat/reading-place.ts
+@@ -1,3 +1,4 @@
++import type { Message } from '@/types/chat'
+ import type { FlatTimelineRow } from './transcript-window'
+ 
+ /**
+@@ -91,6 +92,34 @@ export function currentReadingPlace(
+   return null
+ }
+ 
++/** Room above a message a chat opens at, as T3 Code leaves it. */
++const ROOM_ABOVE_PX = 16
++
++/** A person wrote it to the agent. What a worker, a schedule or the harness
++ *  puts into a chat has the role `user` too. */
++export const isYourMessage = (message: Message): boolean =>
++  message.role === 'user' &&
++  !(
++    message.notification ||
++    message.reaction ||
++    message.spawn ||
++    message.validation ||
++    message.command
++  )
++
++/** The person's last message; `null` when it isn't loaded, or there is none. */
++export function findYourMessage(
++  flatRows: readonly FlatTimelineRow[],
++): { index: number; offset: number; exact: boolean } | null {
++  for (let index = flatRows.length - 1; index >= 0; index--) {
++    const flat = flatRows[index]
++    if (flat.kind === 'message' && isYourMessage(flat.message)) {
++      return { index, offset: -ROOM_ABOVE_PX, exact: true }
++    }
++  }
++  return null
++}
++
+ /**
+  * Where that is in the rows now. A row that is gone, or above the pages that
+  * are loaded, gives way to the nearest later one (not `exact`); `null` is the
+diff --git a/ade/web/src/components/chat/use-load-reading-place.test.tsx b/ade/web/src/components/chat/use-load-reading-place.test.tsx
+index afae30bc80..5702dcb33e 100644
+--- a/ade/web/src/components/chat/use-load-reading-place.test.tsx
++++ b/ade/web/src/components/chat/use-load-reading-place.test.tsx
+@@ -1,7 +1,8 @@
+ // @vitest-environment jsdom
+ import { act, StrictMode } from 'react'
+ import { createRoot, type Root } from 'react-dom/client'
+-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { saveOpenAtYourMessage } from '@/lib/open-at-your-message'
+ import type { Message } from '@/types/chat'
+ import { saveReadingPlace } from './reading-place'
+ import { useLoadReadingPlace } from './use-load-reading-place'
+@@ -27,6 +28,7 @@ function Chat(props: Partial<Parameters<typeof useLoadReadingPlace>[0]>) {
+       hydrated: true,
+       hasMore: true,
+       outranked: false,
++      byAgent: false,
+       loadBackTo,
+       ...props,
+     }),
+@@ -46,6 +48,7 @@ beforeEach(() => {
+   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+   vi.useFakeTimers()
+   sessionStorage.clear()
++  localStorage.clear()
+   loadBackTo.mockClear()
+   waiting = []
+   root = createRoot(document.createElement('div'))
+@@ -103,6 +106,50 @@ it('shows the chat after three seconds without an answer', async () => {
+   expect(waiting.at(-1)).toBe(false)
+ })
+ 
++describe('a chat that opens at the last message of the person', () => {
++  const answer = (id: string) => message(id, { role: 'assistant' })
++  beforeEach(() => saveOpenAtYourMessage(true))
++
++  it('loads page by page until that message is there', async () => {
++    await draw({ messages: [answer('e_9')] })
++    expect(waiting.at(-1)).toBe(true)
++    expect(loadBackTo.mock.calls).toEqual([[undefined]])
++    await draw({ messages: [answer('e_8'), answer('e_9')] })
++    await act(async () => loaded())
++    expect(loadBackTo).toHaveBeenCalledTimes(2)
++    await draw({ messages: [message('e_7'), answer('e_8'), answer('e_9')] })
++    await act(async () => loaded())
++    expect(waiting.at(-1)).toBe(false)
++    expect(loadBackTo).toHaveBeenCalledTimes(2)
++  })
++
++  it('gives up when a page brings nothing', async () => {
++    await draw({ messages: [answer('e_9')] })
++    await act(async () => loaded())
++    expect(waiting.at(-1)).toBe(false)
++    expect(loadBackTo).toHaveBeenCalledTimes(1)
++  })
++
++  it('looks no further than four pages back', async () => {
++    const answers = [answer('e_9')]
++    await draw({ messages: answers })
++    for (let page = 1; page <= 4; page++) {
++      expect(waiting.at(-1)).toBe(true)
++      answers.unshift(answer(`e_9_${page}`))
++      await draw({ messages: [...answers] })
++      await act(async () => loaded())
++    }
++    expect(waiting.at(-1)).toBe(false)
++    expect(loadBackTo).toHaveBeenCalledTimes(4)
++  })
++
++  it('looks for nothing in the chat of a sub-agent', async () => {
++    await draw({ messages: [answer('e_9')], byAgent: true })
++    expect(waiting).not.toContain(true)
++    expect(loadBackTo).not.toHaveBeenCalled()
++  })
++})
++
+ it('waits for the first page before it decides', async () => {
+   left('e_2')
+   await draw({ hydrated: false, messages: [] })
+diff --git a/ade/web/src/components/chat/use-load-reading-place.ts b/ade/web/src/components/chat/use-load-reading-place.ts
+index 0d29a7a030..a2bf6a8c83 100644
+--- a/ade/web/src/components/chat/use-load-reading-place.ts
++++ b/ade/web/src/components/chat/use-load-reading-place.ts
+@@ -1,16 +1,22 @@
+ import { useEffect, useRef, useState } from 'react'
++import { readOpenAtYourMessage } from '@/lib/open-at-your-message'
+ import { entryIdOfMessage } from '@/lib/sessions/entry-mapper'
+ import type { Message } from '@/types/chat'
+ import { CHECKLIST_SUFFIX } from './checklist/checklist'
+-import { readReadingPlace } from './reading-place'
++import { isYourMessage, readReadingPlace } from './reading-place'
+ 
+ /** A chat doesn't stay hidden for longer than this for its place's sake. */
+ const LONGEST_WAIT_MS = 3000
++/** Nor for more pages than this on the way to the person's last message: in a
++ *  chat that a schedule writes in there may be none for a long way. */
++const MOST_PAGES = 4
+ 
+ /**
+  * A chat left in older history opens with its newest page only. This loads the
+- * pages back to the place it was left at, once. True while they are on their
+- * way: the chat shows after that, or it would open somewhere else and jump.
++ * pages back to the place it was left at, once, or page by page back to the
++ * person's last message, if chats open there: a long answer alone can fill the
++ * newest one. True while they are on their way: the chat shows after that, or
++ * it would open somewhere else and jump.
+  */
+ export function useLoadReadingPlace({
+   chat,
+@@ -18,6 +24,7 @@ export function useLoadReadingPlace({
+   hydrated,
+   hasMore,
+   outranked,
++  byAgent,
+   loadBackTo,
+ }: {
+   chat: string
+@@ -26,10 +33,14 @@ export function useLoadReadingPlace({
+   hasMore: boolean
+   /** Something else says where this chat opens. */
+   outranked: boolean
+-  loadBackTo: ((entryId: string) => Promise<void>) | undefined
++  /** A sub-agent's: nobody wrote in it, so there is nothing to look for. */
++  byAgent: boolean
++  /** Without an entry: one page. */
++  loadBackTo: ((entryId?: string) => Promise<void>) | undefined
+ }): boolean {
+   const [place] = useState(() => readReadingPlace(chat))
+-  const [settled, setSettled] = useState(place === null)
++  const [yours] = useState(() => !place && !byAgent && readOpenAtYourMessage())
++  const [settled, setSettled] = useState(place === null && !yours)
+   const waiting =
+     !settled &&
+     hydrated &&
+@@ -38,27 +49,50 @@ export function useLoadReadingPlace({
+     loadBackTo !== undefined &&
+     !messages.some(
+       (message) =>
++        (yours && isYourMessage(message)) ||
+         `${message.id}${CHECKLIST_SUFFIX}` === place?.entry ||
+         message.id === place?.entry ||
+         // It says where the chat opens, too.
+         (message.role === 'function-call' && message.pendingApproval),
+     )
+   const asked = useRef(false)
++  const since = useRef(0)
++  // One more with each page on the way to the person's message.
++  const [pages, setPages] = useState(0)
++  const count = messages.length
++  const counted = useRef(-1)
++  // biome-ignore lint/correctness/useExhaustiveDependencies: a page that came asks for the next one.
+   useEffect(() => {
+     if (settled || !hydrated) return
+-    if (!waiting || !place || !loadBackTo) {
++    if (!waiting || !loadBackTo) {
+       // Decided once, when the chat opens: not when a page lands later.
+       setSettled(true)
+       return
+     }
+-    const timer = setTimeout(() => setSettled(true), LONGEST_WAIT_MS)
++    if (since.current === 0) since.current = Date.now()
++    const timer = setTimeout(
++      () => setSettled(true),
++      since.current + LONGEST_WAIT_MS - Date.now(),
++    )
+     if (!asked.current) {
++      // Far enough, or the page before brought nothing: it failed, or somebody
++      // else asked.
++      if (counted.current === count || pages >= MOST_PAGES) {
++        clearTimeout(timer)
++        setSettled(true)
++        return
++      }
++      counted.current = count
+       asked.current = true
+-      void loadBackTo(entryIdOfMessage(place.entry))
++      void loadBackTo(place ? entryIdOfMessage(place.entry) : undefined)
+         .catch(() => {})
+-        .then(() => setSettled(true))
++        .then(() => {
++          if (place) return setSettled(true)
++          asked.current = false
++          setPages((n) => n + 1)
++        })
+     }
+     return () => clearTimeout(timer)
+-  }, [settled, hydrated, waiting, place, loadBackTo])
++  }, [settled, hydrated, waiting, place, loadBackTo, pages, count])
+   return waiting
+ }
+diff --git a/ade/web/src/components/chat/use-reading-place.test.tsx b/ade/web/src/components/chat/use-reading-place.test.tsx
+new file mode 100644
+index 0000000000..34baffbc58
+--- /dev/null
++++ b/ade/web/src/components/chat/use-reading-place.test.tsx
+@@ -0,0 +1,109 @@
++// @vitest-environment jsdom
++import { act, useRef } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { saveOpenAtYourMessage } from '@/lib/open-at-your-message'
++import type { Message } from '@/types/chat'
++import { readReadingPlace } from './reading-place'
++import type { TailScrollState } from './tail-scroll'
++import { type FlatTimelineRow, rowIndexByEntryId } from './transcript-window'
++import { useReadingPlace, useRememberedRow } from './use-reading-place'
++
++const rows: FlatTimelineRow[] = [
++  {
++    kind: 'message',
++    key: 'q1',
++    message: { id: 'q1', role: 'user', content: 'Q', createdAt: 1 } as Message,
++    staggerIndex: 0,
++  },
++]
++const follow = vi.fn()
++let hook: ReturnType<typeof useReadingPlace>
++
++/** The list around the hook: the question stands `below` the top of the view,
++ *  and there is nothing left to scroll. */
++function List({ below }: { below: number }) {
++  const container = useRef<HTMLElement>(null)
++  const content = useRef<HTMLDivElement>(null)
++  const place = (node: HTMLElement | null, top: number) => {
++    if (!node) return
++    node.getBoundingClientRect = () =>
++      ({ top, bottom: top + 40, height: 40 }) as DOMRect
++    Object.defineProperties(node, {
++      clientHeight: { value: 300, configurable: true },
++      scrollHeight: { value: 300, configurable: true },
++    })
++  }
++  hook = useReadingPlace({
++    remembered: useRememberedRow('c', false, rows, rowIndexByEntryId(rows)),
++    containerRef: container,
++    contentRef: content,
++    tailStateRef: useRef<TailScrollState>('paused'),
++    openingRef: useRef(false),
++    moveTo: () => {},
++    follow,
++  })
++  return (
++    <section
++      ref={(node) => {
++        container.current = node
++        place(node, 0)
++      }}
++    >
++      <div ref={content}>
++        <div
++          ref={(node) => place(node, below)}
++          data-message-row="q1"
++          data-index="0"
++        />
++        <img alt="on its way" />
++      </div>
++    </section>
++  )
++}
++
++let root: Root
++const open = (below: number, pictureComes: boolean) => {
++  vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(
++    !pictureComes,
++  )
++  act(() => root.render(<List below={below} />))
++  act(() => {
++    expect(hook.start()).toBe(true)
++    hook.release()
++  })
++}
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  sessionStorage.clear()
++  saveOpenAtYourMessage(true)
++  follow.mockClear()
++  root = createRoot(document.body.appendChild(document.createElement('div')))
++})
++afterEach(() => {
++  act(() => root.unmount())
++  document.body.replaceChildren()
++  saveOpenAtYourMessage(false)
++  vi.restoreAllMocks()
++  vi.unstubAllGlobals()
++})
++
++describe('a chat that opened at the last message of the person', () => {
++  it('follows its end when that is in view, and is no place they left', () => {
++    open(16, false)
++    expect(follow).toHaveBeenCalledOnce()
++    act(() => root.render(null))
++    expect(readReadingPlace('c')).toBeNull()
++  })
++
++  it('is theirs once they move, also while a picture is on its way', () => {
++    // Too far down to get there before the picture has its size.
++    open(200, true)
++    expect(follow).not.toHaveBeenCalled()
++    act(() => hook.moved())
++    expect(follow).not.toHaveBeenCalled()
++    act(() => root.render(null))
++    expect(readReadingPlace('c')?.entry).toBe('q1')
++  })
++})
+diff --git a/ade/web/src/components/chat/use-reading-place.ts b/ade/web/src/components/chat/use-reading-place.ts
+index 05f173fd04..d346e38f8f 100644
+--- a/ade/web/src/components/chat/use-reading-place.ts
++++ b/ade/web/src/components/chat/use-reading-place.ts
+@@ -6,15 +6,17 @@ import {
+   useState,
+ } from 'react'
+ import { isShown } from '@/lib/is-shown'
++import { readOpenAtYourMessage } from '@/lib/open-at-your-message'
+ import { keepReadingLine, type ReadingLineKeeper } from './keep-reading-line'
+ import { onReaderScroll } from './reader-scroll'
+ import {
+   currentReadingPlace,
+   findReadingPlace,
++  findYourMessage,
+   readReadingPlace,
+   saveReadingPlace,
+ } from './reading-place'
+-import { type TailScrollState, tailScrollTarget } from './tail-scroll'
++import { isAtTail, type TailScrollState, tailScrollTarget } from './tail-scroll'
+ import type { FlatTimelineRow } from './transcript-window'
+ 
+ /** No longer than this for a picture that doesn't come: whoever reads by then
+@@ -33,11 +35,14 @@ export interface RememberedRow {
+   flatRows: readonly FlatTimelineRow[]
+   /** Where this chat opens; null once it did, or if that is its end. */
+   target: ReturnType<typeof findReadingPlace>
++  /** That is the person's last message, not a place they left. */
++  atYours: boolean
+   forget: () => void
+ }
+ 
+ /**
+- * The row a chat was left at. Apart from `useReadingPlace`, because the list
++ * The row a chat opens at: where it was left, else, if the person chose that,
++ * their last message. Apart from `useReadingPlace`, because the list
+  * has to mount that row before there is anything to scroll.
+  */
+ export function useRememberedRow(
+@@ -49,13 +54,20 @@ export function useRememberedRow(
+   flatRows: readonly FlatTimelineRow[],
+   rowIndexById: ReadonlyMap<string, number>,
+ ): RememberedRow {
+-  const [place, setPlace] = useState(() =>
+-    chat ? readReadingPlace(chat) : null,
++  const [opens, setOpens] = useState(() =>
++    chat
++      ? { place: readReadingPlace(chat), atYours: readOpenAtYourMessage() }
++      : null,
+   )
+-  const target =
+-    place && !outranked ? findReadingPlace(place, flatRows, rowIndexById) : null
+-  const forget = useCallback(() => setPlace(null), [])
+-  return { chat, flatRows, target, forget }
++  let target: RememberedRow['target'] = null
++  if (opens && !outranked) {
++    if (opens.place) {
++      target = findReadingPlace(opens.place, flatRows, rowIndexById)
++    } else if (opens.atYours) target = findYourMessage(flatRows)
++  }
++  const forget = useCallback(() => setOpens(null), [])
++  const atYours = target !== null && !opens?.place
++  return { chat, flatRows, target, atYours, forget }
+ }
+ 
+ interface ReadingPlaceOptions {
+@@ -67,6 +79,8 @@ interface ReadingPlaceOptions {
+   /** Still behind the veil. */
+   openingRef: RefObject<boolean>
+   moveTo: (container: HTMLElement, scrollTop: number) => void
++  /** Opened at the person's message, and all that came after it is in view. */
++  follow: () => void
+ }
+ 
+ export interface ReadingPlaceRestore {
+@@ -103,6 +117,7 @@ export function useReadingPlace({
+   tailStateRef,
+   openingRef,
+   moveTo,
++  follow,
+ }: ReadingPlaceOptions): ReadingPlaceRestore {
+   const { forget } = remembered
+   const latest = useRef(remembered)
+@@ -185,12 +200,20 @@ export function useReadingPlace({
+     },
+     [containerRef],
+   )
++  // Opened at the person's message and not moved since: not a place they left,
++  // so the next time the newest message counts again.
++  const untouchedRef = useRef(false)
+   const endLanding = useCallback(() => {
+     clearTimeout(lateTimerRef.current)
+     setLate(false)
++    const container = containerRef.current
++    if (landingRef.current === land && latest.current.atYours) {
++      untouchedRef.current = true
++      if (container && isAtTail(container)) follow()
++    }
+     landingRef.current = null
+     forget()
+-  }, [forget, setLate])
++  }, [containerRef, follow, forget, land, setLate])
+   // Opened next to the place, which is not loaded: the saved one still holds.
+   const besideRef = useRef(false)
+   const release = useCallback(() => {
+@@ -213,7 +236,12 @@ export function useReadingPlace({
+   }, [contentRef, endLanding, land, setLate])
+   const moved = useCallback(() => {
+     besideRef.current = false
+-    if (lateRef.current) endLanding()
++    if (lateRef.current) {
++      // The person's now: what waited for the picture lands nowhere any more.
++      landingRef.current = null
++      endLanding()
++    }
++    untouchedRef.current = false
+   }, [endLanding])
+ 
+   // A layout effect: its cleanup still finds the rows where they were.
+@@ -230,7 +258,9 @@ export function useReadingPlace({
+       if (besideRef.current || lateRef.current) return
+       saveReadingPlace(
+         chat,
+-        isReading() ? currentReadingPlace(container, content, flatRows) : null,
++        isReading() && !untouchedRef.current
++          ? currentReadingPlace(container, content, flatRows)
++          : null,
+       )
+     }
+     // A phone can drop a hidden tab without another word.
+@@ -287,6 +317,8 @@ export function useReadingPlace({
+   const giveUp = useCallback(() => {
+     besideRef.current = false
+     cancelAnimationFrame(frameRef.current)
++    landingRef.current = null
++    untouchedRef.current = false
+     endLanding()
+   }, [endLanding])
+ 
+diff --git a/ade/web/src/lib/engine-storage.ts b/ade/web/src/lib/engine-storage.ts
+index 6c2caff560..d541b52891 100644
+--- a/ade/web/src/lib/engine-storage.ts
++++ b/ade/web/src/lib/engine-storage.ts
+@@ -31,6 +31,7 @@ export const SHARED_STORAGE_KEYS: ReadonlySet<string> = new Set([
+   ...ENGINE_LIST_KEYS,
+   'iii-theme',
+   'iii-send-key',
++  'iii-open-chats-at-your-message',
+   'iii-ui-sounds-enabled',
+   'iii-completion-bell-enabled',
+   'iii-new-chat-mode',
+diff --git a/ade/web/src/lib/open-at-your-message.ts b/ade/web/src/lib/open-at-your-message.ts
+new file mode 100644
+index 0000000000..450dc1af1b
+--- /dev/null
++++ b/ade/web/src/lib/open-at-your-message.ts
+@@ -0,0 +1,42 @@
++import { useSyncExternalStore } from 'react'
++
++/**
++ * Whether a chat opens at the person's last message, with the reply below it,
++ * instead of at its end. Per browser, like the send key; off by default. A
++ * chat left in the middle opens there either way.
++ */
++const KEY = 'iii-open-chats-at-your-message'
++const CHANGE_EVENT = 'iii:open-chats-at-your-message'
++
++export function readOpenAtYourMessage(): boolean {
++  try {
++    return localStorage.getItem(KEY) === 'true'
++  } catch {
++    return false
++  }
++}
++
++export function saveOpenAtYourMessage(on: boolean): void {
++  try {
++    if (on) localStorage.setItem(KEY, 'true')
++    else localStorage.removeItem(KEY)
++  } catch {
++    // Storage blocked: chats open at their end.
++  }
++  window.dispatchEvent(new Event(CHANGE_EVENT))
++}
++
++export function useOpenAtYourMessage(): boolean {
++  return useSyncExternalStore(
++    (onChange) => {
++      window.addEventListener('storage', onChange)
++      window.addEventListener(CHANGE_EVENT, onChange)
++      return () => {
++        window.removeEventListener('storage', onChange)
++        window.removeEventListener(CHANGE_EVENT, onChange)
++      }
++    },
++    readOpenAtYourMessage,
++    () => false,
++  )
++}
+diff --git a/ade/web/src/pages/Configuration/lib/general-settings-index.ts b/ade/web/src/pages/Configuration/lib/general-settings-index.ts
+index 45a3178a36..f9949e1f6c 100644
+--- a/ade/web/src/pages/Configuration/lib/general-settings-index.ts
++++ b/ade/web/src/pages/Configuration/lib/general-settings-index.ts
+@@ -17,6 +17,7 @@ export const GENERAL_ANCHOR = {
+   soundCheck: 'settings-general-sound-check',
+   chat: 'settings-general-chat',
+   sendKey: 'settings-general-send-key',
++  openAtYourMessage: 'settings-general-open-at-your-message',
+   projects: 'settings-general-projects',
+   sessionDescriptions: 'settings-general-session-descriptions',
+   claudeAccounts: 'settings-general-claude-accounts',
+@@ -104,6 +105,15 @@ const BASE_FIELDS: SettingsSearchField[] = [
+     trail: [],
+     anchor: A.chat,
+   },
++  {
++    key: 'open-at-your-message',
++    label: 'Open chats at your last message',
++    trail: ['Chat'],
++    description:
++      'Your last message at the top with the reply below it, instead of the end.',
++    keywords: ['scroll', 'position', 'end', 'reply', 'start', 'latest'],
++    anchor: A.openAtYourMessage,
++  },
+   {
+     key: 'send-key',
+     label: 'Send messages with',
+diff --git a/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx b/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
+index 16fde79746..431a685bdd 100644
+--- a/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
++++ b/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
+@@ -58,6 +58,10 @@ import {
+   useNewChatMode,
+ } from '@/lib/new-chat-mode'
+ import { requestOnboardingWizard } from '@/lib/onboarding/open'
++import {
++  saveOpenAtYourMessage,
++  useOpenAtYourMessage,
++} from '@/lib/open-at-your-message'
+ import { filterAllowlistCandidates } from '@/lib/permissions/allowlist-filter'
+ import { type SendKey, saveSendKey, useSendKey } from '@/lib/send-key'
+ import {
+@@ -169,6 +173,7 @@ export function ConsoleSettingsTab({
+   // also has the chat settings, where the global value is written.
+   const [autocompactOpen, setAutocompactOpen] = useState(false)
+   const newChatMode = useNewChatMode()
++  const openAtYourMessage = useOpenAtYourMessage()
+   const sendKey = useSendKey()
+   const sendKeyOptions = useMemo(buildSendKeyOptions, [])
+ 
+@@ -524,6 +529,19 @@ export function ConsoleSettingsTab({
+               }
+             />
+           ) : null}
++          <SettingsRow
++            id={GENERAL_ANCHOR.openAtYourMessage}
++            label="Open chats at your last message"
++            description="Your last message at the top with the reply below it, instead of the end. A chat you left in the middle opens there."
++            layout="inline"
++            control={
++              <Switch
++                aria-label="Open chats at your last message"
++                checked={openAtYourMessage}
++                onCheckedChange={saveOpenAtYourMessage}
++              />
++            }
++          />
+           <SettingsRow
+             id={GENERAL_ANCHOR.sendKey}
+             label="Send messages with"
+diff --git a/ade/web/src/stress/transcript-main.tsx b/ade/web/src/stress/transcript-main.tsx
+index b1d2d60958..5c0a7b1a2c 100644
+--- a/ade/web/src/stress/transcript-main.tsx
++++ b/ade/web/src/stress/transcript-main.tsx
+@@ -266,6 +266,7 @@ function Chat({
+     hydrated: true,
+     hasMore: props.history?.hasMore === true && pageTurns > 0,
+     outranked: Boolean(props.focusMessageId),
++    byAgent: false,
+     loadBackTo: loadOlder,
+   })
+   return (
