@@ -1,31 +1,68 @@
-# #3333 with iii's main merged in: everything that reads iii-permissions.yaml, the worker itself, and the lists it is in.
-name: onepassword and what a pipe refuses
+# #3333: a secret behind the real secrets worker, with the steps iii's CI gets for it, and the repository's own tests.
+name: onepassword behind the real secrets worker
 on:
   push:
-    branches: ["proof/own-workers-onepassword-**"]
+    branches: ["proof/own-workers-onepassword-2"]
 permissions:
   contents: read
+env:
+  III_RELEASE_TAG: 'iii/v0.27.0'
 jobs:
-  green:
-    name: "3333 onepassword: policy, the worker, the repository's tests"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+  worker:
+    name: "3333 onepassword: the worker on a real engine"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d01d974455641812840d1cc3b8869f7ca6054d5a && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c88fb81f82ed678a49b5578d6f7e3896df53e485 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
-      - name: The policy
+      - name: Install dependencies
+        working-directory: onepassword
+        run: npm install
+      - run: npx --yes @biomejs/biome@2.4.10 ci onepassword
+      # onepassword: its end-to-end test keeps a secret behind the real secrets
+      # worker, on an engine it starts itself. Without both it is skipped.
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: 1.97.1
+      - name: Install pinned iii engine and build secrets (onepassword)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
-          bash "$RUNNER_TEMP/policy.sh"
-      - run: cd fp && cargo fmt -- --check
-      - name: The worker
-        run: cd onepassword && pnpm install --frozen-lockfile --ignore-scripts && pnpm test && pnpm run build:bundle
-      - name: The repository's own tests
+          set -euo pipefail
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          engine_bin=$(command -v iii)
+          [[ -x "$engine_bin" ]] || { echo "::error::iii engine is not executable"; exit 3; }
+          iii --version
+          cargo build --locked --manifest-path secrets/Cargo.toml --bin secrets
+          {
+            echo "III_ENGINE_BIN=$engine_bin"
+            echo "III_SECRETS_BIN=$GITHUB_WORKSPACE/secrets/target/debug/secrets"
+            echo "III_E2E_REQUIRE=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Run tests
+        working-directory: onepassword
+        run: npm test
+      - name: Types and bundle
+        working-directory: onepassword
+        run: npm run typecheck && npm run build:bundle
+  repository:
+    name: "3333 onepassword: the repository's tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
         run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c88fb81f82ed678a49b5578d6f7e3896df53e485 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
           pip install --quiet pytest pytest-xdist pyyaml
           pytest -n auto -q .github/scripts/tests
