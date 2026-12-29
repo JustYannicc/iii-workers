@@ -1,0 +1,44 @@
+name: The ide watch test, before and after, on a busy machine
+on:
+  push:
+    branches: ["proof/n37-watch-1"]
+permissions:
+  contents: read
+env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+jobs:
+  watch:
+    name: "${{ matrix.what }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "before (counts only)", commit: 37a8f6f79dd1e78bf118ca33020a5a04b92e02ab, red: "any" }
+          - { what: "after, has to be 0 red", commit: e830011a117a5e5bf30f7523f9156eb8d5457824, red: "none" }
+          - { what: "after, gone folders keep counting, has to be all red", commit: e830011a117a5e5bf30f7523f9156eb8d5457824, red: "all" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - if: matrix.red == 'all'
+        run: |
+          sed -i 's/self.watched.retain(|dir| dir.is_dir());/();/' ide/src/events.rs
+          test "$(git diff --numstat | cut -f1)" = 1
+      - run: |
+          cd ide && cargo test --locked --bin ide --no-run
+          B=$(ls -t target/debug/deps/ide-* | grep -v '\.d$' | head -1)
+          T=turn_observe::tests::trees_renamed_or_deleted_mid_turn_stop_counting
+          N=60; [ "${{ matrix.red }}" = all ] && N=5
+          for n in $(seq 6); do (while :; do :; done) & done
+          red=0; for n in $(seq $N); do $B --exact $T > out 2>&1 || { red=$((red+1)); grep -a 'never observed' out | head -1; }; grep -aq 'running 1 test' out || { echo "it didn't run"; exit 1; }; done
+          echo "RED $red of $N"
+          case "${{ matrix.red }}" in none) test $red = 0 ;; all) test $red = $N ;; esac
+      - if: matrix.red == 'none'
+        run: |
+          cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --bin ide -- turn_observe events::
