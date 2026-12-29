@@ -1,4 +1,4 @@
-name: A chat that waits for its provider, in the list
+name: A chat that will settle by itself says when
 on:
   push:
     branches: ["proof/**"]
@@ -10,10 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: list, at: facc242e7e7da322aa1d63c597a37c11b287fae3, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: list, at: facc242e7e7da322aa1d63c597a37c11b287fae3, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: list, at: facc242e7e7da322aa1d63c597a37c11b287fae3, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: list, at: facc242e7e7da322aa1d63c597a37c11b287fae3, what: "style", run: "pnpm exec biome --version && pnpm exec biome check src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/row-story-data.ts src/hooks/use-chat-placement.ts src/hooks/use-conversations-with-limit-waits.test.ts src/hooks/use-conversations-with-limit-waits.ts src/hooks/use-conversations.snooze.test.tsx src/hooks/use-limit-waits.test.tsx src/hooks/use-limit-waits.ts src/lib/limit-wait-words.test.ts src/lib/limit-wait-words.ts src/lib/seen-failures.test.ts src/lib/seen-failures.ts src/types/chat.ts" }
+          - { pr: list, at: ab76faccb658679ef9c6f450481b9dcd63ec7106, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: list, at: ab76faccb658679ef9c6f450481b9dcd63ec7106, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: list, at: ab76faccb658679ef9c6f450481b9dcd63ec7106, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: list, at: ab76faccb658679ef9c6f450481b9dcd63ec7106, what: "style", run: "pnpm exec biome --version && pnpm exec biome check src/components/chat/SettlesWhen.tsx src/components/chat/SettlesWhen.test.tsx src/components/chat/ChatView.tsx src/lib/backend/observers.ts src/lib/backend/observers.test.ts" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
