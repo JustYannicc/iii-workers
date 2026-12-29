@@ -12,10 +12,10 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "9f35706957cb009d263866e2c6325ec76005316e", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925, through a real engine", os: ubuntu-24.04, commit: "9f35706957cb009d263866e2c6325ec76005316e", folder: ide, run: "e2e worktree_create repository_clone" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "b081e68013a7a9c71b83ca136374b25bd2502bc5", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "b081e68013a7a9c71b83ca136374b25bd2502bc5", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "6892b7a773ffe26b27c033fd8d767f1ddea705fe", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925, through a real engine", os: ubuntu-24.04, commit: "6892b7a773ffe26b27c033fd8d767f1ddea705fe", folder: ide, run: "e2e worktree_create repository_clone" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "ca941c28eabe31f44e85e02826424ea5a87d0007", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "ca941c28eabe31f44e85e02826424ea5a87d0007", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
