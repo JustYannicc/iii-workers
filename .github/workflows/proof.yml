@@ -1,0 +1,93 @@
+name: What the number of made-up Claude pools is worth
+on:
+  push:
+    branches: ["proof/release-pass-claude-number-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  # Whether the tool runs and can go red. What the pools say is not asked here.
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Twenty pools, and ten whose use the plan sees only in part
+        working-directory: workers/watch
+        run: |
+          set +e
+          run() { node --max-old-space-size=3500 tests/claude-big.ts "$@"; }
+          run 20001 10 > "$RUNNER_TEMP/a" 2>&1 &
+          run 20011 10 > "$RUNNER_TEMP/b" 2>&1 &
+          (export SEES=0.7; run 20001 5) > "$RUNNER_TEMP/c" 2>&1 &
+          (export SEES=0.7; run 20006 5) > "$RUNNER_TEMP/d" 2>&1 &
+          wait
+          cat "$RUNNER_TEMP"/[ab]; sed 's/^/LESS | /' "$RUNNER_TEMP"/[cd]
+          [[ "$(cat "$RUNNER_TEMP"/[abcd] | grep -c '^END')" == 4 && "$(cat "$RUNNER_TEMP"/[ab] | grep -c '^SIZE')" -gt 10 ]]
+  sweep:
+    needs: trial
+    name: pools from ${{ matrix.from }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        from:
+          [
+            20101,
+            20121,
+            20141,
+            20161,
+            20181,
+            20201,
+            20221,
+            20241,
+            20261,
+            20281,
+            20301,
+            20321,
+            20341,
+            20361,
+            20381,
+            20401,
+            20421,
+            20441,
+            20461,
+            20481,
+            20501,
+            20521,
+            20541,
+            20561,
+            20581,
+            20601,
+          ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      FROM: ${{ matrix.from }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - name: Compare twenty pools with what their maker knows
+        working-directory: workers/watch
+        run: |
+          set +e
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/claude-big.ts "$((FROM + n * 5))" 5 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 5 of 5')" == 4 ]]
