@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 3844f43166fdb89bde6c5a1e79426514ecfc9434 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git a241e0fd73627a42d95f4a74663d9f588668ec11 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: sudo apt-get install -y ripgrep >/dev/null; npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
