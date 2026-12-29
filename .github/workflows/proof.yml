@@ -44,7 +44,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 8afaef65ff1ac23f83a41218e8f11c300fe2f0fa
+      COMMIT: 5b1f71e28cea9c6c14573642f071856187a98819
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -55,6 +55,8 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
+          # The repair of an unsteady test that has nothing to do with this one, until it is merged.
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff && git apply "$RUNNER_TEMP/2933.diff" && git diff --stat
       - name: Build the worker's pages, if it has any
         run: |
           pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
