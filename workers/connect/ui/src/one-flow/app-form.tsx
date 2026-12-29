@@ -306,12 +306,16 @@ const REMOVES_AGENTS = "remove-agents";
  */
 const ForAgents = ({
   agents,
+  at,
   fieldRef,
 }: {
   readonly agents: NonNullable<App["agents"]>;
+  /** Whose app it is, by name: where a removed client still is. */
+  readonly at: string;
   readonly fieldRef: ReturnType<typeof useSecret>["fieldRef"];
 }) => {
   const id = useId();
+  const staysId = useId();
   return (
     <details className="group">
       <summary className="text-muted-foreground flex cursor-pointer items-center gap-1">
@@ -341,14 +345,23 @@ const ForAgents = ({
           }
         />
         {agents.clientId !== undefined && (
-          <label className="flex items-center gap-2.5">
-            <input
-              className="accent-primary size-4 shrink-0"
-              name={REMOVES_AGENTS}
-              type="checkbox"
-            />
-            Remove this client
-          </label>
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2.5">
+              <input
+                aria-describedby={staysId}
+                className="accent-primary size-4 shrink-0"
+                name={REMOVES_AGENTS}
+                type="checkbox"
+              />
+              Remove this client
+            </label>
+            <p className="text-muted-foreground text-pretty" id={staysId}>
+              It stays at {at}
+              {agents.secretSet
+                ? ", and its secret stays saved on this server."
+                : "."}
+            </p>
+          </div>
         )}
       </div>
     </details>
@@ -498,7 +511,11 @@ export const AppForm = ({
           />
         )}
         {editing?.agents !== undefined && (
-          <ForAgents agents={editing.agents} fieldRef={forAgents.fieldRef} />
+          <ForAgents
+            agents={editing.agents}
+            at={service.name}
+            fieldRef={forAgents.fieldRef}
+          />
         )}
         {editing !== undefined && <Default app={editing} others={others} />}
         <Said said={problem} />
