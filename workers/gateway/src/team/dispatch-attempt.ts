@@ -76,6 +76,8 @@ export interface Services {
   // Stops this owner after a write it cannot resolve. Recovery belongs to
   // the next generation; nothing here retries or replays it.
   readonly fault: Fault;
+  /** Told whose key was refused because its owner has too much running. */
+  readonly ownRefusal?: (credential: string) => void;
   readonly stopped: () => boolean;
   /** A planned drain has begun: no new turn, but running ones go on. */
   readonly draining?: () => boolean;
@@ -113,7 +115,7 @@ export const routingFailure = (error: RoutingError): Refusal => {
   if (error.reason === "capacity" || error.reason === "queue_full") {
     return {
       status: 429,
-      code: "capacity",
+      code: error.ownLimit ? "rate_limited" : "capacity",
       retryAfterSeconds: error.retryAfterSeconds,
     };
   }

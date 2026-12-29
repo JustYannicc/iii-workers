@@ -137,6 +137,8 @@ export class RoutingError extends Schema.TaggedError<RoutingError>()(
     retryAfterSeconds: Schema.Int,
     // Only a provider limit or full account slots establish blocked demand.
     accountLimit: Schema.optionalKey(Schema.Literal(true)),
+    // The caller has as many requests running as one person may.
+    ownLimit: Schema.optionalKey(Schema.Literal(true)),
     // On a second choice: when another account is known to be back. The hint
     // above can be just a moment to look again.
     backInSeconds: Schema.optionalKey(Schema.Int),
@@ -145,6 +147,14 @@ export class RoutingError extends Schema.TaggedError<RoutingError>()(
     ),
   }
 ) {}
+/** An answer of the caller's own has to end first, so asking again at once is
+ * no use. */
+export const ownLimit = () =>
+  new RoutingError({
+    reason: "capacity",
+    ownLimit: true,
+    retryAfterSeconds: 5,
+  });
 export const refusal = (
   reason: RoutingError["reason"],
   retryAfterSeconds = 1
