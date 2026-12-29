@@ -602,9 +602,6 @@ const checkEach = (
     };
   });
 
-/** One of the two jobs at a time: two checks of one account can undo what the other noted of it. */
-const oneJob = Semaphore.makeUnsafe(1);
-
 /**
  * Each connected account whose last check is older than keep_alive_hours, opened and checked, and
  * one whose credential ends soon on a site that renews it before its end. One
@@ -628,7 +625,7 @@ export const sweepDue = Effect.gen(function* sweep() {
   yield* sweepMissed(yield* allAccounts());
   log.set({ web: counts });
   return { checked: counts.checked, unroutable: counts.unroutable };
-}).pipe(oneJob.withPermit);
+});
 
 /** A site can ask for a day; one that is down is still visited every ten minutes only near the end. */
 const OWED_MS = 2 * 3_600_000;
@@ -653,8 +650,7 @@ const isRenewalOwed = (
 
 /**
  * The accounts whose renewal before the end is owed, checked again without waiting for the hour: a
- * browser or a route that is busy for a while must not cost a sign-in that ends today. Nothing while
- * the hourly job runs, which looks at them too.
+ * browser or a route that is busy for a while must not cost a sign-in that ends today.
  */
 export const sweepEnding = Effect.gen(function* sweep() {
   const nowMs = yield* Clock.currentTimeMillis;
@@ -670,10 +666,10 @@ export const sweepEnding = Effect.gen(function* sweep() {
   const counts = yield* checkEach(due, yield* settings.get, "hand");
   (yield* EvlogLogger).set({ web: counts });
   return { checked: counts.checked, unroutable: counts.unroutable };
-}).pipe(
-  oneJob.withPermitsIfAvailable(1),
-  Effect.map(Option.getOrElse(() => ({ checked: 0, unroutable: 0 })))
-);
+});
+
+/** One of the two jobs at a time: two checks of one account can undo what the other noted of it. */
+const oneJob = Semaphore.makeUnsafe(1);
 
 /** The hourly job's id: a schedule, not a contract. */
 export const KEEP_ALIVE = "web-sessions::keep-alive";
@@ -685,7 +681,7 @@ export const keepAlive = schedule(
       "Checks every connected web account whose last check is older than keep_alive_hours, or whose sign-in ends soon on a site that renews it before its end, renewing its session or marking it needs_person; checks one again after a growing pause where a check could not finish; looks again at an account its site may have called signed out wrongly; and ends or checks again the sign-ins kept as not confirmed; an account whose route is not available is never opened.",
     id: KEEP_ALIVE,
   },
-  () => sweepDue.pipe(Effect.asVoid, Effect.orDie)
+  () => sweepDue.pipe(oneJob.withPermit, Effect.asVoid, Effect.orDie)
 );
 
 /** The id of the job between the hours, for renewals that are owed. */
@@ -699,5 +695,11 @@ export const renewEnding = schedule(
       "Checks a connected web account again whose sign-in ends soon, on a site that renews it before its end, while no check has finished since that time began: the browser or the account's route was busy or away. Opens nothing for any other account.",
     id: RENEW_ENDING,
   },
-  () => sweepEnding.pipe(Effect.asVoid, Effect.orDie)
+  () =>
+    // Nothing while the hourly job runs, which looks at these accounts too.
+    sweepEnding.pipe(
+      oneJob.withPermitsIfAvailable(1),
+      Effect.asVoid,
+      Effect.orDie
+    )
 );
