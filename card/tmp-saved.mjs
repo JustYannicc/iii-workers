@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 const web = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url))
 const OUT = process.argv[2]
 const out = await build({ configFile: false, root: web('.'), base: './', publicDir: false, logLevel: 'error', plugins: [react(), tailwindcss()],
-  resolve: { alias: { '@iii-dev/console-ui': web('e2e/tmp-saved-console-ui.ts'), '@': web('src') }, dedupe: ['react', 'react-dom', '@iii-workers/icons'] },
+  resolve: { alias: [{ find: /^@iii-dev\/console-ui$/, replacement: web('e2e/tmp-saved-console-ui.ts') }, { find: '@', replacement: web('src') }], dedupe: ['react', 'react-dom', '@iii-workers/icons'] },
   build: { write: false, minify: false, rollupOptions: { input: web('e2e/tmp-saved.fixture.tsx') } } })
 const files = new Map(); let head = ''
 for (const f of out.output) { files.set(`/${f.fileName}`, f.type === 'chunk' ? f.code : f.source)
