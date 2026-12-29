@@ -32,7 +32,9 @@ try {
   await options.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(300); await row.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(700)
   const menu = page.locator('[role="menu"], .judge-ui-session-menu').first()
   ok('by keyboard: its own menu is open', await menu.isVisible()); ok('its button is back', await judge.isVisible()); ok('the focus is in its menu', await page.evaluate(() => !!document.activeElement?.closest('[role="menu"], [data-iii-ui="judge"], [role="dialog"]') )); await shot('3-own-menu')
-  await page.keyboard.press('Escape'); await page.waitForTimeout(300)
+  // Opened by keyboard, its menu starts on the (i), whose explanation takes the first Escape: so it is on iii's main too.
+  let presses = 0; for (; presses < 3 && await menu.isVisible(); presses++) { await page.keyboard.press('Escape'); await page.waitForTimeout(300) }
+  console.log('Escape pressed', presses, 'times; focus on', await page.evaluate(() => `${document.activeElement?.tagName} ${document.activeElement?.className?.slice?.(0, 60)} ${document.activeElement?.getAttribute('aria-label')}`))
   ok('closed again, it stays and has the focus', (await judge.isVisible()) && (await judge.evaluate((n) => n === document.activeElement)))
   await show('two'); ok('another chat: in the menu again', !(await judge.isVisible()))
   await page.evaluate(() => { window.broken = true }); await show('three'); await page.waitForTimeout(500); ok('a default without its key: the button is there', await judge.isVisible()); await shot('4-broken')
