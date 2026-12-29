@@ -52,6 +52,10 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
     "What a request's list answer withholds (connect::request).",
   ],
   [
+    "git-relay",
+    "Said to a service's worker that opens a relay (connect::git-relay::open); the page never does.",
+  ],
+  [
     "identity-center",
     "AWS IAM Identity Center: device sign-in pages, signed requests, renewals, or nested.",
   ],
