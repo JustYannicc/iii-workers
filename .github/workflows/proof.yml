@@ -1,4 +1,4 @@
-name: Proof of four fixes of the IDE page
+name: Proof of a fix of the IDE page
 on:
   push:
     branches: ["proof/**"]
@@ -11,12 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "push: types, build, all tests", commit: 440f320f1704388ea2f5d6e37d02393ebecdd245, base: "", tests: "" }
-          - { name: "English: types, build, all tests", commit: 784bfc482835bf784889e2c00025d064905c61e1, base: "", tests: "" }
-          - { name: "kept place: types, build, all tests", commit: 1767d3a182137e17f55ecdaf49ba592f6553999a, base: "", tests: "" }
-          - { name: "keep up: types, build, all tests", commit: 43a4620357e1f44707c9dce2e570579f6b9fa3de, base: "", tests: "" }
-          - { name: "English: its tests are red without the fix", commit: 784bfc482835bf784889e2c00025d064905c61e1, base: 74447764bb09033d3e0c3a26665e7e939c9be04d, tests: test/git-language.test.ts }
-          - { name: "keep up: its test is red without the fix", commit: 43a4620357e1f44707c9dce2e570579f6b9fa3de, base: 74447764bb09033d3e0c3a26665e7e939c9be04d, tests: src/page/__tests__/use-source-control.test.ts }
+          - { name: "kept place: types, build, all tests", commit: 4259a7ca70e1f9054f1f361f239a82f8d7c8d44f, base: "", tests: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env: { III_TELEMETRY_ENABLED: "false" }
