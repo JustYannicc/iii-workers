@@ -3,7 +3,7 @@
 // `MESSAGES_BRIDGES_<NETWORK>_SIGN_IN`, a JSON object by cookie name, with this worker as the only
 // reader. A sign-in that finds one submits it straight to the bridge and opens no page of the
 // network's. It is a live session, so it goes as soon as that sign-in is over, however it ended, and
-// one nobody uses goes within the hour.
+// one nobody uses goes within a quarter of an hour.
 // The secret's name is fixed by the network, never a setting: a setting could point it at another
 // secret, and send that to a bridge.
 import { Effect, Option, Redacted, Schema } from "effect";
@@ -175,13 +175,16 @@ export const keepWaiting = (network: string, value: string) =>
     if (!swapped) {
       return yield* new NotKept();
     }
-    // Swallowed on purpose: without its mark it is used all the same, and gone within the hour.
+    // Swallowed on purpose: without its mark it is used all the same, and gone soon after.
     const found = yield* about(network).pipe(Effect.option);
     return markOf(Option.getOrNull(found));
   });
 
-/** Looked at every few minutes (sign-in-registry.ts), so none is there for longer than an hour. */
-const UNUSED_MS = 50 * 60_000;
+/**
+ * The page starts the sign-in right after the hand-over, so one that waits this long is nobody's.
+ * Looked at every five minutes (sign-in-registry.ts): none is there for longer than fifteen.
+ */
+const UNUSED_MS = 10 * 60_000;
 
 /**
  * Deletes what waits while `gone` says so of it: a live session. A look or a delete that failed is
@@ -227,7 +230,7 @@ export const dropUnasked = (network: string) =>
     found.consumers.includes(manifest.name)
   );
 
-/** Deletes one of this worker's that nobody used for the better part of an hour. */
+/** Deletes one of this worker's that nobody used for ten minutes. */
 export const dropStale = (network: string, now: number) =>
   dropWhile(
     network,
