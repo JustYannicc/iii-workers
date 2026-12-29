@@ -16,7 +16,6 @@ import { HistoryPricesUrl } from "../environment.ts";
 import { historySync } from "../history-contract.ts";
 import { settings } from "../settings.ts";
 import type { Instance } from "../settings.ts";
-import { checkpointOf } from "./history-db.ts";
 import { resolveHistoryIdKey } from "./history-id-key.ts";
 import { digest } from "./history-ids.ts";
 import { importFromManager } from "./history-import.ts";
@@ -180,10 +179,20 @@ const syncSource = <R>(input: {
   readonly reconcile: boolean;
   readonly refusedKeys: Map<string, string>;
   readonly adminKey: AdminKey<R> | undefined;
+  /** The sources without a key, which only `history fetch` adds to. */
+  readonly fetched: readonly string[];
 }) =>
   Effect.gen(function* sync() {
-    const { adminKey, config, name, reconcile, refusedKeys, source, url } =
-      input;
+    const {
+      adminKey,
+      config,
+      fetched,
+      name,
+      reconcile,
+      refusedKeys,
+      source,
+      url,
+    } = input;
     const idKey = yield* resolveHistoryIdKey();
     const store = (yield* HistoryStore).withKey(idKey);
     const pricesUrl = yield* HistoryPricesUrl;
@@ -211,9 +220,9 @@ const syncSource = <R>(input: {
     const fit = (targetBytes: number) =>
       pruneHistoryToSize(
         store,
-        source,
         targetBytes,
         config.historyMaxFileBytes,
+        fetched,
         quota
       ).pipe(
         Effect.tapError(({ message }) =>
@@ -225,14 +234,9 @@ const syncSource = <R>(input: {
       // A source that never synced has no row yet to keep the failure in.
       yield* store("markAttempt", source, now);
     }
-    // A fetch adds the older requests last. Making room for them would take what it added before, and
-    // leave a hole: it stops at its own limit, and this one's turn comes once it is through.
-    const upkeepFit = Effect.gen(function* fitUnlessFetching() {
-      if (checkpointOf(yield* store("progressOf", source)) === null) {
-        yield* fit(config.historyMaxFileBytes);
-      }
-    });
-    yield* adminKey === undefined ? upkeepFit : fit(reserveBytes);
+    yield* fit(
+      adminKey === undefined ? config.historyMaxFileBytes : reserveBytes
+    );
     const [imported] = yield* Effect.all(
       [
         adminKey === undefined
@@ -248,7 +252,13 @@ const syncSource = <R>(input: {
               maxPagesPerSync: config.historyMaxPagesPerSync,
               maxFileBytes: config.historyMaxFileBytes,
               makeRoom: (targetBytes, maxBytes) =>
-                pruneHistoryToSize(store, source, targetBytes, maxBytes, quota),
+                pruneHistoryToSize(
+                  store,
+                  targetBytes,
+                  maxBytes,
+                  fetched,
+                  quota
+                ),
               timeout: config.requestSeconds,
               now,
               cutoff,
@@ -265,13 +275,11 @@ const syncSource = <R>(input: {
       yield* sayHistoryQuotaPrune(quota);
       return yield* imported.failure;
     }
-    if (adminKey === undefined) {
-      yield* upkeepFit;
-      yield* store("clearError", source);
-    } else {
-      yield* fit(config.historyMaxFileBytes);
-    }
+    yield* fit(config.historyMaxFileBytes);
     yield* sayHistoryQuotaPrune(quota);
+    if (adminKey === undefined) {
+      yield* store("clearError", source);
+    }
     const rowsAdded = imported.success;
     log.set({ history: { rowsAdded } });
     return { rowsAdded };
@@ -312,6 +320,10 @@ export const historySyncLive = implement(
             ? undefined
             : fromSecret(history.adminKey),
         config,
+        fetched: config.instances
+          .filter(hasHistory)
+          .filter((other) => other.history.adminKey === undefined)
+          .map((other) => historySource(other.name, other.history.url)),
         name: instance.name,
         reconcile,
         refusedKeys: jobs.refusedKeys,

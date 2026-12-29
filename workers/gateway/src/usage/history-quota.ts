@@ -29,17 +29,17 @@ const recordPrune = (
 export const pruneHistoryToSize = (
   store: (
     command: "pruneToSize",
-    source: string,
     targetBytes: number,
-    maxBytes: number
+    maxBytes: number,
+    fetched: readonly string[]
   ) => Effect.Effect<HistoryQuotaResult, HistoryReadFailure>,
-  source: string,
   targetBytes: number,
   maxBytes: number,
+  fetched: readonly string[],
   summary: HistoryQuotaSummary
 ) =>
   Effect.gen(function* prune() {
-    const result = yield* store("pruneToSize", source, targetBytes, maxBytes);
+    const result = yield* store("pruneToSize", targetBytes, maxBytes, fetched);
     recordPrune(summary, result);
     if (result.unfinished !== undefined) {
       return yield* new HistoryReadFailure({ message: result.unfinished });
