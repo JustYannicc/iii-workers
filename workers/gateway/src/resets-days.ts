@@ -25,10 +25,15 @@ const failed = () => "no_record" as const;
 
 export const daysFile = (file: string): DaysFile => ({
   read: Effect.tryPromise({
-    catch: (error) => error,
+    // No file yet is no use yet; any other failure stops the function.
+    catch: (error) =>
+      isMissing(error) ? ("missing" as const) : ("no_record" as const),
     try: async () => await readFile(file, "utf-8"),
   }).pipe(
-    Effect.catchIf(isMissing, () => Effect.succeed("{}")),
+    Effect.catchIf(
+      (reason) => reason === "missing",
+      () => Effect.succeed("{}")
+    ),
     Effect.flatMap(decodeDays),
     Effect.mapError(failed)
   ),

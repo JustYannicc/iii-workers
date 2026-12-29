@@ -153,8 +153,13 @@ const unansweredOf = Atom.make((get): Recorded => {
   return { cleared, known };
 }).pipe(Atom.keepAlive);
 export const unanswered = Atom.make((get) => get(unansweredOf).known);
-/** What the gateway used by itself. It asks nobody but the gateway. */
-export const resetsByGateway = query(resetsUsed, {}, listChanges, readOptions);
+/** What the gateway used by itself. Kept like the resets above, so that redrawn rows do not ask again. */
+export const resetsByGateway = query(
+  resetsUsed,
+  {},
+  listChanges,
+  readOptions
+).pipe(Atom.keepAlive);
 /** How often the person had the resets read again. */
 export const resetReadings = Atom.make(0);
 
