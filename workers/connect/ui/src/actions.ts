@@ -4,12 +4,13 @@ import type { InputValue } from "./give.tsx";
 import type { SignInWay } from "./here.ts";
 import { sendKey } from "./one-send.ts";
 import { pastedOnce } from "./state.ts";
-import type { KeyGiven } from "./state.ts";
+import type { AppGiven, KeyGiven } from "./state.ts";
 import type {
   AccountRow,
   Action,
   AppInput,
   InputRow,
+  Mutable,
   SuiteRow,
   KeyInput,
 } from "./suites.ts";
@@ -30,6 +31,24 @@ export const keyForPage = (
   return key === undefined
     ? { ...given, service, suite }
     : { ...given, key: pastedOnce(key), service, suite };
+};
+
+/** The same for an OAuth app: its secret, and the one of its client for agents. */
+export const appForPage = (
+  suite: SuiteRow,
+  { agents, secret, ...given }: AppInput
+): AppGiven => {
+  const app: Mutable<AppGiven> = { ...given, suite };
+  if (secret !== undefined) {
+    app.secret = pastedOnce(secret);
+  }
+  if (agents !== undefined) {
+    app.agents =
+      agents.secret === undefined
+        ? { clientId: agents.clientId }
+        : { clientId: agents.clientId, secret: pastedOnce(agents.secret) };
+  }
+  return app;
 };
 
 /** What an OAuth app's send is keyed by: the suite it is for. */

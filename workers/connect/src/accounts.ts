@@ -30,7 +30,7 @@ import {
   personMatcher,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
-import { apartOf, appSuite } from "./apart.ts";
+import { apartOf, appSuite, isForAgents } from "./apart.ts";
 import { switchOnAt } from "./api-off.ts";
 import { isBeingRemoved } from "./being-removed.ts";
 import { CheckRetry, missedRead } from "./check-retry.ts";
@@ -52,6 +52,7 @@ import { accountEnds } from "./ends.ts";
 import { signInFailed } from "./failures.ts";
 import { checkSoon } from "./first-checks.ts";
 import { freeName, isOwnLabel } from "./own-label.ts";
+import { isOwnId, SeesOwn, withOwn } from "./own-services.ts";
 import { rereadPages } from "./pages-reread.ts";
 import {
   bestToProve,
@@ -337,6 +338,12 @@ const RecordFields = {
       of: Schema.Literals(["account", "credential", "renewal", "renewal_403"]),
     })
   ),
+  // For a sign-in for agents (agents-account.ts): the account_id of the account it goes with, and
+  // the services whose tools it was made for, each with the whole address of its tools then. An older
+  // connect drops both when it writes the record back: it then belongs to no account, no tool is
+  // called with it, and the next check ends it.
+  with_account: Schema.optionalKey(Schema.String),
+  tools_for: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   // How many checks that cost something were made since anything last worked, the one as its key was
   // given among them (check.ts).
   paid_checks: Schema.optionalKey(Schema.Int),
@@ -469,30 +476,41 @@ export const onOf = (record: AccountRecord): Readonly<Record<string, string>> =>
 const registry = collection("connect.services", Service);
 
 /**
- * connect's registry of services. Everything it reads, writes or removes here tells said.ts which
+ * Every service, connect's own among them, for connect itself: what it works out for an account
+ * that is stored already, never for an id or a name a caller gave.
+ */
+const everyService = registry.list.pipe(
+  Effect.flatMap(withOwn),
+  Effect.tap((all) =>
+    Effect.sync(() => {
+      knowServices(all);
+    })
+  )
+);
+
+/**
+ * connect's registry of services, with connect's own only for whoever may know them (SeesOwn). Everything it reads, writes or removes here tells said.ts which
  * names are registered now, so a phrase naming a service by its id says the name registered under
  * it, and one naming an id nothing is registered under says `a service`.
  */
 export const services = {
-  get: (id: string) =>
-    registry.get(id).pipe(
-      Effect.tap((found) =>
-        Effect.sync(() => {
-          if (Option.isSome(found)) {
-            knowService(found.value);
-          } else {
-            forgetService(id);
-          }
-        })
-      )
-    ),
-  list: registry.list.pipe(
-    Effect.tap((all) =>
-      Effect.sync(() => {
-        knowServices(all);
-      })
-    )
-  ),
+  get: Effect.fnUntraced(function* get(id: string) {
+    if (isOwnId(id)) {
+      const all = (yield* SeesOwn) ? yield* everyService : [];
+      return Option.fromNullishOr(all.find((service) => service.id === id));
+    }
+    const found = yield* registry.get(id);
+    if (Option.isSome(found)) {
+      knowService(found.value);
+    } else {
+      forgetService(id);
+    }
+    return found;
+  }),
+  list: Effect.gen(function* list() {
+    const all = yield* everyService;
+    return (yield* SeesOwn) ? all : all.filter(({ id }) => !isOwnId(id));
+  }),
   remove: (id: string) =>
     registry.remove(id).pipe(
       Effect.tap(() => clearSiteIcon(id)),
@@ -679,7 +697,7 @@ export const renewalFor = (
 export const linkOf = Effect.fnUntraced(function* linkOf(
   record: AccountRecord
 ) {
-  return renewalFor(yield* publicUrl, record, yield* services.list).sign_in_url;
+  return renewalFor(yield* publicUrl, record, yield* everyService).sign_in_url;
 });
 
 /** Where a service signs in: its issuer and token endpoint, as the description gives them. */
@@ -827,9 +845,9 @@ export const findService = Effect.fnUntraced(function* findService(id: string) {
   });
 });
 
-/** Every registered service of a suite. */
+/** Every service of a suite, connect's own too: for a suite connect knows, not one a caller names. */
 export const membersOf = Effect.fnUntraced(function* membersOf(suite: string) {
-  const all = yield* services.list;
+  const all = yield* everyService;
   return all
     .filter((service) => suiteOf(service) === suite)
     .toSorted((a, b) => a.id.localeCompare(b.id));
@@ -866,7 +884,8 @@ export const findSuite = Effect.fnUntraced(function* findSuite(
   if (Option.isSome(named)) {
     return { service: named.value, suite: suiteOf(named.value) };
   }
-  const members = yield* membersOf(id);
+  const members =
+    isForAgents(id) && !(yield* SeesOwn) ? [] : yield* membersOf(id);
   const preferred = prefer === undefined ? undefined : members.find(prefer);
   const service = preferred ?? members[0] ?? (yield* findService(id));
   return { service, suite: suiteOf(service) };
@@ -2654,6 +2673,8 @@ const shown = (
       "reason",
       "secret",
       "signed_in_at",
+      "tools_for",
+      "with_account",
       "not_for_account",
       "withheld",
     ]),
@@ -2731,8 +2752,14 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
     [publicUrl, accountsOf(), defaults.list, services.list],
     { concurrency: "unbounded" }
   );
+  // A sign-in for agents is no account of its own: only the page is told of it, for its account's row.
+  const seesOwn = yield* SeesOwn;
   const records = all.filter(
-    (record) => service === undefined || record.service === service
+    (record) =>
+      (service === undefined || record.service === service) &&
+      (!isForAgents(record.service) ||
+        (seesOwn &&
+          registered.some((each) => suiteOf(each) === record.service)))
   );
   const place = yield* placeHere(base);
   const at = yield* Clock.currentTimeMillis;
@@ -2757,6 +2784,15 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
     );
   });
 });
+
+/**
+ * Tells the engine of a change of an account. A sign-in for agents is told to nobody but the page,
+ * which reads its rows again: to everybody else there is no such account.
+ */
+const tell = (event: AccountEvent) =>
+  isForAgents(event.service)
+    ? rereadPages
+    : Announce.pipe(Effect.flatMap((announce) => announce.send(event)));
 
 /**
  * The account stopped working and only a person can fix it. Recorded once: the record says why
@@ -2790,7 +2826,7 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
   if (Option.isNone(marked)) {
     return url;
   }
-  yield* (yield* Announce).send({
+  yield* tell({
     account: record.account,
     at,
     message: `${serviceName} (${calledOf(marked.value.after)}) needs you to sign in again. ${reason.text}`,
@@ -2844,7 +2880,7 @@ export const announceConnected = Effect.fnUntraced(function* announceConnected(
   at: string,
   detail = ""
 ) {
-  yield* (yield* Announce).send({
+  yield* tell({
     account: record.account,
     at,
     message: `${name} (${calledOf(record)}) is connected${detail}.`,

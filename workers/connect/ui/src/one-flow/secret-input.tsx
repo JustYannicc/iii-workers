@@ -29,6 +29,8 @@ export const useSecret = () => {
   }, [clearedRef, fieldRef, pane]);
   return {
     fieldRef,
+    /** Whether something is typed in it, which is left there. */
+    isFilled: () => (fieldRef.current?.value.trim() ?? "") !== "",
     /** The secret, once: the field is blank after. */
     take: () => takeSecret(fieldRef.current).trim(),
     /** Whether the page blanked something that was never sent. */

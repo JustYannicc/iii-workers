@@ -67,20 +67,24 @@ const MOST_A_DAY = 5000;
 
 /**
  * A product's MCP server as its worker's description gives it: its address, the tools the worker
- * calls, and those of them Google counts as several requests (the product's quota page, "MCP
- * toolset quotas").
+ * calls, those of them Google counts as several requests (the product's quota page, "MCP toolset
+ * quotas"), and every permission Google lists for that server, so a tool added later needs no new
+ * sign-in (https://developers.google.com/workspace/guides/configure-mcp-servers).
  */
 export const googleTools = ({
   counts = {},
   names,
+  scopes,
   url,
 }: {
   readonly counts?: Readonly<Record<string, number>>;
   readonly names: readonly string[];
+  readonly scopes: readonly string[];
   readonly url: string;
 }): Tools => ({
   day: { counts, most: MOST_A_DAY, time_zone: "America/Los_Angeles" },
   errors,
   names,
+  scopes,
   url,
 });

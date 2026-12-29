@@ -24,6 +24,7 @@ import {
   takesOf,
 } from "./accounts.ts";
 import { startAmazonSignIn } from "./amazon-route.ts";
+import { appSuite, isForAgents } from "./apart.ts";
 import { Attempts, followStart } from "./attempts.ts";
 import { mcpLoginComplete, mcpLoginStart, vaultPickOffer } from "./callees.ts";
 import {
@@ -54,6 +55,7 @@ import { fromSaid } from "./failures.ts";
 import { link } from "./keys.ts";
 import { formOf, postedHere } from "./own-form.ts";
 import { freeName } from "./own-label.ts";
+import { seeingOwn } from "./own-services.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { startPinSignIn } from "./pin-route.ts";
@@ -830,7 +832,7 @@ export const startPageLive = implement(startPage, (request) =>
     return shown.status_code < 400
       ? yield* ownPage(shown)
       : yield* backOr(form.attempt ?? form.track, shown);
-  })
+  }).pipe(seeingOwn)
 );
 
 /** The way to the next page of the same press, in the same tab; nothing once the press is over. */
@@ -1048,7 +1050,10 @@ export const callbackPageLive = implement(
             tab: ended.value.tab,
             outcome:
               finished.failure.kind === "declined" ? "declined" : "failed",
-            service: ended.value.suite,
+            // The account's own suite, whose row on the page waits: nobody is told of the other.
+            service: isForAgents(ended.value.suite)
+              ? appSuite(ended.value.suite)
+              : ended.value.suite,
           }).pipe(
             Effect.tapError(() =>
               Effect.logWarning("the page was not told the sign-in ended")
@@ -1072,7 +1077,7 @@ export const callbackPageLive = implement(
       const { record, service } = finished.success;
       log.set({ connect: { account: record.account, service: service.id } });
       return yield* shown(yield* savedPage(finished.success));
-    })
+    }).pipe(seeingOwn)
 );
 
 // Linking writes an account, so only this page's own form may ask for it, posted from its own

@@ -82,6 +82,13 @@ export const appOf = (
       site: item.site,
       usable,
     };
+    if (item.agents !== undefined) {
+      const { client_id: id, how, secret_set: secretSet } = item.agents;
+      client.agents =
+        id === undefined
+          ? { how, secretSet }
+          : { clientId: id, how, secretSet };
+    }
     if (from?.no_secret === true && !item.secret_set) {
       client.needsNoSecret = true;
     }

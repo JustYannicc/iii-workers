@@ -116,6 +116,23 @@ export const leftOutOf = (
   ];
 };
 
+/**
+ * What belongs to the account and is asked for again though it is on: it covers the tools of the
+ * services that were on when it was made, and one of these has tools as well.
+ */
+const partAskedToo = (
+  suite: SuiteRow,
+  asked: readonly ServiceChoice[],
+  row: AccountRow | undefined
+): readonly string[] =>
+  asked.some(({ agentTools }) => agentTools === true)
+    ? (suite.choices ?? []).flatMap(({ apart, id }) =>
+        apart?.ended !== undefined && row?.choice?.on.includes(id) === true
+          ? [id]
+          : []
+      )
+    : [];
+
 /** The one sign-in that asks for everything ticked, or none when nothing new is. */
 export const chosenInput = (
   suite: SuiteRow,
@@ -124,7 +141,10 @@ export const chosenInput = (
   row?: AccountRow
 ): SignInInput | undefined => {
   const asked = open(suite, row).filter(({ id }) => ticked.has(id));
-  const services = asked.map(({ id }) => id);
+  const services = [
+    ...asked.map(({ id }) => id),
+    ...partAskedToo(suite, asked, row),
+  ];
   // The press begins with the suite's own sign-in, and goes on to those kept apart from it. With
   // nothing new for its own, one that is on names the account, whose sign-in then stays as it is.
   const service = (
@@ -177,7 +197,12 @@ export const pagesOf = (
   row?: AccountRow
 ) => {
   const own = (suite.choices ?? []).filter(
-    ({ id }) => asked?.services?.includes(id) === true
+    ({ apart: kept, id }) =>
+      asked?.services?.includes(id) === true ||
+      // Signing in again asks for what belongs to the account too, where that has ended.
+      (asked?.again === true &&
+        kept?.ended !== undefined &&
+        row?.partEnded !== undefined)
   );
   const apart = [
     ...new Map(
@@ -188,7 +213,7 @@ export const pagesOf = (
   ];
   const first =
     own.some((each) => each.apart === undefined) ||
-    (own.length > 0 && row?.needsPerson === true)
+    (own.length > 0 && (row?.needsPerson === true || asked?.again === true))
       ? 1
       : 0;
   return { apart, count: apart.length + first };

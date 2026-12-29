@@ -427,6 +427,7 @@ const makeLayer = (
       tailnet: Effect.succeed(changed.tailnet_url ?? defaults.tailnet_url),
     }),
     Layer.succeed(Operator, {
+      agentSignIn: changed.agent_sign_in ?? false,
       allowLogins: changed.allow_logins ?? [],
       consoles: changed.consoles ?? [],
       deliverTo: changed.deliver_to ?? {},
@@ -515,6 +516,8 @@ export type Intercept = NonNullable<
 /** Settings to change, and what the operator sets in the environment (CONNECT_*). */
 export type WorldOptions = Partial<Settings> & {
   readonly deliver_to?: Readonly<Record<string, readonly string[]>>;
+  /** CONNECT_AGENT_SIGN_IN: an account may be signed in once more for agents. */
+  readonly agent_sign_in?: boolean;
   readonly allow_logins?: readonly string[];
   /** The addresses iii's console is opened at (CONNECT_CONSOLE_URLS), as consolesFrom reads them. */
   readonly consoles?: readonly string[];
@@ -547,6 +550,7 @@ export type WorldOptions = Partial<Settings> & {
 };
 
 const settingsOnly = ({
+  agent_sign_in: _agents,
   amazon: _amazon,
   github_cli: _githubCli,
   oidc: _oidc,

@@ -29,6 +29,8 @@ export type Fix =
   | { readonly does: "give" }
   /** Opens a page of connect's own, where the person allows its use. */
   | { readonly does: "allow"; readonly url: string }
+  /** Signs in again only what belongs to the account and has ended, not the account. */
+  | { readonly does: "part" }
   /** Opens the provider's page that switches on the APIs the account's services need. */
   | { readonly does: "switch-on"; readonly url: string };
 
@@ -41,6 +43,7 @@ export const FIX_WORDS: Readonly<Record<Fix["does"], string>> = {
   check: "Check now",
   confirm: "Check again",
   give: "Give it",
+  part: "Sign in again",
   remove: "Remove",
   retry: "Try again",
   "sign-in": "Sign in again",

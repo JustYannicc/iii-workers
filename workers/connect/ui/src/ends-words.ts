@@ -76,6 +76,11 @@ export type Wants =
       /** A website no account of its app is tied to: its row says what to do instead. */
       readonly what: "untied";
       readonly said: string;
+    }
+  | {
+      /** What belongs to it has ended, while the account itself still works. */
+      readonly what: "part";
+      readonly said: string;
     };
 
 /** An account as the list at the top of the page needs it. */
@@ -159,6 +164,9 @@ const wantsLine = (
   }
   if (wants.what === "apis") {
     return apisLine(account, wants, who);
+  }
+  if (wants.what === "part") {
+    return { account, button: RENEW, text: `: ${uncapped(wants.said)}`, who };
   }
   const { give, works } = wants;
   const needs =
@@ -266,7 +274,7 @@ const drawn = (
 const dueOf = ({ ends, needsPerson, wants }: EndsAccount): number => {
   if (wants !== undefined) {
     const works = wants.what === "secret" && wants.works === true;
-    return works || wants.what === "apis" ? 1 : 0;
+    return works || wants.what === "apis" || wants.what === "part" ? 1 : 0;
   }
   return needsPerson || ends === undefined ? 0 : Date.parse(ends.at);
 };

@@ -20,9 +20,9 @@ export interface ToolSignIn {
   readonly id: string;
   /** What the person agreed to when they made it. It is sent nowhere else (tool-call.ts). */
   readonly madeFor: {
-    /** The origin of the service's `api.tools.url` then. */
-    readonly origin: string;
     readonly service: string;
+    /** The service's `api.tools.url` then, whole. */
+    readonly url: string;
   };
   readonly token: Redacted.Redacted;
 }

@@ -17,13 +17,15 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { apartOf, appSuite } from "./apart.ts";
+import { dropAgents } from "./agents-account.ts";
+import { apartOf, appSuite, isForAgents } from "./apart.ts";
 import { oneInApp } from "./app-lock.ts";
 import { keepChoice } from "./choice-on-remove.ts";
 import { checksFinished, leaveOutServices } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { removeHeld, resolveAccount, takeBackHandedOn } from "./functions.ts";
+import { seeingOwn } from "./own-services.ts";
 import { say, suiteNameOf } from "./said.ts";
 import {
   keptOut,
@@ -98,6 +100,10 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
     );
   });
   for (const other of apart) {
+    if (isForAgents(other.service)) {
+      yield* dropAgents(other);
+      continue;
+    }
     yield* staysOn(other).length === 0
       ? Effect.andThen(
           // What was left out there outlives it, as at a removal.
@@ -172,5 +178,6 @@ export const leaveOutServicesLive = implement(leaveOutServices, (input) =>
       connect: { left_out: leftOut, suite, turned_off: turnedOff },
     });
     return yield* publicAccount(kept);
-  })
+    // The page's alone, whose list has connect's own service too.
+  }).pipe(seeingOwn)
 );

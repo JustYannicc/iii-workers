@@ -127,7 +127,7 @@ export const toolStandIn = ({
       const record = recordOf(service, input.account ?? "work");
       const signIn: ToolSignIn = {
         id: "one",
-        madeFor: { origin: new URL(tools.url).origin, service: service.id },
+        madeFor: { service: service.id, url: tools.url },
         token: Redacted.make(TOKEN),
       };
       const nth = sent.length;

@@ -17,6 +17,7 @@ const SIGN_IN: Fix = { does: "sign-in" };
 const CHECK: Fix = { does: "check" };
 const CONFIRM: Fix = { does: "confirm" };
 const GIVE_SECRET: Fix = { does: "app" };
+const PART: Fix = { does: "part" };
 
 const errorOf = (said: string, fix?: Fix): Status =>
   fix === undefined ? { said, state: "error" } : { fix, said, state: "error" };
@@ -188,7 +189,10 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
     } else if (row.proof === "unreachable") {
       status.unanswered = true;
     }
-    return status;
+    // The account works: only what belongs to it has ended, which its line says with its button.
+    return row.partEnded === undefined || status.fix !== undefined
+      ? status
+      : { ...status, fix: PART, said: row.partEnded.said };
   }
   if (row.proof === "checking") {
     return { state: "checking" };

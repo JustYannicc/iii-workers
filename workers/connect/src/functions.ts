@@ -37,6 +37,7 @@ import {
   whileNaming,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { dropAgentsOf, sweepAgents } from "./agents-account.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
 import { sharesApp } from "./apart.ts";
@@ -101,6 +102,7 @@ import { whyNotMedia } from "./media.ts";
 import { forgetTold, tellPerson } from "./notices.ts";
 import { Operator } from "./operator.ts";
 import { isOwnLabel } from "./own-label.ts";
+import { isOwnId, seeingOwn } from "./own-services.ts";
 import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { rereadPages } from "./pages-reread.ts";
 import { shownTemplate } from "./path-template.ts";
@@ -173,7 +175,9 @@ const withUse = (
 export const listAccountsLive = implement(listAccounts, (input) =>
   Effect.gen(function* listAccountsHandler() {
     const log = yield* EvlogLogger;
-    const records = yield* accountsIncludingSteps(input.service);
+    const onPage = yield* callerIs(appCaller(WORKER));
+    const listing = accountsIncludingSteps(input.service);
+    const records = yield* onPage ? seeingOwn(listing) : listing;
     const wanted = records.filter(
       (record) =>
         input.needs_person !== true || record.status === "needs_sign_in"
@@ -181,7 +185,7 @@ export const listAccountsLive = implement(listAccounts, (input) =>
     log.set({ connect: { accounts: wanted.length, service: input.service } });
     const rows =
       input.delivery === false ? wanted : yield* withDelivery(wanted);
-    if (!(yield* callerIs(appCaller(WORKER)))) {
+    if (!onPage) {
       return { accounts: rows };
     }
     // What a row says of the worker its copy is for is the page's alone, and asked for it alone.
@@ -238,7 +242,12 @@ export const accountsFromVaultLive = implement(accountsFromVault, () =>
 export const signInLive = implement(signIn, (input) =>
   Effect.gen(function* signInHandler() {
     const log = yield* EvlogLogger;
-    const service = yield* findForStart(input.service);
+    const found = findForStart(input.service);
+    // Who asks is looked up only for connect's own service: the engine may take a while to say.
+    const service = yield* isOwnId(input.service) &&
+    (yield* callerIs(appCaller(WORKER)))
+      ? seeingOwn(found)
+      : found;
     const account = yield* accountFor(suiteOf(service), input.account);
     log.set({ connect: { account, service: service.id } });
     // Its row shows a code (code-sign-in.ts); no link leads anywhere.
@@ -327,11 +336,12 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
   Effect.gen(function* checkAccountsHandler() {
     const log = yield* EvlogLogger;
     yield* sweepRefusals;
+    yield* sweepAgents;
     // Before the checks, which would say of a key lost at its renewal only that it is refused.
     yield* settleRenewals;
     // Before the checks, which then say at once whether a key taken over works.
     yield* takeOverKept();
-    const result = yield* checkAll(input.force === true);
+    const result = yield* seeingOwn(checkAll(input.force === true));
     // A key renewed now is delivered and copied below.
     yield* renewKeys;
     // Stock workers read their credential themselves: keep each delivered one current.
@@ -530,7 +540,17 @@ export const removeAccountLive = implement(removeAccount, (input) =>
         return yield* missingAccount(suite, record.account, service.id, []);
       }
       yield* keepChoice(record).pipe(oneInApp(suite));
-      return yield* removeHeld(there);
+      const gone = yield* removeHeld(there);
+      // Whatever becomes of this, no tool is called for the account any more.
+      yield* dropAgentsOf(record).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            "its sign-in for agents was not ended yet; the next check does",
+            cause
+          )
+        )
+      );
+      return gone;
     }).pipe(changingAccount(input.service));
     return yield* Effect.gen(function* firstThenGone() {
       // Outside the lock: what is done first is done through connect.

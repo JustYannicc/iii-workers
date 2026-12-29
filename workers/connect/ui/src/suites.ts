@@ -130,7 +130,11 @@ export interface ServiceChoice {
     readonly suite: string;
     readonly name: string;
     readonly because: string;
+    /** It belongs to the account and has no row: what the account's row says once it has ended. */
+    readonly ended?: string;
   };
+  /** Turning it on asks for the one with `ended` too, on an account that has that one. */
+  readonly agentTools?: true;
 }
 
 /** An account's website sign-in that waits for the person in a tab of iii's browser. */
@@ -162,6 +166,8 @@ export interface AccountRow {
       readonly on: readonly string[];
     }[];
   };
+  /** What belongs to this account has ended, while the account itself still works (apart.ended). */
+  readonly partEnded?: { readonly said: string; readonly renew: Action };
   /** The name the person gave the account with Rename; its stored name stays. */
   readonly title?: string;
   readonly displayName?: string | undefined;
@@ -482,6 +488,7 @@ export interface AppInput {
   readonly secret?: string;
   readonly site?: string;
   readonly makeDefault?: true;
+  readonly agents?: { readonly clientId: string; readonly secret?: string };
 }
 
 export interface AppRedirects {
@@ -514,6 +521,12 @@ export interface OAuthApp {
   readonly isDefault: boolean;
   readonly accounts: readonly string[];
   readonly secretSet: boolean;
+  /** Its second client, for agents, where it may have one: how that is made, and what is set. */
+  readonly agents?: {
+    readonly clientId?: string;
+    readonly how: string;
+    readonly secretSet: boolean;
+  };
   /** It has no secret and needs none: its service makes apps without one. */
   readonly needsNoSecret?: true;
   readonly redirects: AppRedirects;
@@ -1070,16 +1083,84 @@ const choicesOf = (
     if (member.asks_before_off === true) {
       choice.asksBeforeOff = true;
     }
+    if (member.agent_tools === true) {
+      choice.agentTools = true;
+    }
     if (member.apart !== undefined && member.suite !== row.id) {
-      choice.apart = {
+      const apart: Mutable<NonNullable<ServiceChoice["apart"]>> = {
         because: member.apart.because,
         name: member.suite_name,
         suite: member.suite,
       };
+      if (member.apart.ended !== undefined) {
+        apart.ended = member.apart.ended;
+      }
+      choice.apart = apart;
     }
     return [choice];
   });
   return offered.length > 1 ? offered : undefined;
+};
+
+/** Whether any of these apps has a client for agents. */
+const haveAgents = (clients: SuiteRow["clients"] = []): boolean =>
+  clients.some(({ agents }) => agents?.clientId !== undefined);
+
+/**
+ * What is kept apart from a suite, as its list has it: what needs a client of its own, once an app
+ * has one, and for as long as an account has it whatever became of that client.
+ */
+const offeredBeside = (
+  { clients }: SuiteRow,
+  beside: readonly ServiceEntry[],
+  accounts: readonly Account[]
+): readonly ServiceEntry[] =>
+  beside.filter(
+    ({ apart, suite }) =>
+      apart?.ended === undefined ||
+      haveAgents(clients) ||
+      accounts.some(({ service }) => service === suite)
+  );
+
+/** Whether a service of these that is on for an account has tools a sign-in for agents covers. */
+const hasCovered = (
+  choices: readonly ServiceChoice[],
+  own: Account | undefined
+): boolean =>
+  choices.some(
+    ({ agentTools, id }) =>
+      agentTools === true && own?.services.includes(id) === true
+  );
+
+/** What the row says of a sign-in that belongs to its account and has ended (apart.ended). */
+const partEndedOf = (
+  row: AccountRow,
+  choices: readonly ServiceChoice[],
+  beside: readonly ServiceEntry[],
+  accounts: readonly Account[],
+  own: Account | undefined
+): Pick<AccountRow, "partEnded"> => {
+  // With nothing on that it covers there is nothing to renew, and nothing it stops.
+  const covers = hasCovered(choices, own);
+  for (const member of beside) {
+    const said = member.apart?.ended;
+    const part =
+      said === undefined || !covers
+        ? undefined
+        : accounts.find(
+            ({ identity, service, services, status }) =>
+              service === member.suite &&
+              identity.id === own?.identity.id &&
+              services.includes(member.id) &&
+              status === "needs_sign_in"
+          );
+    if (said !== undefined && part !== undefined) {
+      return {
+        partEnded: { renew: actionFor(member, row.account), said },
+      };
+    }
+  }
+  return {};
 };
 
 /**
@@ -1092,8 +1173,8 @@ const withChoice = (
   beside: readonly ServiceEntry[],
   accounts: readonly Account[],
   own: Account | undefined,
-  /** Whether the suite has the app every sign-in needs. */
-  hasApp: boolean
+  /** The suite's apps, none where it lacks the one every sign-in needs. */
+  apps: SuiteRow["clients"]
 ): AccountRow => {
   const apart = new Set(beside.map(({ id }) => id));
   const names = new Map(beside.map((each) => [each.suite, each.suite_name]));
@@ -1118,9 +1199,20 @@ const withChoice = (
       : []
   );
   // A row that offers nothing now offers none of what is kept apart either.
-  const offered = hasApp && row.siteBlocked !== true ? beside : [];
+  const isOffering = apps !== undefined && row.siteBlocked !== true;
+  // What belongs to the account is offered where it works: with something on that it covers, and
+  // through the account's own app, whose client for agents it needs.
+  const partWorks =
+    hasCovered(choices, own) &&
+    haveAgents(
+      apps?.filter(({ accounts: bound }) => bound.includes(row.account))
+    );
+  const offered = isOffering
+    ? beside.filter(({ apart: kind }) => kind?.ended === undefined || partWorks)
+    : [];
   return {
     ...row,
+    ...partEndedOf(row, choices, beside, accounts, own),
     choice: {
       apart: kept,
       cannot,
@@ -1493,9 +1585,14 @@ export const signInsOf = (
   // Kept apart from another suite, asked for with it in one press: listed there, and a row of its
   // own only once it has an account, whose sign-in may end on its own.
   const besides = (suite: string) =>
-    services.filter(
-      ({ apart, suite: own }) => apart?.with === suite && own !== suite
-    );
+    services
+      .filter(({ apart, suite: own }) => apart?.with === suite && own !== suite)
+      // What belongs to the account itself is no service of the provider's: it stands last.
+      .toSorted(
+        (a, b) =>
+          Number(a.apart?.ended !== undefined) -
+          Number(b.apart?.ended !== undefined)
+      );
   // A suite kept apart has its app set on the row of the other suite, where that is here.
   const appsOf = (
     id: string,
@@ -1523,7 +1620,11 @@ export const signInsOf = (
     const listed = members.some(
       ({ apart }) => apart !== undefined && bySuite.has(apart.with)
     );
-    if (listed && !regular.some((account) => account.service === id)) {
+    const isPart = members.some(({ apart }) => apart?.ended !== undefined);
+    if (
+      isPart ||
+      (listed && !regular.some((account) => account.service === id))
+    ) {
       shown.delete(id);
     }
   }
@@ -1618,7 +1719,7 @@ export const signInsOf = (
         }
         row.asksSite = asks;
       }
-      const beside = besides(id);
+      const beside = offeredBeside(row, besides(id), regular);
       const choices = choicesOf(row, [...sorted, ...beside]);
       if (choices !== undefined) {
         row.choices = choices;
@@ -1629,7 +1730,7 @@ export const signInsOf = (
             beside,
             regular,
             peers.find((each) => each.account === account.account),
-            row.needsApp === undefined
+            row.needsApp === undefined ? (row.clients ?? []) : undefined
           )
         );
       }

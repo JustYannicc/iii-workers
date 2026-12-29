@@ -42,6 +42,7 @@ import {
 } from "./declared-entries.ts";
 import { takeBackService } from "./deliver.ts";
 import { notOwner, serviceKept, serviceRejected } from "./failures.ts";
+import { coveredAnywhere, isOwnId } from "./own-services.ts";
 import { collection } from "./records.ts";
 import { registering } from "./registering.ts";
 import { nameOf, say } from "./said.ts";
@@ -386,6 +387,9 @@ export const listedServices = Effect.fn("connect.listedServices")(
     const offered: Service[] = [];
     const unserved: Service[] = [];
     for (const service of known) {
+      if (isOwnId(service.id)) {
+        continue;
+      }
       const pin = pinned[service.id];
       const owner = pin ?? stored.get(service.id);
       const active =
@@ -419,6 +423,10 @@ export const listedServices = Effect.fn("connect.listedServices")(
           [...running].some((worker) => namedFor(worker, service.id));
         (named ? offered : unserved).push(service);
       }
+    }
+    // Connect's own has no worker: it is there with a service it covers.
+    if ((yield* coveredAnywhere(offered)).length > 0) {
+      offered.push(...known.filter(({ id }) => isOwnId(id)));
     }
     return { offered, unserved };
   }

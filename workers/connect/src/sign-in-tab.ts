@@ -12,6 +12,7 @@ import { BegunOnPage, consented } from "./declared-gate.ts";
 import { signInFailed } from "./failures.ts";
 import { OAuth } from "./oauth.ts";
 import { Operator } from "./operator.ts";
+import { seeingOwn } from "./own-services.ts";
 import { say } from "./said.ts";
 import { StartedFrom } from "./sign-in-origin.ts";
 import { reviewTab, signInPlan } from "./sign-in-plan.ts";
@@ -70,5 +71,5 @@ export const signInTabLive = implement(signInTab, (input) =>
       );
     yield* (yield* Attempts).cameFrom(attempt, from);
     return { account, service: service.id, attempt, url };
-  }).pipe(Effect.provideService(BegunOnPage, true))
+  }).pipe(Effect.provideService(BegunOnPage, true), seeingOwn)
 );

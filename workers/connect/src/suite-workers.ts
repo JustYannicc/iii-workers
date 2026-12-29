@@ -9,6 +9,7 @@ import type { Types } from "effect";
 import { suiteOf } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { closedToWorkers } from "./declared-entries.ts";
+import { isOwnId } from "./own-services.ts";
 import { namedFor, ownerOf, PinnedOwners } from "./service-owners.ts";
 import { atSite } from "./sites.ts";
 
@@ -50,7 +51,7 @@ const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/iu;
 
 /** What connect knows of services beside each other: whole suites, since they are compared. */
 export interface Known {
-  /** Whoever runs the engine named its worker, or declared it. */
+  /** Whoever runs the engine named its worker, or declared it, or it is connect's own. */
   readonly isVouchedFor: (id: string) => boolean;
   readonly owners: ReadonlyMap<string, string>;
   readonly services: readonly Service[];
@@ -68,7 +69,12 @@ export const knownAmong = Effect.fn("connect.knownAmong")(function* knownAmong(
     if (Option.isSome(owner)) {
       owners.set(id, owner.value);
     }
-    if (Object.hasOwn(pinned, id) || (yield* closedToWorkers(id))) {
+    if (
+      Object.hasOwn(pinned, id) ||
+      // Connect's own service has no worker, and nobody else can describe it (own-services.ts).
+      isOwnId(id) ||
+      (yield* closedToWorkers(id))
+    ) {
       vouched.add(id);
     }
   }

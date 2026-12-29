@@ -217,6 +217,31 @@ const PLAIN = new Map<string, string>([
     "Accounts signed in with this client, so it can't be removed. Sign them in with another client, or remove them, first.",
   ],
   ["oauth-clients.nothing", "Nothing was changed: give something to change."],
+  [
+    "oauth-clients.agents-bound",
+    "Agents use an account through this client, so its client ID can't change. Turn that off for the account under What it may do first.",
+  ],
+  [
+    "oauth-clients.no-agents",
+    "A client for agents can't be used here, so nothing was changed.",
+  ],
+  // A sign-in for agents, which belongs to an account.
+  [
+    "sign-in.agents-alone",
+    "This goes with an account that is connected. Add that account first, then try again.",
+  ],
+  [
+    "sign-in.agents-gone",
+    "The account was removed or changed before this finished, so nothing was connected for agents.",
+  ],
+  [
+    "sign-in.agents-nothing",
+    "Nothing that is on for this account has tools for agents, so there is nothing to ask for.",
+  ],
+  [
+    "sign-in.agents-off",
+    "Signing accounts in for agents is switched off here.",
+  ],
   // An account's inputs (inputs::set, inputs::remove).
   [
     "input-functions.store-silent",

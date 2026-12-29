@@ -155,7 +155,7 @@ const agreedTo = Effect.fnUntraced(function* agreedTo(
   if (
     on !== boundOf(service) ||
     madeFor.service !== service.id ||
-    madeFor.origin !== new URL(tools.url).origin
+    madeFor.url !== tools.url
   ) {
     return yield* yield* toolSignInRequired(
       record,

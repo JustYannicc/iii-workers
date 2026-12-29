@@ -25,6 +25,19 @@ const Services = Schema.Array(Service);
 /** Everything a sign-in needs to finish, but for who follows it, which is made again. */
 const Kept = Schema.Struct({
   account: Schema.String,
+  /** For a sign-in for agents: the account it goes with, and what it asks for. */
+  agents: Schema.optional(
+    Schema.Struct({
+      account_id: Schema.String,
+      tools: Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          scopes: Schema.Array(Schema.String),
+          url: Schema.String,
+        })
+      ),
+    })
+  ),
   attempt: Schema.String,
   clientId: Schema.String,
   clientRef: Schema.optional(Schema.String),
