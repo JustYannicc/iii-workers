@@ -1,7 +1,7 @@
-name: A quiet run leaves its chat where it was in the list
+name: The Schedules page with everything it shows
 on:
   push:
-    branches: ["proof/schedules-25"]
+    branches: ["proof/schedules-40"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
@@ -10,7 +10,7 @@ jobs:
     name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { worker: [cron, session-manager] }
+      matrix: { worker: [cron, harness, session-manager] }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -18,7 +18,7 @@ jobs:
         name: The base and the patch
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1705d05c046a3bf817df36bb912ac5bdf312a2a3 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 032d24be0de168ef9ce6ff5ae9c40423a62de8d0 && git checkout -q FETCH_HEAD
           git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
@@ -50,7 +50,7 @@ jobs:
       - name: Types, style of the changed files, tests
         run: |
           R=$PWD; BIOME=$R/ade/web/node_modules/.bin/biome; bad=0
-          for P in ade/web; do
+          for P in cron/ui cron/native-ui ade/web; do
             F=$(git diff --cached --name-only --diff-filter=d -- "$P" | grep -E '\.(ts|tsx|css|mjs)$' | grep -v '\.d\.' | sed "s#^$P/##" || true)
             cd "$R/$P"
             [ -z "$F" ] || $BIOME check $F || { echo "::error::biome $P"; bad=1; }
