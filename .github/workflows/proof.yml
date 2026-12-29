@@ -12,6 +12,7 @@ jobs:
       max-parallel: 7
       matrix:
         include:
+          - { name: "ide, #2695", os: ubuntu-24.04, commit: "12cf54c57b6c0575b986b0cff37e8807748777fd", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "ide, #2921", os: ubuntu-24.04, commit: "fa1b4322b29745d86ccbe66a068ef32a49b6f929", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "ide, #2922", os: ubuntu-24.04, commit: "7a82cd8cf113217f739c03ed7d020ef8dc0e4e81", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "ide, #3178", os: ubuntu-24.04, commit: "cf30246e87565f8441597e6dbc9bb47202ed926f", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
