@@ -20,22 +20,35 @@ export const notConfigured: Layer.Layer<TeamPool> = Layer.succeed(TeamPool, {
   current: Effect.succeed<TeamPoolState>({ configured: false }),
 });
 
+const stale = (now: bigint, at: bigint) => now - at > 10_000_000_000n;
+
 // Polling only vetoes handover. Even a fresh reading cannot replace the
 // per-connection peer check or the worker's own admission decision.
 export const poolReadings = () => {
   let last: { at: bigint; value: typeof Status.Type } | undefined;
+  // A pool that is only too busy to look at itself in time goes on serving. So
+  // its last ready answer stays good for as long as it would without that word.
+  let ready: bigint | undefined;
   return {
     update(at: bigint, value: typeof Status.Type | undefined) {
       last = value === undefined ? undefined : { at, value };
+      if (value?.ready === true) {
+        ready = at;
+      } else if (value?.reason !== "busy") {
+        ready = undefined;
+      }
     },
     at(now: bigint): TeamPoolState {
-      if (!last || now - last.at > 10_000_000_000n) {
+      if (!last || stale(now, last.at)) {
         return { configured: true, ready: false };
       }
-      const { ready, reason } = last.value;
+      if (ready !== undefined && !stale(now, ready)) {
+        return { configured: true, ready: true };
+      }
+      const { ready: said, reason } = last.value;
       return reason === undefined
-        ? { configured: true, ready }
-        : { configured: true, ready, reason };
+        ? { configured: true, ready: said }
+        : { configured: true, ready: said, reason };
     },
   };
 };
@@ -43,17 +56,23 @@ export const poolReadings = () => {
 const roundMs = 5000;
 const soonMs = 500;
 const maxSoon = 120;
+const busyMs = 2000;
 
 /**
  * How long to wait for the next question. A pool that says it is not ready can
  * be back a moment later, and nothing gets through until it is asked again. A
  * full check of a pool reads its database, so soon questions are counted: a
  * ready answer gives two back, and a pool that stays away uses them up once.
+ * A pool that is too busy gets two seconds: a look costs it something, but
+ * without one in time it is closed after ten.
  */
 const nextQuestion = () => {
   let soon = maxSoon;
-  return (ready: boolean, tookMs: number) => {
-    if (ready) {
+  return ({ ready, reason }: Partial<typeof Status.Type>, tookMs: number) => {
+    if (reason === "busy") {
+      return busyMs;
+    }
+    if (ready === true) {
       soon = Math.min(maxSoon, soon + 2);
     } else if (soon > 0) {
       soon -= 1;
@@ -78,7 +97,7 @@ export const managedPool = Layer.effect(TeamPool)(
       const value = Option.getOrUndefined(result);
       readings.update(answered, value);
       yield* Effect.sleep(
-        waitMs(value?.ready === true, Number(answered - asked) / 1_000_000)
+        waitMs(value ?? {}, Number(answered - asked) / 1_000_000)
       );
     });
     yield* poll.pipe(Effect.forever, Effect.forkScoped);

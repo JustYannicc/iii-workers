@@ -253,7 +253,7 @@ After recovery the managed worker delivers pending changes independently of requ
 
 ## Functions
 
-`pools::status` takes an empty object and returns `{ protocol: 1, ready, reason? }`. The reasons are `starting`, `access_unavailable`, `ledger_unavailable`, `draining` and `stopped`. A worker with no configuration also reports `stopped`. A ready answer cannot authorize a request. Each request needs a fresh Access verdict.
+`pools::status` takes an empty object and returns `{ protocol: 1, ready, reason? }`. The reasons are `starting`, `access_unavailable`, `ledger_unavailable`, `busy`, `draining` and `stopped`. A worker with no configuration also reports `stopped`. A ready answer cannot authorize a request. Each request needs a fresh Access verdict.
 
 ## Permissions
 

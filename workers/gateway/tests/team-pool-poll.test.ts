@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing";
 import { CallFailed, testLayer } from "iii-effect";
 import { test } from "vitest";
 
-import { managedPool, TeamPool } from "../src/team-pool.ts";
+import { managedPool, poolReadings, TeamPool } from "../src/team-pool.ts";
 
 interface Question {
   readonly at: number;
@@ -21,11 +21,13 @@ interface Pool {
   readonly tookMs?: number;
   /** Fails instead of answering that it is not ready. */
   readonly fails?: boolean;
+  /** What it says when it is not ready. */
+  readonly reason?: "busy";
 }
 
 /** Asks a made-up pool under a test clock. */
 const watching = async (
-  { ready, tookMs = 0, fails = false }: Pool,
+  { ready, tookMs = 0, fails = false, reason }: Pool,
   body: (now: {
     readonly questions: Question[];
     readonly open: Effect.Effect<boolean>;
@@ -47,7 +49,11 @@ const watching = async (
         questions.push({ at, ready: now });
         yield* Effect.sleep(tookMs);
         return yield* now || !fails
-          ? Effect.succeed({ protocol: 1, ready: now })
+          ? Effect.succeed({
+              protocol: 1,
+              ready: now,
+              ...(!now && reason && { reason }),
+            })
           : Effect.fail(
               new CallFailed({
                 code: "TIMEOUT",
@@ -197,4 +203,56 @@ test("ten refused questions in five seconds say one line", async () => {
         assert.deepEqual(said, ["Warn"]);
       })
   );
+});
+
+test("a pool that is too busy is asked every two seconds, and that uses up no soon question", async () => {
+  await watching(
+    { ready: (at) => at >= 20_000, reason: "busy", tookMs: 1500 },
+    ({ questions, open }) =>
+      Effect.gen(function* busy() {
+        yield* TestClock.adjust(20_000);
+        assert.deepEqual(
+          questions.map(({ at }) => at),
+          [0, 3500, 7000, 10_500, 14_000, 17_500]
+        );
+        // It was never ready, so nothing is open.
+        assert.equal(yield* open, false);
+        yield* TestClock.adjust(2500);
+        assert.equal(yield* open, true);
+      })
+  );
+});
+
+test("a ready pool that gets too busy stays open for ten seconds, not longer", async () => {
+  await watching(
+    { ready: (at) => at < 1000 || at >= 30_000, reason: "busy" },
+    ({ open }) =>
+      Effect.gen(function* staysOpen() {
+        yield* TestClock.adjust(10_000);
+        assert.equal(yield* open, true);
+        yield* TestClock.adjust(1);
+        assert.equal(yield* open, false);
+        yield* TestClock.adjust(21_000);
+        assert.equal(yield* open, true);
+      })
+  );
+});
+
+test("any other word closes at once, also right after a busy one", () => {
+  const second = 1_000_000_000n;
+  const readings = poolReadings();
+  readings.update(0n, { protocol: 1, ready: true });
+  readings.update(second, { protocol: 1, ready: false, reason: "busy" });
+  assert.deepEqual(readings.at(second), { configured: true, ready: true });
+  readings.update(2n * second, {
+    protocol: 1,
+    ready: false,
+    reason: "starting",
+  });
+  readings.update(3n * second, { protocol: 1, ready: false, reason: "busy" });
+  assert.deepEqual(readings.at(3n * second), {
+    configured: true,
+    ready: false,
+    reason: "busy",
+  });
 });
