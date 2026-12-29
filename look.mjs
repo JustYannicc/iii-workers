@@ -69,27 +69,30 @@ await until('', async () => { const all = await iii.call({ function_id: 'engine:
 for (const size of ['desktop', 'phone']) {
   const context = await browser.newContext({ viewport: size === 'phone' ? { width: 390, height: 844 } : { width: 1180, height: 820 }, colorScheme: size === 'phone' ? 'light' : 'dark', deviceScaleFactor: 2, hasTouch: size === 'phone' })
   const page = await context.newPage(); page.setDefaultTimeout(15_000); page.on('pageerror', (e) => is(`${size}: no exception`, false, e.message))
-  const question = page.getByRole('dialog', { name: 'Where should this SnapShot go?' }), tile = async () => await page.getByText('Image #1').count() > 0
+  const question = page.getByRole('group', { name: 'Where should this SnapShot go?' }), tile = async () => await page.getByText('Image #1').count() > 0
   const button = (name) => question.getByRole('button', { name, exact: true }), over = () => until('', async () => await question.count() === 0 && kept.size === 0)
   const files = () => readdirSync(took)
   try {
     calls.length = 0; await page.goto(`${web}/`, { timeout: 60_000 }); await until('', () => calls.some((c) => c.id === 'snapshots::waiting'), 60); await page.mouse.click(5, 5); await page.waitForTimeout(500)
     await press(`${size}-q1`, 'Bread'); await question.waitFor(); await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/${size}-question.png` })
-    is(`${size}: it asks, and names both`, await button('Into the chat').count() === 1 && await button('Bug reports').count() === 1 && await button('Design notes').count() === 1, await question.innerText())
-    is(`${size}: it shows which picture`, await question.getByRole('img').evaluate((i) => i.naturalWidth > 100) && (await question.innerText()).includes('Notes – Shopping list'))
-    is(`${size}: nothing went anywhere yet`, !(await tile()) && files().length === 0 && kept.size === 1)
+    is(`${size}: it asks, and names both`, await button('Into the chat').count() === 1 && await button('Send to Bug reports (worker bugs)').count() === 1 && await button('Send to Design notes (worker bugs)').count() === 1, await question.innerText())
+    is(`${size}: it shows which picture`, await question.getByRole('img').evaluate((i) => i.naturalWidth > 100) && (await question.innerText()).includes('Notes – Shopping list, with the text of the window'), await question.innerText())
+    is(`${size}: nothing went anywhere yet`, !(await tile()) && files().length === 0)
     const box = await question.boundingBox(), view = page.viewportSize()
     is(`${size}: whole on the screen`, box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height, box)
-    await button('Bug reports').click(); is(`${size}: the question is gone after it`, await over(), [...kept.keys()])
+    await button('Send to Bug reports (worker bugs)').click(); is(`${size}: the question is gone after it`, await over(), [...kept.keys()])
     is(`${size}: the README's worker has the whole picture`, files().length === 1 && readFileSync(join(took, files()[0])).equals(picture), files())
     is(`${size}: and the chat has none`, !(await tile()))
 
-    refuse = true; await press(`${size}-q2`); await question.waitFor(); await button('Design notes').click(); await question.getByRole('alert').waitFor()
-    is(`${size}: it says why one didn't take it`, (await question.innerText()).includes('Design notes did not take it') && (await question.innerText()).includes('the disk is full'), await question.innerText())
+    refuse = true; await press(`${size}-q2`); await question.waitFor(); await page.waitForTimeout(700); await button('Send to Design notes (worker bugs)').click(); await question.getByText('did not say that it has it').waitFor()
+    is(`${size}: it says why one didn't take it`, (await question.innerText()).includes('Design notes did not say that it has it: the disk is full'), await question.innerText())
     await page.screenshot({ path: `${shots}/${size}-refused.png` }); refuse = false
     await button('Into the chat').click(); is(`${size}: then into the chat`, await until('', tile) && await over())
-    await press(`${size}-q3`); await question.waitFor(); await button('Discard this SnapShot').click()
-    is(`${size}: or nowhere`, await over() && files().length === 1 && await page.getByText('Image #2').count() === 0)
+    // Two at once: a double click on the cross throws away one of them.
+    await press(`${size}-q3`); await question.waitFor(); await press(`${size}-q4`); await question.getByText('1 more after this one').waitFor(); await page.waitForTimeout(700); await page.screenshot({ path: `${shots}/${size}-two.png` })
+    await button('Discard this SnapShot').dblclick(); await page.waitForTimeout(700)
+    is(`${size}: a double click answers one question`, await question.count() === 1 && await question.getByText('more after this one').count() === 0)
+    await button('Discard this SnapShot').click(); is(`${size}: or nowhere`, await over() && files().length === 1 && await page.getByText('Image #2').count() === 0)
   } catch (e) { is(`${size}: clicked through with a receiver`, false, e.message); await page.screenshot({ path: `${shots}/${size}-failed.png` }).catch(() => {}) }
   for (const f of files()) rmSync(join(took, f)); kept.clear(); await context.close()
 }
