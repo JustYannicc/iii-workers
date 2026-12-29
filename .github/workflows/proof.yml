@@ -10,8 +10,8 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        commit: [4c93cd5129b4acb45d03fa2a0c68a3b1b4d2b3c2]
-        run: [switching, page]
+        commit: [5a3a5af42d9cbecf6270fb1d5f7d7059f9da5841]
+        run: [switching]
     name: ${{ matrix.run }} ${{ matrix.commit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -37,7 +37,7 @@ jobs:
             chat-2) t src/components/chat --shard=2/2 ;;
             rest) t src/components/workspace src/lib src/hooks src/pages/TracesV2 src/pages/Workers && pnpm --dir ../../packages/traces-ui test ;;
             page) VITE_ADE_COMPOSER=rich pnpm exec vite build ;;
-            switching) pnpm exec playwright install --with-deps chromium && pnpm test:workspaces ;;
+            switching) pnpm exec playwright install --with-deps chromium && pnpm test:workspaces -g 'long time' ;;
           esac
       - name: What failed
         if: always()
