@@ -25,6 +25,8 @@ import { connectionsListPhrases } from "../src/phrases/connections-list.ts";
 import { sharedAnswersLayer } from "../src/shared-answers.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
 
+const limitsPage = { id: "reader-usage", label: "Reading allowance" };
+
 /** The engine lists these workers; `reader` and `exa` declare, `configuration` serves none. */
 const engine = Layer.mergeAll(
   serve(
@@ -33,6 +35,7 @@ const engine = Layer.mergeAll(
         workers: [
           { name: "exa", status: "connected" },
           { name: "reader", status: "connected" },
+          { name: "offline", status: "disconnected" },
           { name: "configuration", status: "available" },
           { name: null, status: "connected" },
         ],
@@ -44,9 +47,15 @@ const engine = Layer.mergeAll(
       Effect.succeed({ needs: ["account" as const] })
     )
   ),
+  // Even a retained declaration cannot link to a disconnected worker’s page.
+  serve(
+    implement(connectionsContract("offline"), () =>
+      Effect.succeed({ limits_page: limitsPage, needs: [] })
+    )
+  ),
   serve(
     implement(connectionsContract("reader"), () =>
-      Effect.succeed({ needs: [] })
+      Effect.succeed({ limits_page: limitsPage, needs: [] })
     )
   )
 ).pipe(Layer.provideMerge(testLayer({ name: "connect" })));
@@ -69,7 +78,8 @@ test("each installed worker's declaration is listed, and a worker that serves no
   assert.deepEqual(exit.value, {
     workers: [
       { needs: ["account"], worker: "exa" },
-      { needs: [], worker: "reader" },
+      { needs: [], worker: "offline" },
+      { limits_page: limitsPage, needs: [], worker: "reader" },
     ],
   });
 });

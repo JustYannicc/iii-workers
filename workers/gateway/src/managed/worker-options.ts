@@ -12,14 +12,17 @@ type Startup =
     >;
 
 interface ManagedOptions {
-  readonly connections?: Omit<typeof manifest.connections, "works">;
+  readonly connections?: Omit<
+    typeof manifest.connections,
+    "works" | "limits_page"
+  >;
   readonly pagesFrom?: string;
   readonly shutdownGrace?: number;
 }
 
 const managed = {
-  // gateway::status, which says whether the key works, is not served in this mode.
-  connections: Struct.omit(manifest.connections, ["works"]),
+  // The personal subscription page and gateway::status are absent in this mode.
+  connections: Struct.omit(manifest.connections, ["works", "limits_page"]),
   // Dashboard reads can be interrupted immediately. HTTP has its own grace.
   shutdownGrace: 0,
 };

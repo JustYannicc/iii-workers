@@ -2613,6 +2613,7 @@ export const listConnections = defineFunction({
     ),
     workers: Schema.Array(
       Schema.Struct({
+        limits_page: ConnectionDeclaration.fields.limits_page,
         name: ConnectionDeclaration.fields.name,
         needs: ConnectionDeclaration.fields.needs,
         settings: ConnectionDeclaration.fields.settings,

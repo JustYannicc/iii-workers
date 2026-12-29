@@ -9,6 +9,7 @@ import { onTestFinished, test, vi } from "vitest";
 
 import { limitsChanged } from "../../src/contracts.ts";
 import type { listLimits } from "../../src/contracts.ts";
+import type { Installation } from "../../ui/src/page-lists.ts";
 import type { Account } from "../../ui/src/suites.ts";
 import { answers, keyAccount, service } from "../service-answers.ts";
 import { mountConnections } from "./connections-page.ts";
@@ -41,7 +42,8 @@ const mount = async (
   accounts: readonly Entry[],
   members = [service("exa", "Exa", "key")],
   stands: Partial<Account> = {},
-  daily?: Limits["daily"]
+  daily?: Limits["daily"],
+  apps: readonly Installation[] = []
 ) => {
   vi.useFakeTimers({ now: START, toFake: ["Date", "setInterval"] });
   onTestFinished(() => {
@@ -50,7 +52,7 @@ const mount = async (
   const limits = { accounts, asked: 0, fail: false };
   const suite = members[0]?.suite ?? "";
   const { key_unchecked: _unchecked, ...accepted } = keyAccount(suite, "main");
-  const reply = answers([{ worker: "exa", needs: ["account"] }]);
+  const reply = answers([{ worker: "exa", needs: ["account"] }, ...apps]);
   const client = fakeConsole((id, payload) => {
     if (id === "connect::services::list") {
       return { services: members };
@@ -145,6 +147,22 @@ test("a website keeps its daily count while signing in again", async () => {
   });
 });
 
+test("only a worker offering a limits page adds its console link", async () => {
+  const { container } = await mount([], undefined, {}, undefined, [
+    {
+      worker: "example",
+      needs: [],
+      limits_page: { id: "example-usage", label: "Subscription usage" },
+    },
+  ]);
+  await vi.waitFor(() => {
+    assert.equal(
+      container.querySelector('a[href="#/example-usage"]')?.textContent,
+      "Subscription usage"
+    );
+  });
+});
+
 test("daily calls yield to a service refusal and expire without another read", async () => {
   const { client, limits, line, container } = await mount(
     [],
@@ -165,8 +183,8 @@ test("daily calls yield to a service refusal and expire without another read", a
     assert.match(line(), /Your agents · 37 of 50 daily calls used/u);
   });
   assert.equal(
-    container.querySelector('a[href="#/gateway-models"]')?.textContent,
-    "Models"
+    container.querySelectorAll('a[href="#/gateway-models"]').length,
+    0
   );
   limits.accounts = [
     at("exa", { refused_at: START, retry_at: START + 600_000 }),

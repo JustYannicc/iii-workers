@@ -75,6 +75,24 @@ test("how to tell whether its key works is served as declared, and half of it st
   assert.ok(Exit.isFailure(half));
 });
 
+const withLimits = (id: string) => ({
+  needs: [],
+  limits_page: { id, label: "Usage" },
+});
+
+test("a worker can link its limits page by console id", async () => {
+  const result = await asked(withLimits("test-usage"));
+  assert.ok(Exit.isSuccess(result));
+  assert.deepEqual(result.value, withLimits("test-usage"));
+});
+
+test.each(["https://example.org", "../other", "other/path", ""])(
+  "a limits link rejects %j as a page id",
+  async (id) => {
+    assert.ok(Exit.isFailure(await asked(withLimits(id))));
+  }
+);
+
 test("a declaration that is not one stops the worker", async () => {
   const exit = await asked({ needs: ["everything"] });
   assert.ok(Exit.isFailure(exit));

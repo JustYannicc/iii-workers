@@ -75,7 +75,7 @@ const keyStatus = Effect.fnUntraced(function* keyStatus(
   );
 });
 
-const declaration = (connected: Connected) =>
+const declaration = (connected: Connected, running: boolean) =>
   Effect.gen(function* readDeclaration() {
     const worker = connected.name;
     const answers = yield* SharedAnswers;
@@ -84,10 +84,14 @@ const declaration = (connected: Connected) =>
       return Option.none();
     }
     const declared = said.value;
-    const row = {
+    const details = {
       ...Struct.pick(declared, ["name", "needs", "settings"]),
       worker,
     };
+    const row =
+      running && declared.limits_page !== undefined
+        ? { ...details, limits_page: declared.limits_page }
+        : details;
     if (worker !== VAULT_APP.worker) {
       const works =
         declared.works === undefined
@@ -149,7 +153,7 @@ export const listConnectionsLive = implement(listConnections, () =>
           (worker) => {
             const known = stock.get(worker.name);
             return known === undefined
-              ? declaration(worker)
+              ? declaration(worker, running.has(worker.name))
               : known.pipe(Effect.option);
           },
           { concurrency: AT_ONCE }
