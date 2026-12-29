@@ -14,6 +14,9 @@ jobs:
         include:
           - { name: "console, a project's scripts: types, design rules, style", os: ubuntu-24.04, commit: "ce3c545e575743caee61f965d5041992cc9ba9f5", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; cd ../..; npx --yes @biomejs/biome@2.4.10 check $(git show --name-only --format= HEAD -- ade/web/src | grep -E '[.]tsx?$') || red=1; scripts/check-terminology.sh || red=1; [ $red = 0 ]" }
           - { name: "console, a project's scripts: all tests", os: ubuntu-24.04, commit: "ce3c545e575743caee61f965d5041992cc9ba9f5", folder: ade/web, run: "console_ready; pnpm test" }
+          - { name: "console, the setting and the list for old worktrees: types, design rules, style", os: ubuntu-24.04, commit: "032e70f0255348186c2b5a674c6a55bdcb033af4", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; cd ../..; npx --yes @biomejs/biome@2.4.10 check $(git show --name-only --format= HEAD -- ade/web/src | grep -E '[.]tsx?$') || red=1; scripts/check-terminology.sh || red=1; [ $red = 0 ]" }
+          - { name: "console, the setting and the list for old worktrees: all tests", os: ubuntu-24.04, commit: "032e70f0255348186c2b5a674c6a55bdcb033af4", folder: ade/web, run: "console_ready; pnpm test" }
+          - { name: "console, the setting alone", os: ubuntu-24.04, commit: "2026658ed3c56591637e0f96847a8a2cd3f432bb", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm exec vitest run src/pages/Configuration src/hooks src/lib/chat-worktree.test.ts src/lib/chat-capabilities.test.ts || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
