@@ -21,16 +21,12 @@ import {
 
 import {
   BadPath,
+  By,
   NoteChanged,
   NoteNotFound,
   Path,
   VaultFailures,
 } from "./failures.ts";
-
-const By = Schema.Literals(["device", "agent", "folder"]).annotate({
-  description:
-    "device: the person, in Obsidian; agent: an agent; folder: it disappeared from the folder on the disk, and nobody can tell who did it",
-});
 
 /** What an erasing takes: listed with a note, and said back by the call that erases it. */
 const Taken = {

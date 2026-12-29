@@ -17,6 +17,13 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!obsidian::on-config-change"
+  # The person's page in the console, and the event it reads again on.
+  - "!obsidian::ui-content"
+  - "!obsidian::on-change"
+  - "!obsidian::page::notes"
+  - "!obsidian::page::versions"
+  - "!obsidian::page::text"
+  - "!obsidian::page::bring-back"
   - "!obsidian::sync::hello"
   - "!obsidian::sync::changes"
   - "!obsidian::sync::read"

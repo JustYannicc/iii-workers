@@ -43,7 +43,7 @@ Reach for it before asking the person to paste a note. Notes are private: quote 
 - `obsidian::graph` — notes and the links between them, of the vault or around one note.
 - `obsidian::tags` — every tag and how many notes have it.
 - `obsidian::daily::read` — a day's daily note.
-- `obsidian::daily::append` — writes: adds text to the agents' own note for a day, creating it when needed.
+- `obsidian::daily::append` — writes: adds text to a day's note, creating it when needed.
 - `obsidian::create` — writes: creates a new note; never replaces one.
 - `obsidian::append` — writes: adds text at the end of an existing note.
 - `obsidian::edit` — writes: replaces a note's text, as a change to the revision it was read at.
