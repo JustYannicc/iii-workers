@@ -117,7 +117,7 @@ A call in flight when the engine died returned only after its full timeout (`TIM
 
 ### Keep a function's payloads out of traces
 
-Status: **filed** [iii-hq/iii#2744](https://github.com/iii-hq/iii/pull/2744), merged as `e2d9ad6`, in no release yet.
+Status: **filed** [iii-hq/iii#2744](https://github.com/iii-hq/iii/pull/2744), merged as `e2d9ad6`, in 0.28.2.
 
 The pull request lets a function in the Rust, Node, Python and Go SDKs keep input and output off its own `execute` span for every call or decide per call based on the input. `III_DISABLE_TRACE_PAYLOADS` still takes precedence for the whole process.
 
@@ -279,9 +279,9 @@ Status: **filed** [iii-hq/iii#2934](https://github.com/iii-hq/iii/pull/2934), op
 
 ### Give an engine an id of its own
 
-Status: **filed** [iii-hq/iii#2954](https://github.com/iii-hq/iii/pull/2954), open. Refs [#2944](https://github.com/iii-hq/iii/issues/2944).
+Status: **filed** [iii-hq/iii#2954](https://github.com/iii-hq/iii/pull/2954), open. [#2955](https://github.com/iii-hq/iii/pull/2955), open, builds on it and closes [#2944](https://github.com/iii-hq/iii/issues/2944).
 
-An engine is known only by its address, so the same one at a second address looks like a new one. With the change it makes a key pair on its first start and keeps it with its data. `engine::health::check` answers the public key and its SHA-256 as the id, which stays the same after a restart or a move. A copy of the data folder has the same id. Anybody can repeat an id, and the change does not let an engine prove its own yet.
+An engine is known only by its address, so the same one at a second address looks like a new one. With the change it makes a key pair on its first start and keeps it with its data. `engine::health::check` answers the public key and its SHA-256 as the id, which stays the same after a restart or a move. A copy of the data folder has the same id. Anybody can repeat an id, so `engine::identity::prove` in the second pull request signs a random value with the engine's key. That shows the engine can be reached at an address, not that nothing sits in between.
 
 ### Say when `engine::functions::list` has not changed
 
@@ -319,9 +319,7 @@ Status: **filed** [iii-hq/iii#2949](https://github.com/iii-hq/iii/pull/2949), op
 
 Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open.
 
-The [original request](#logs-filter-by-attribute-keep-more-than-1000) covers filters, eviction reporting, a cursor and disk retention. Filters, eviction reporting and the cursor have merged.
-
-**Disk retention remains open.** Should the engine offer opt-in log storage with independent age and byte limits, or should a worker archive what it reads? A cursor can reveal a gap, but a worker cannot recover unread records lost when the engine restarts. An engine archive would need bounded writes, a clear operation that also accounts for pending writes, and tests for restarts, disk limits and gaps.
+The [original request](#logs-filter-by-attribute-keep-more-than-1000) covers filters, eviction reporting, a cursor and disk retention. Filters, eviction reporting and the cursor have merged. Disk retention is filed as [#2962](https://github.com/iii-hq/iii/pull/2962), below.
 
 ### Filter `engine::logs::list` by attribute and service name
 
@@ -346,6 +344,12 @@ Part of #2697. The response counts the records the store evicted or cleared (`ev
 Status: **filed** [iii-hq/iii#2825](https://github.com/iii-hq/iii/pull/2825), merged as `be0095184`.
 
 Part of #2697. A reader can pass `after` to resume in arrival order from the last `sequence` it processed. The response includes `store_id` to detect a new store and `newest_evicted_sequence` to tell whether unread records might have been lost.
+
+### Keep logs on disk beside their traces
+
+Status: **filed** [iii-hq/iii#2962](https://github.com/iii-hq/iii/pull/2962), open.
+
+The last part of #2697, which it closes. `log_storage` in the configuration of `iii-observability` keeps log records on disk with an age and a size limit of their own, as `trace_storage` does for traces. `engine::logs::list` then answers past the limits of memory and past a restart, `after` goes on where a reader was, and `evicted` counts only what is gone from disk too. New installations have it on. A configuration without the block keeps logs in memory only.
 
 ### Answer a time window in `engine::traces::list` without reading every trace
 
