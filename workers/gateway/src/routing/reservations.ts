@@ -11,7 +11,7 @@ import type { Costs } from "./costs.ts";
 import { settle, shares } from "./settlements.ts";
 import { digest } from "./store.ts";
 import type { State, Hold } from "./store.ts";
-import { refusal, RoutingError } from "./types.ts";
+import { ownLimit, refusal, RoutingError } from "./types.ts";
 import type { Outcome, Request, RouterOptions, Ticket } from "./types.ts";
 import { waitSeconds } from "./waiting.ts";
 
@@ -281,7 +281,7 @@ export const reserve = (
       (h) => h.caller === caller || h.credential === credential
     ).length >= principal.maxConcurrent
   ) {
-    return refusal("capacity");
+    return ownLimit();
   }
   const { provider, model } = first;
   const metered = first.billing === "metered";
