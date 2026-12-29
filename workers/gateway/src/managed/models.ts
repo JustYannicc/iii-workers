@@ -4,7 +4,7 @@ import type { Duplex } from "node:stream";
 
 import { inferenceKey } from "../inference-key.ts";
 import { refuseSocket } from "../model-routes.ts";
-import { refusedHeader, tooMany } from "../queue-share.ts";
+import { ownLimitHeader, refusedHeader, tooMany } from "../queue-share.ts";
 import type { QueueShare } from "../queue-share.ts";
 import { passOn } from "../relay-headers.ts";
 import { bodyLimit } from "../request-body.ts";
@@ -259,6 +259,12 @@ export const models = async (
       }
       committed = true;
       visit?.leave();
+      const wait = answer.headers[ownLimitHeader];
+      if (wait !== undefined) {
+        visit?.hold(Number(wait) || 0);
+      } else if (answer.statusCode !== 429) {
+        visit?.served();
+      }
       touch();
       answer.on("error", cut);
       answer.on("data", touch);

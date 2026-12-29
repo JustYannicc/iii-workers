@@ -212,14 +212,16 @@ test("the Gateway passes the refusal of a large request on, never an unknown out
   await vi.waitFor(() => {
     assert.equal(d.waiting.length, 1);
   });
+  const url = `ws://127.0.0.1:${port}/v1/responses`;
+  const ws = new WebSocket(url, { headers: { authorization: "Bearer a" } });
+  const frames = inbox(ws);
+  await once(ws, "open");
   const refused = await post(4_000_000);
   assert.equal(refused.status, 429);
   assert.equal(refused.headers.get("retry-after"), "5");
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`, {
-    headers: { authorization: "Bearer a" },
-  });
-  const frames = inbox(ws);
-  await once(ws, "open");
+  // The writer said so, and the Gateway keeps the key to it.
+  const late = new WebSocket(url, { headers: { authorization: "Bearer a" } });
+  assert.match(String(await once(late, "error")), /429/u);
   ws.send(
     JSON.stringify({
       type: "response.create",
