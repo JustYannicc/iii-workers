@@ -1,0 +1,54 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        commit: [dc38dde9fb7799a1deb9c4242daab83870ad4b1b, f34a14c637851eedd9c4df9ca814b3598a8dcc8e]
+        run: [chat-1, chat-2, rest]
+        include:
+          - { commit: dc38dde9fb7799a1deb9c4242daab83870ad4b1b, run: page }
+          - { commit: dc38dde9fb7799a1deb9c4242daab83870ad4b1b, run: switching }
+          - { commit: f34a14c637851eedd9c4df9ca814b3598a8dcc8e, run: switching }
+    name: ${{ matrix.run }} ${{ matrix.commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ matrix.commit }}
+      RUN: ${{ matrix.run }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        working-directory: ade/web
+        run: |
+          set -o pipefail
+          t() { pnpm exec vitest run --reporter=default --reporter=json --outputFile.json=result.json "$@" 2>&1 | tail -n 400; }
+          case "$RUN" in
+            chat-1) t src/components/chat --shard=1/2 ;;
+            chat-2) t src/components/chat --shard=2/2 ;;
+            rest) t src/components/workspace src/lib src/hooks src/pages/TracesV2 src/pages/Workers && pnpm --dir ../../packages/traces-ui test ;;
+            page) VITE_ADE_COMPOSER=rich pnpm exec vite build ;;
+            switching) pnpm exec playwright install --with-deps chromium && pnpm test:workspaces ;;
+          esac
+      - name: What failed
+        if: always()
+        working-directory: ade/web
+        run: |
+          [ -f result.json ] || exit 0
+          node -e 'const r=JSON.parse(require("fs").readFileSync("result.json"));console.log("passed",r.numPassedTests,"failed",r.numFailedTests);for(const f of r.testResults){const n=f.name.split("/ade/web/")[1];const b=f.assertionResults.filter(a=>a.status==="failed");if(f.status==="failed"&&!b.length)console.log("RED",n,"| the file itself");for(const a of b)console.log("RED",n,"|",a.fullName)}'
+      - uses: actions/upload-artifact@v4
+        if: matrix.run == 'page'
+        with: { name: page, path: ade/web/dist, retention-days: 3 }
