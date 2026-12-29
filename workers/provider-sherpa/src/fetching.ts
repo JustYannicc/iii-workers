@@ -93,7 +93,7 @@ const checked = (
     yield* onDisk(model, "Deleting the bad download", async () => {
       await discard(into);
     });
-    yield* failure(
+    return yield* failure(
       "checksum_mismatch",
       `the SHA-256 of ${path.basename(into)} is not the pinned one (${sums.pinned}); it was deleted, install again`,
       model
