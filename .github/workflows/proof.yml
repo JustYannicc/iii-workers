@@ -15,10 +15,10 @@ jobs:
       matrix:
         include:
           - { part: hide-tests, sha: f5b4e9b965b9dd53ab7b6ba389e513ac03718d70 }
-          - { part: linked-words, sha: 886ea84504221642e20b4309b7bda9a90b7d3129 }
-          - { part: row-branch, sha: b1bee19804555585b85ec9e98ac9ad6af1f99401 }
-          - { part: code-place, sha: 5dc6c18adc353266d8e07498881eff91fa4e1423 }
-          - { part: check-log, sha: e2bc548c1f0e6b26d75dde1e866babc53e6680b2 }
+          - { part: linked-words, sha: f5544af51cac03f1e6ef581a9931fc647c5a243b }
+          - { part: row-branch, sha: 44246c42bf96822806c04570b7d27d42fe5a2ffa }
+          - { part: code-place, sha: cc840bbbd019a96756bffae6aa4b1035c92fbdb5 }
+          - { part: check-log, sha: 7adb22df12794d333ab7a0588503a172acc02d98 }
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git 56da8f010912c1897532a9f6a6d43436abd9ea0a && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git 4280a36ce58d9f3deb346abce215d6a3a0227ef2 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
         working-directory: ade/web
@@ -56,7 +56,7 @@ jobs:
     env: { CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 56da8f010912c1897532a9f6a6d43436abd9ea0a && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4280a36ce58d9f3deb346abce215d6a3a0227ef2 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-t3-list.spec.ts > ade/web/e2e/zz-t3-list.spec.ts
       # Every program but the console's as run 52033723629 built it.
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
