@@ -5,45 +5,37 @@ on:
 permissions:
   contents: read
 jobs:
-  session-manager:
+  page:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: tests
-            run: cargo test --locked --all-features --no-fail-fast
-          - name: clippy and format
-            run: cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
-          - name: 2,000 messages before and after, and the counting test has to fail without the change
+          - name: side chat tests, and the two new ones have to fail without the change
             run: |
-              T=fork_writes_one_batch_per_read_chunk
-              for _ in 1 2 3; do cargo test --release --locked --lib $T -- --nocapture 2>&1 | grep -E "^fork |test result"; done
-              git fetch -q --depth 1 https://github.com/iii-hq/workers.git 6123f3a24cea84096e5b790507c87e278ce11f57
-              git show FETCH_HEAD:session-manager/src/service.rs > src/service.rs
-              for _ in 1 2 3; do cargo test --release --locked --lib $T -- --nocapture > /tmp/before.log 2>&1 && { echo "it passes without the change"; exit 1; }; grep -E "^fork |test result|^error" /tmp/before.log; done
-              grep -q "test result: FAILED" /tmp/before.log
+              T="src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/ChatAside.test.tsx"
+              pnpm exec vitest run $T
+              git show HEAD~1:ade/web/src/components/chat/ChatAside.tsx > src/components/chat/ChatAside.tsx
+              pnpm exec vitest run $T > /tmp/before.log 2>&1 && { echo "they pass without the change"; exit 1; }
+              grep -E "FAIL|Tests " /tmp/before.log | sort -u
+              grep -qE "Tests +2 failed" /tmp/before.log
+          - name: chat tests
+            run: pnpm exec vitest run src/components/chat/Chat
+          - name: types
+            run: pnpm exec tsc -p tsconfig.app.json --noEmit
     name: ${{ matrix.name }}
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      III_TELEMETRY_ENABLED: "false"
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6f7c678f1a92c92452be5630793f40725a363d00 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git d02b7bf0fc025e0ffd139986125492f8ac82dee1 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - name: Build the worker's page
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" session-manager
-      - name: Get the engine that some tests start
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/install.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/install.sh"
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
       - name: Run it
+        env:
+          III_ENGINE_WS_URL: ws://127.0.0.1:9
+          III_URL: ws://127.0.0.1:9
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          cd session-manager
+          cd ade/web
           ${{ matrix.run }}
