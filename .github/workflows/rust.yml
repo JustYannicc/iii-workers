@@ -14,7 +14,7 @@ jobs:
         name: [switches]
         what: [test, clippy]
         include:
-          - { name: switches, commit: a4246098541dcec23e8ec134b3be0b2f1e6b52a2 }
+          - { name: switches, commit: 6796c693ce2a3eb19fdee8f1d64343e02c2104cb }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
