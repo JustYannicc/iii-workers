@@ -10,91 +10,41 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  terminal:
-    name: harness-tui, format, Clippy, all tests, and the new one without the fix
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 702604e46472c3e7d055217afc712df3f57d8c4a && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy && rustup default 1.97.1
-      - name: Format, Clippy, tests
-        working-directory: harness-tui
-        run: |
-          set +e
-          cargo fmt --all -- --check; f=$?
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          cargo test --locked --all-features; t=$?
-          echo "format $f clippy $c tests $t"
-          [ $((f + c + t)) = 0 ]
-      - name: The new test is red with the old box
-        working-directory: harness-tui
-        run: |
-          git show HEAD~1:harness-tui/src/ui.rs > src/ui.rs
-          cargo test --locked --all-features the_question_before_a_delete 2>&1 | tee /tmp/old.log
-          grep -q 'the_question_before_a_delete_shows_all_it_says_and_its_keys ... FAILED' /tmp/old.log
   page:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: "panel and links ask the harness: types"
-            commit: d432b2d007c0f1ac2fa98c426e654c7cd54d7909
-            run: pnpm typecheck
-          - name: "panel and links ask the harness: style of the changed files"
-            commit: d432b2d007c0f1ac2fa98c426e654c7cd54d7909
-            run: F=$(git -C ../.. diff-tree --no-commit-id --name-only -r HEAD -- ade/web/src | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $F; e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
-          - name: "panel and links ask the harness: tests, sidebar"
-            commit: d432b2d007c0f1ac2fa98c426e654c7cd54d7909
-            run: pnpm exec vitest run src/components/sidebar
-          - name: "panel and links ask the harness: tests, chat, lib and hooks"
-            commit: d432b2d007c0f1ac2fa98c426e654c7cd54d7909
-            run: pnpm exec vitest run src/components/chat src/lib src/hooks
           - name: "rows ask the harness: types"
-            commit: 5b56c9cd926b474216c495d85df2be4e3334c114
+            commit: da5713c241d95f6f56dcf78ab631b8fc3d9c0ade
             run: pnpm typecheck
           - name: "rows ask the harness: style of the changed files"
-            commit: 5b56c9cd926b474216c495d85df2be4e3334c114
-            run: F=$(git -C ../.. diff --name-only --diff-filter=d HEAD~2 HEAD -- ade/web/src | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $F; e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
+            commit: da5713c241d95f6f56dcf78ab631b8fc3d9c0ade
+            run: F=$(git -C ../.. diff --name-only --diff-filter=d HEAD~3 HEAD -- ade/web/src | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $F; e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
           - name: "rows ask the harness: tests, sidebar"
-            commit: 5b56c9cd926b474216c495d85df2be4e3334c114
+            commit: da5713c241d95f6f56dcf78ab631b8fc3d9c0ade
             run: pnpm exec vitest run src/components/sidebar
           - name: "rows ask the harness: tests, chat, lib and hooks"
-            commit: 5b56c9cd926b474216c495d85df2be4e3334c114
-            run: pnpm exec vitest run src/components/chat src/lib src/hooks
-          - name: "the question before a delete: types"
-            commit: dd6788ca81dc21fc1a493bc8b4ab5a207a8cb4b7
-            run: pnpm typecheck
-          - name: "the question before a delete: style of the changed files"
-            commit: dd6788ca81dc21fc1a493bc8b4ab5a207a8cb4b7
-            run: F=$(git -C ../.. diff-tree --no-commit-id --name-only -r HEAD -- ade/web/src | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $F; e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
-          - name: "the question before a delete: tests, sidebar"
-            commit: dd6788ca81dc21fc1a493bc8b4ab5a207a8cb4b7
-            run: pnpm exec vitest run src/components/sidebar
-          - name: "the question before a delete: tests, chat, lib and hooks"
-            commit: dd6788ca81dc21fc1a493bc8b4ab5a207a8cb4b7
+            commit: da5713c241d95f6f56dcf78ab631b8fc3d9c0ade
             run: pnpm exec vitest run src/components/chat src/lib src/hooks
           - name: "checks in a row: types"
-            commit: a7e1e933fcae5a2e9376523359c3379d1cd88144
+            commit: d7ef7c5c1c94462642bd8652401d744e13ba1c21
             run: pnpm typecheck
           - name: "checks in a row: style of the changed files"
-            commit: a7e1e933fcae5a2e9376523359c3379d1cd88144
-            run: F=$(git -C ../.. diff-tree --no-commit-id --name-only -r HEAD -- ade/web/src | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $F; e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
+            commit: d7ef7c5c1c94462642bd8652401d744e13ba1c21
+            run: F=$(git -C ../.. diff --name-only --diff-filter=d HEAD~3 HEAD -- ade/web/src | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $F; e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
           - name: "checks in a row: tests, sidebar"
-            commit: a7e1e933fcae5a2e9376523359c3379d1cd88144
+            commit: d7ef7c5c1c94462642bd8652401d744e13ba1c21
             run: pnpm exec vitest run src/components/sidebar
           - name: "checks in a row: tests, chat, lib and hooks"
-            commit: a7e1e933fcae5a2e9376523359c3379d1cd88144
+            commit: d7ef7c5c1c94462642bd8652401d744e13ba1c21
             run: pnpm exec vitest run src/components/chat src/lib src/hooks
-          - name: "servers of a deleted chat: style of the changed files"
-            commit: a1717bef2c6c17b63e0b365cfb25774de790b0e7
-            run: F=$(git -C ../.. diff-tree --no-commit-id --name-only -r HEAD -- ade/web/src | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $F; e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 22
@@ -114,7 +64,7 @@ jobs:
         with:
           path: tool
       - name: Get the commit
-        run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a7e1e933fcae5a2e9376523359c3379d1cd88144 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d7ef7c5c1c94462642bd8652401d744e13ba1c21 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 22
