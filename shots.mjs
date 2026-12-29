@@ -94,8 +94,8 @@ async function shoot(theme, build, size) {
           low = Math.min(low, 1.05 / (0.2126 * line(data[i]) + 0.7152 * line(data[i + 1]) + 0.0722 * line(data[i + 2]) + 0.05))
         return low
       }, behind)
-      console.log(name, `white on this, at its lightest point: ${lowest.toFixed(1)} to 1`)
-      if (lowest < 4.5) failures.push(`${name}: contrast ${lowest.toFixed(1)}, 4.5 is needed`)
+      console.log(name, `white on this, at its lightest point: ${lowest.toFixed(2)} to 1`)
+      if (lowest < 4.5) failures.push(`${name}: contrast ${lowest.toFixed(2)}, 4.5 is needed`)
     }
   } catch (error) {
     failures.push(`${name}: ${error.message.split('\n')[0]}`)
