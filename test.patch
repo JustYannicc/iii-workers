@@ -1,7 +1,8 @@
 From 5526f188f787d3578275d7dcabd5847548e783f5 Mon Sep 17 00:00:00 2001
 From: Yannic Charlon <52761674+JustYannicc@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 01:39:11 +0100
-Subject: [PATCH] test(acp-client): a hook refuses a command in a real Codex
+Subject: [PATCH 1/2] test(acp-client): a hook refuses a command in a real
+ Codex
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
@@ -77,6 +78,960 @@ index fecfcc38d9..d8c5a5a3f1 100644
  #[ignore = "needs a real Codex, see the top of the file"]
  #[tokio::test(flavor = "multi_thread")]
  async fn stop_ends_the_turn_and_the_command_that_runs() {
+-- 
+2.55.0
+
+
+From 4b7536ff7efe2a40a71e4fc7a81620e5078baba5 Mon Sep 17 00:00:00 2001
+From: Yannic Charlon <52761674+JustYannicc@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 01:52:42 +0100
+Subject: [PATCH 2/2] test(acp-client): iii's hooks with an ACP agent, over a
+ real engine
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .github/workflows/acp-client-e2e.yml    |  62 ++++
+ acp-client/tests/e2e/.gitignore         |   2 +
+ acp-client/tests/e2e/README.md          |  21 ++
+ acp-client/tests/e2e/package-lock.json  | 458 ++++++++++++++++++++++++
+ acp-client/tests/e2e/package.json       |  14 +
+ acp-client/tests/e2e/run-tests.sh       |  28 ++
+ acp-client/tests/e2e/src/agent.mjs      |  56 +++
+ acp-client/tests/e2e/src/hooks.test.mjs | 117 ++++++
+ acp-client/tests/e2e/src/stack.mjs      | 110 ++++++
+ 9 files changed, 868 insertions(+)
+ create mode 100644 .github/workflows/acp-client-e2e.yml
+ create mode 100644 acp-client/tests/e2e/.gitignore
+ create mode 100644 acp-client/tests/e2e/README.md
+ create mode 100644 acp-client/tests/e2e/package-lock.json
+ create mode 100644 acp-client/tests/e2e/package.json
+ create mode 100755 acp-client/tests/e2e/run-tests.sh
+ create mode 100644 acp-client/tests/e2e/src/agent.mjs
+ create mode 100644 acp-client/tests/e2e/src/hooks.test.mjs
+ create mode 100644 acp-client/tests/e2e/src/stack.mjs
+
+diff --git a/.github/workflows/acp-client-e2e.yml b/.github/workflows/acp-client-e2e.yml
+new file mode 100644
+index 0000000000..33486654af
+--- /dev/null
++++ b/.github/workflows/acp-client-e2e.yml
+@@ -0,0 +1,62 @@
++name: ACP client E2E
++run-name: 'Test · acp_client_e2e · ${{ github.event_name }}'
++
++on:
++  pull_request:
++    types: [opened, synchronize, reopened, ready_for_review]
++    paths:
++      - 'acp-client/**'
++      - 'harness/src/hooks/**'
++      - 'harness/src/functions/hook_report.rs'
++      - '.github/workflows/acp-client-e2e.yml'
++
++permissions:
++  contents: read
++
++concurrency:
++  group: acp-client-e2e-${{ github.ref }}
++  cancel-in-progress: true
++
++env:
++  CARGO_TERM_COLOR: always
++
++jobs:
++  e2e:
++    name: iii's hooks with an ACP agent
++    if: ${{ !github.event.pull_request.draft }}
++    runs-on: ubuntu-latest
++    timeout-minutes: 45
++    steps:
++      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
++        with:
++          persist-credentials: false
++
++      - name: Install Rust toolchain
++        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
++        with:
++          toolchain: 1.97.1
++      - name: Cache cargo registry & build
++        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
++        with:
++          workspaces: acp-client -> ../target/acp-client-e2e
++
++      # The workers' build scripts build their pages with pnpm.
++      - name: Setup pnpm
++        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
++      - name: Install Node.js
++        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
++        with:
++          node-version: '22'
++          cache: 'npm'
++          cache-dependency-path: acp-client/tests/e2e/package-lock.json
++
++      - name: Install iii engine
++        env:
++          GITHUB_TOKEN: ${{ github.token }}
++        run: |
++          curl -fsSL --retry 3 --retry-connrefused --retry-delay 5 \
++            https://install.iii.dev/iii/main/install.sh | sh
++          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
++
++      - name: Run the tests
++        run: acp-client/tests/e2e/run-tests.sh
+diff --git a/acp-client/tests/e2e/.gitignore b/acp-client/tests/e2e/.gitignore
+new file mode 100644
+index 0000000000..fc856e2ea8
+--- /dev/null
++++ b/acp-client/tests/e2e/.gitignore
+@@ -0,0 +1,2 @@
++node_modules/
++run/
+diff --git a/acp-client/tests/e2e/README.md b/acp-client/tests/e2e/README.md
+new file mode 100644
+index 0000000000..baec3e3102
+--- /dev/null
++++ b/acp-client/tests/e2e/README.md
+@@ -0,0 +1,21 @@
++# iii's hooks in the conversation of an ACP agent, end to end
++
++A real engine and the real workers. Only the agent is scripted (`src/agent.mjs`): a
++message `RUN <command>` makes it ask for that command and run it when it may, and
++`THEN` adds another. No key, no model call and nothing of yours is used; the run has a
++home folder and a free port of its own.
++
++It covers what the unit tests put a stand-in in place of: the agent's request, the
++engine, the harness and the hook's worker. A request that no hook refuses goes on, and
++the command runs. One that a hook refuses doesn't, with "Allow every request" on, and
++the chat has the reason. A hook that names no harness isn't asked. With the harness
++stopped, no command runs that a hook must agree to.
++
++A hook in the real Codex is in `tests/real_codex.rs`.
++
++```bash
++./run-tests.sh             # needs cargo, pnpm (for the workers' pages), Node 22 and iii
++./run-tests.sh --no-build  # the workers of the last run
++```
++
++When a step fails, the logs of every process stay, and the output says where.
+diff --git a/acp-client/tests/e2e/package-lock.json b/acp-client/tests/e2e/package-lock.json
+new file mode 100644
+index 0000000000..0bee714a60
+--- /dev/null
++++ b/acp-client/tests/e2e/package-lock.json
+@@ -0,0 +1,458 @@
++{
++  "name": "acp-client-e2e",
++  "version": "0.1.0",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "acp-client-e2e",
++      "version": "0.1.0",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "iii-sdk": "0.27.0"
++      }
++    },
++    "node_modules/@iii-dev/helpers": {
++      "version": "0.27.0",
++      "resolved": "https://registry.npmjs.org/@iii-dev/helpers/-/helpers-0.27.0.tgz",
++      "integrity": "sha512-EF8vrk846zSF1PUG6En5a18Ml3C/T/AMMLMySGawz7O9Ro5pHkbXok0GQ4t8/UKiwljFENbvDr1q9q+MnRuWBQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/api": "^1.9.0",
++        "@opentelemetry/api-logs": "^0.222.0",
++        "@opentelemetry/core": "^2.11.0",
++        "@opentelemetry/instrumentation": "^0.222.0",
++        "@opentelemetry/otlp-transformer": "^0.222.0",
++        "@opentelemetry/resources": "^2.11.0",
++        "@opentelemetry/sdk-logs": "^0.222.0",
++        "@opentelemetry/sdk-metrics": "^2.11.0",
++        "@opentelemetry/sdk-trace-base": "^2.11.0",
++        "@opentelemetry/sdk-trace-node": "^2.11.0",
++        "@opentelemetry/semantic-conventions": "^1.28.0",
++        "ws": "^8.21.0"
++      }
++    },
++    "node_modules/@opentelemetry/api": {
++      "version": "1.9.1",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/api/-/api-1.9.1.tgz",
++      "integrity": "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=8.0.0"
++      }
++    },
++    "node_modules/@opentelemetry/api-logs": {
++      "version": "0.222.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/api-logs/-/api-logs-0.222.0.tgz",
++      "integrity": "sha512-9mb1If+IF6u0ZVXkHQ6ogEae5HwA6ajIVUgpSDQyRASxft6BSXHvBvPooRle3yFN/fKnCdSOnuu0OC3PLcF6+g==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/api": "^1.3.0"
++      },
++      "engines": {
++        "node": ">=8.0.0"
++      }
++    },
++    "node_modules/@opentelemetry/context-async-hooks": {
++      "version": "2.12.2",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/context-async-hooks/-/context-async-hooks-2.12.2.tgz",
++      "integrity": "sha512-s0EC7I033EQTJVA3j0ZWZ7vTBMSsW0DR6XTjqg8+n85nKJ2FaIfQ8kJfL/D15NiHmJrc4EXck32mb/XW75SpXw==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.0.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/core": {
++      "version": "2.12.2",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/core/-/core-2.12.2.tgz",
++      "integrity": "sha512-4co/p65IsiwdAQznSrZ/V3/ABPp7ymix48IHhTX4ay9fPfb6wXjf5kITJ8yWYGEfclTbEkNIrS1RKR3Bk6CxQg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.0.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/instrumentation": {
++      "version": "0.222.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/instrumentation/-/instrumentation-0.222.0.tgz",
++      "integrity": "sha512-fhbRDuAgzPKpq1k5+hX3uS+3QAYNca0on0Ngot/R8dDsQtuFaADeZnG2uSgxABuvcI7S2phAaRhbct9jieeKZw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/api-logs": "0.222.0",
++        "import-in-the-middle": "^3.0.0",
++        "require-in-the-middle": "^8.0.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": "^1.3.0"
++      }
++    },
++    "node_modules/@opentelemetry/otlp-transformer": {
++      "version": "0.222.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/otlp-transformer/-/otlp-transformer-0.222.0.tgz",
++      "integrity": "sha512-/F3BZ89+CJQnZkMh2tCrtcdB+XT2Dxhj4FFE+WPQ//413hmFL0/RfEX6vgOIWGhiSzrkHWTK3+6SiT7K5/g/jQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/api-logs": "0.222.0",
++        "@opentelemetry/core": "2.11.0",
++        "@opentelemetry/resources": "2.11.0",
++        "@opentelemetry/sdk-logs": "0.222.0",
++        "@opentelemetry/sdk-metrics": "2.11.0",
++        "@opentelemetry/sdk-trace": "2.11.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": "^1.3.0"
++      }
++    },
++    "node_modules/@opentelemetry/otlp-transformer/node_modules/@opentelemetry/core": {
++      "version": "2.11.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/core/-/core-2.11.0.tgz",
++      "integrity": "sha512-7YP44XH0tV6+Mb54x2YGf84i7yi+31MBZlE8JwvozkxyTvXbSp10X7cI7YE49ChJ3shMJoBmCJF3+1QFBJctGA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.0.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/otlp-transformer/node_modules/@opentelemetry/resources": {
++      "version": "2.11.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/resources/-/resources-2.11.0.tgz",
++      "integrity": "sha512-Ie7+8q8MDF4FAEQCKVMTx3ReUvxiIAgIiiW3c9JdmP8+HMcDy20puT+AHjexnExgnbvBxjQ9fjkFDWrikJ2jQA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.11.0",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.3.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/otlp-transformer/node_modules/@opentelemetry/sdk-metrics": {
++      "version": "2.11.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-metrics/-/sdk-metrics-2.11.0.tgz",
++      "integrity": "sha512-7GXXcObyHyDUUSG+L+kJoquty01bzm7ivE7+SSgXXJcHuPzGviptxwARmI2c+bnnxjexGQbJnyNlN8HxBP/Y7A==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.11.0",
++        "@opentelemetry/resources": "2.11.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.9.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/resources": {
++      "version": "2.12.2",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/resources/-/resources-2.12.2.tgz",
++      "integrity": "sha512-O9KHazb57JbkBl/Nj3KHxEo2yOe6FcUW/P4s8TR3GKVA4H021IeBW8OGqFlUJk8+x1+x72cJG9+R/aRh1WzAuA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.12.2",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.3.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-logs": {
++      "version": "0.222.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-logs/-/sdk-logs-0.222.0.tgz",
++      "integrity": "sha512-+19YHODIjaUCArxleaJtuufFZVpz/xvvK+VllQqE+W8hHolxdoRwHfK/s667zezwh1hkx6FFF+oYzetYgqK+Bg==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/api-logs": "0.222.0",
++        "@opentelemetry/core": "2.11.0",
++        "@opentelemetry/resources": "2.11.0",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.4.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-logs/node_modules/@opentelemetry/core": {
++      "version": "2.11.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/core/-/core-2.11.0.tgz",
++      "integrity": "sha512-7YP44XH0tV6+Mb54x2YGf84i7yi+31MBZlE8JwvozkxyTvXbSp10X7cI7YE49ChJ3shMJoBmCJF3+1QFBJctGA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.0.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-logs/node_modules/@opentelemetry/resources": {
++      "version": "2.11.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/resources/-/resources-2.11.0.tgz",
++      "integrity": "sha512-Ie7+8q8MDF4FAEQCKVMTx3ReUvxiIAgIiiW3c9JdmP8+HMcDy20puT+AHjexnExgnbvBxjQ9fjkFDWrikJ2jQA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.11.0",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.3.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-metrics": {
++      "version": "2.12.2",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-metrics/-/sdk-metrics-2.12.2.tgz",
++      "integrity": "sha512-zIf1ZanHBHvrygN/1gzvT/cXlVfSHy5KNaMG2BTJQSCDZz2rW5EsOHu/NyLgzTsa7M8weyG/63mIllWmvMxj6Q==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.12.2",
++        "@opentelemetry/resources": "2.12.2"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.9.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-trace": {
++      "version": "2.11.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-trace/-/sdk-trace-2.11.0.tgz",
++      "integrity": "sha512-fFnTqGm8/G73GQVnxYi7LXa1ZVYEUvgL6XI1LpvV0bPC7WQ/ZGgKxCSl8FnlZBKto9JHHEFTO6s6CUpvvtwFrA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.11.0",
++        "@opentelemetry/resources": "2.11.0",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.3.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-trace-base": {
++      "version": "2.12.2",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-trace-base/-/sdk-trace-base-2.12.2.tgz",
++      "integrity": "sha512-C51e2dioNJ2+7moAjMNcRZRhHfZbjKS7e4tlSI0t5XLrO9jtm3vRKCD7U+qANA5bnbBdphN4Y3O7FEuDE7/U6g==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.12.2",
++        "@opentelemetry/resources": "2.12.2",
++        "@opentelemetry/sdk-trace": "2.12.2",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.3.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-trace-base/node_modules/@opentelemetry/sdk-trace": {
++      "version": "2.12.2",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-trace/-/sdk-trace-2.12.2.tgz",
++      "integrity": "sha512-ed/nVbQUNWvrcH9SqlZq+KXI/T2K9R8X12oU6KlDfTZNA5JfmnrOjOO4Ak+Ls3KR/hNYrq0IG5sG0TcUgYKZ7A==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.12.2",
++        "@opentelemetry/resources": "2.12.2",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.3.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-trace-node": {
++      "version": "2.12.2",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/sdk-trace-node/-/sdk-trace-node-2.12.2.tgz",
++      "integrity": "sha512-onzM9qYpR1VcDTpDLZGNFoWL4P8P5/G12jNMkwh0oc5pQ5PB1/TwYTFtp1byDIwz9DNOdsQaFiRSfjZAlWYnUw==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/context-async-hooks": "2.12.2",
++        "@opentelemetry/core": "2.12.2",
++        "@opentelemetry/sdk-trace-base": "2.12.2"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.0.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-trace/node_modules/@opentelemetry/core": {
++      "version": "2.11.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/core/-/core-2.11.0.tgz",
++      "integrity": "sha512-7YP44XH0tV6+Mb54x2YGf84i7yi+31MBZlE8JwvozkxyTvXbSp10X7cI7YE49ChJ3shMJoBmCJF3+1QFBJctGA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.0.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/sdk-trace/node_modules/@opentelemetry/resources": {
++      "version": "2.11.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/resources/-/resources-2.11.0.tgz",
++      "integrity": "sha512-Ie7+8q8MDF4FAEQCKVMTx3ReUvxiIAgIiiW3c9JdmP8+HMcDy20puT+AHjexnExgnbvBxjQ9fjkFDWrikJ2jQA==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@opentelemetry/core": "2.11.0",
++        "@opentelemetry/semantic-conventions": "^1.29.0"
++      },
++      "engines": {
++        "node": "^18.19.0 || >=20.6.0"
++      },
++      "peerDependencies": {
++        "@opentelemetry/api": ">=1.3.0 <1.10.0"
++      }
++    },
++    "node_modules/@opentelemetry/semantic-conventions": {
++      "version": "1.45.0",
++      "resolved": "https://registry.npmjs.org/@opentelemetry/semantic-conventions/-/semantic-conventions-1.45.0.tgz",
++      "integrity": "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=14"
++      }
++    },
++    "node_modules/cjs-module-lexer": {
++      "version": "2.3.0",
++      "resolved": "https://registry.npmjs.org/cjs-module-lexer/-/cjs-module-lexer-2.3.0.tgz",
++      "integrity": "sha512-lmNyBzi6iYiqyrExTctfmjd8tInx+dHu9PBomTfH5RXS53c27JMFJgzNv5TyAnm3PgGf+MLy0+Ws41/HlVxdKQ==",
++      "license": "MIT"
++    },
++    "node_modules/debug": {
++      "version": "4.4.3",
++      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
++      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
++      "license": "MIT",
++      "dependencies": {
++        "ms": "^2.1.3"
++      },
++      "engines": {
++        "node": ">=6.0"
++      },
++      "peerDependenciesMeta": {
++        "supports-color": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/es-module-lexer": {
++      "version": "3.0.6",
++      "resolved": "https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-3.0.6.tgz",
++      "integrity": "sha512-dxejjGGOnn4W1HOwgTTXHJS6aFcjtxe78wgC5RqzukY/OtlU7xkXmWN0EwNfYvMO1obVaWVrghLsyqm8ego/qw==",
++      "license": "MIT"
++    },
++    "node_modules/iii-sdk": {
++      "version": "0.27.0",
++      "resolved": "https://registry.npmjs.org/iii-sdk/-/iii-sdk-0.27.0.tgz",
++      "integrity": "sha512-yVTs3FAGypUIWh60ARmNZZgvKdbEuPxXugUw93USeUnZwHgiaoNR9V2KP5YjpsLQISkBWMMZQSE7ARsOIe366g==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "@iii-dev/helpers": "0.27.0",
++        "@opentelemetry/api": "^1.9.0",
++        "ws": "^8.21.0"
++      }
++    },
++    "node_modules/import-in-the-middle": {
++      "version": "3.7.2",
++      "resolved": "https://registry.npmjs.org/import-in-the-middle/-/import-in-the-middle-3.7.2.tgz",
++      "integrity": "sha512-tBo4Mp1GpNam7jDZqMTKPW0ahC5EtlitIRU5O6Bfbk+GXC7ac6cwlQu2j/f7cevrXEisZQ+VlPMsDtvVJd4xoQ==",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "cjs-module-lexer": "^2.2.0",
++        "es-module-lexer": "^3.0.4",
++        "module-details-from-path": "^1.0.4"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/module-details-from-path": {
++      "version": "1.0.4",
++      "resolved": "https://registry.npmjs.org/module-details-from-path/-/module-details-from-path-1.0.4.tgz",
++      "integrity": "sha512-EGWKgxALGMgzvxYF1UyGTy0HXX/2vHLkw6+NvDKW2jypWbHpjQuj4UMcqQWXHERJhVGKikolT06G3bcKe4fi7w==",
++      "license": "MIT"
++    },
++    "node_modules/ms": {
++      "version": "2.1.3",
++      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
++      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
++      "license": "MIT"
++    },
++    "node_modules/require-in-the-middle": {
++      "version": "8.0.1",
++      "resolved": "https://registry.npmjs.org/require-in-the-middle/-/require-in-the-middle-8.0.1.tgz",
++      "integrity": "sha512-QT7FVMXfWOYFbeRBF6nu+I6tr2Tf3u0q8RIEjNob/heKY/nh7drD/k7eeMFmSQgnTtCzLDcCu/XEnpW2wk4xCQ==",
++      "license": "MIT",
++      "dependencies": {
++        "debug": "^4.3.5",
++        "module-details-from-path": "^1.0.3"
++      },
++      "engines": {
++        "node": ">=9.3.0 || >=8.10.0 <9.0.0"
++      }
++    },
++    "node_modules/ws": {
++      "version": "8.23.4",
++      "resolved": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
++      "integrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.0.0"
++      },
++      "peerDependencies": {
++        "bufferutil": "^4.0.1",
++        "utf-8-validate": ">=5.0.2"
++      },
++      "peerDependenciesMeta": {
++        "bufferutil": {
++          "optional": true
++        },
++        "utf-8-validate": {
++          "optional": true
++        }
++      }
++    }
++  }
++}
+diff --git a/acp-client/tests/e2e/package.json b/acp-client/tests/e2e/package.json
+new file mode 100644
+index 0000000000..f95dfdf948
+--- /dev/null
++++ b/acp-client/tests/e2e/package.json
+@@ -0,0 +1,14 @@
++{
++  "name": "acp-client-e2e",
++  "version": "0.1.0",
++  "private": true,
++  "type": "module",
++  "description": "iii's hooks in the conversation of an ACP agent: real engine and workers, a scripted agent.",
++  "scripts": {
++    "test": "node --test --test-reporter=spec src/hooks.test.mjs"
++  },
++  "dependencies": {
++    "iii-sdk": "0.27.0"
++  },
++  "license": "Apache-2.0"
++}
+diff --git a/acp-client/tests/e2e/run-tests.sh b/acp-client/tests/e2e/run-tests.sh
+new file mode 100755
+index 0000000000..48b32dc215
+--- /dev/null
++++ b/acp-client/tests/e2e/run-tests.sh
+@@ -0,0 +1,28 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++# Builds the workers of the stack and runs the tests against them.
++#   ./run-tests.sh             build, then test
++#   ./run-tests.sh --no-build  test what the last run built
++
++here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
++repo=$(cd "$here/../../.." && pwd)
++workers=(queue state iii-directory session-manager context-manager cron harness acp-client)
++export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$repo/target/acp-client-e2e"}
++engine=${III_BIN:-$(command -v iii || true)}
++[ -x "$engine" ] || { echo "no iii engine: put it on PATH or name it in III_BIN" >&2; exit 2; }
++
++if [ "${1:-}" != --no-build ]; then
++  for worker in "${workers[@]}"; do
++    cargo build --locked --manifest-path "$repo/$worker/Cargo.toml" --bin "$worker"
++  done
++fi
++
++bin="$CARGO_TARGET_DIR/acp-client-e2e-bin"
++mkdir -p "$bin"
++for worker in "${workers[@]}"; do ln -sf "$CARGO_TARGET_DIR/debug/$worker" "$bin/$worker"; done
++ln -sf "$engine" "$bin/iii"
++
++cd "$here"
++[ -d node_modules ] || npm ci --no-audit --no-fund
++E2E_BIN="$bin" npm test
+diff --git a/acp-client/tests/e2e/src/agent.mjs b/acp-client/tests/e2e/src/agent.mjs
+new file mode 100644
+index 0000000000..c96274cb9e
+--- /dev/null
++++ b/acp-client/tests/e2e/src/agent.mjs
+@@ -0,0 +1,56 @@
++// An ACP agent of a few lines. A message "RUN <command> THEN <command>" makes
++// it ask for each command, and run the ones it is allowed. What it got as
++// answers goes to the file in `ANSWERS`, one a line.
++import { execSync } from 'node:child_process'
++import { appendFileSync } from 'node:fs'
++import { createInterface } from 'node:readline'
++
++const send = (frame) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`)
++const waiting = new Map()
++let asked = 0
++let cwd
++
++function allowed(sessionId, command) {
++  const id = `ask-${++asked}`
++  const toolCall = { toolCallId: `call-${asked}`, title: command, kind: 'execute', status: 'pending', rawInput: { command } }
++  const options = [
++    { optionId: 'yes', name: 'Yes', kind: 'allow_once' },
++    { optionId: 'no', name: 'No', kind: 'reject_once' },
++  ]
++  send({ id, method: 'session/request_permission', params: { sessionId, toolCall, options } })
++  return new Promise((resolve) => waiting.set(id, (outcome) => resolve(outcome?.optionId === 'yes')))
++}
++
++async function prompt({ sessionId, prompt }) {
++  const said = prompt.findLast((block) => block.type === 'text').text.trim()
++  const commands = said.startsWith('RUN ') ? said.slice(4).split(' THEN ') : []
++  for (const command of commands) {
++    const yes = await allowed(sessionId, command)
++    if (yes) execSync(command, { cwd })
++    appendFileSync(process.env.ANSWERS, `${yes ? 'yes' : 'no'} ${command}\n`)
++  }
++  send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } } } })
++  return { stopReason: 'end_turn' }
++}
++
++const answers = {
++  initialize: () => ({ protocolVersion: 1, agentCapabilities: {}, authMethods: [] }),
++  'session/new': (params) => {
++    cwd = params.cwd
++    return { sessionId: `made-up-${process.pid}` }
++  },
++  'session/prompt': prompt,
++}
++
++for await (const line of createInterface({ input: process.stdin })) {
++  const { id, method, params, result } = JSON.parse(line)
++  if (!method) {
++    waiting.get(id)?.(result?.outcome)
++    waiting.delete(id)
++  } else if (id !== undefined) {
++    const answer = answers[method]
++    if (!answer) send({ id, error: { code: -32601, message: `no ${method}` } })
++    // Not awaited: the answer to what a prompt asks comes on this loop.
++    else Promise.resolve(answer(params)).then((result) => send({ id, result }))
++  }
++}
+diff --git a/acp-client/tests/e2e/src/hooks.test.mjs b/acp-client/tests/e2e/src/hooks.test.mjs
+new file mode 100644
+index 0000000000..e131d873d2
+--- /dev/null
++++ b/acp-client/tests/e2e/src/hooks.test.mjs
+@@ -0,0 +1,117 @@
++// iii's `on-pre-call` hooks in the conversation of an ACP agent, over
++// everything a permission request crosses: the agent, acp-client, the engine,
++// the harness and the hook's worker.
++import assert from 'node:assert/strict'
++import { existsSync } from 'node:fs'
++import path from 'node:path'
++import { after, before, test } from 'node:test'
++import { startStack, until } from './stack.mjs'
++
++const REASON = 'Run the tests before you push.'
++const HARNESS = 'acp-scripted'
++const CHAT = 's_hooks'
++
++let stack
++let failed = false
++/** What the hook that names the agent was asked. */
++const asked = []
++/** What the hook that names no harness was asked. */
++const others = []
++/** Runs while the first one thinks. */
++let meanwhile = async () => {}
++
++const ran = (file) => existsSync(path.join(stack.project, file))
++const chat = async () => JSON.stringify(await stack.call('session::messages', { session_id: CHAT }))
++
++async function send(message) {
++  const options = { metadata: { fs_scope: { root: stack.project } } }
++  return stack.call('harness::send', { session_id: CHAT, harness: HARNESS, message, options }, 60_000)
++}
++
++/** Sends `message` and waits for its turn to end. */
++async function turn(message) {
++  const { turn_id } = await send(message)
++  return until(`the turn of "${message}"`, async () => {
++    const status = await stack.call('harness::status', { session_id: CHAT, verbose: true })
++    return status.turn_id === turn_id && status.status !== 'running' && status
++  })
++}
++
++/** A step of one conversation: the ones after a failed step say nothing. */
++const step = (name, run) =>
++  test(name, async (t) => {
++    if (failed) return t.skip('an earlier step failed')
++    failed = true
++    await run()
++    failed = false
++  })
++
++before(async () => {
++  assert.ok(process.env.E2E_BIN, 'E2E_BIN names the folder with iii and the workers (run-tests.sh sets it)')
++  stack = await startStack(process.env.E2E_BIN)
++  stack.iii.registerFunction('rules::check', async (input) => {
++    asked.push(input)
++    await meanwhile()
++    return input.call.arguments.command.includes('pushed') ? { decision: 'deny', reason: REASON } : { decision: 'continue' }
++  })
++  stack.iii.registerFunction('rules::iii-only', async (input) => {
++    others.push(input)
++    return { decision: 'deny', reason: 'never here' }
++  })
++  const point = 'harness::hook::on-pre-call'
++  stack.iii.observe({ function_id: point, args: { harnesses: [HARNESS], timeout_ms: 20_000 } }, 'rules::check')
++  stack.iii.observe({ function_id: point }, 'rules::iii-only')
++  await until('both hooks', async () => {
++    const { hooks } = await stack.call('harness::hooks::list', {})
++    return hooks.find((hook) => hook.point === 'pre_call').observers.length >= 2
++  })
++})
++
++after(async () => {
++  if (failed && stack) console.log(`the logs are in ${stack.logs}`)
++  await stack?.stop({ keep: failed })
++})
++
++step('the harness says that a hook can refuse what the agent asks for', async () => {
++  const entry = await until('the agent', async () => {
++    const { harnesses } = await stack.call('harness::harnesses::list', {})
++    return harnesses.find((harness) => harness.id === HARNESS && harness.state === 'ready')
++  })
++  assert.deepEqual(entry.hooks, { pre_call: { can: ['deny'], only_when_asked: true } })
++})
++
++step('a request no hook refuses goes on, and the command runs', async () => {
++  await turn('RUN touch allowed')
++  assert.ok(ran('allowed'), await chat())
++  assert.deepEqual(stack.answers(), ['yes touch allowed'])
++  const [input] = asked
++  assert.equal(input.harness, HARNESS)
++  assert.equal(input.session_id, CHAT)
++  assert.equal(input.call.arguments.command, 'touch allowed')
++})
++
++// "Allow every request" is on: the hook comes before it.
++step('a refused command does not run, and the chat says why', async () => {
++  const { status } = await turn('RUN touch pushed')
++  assert.equal(stack.answers().at(-1), 'no touch pushed')
++  assert.ok(!ran('pushed'))
++  assert.equal(status, 'completed')
++  assert.ok((await chat()).includes(REASON), await chat())
++})
++
++step('a hook that names no harness is not asked', async () => {
++  assert.deepEqual(others, [])
++})
++
++// The first request loses its answer as the harness goes. For the second one
++// the engine says "function not found", as it would of a harness that is too
++// old to be asked: that one must not pass for it.
++step('with the harness stopped, no command a hook must agree to runs', async () => {
++  const [before, answered] = [asked.length, stack.answers().length]
++  meanwhile = async () => stack.kill('harness')
++  await send('RUN touch while-away THEN touch still-away')
++  await until('both requests are answered', () => stack.answers().length >= answered + 2, 90)
++  assert.deepEqual(stack.answers().slice(answered), ['no touch while-away', 'no touch still-away'])
++  assert.ok(!ran('while-away') && !ran('still-away'))
++  assert.equal(asked.length, before + 1)
++})
+diff --git a/acp-client/tests/e2e/src/stack.mjs b/acp-client/tests/e2e/src/stack.mjs
+new file mode 100644
+index 0000000000..6625a311aa
+--- /dev/null
++++ b/acp-client/tests/e2e/src/stack.mjs
+@@ -0,0 +1,110 @@
++// A real engine, the workers a conversation of an ACP agent needs, and the
++// scripted agent, on a free port and in a folder of their own. Nothing of the
++// person's is read: HOME is in that folder.
++import { spawn } from 'node:child_process'
++import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
++import { createServer } from 'node:net'
++import { tmpdir } from 'node:os'
++import path from 'node:path'
++import { fileURLToPath } from 'node:url'
++import { registerWorker } from 'iii-sdk'
++
++const AGENT = fileURLToPath(new URL('./agent.mjs', import.meta.url))
++
++export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
++
++/** The first true answer of `ask`, asked again until then. */
++export async function until(what, ask, seconds = 60) {
++  const end = Date.now() + seconds * 1000
++  let last
++  while (Date.now() < end) {
++    try {
++      last = await ask()
++      if (last) return last
++    } catch (error) {
++      last = error?.message ?? error
++    }
++    await sleep(300)
++  }
++  throw new Error(`${what}: not within ${seconds} s (last: ${JSON.stringify(last)?.slice(0, 500)})`)
++}
++
++const freePort = () =>
++  new Promise((resolve, reject) => {
++    const server = createServer().on('error', reject)
++    server.listen(0, '127.0.0.1', () => {
++      const { port } = server.address()
++      server.close(() => resolve(port))
++    })
++  })
++
++/** `bin`: the folder with `iii` and the workers. */
++export async function startStack(bin) {
++  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'acp-client-e2e-')))
++  const at = (...parts) => path.join(root, ...parts)
++  for (const dir of ['configuration', 'logs', 'home', 'project', 'sessions', 'skills', 'agents']) mkdirSync(at(dir))
++  const write = (file, value) => {
++    writeFileSync(at(file), JSON.stringify(value))
++    return at(file)
++  }
++
++  const port = await freePort()
++  const url = `ws://127.0.0.1:${port}`
++  const env = { PATH: process.env.PATH, HOME: at('home'), LANG: 'en_US.UTF-8', RUST_LOG: 'info', III_TELEMETRY_ENABLED: 'false' }
++  const children = {}
++  const start = (name, args) => {
++    const log = openSync(at('logs', `${name}.log`), 'a')
++    children[name] = spawn(path.join(bin, name), args, { cwd: root, env, stdio: ['ignore', log, log] })
++  }
++  const worker = (name, config) => start(name, ['--url', url, ...(config ? ['--config', write(`${name}.yaml`, config)] : [])])
++
++  const engine = {
++    workers: [
++      { name: 'iii-worker-manager', config: { host: '127.0.0.1', port } },
++      { name: 'configuration', config: { adapter: { name: 'fs', config: { directory: at('configuration') } } } },
++    ],
++  }
++  start('iii', ['--config', write('engine.yaml', engine), '--no-update-check'])
++  const iii = registerWorker(url, { workerName: 'acp-client-e2e' })
++  const call = (function_id, payload, timeoutMs = 20_000) => iii.call({ function_id, payload, timeoutMs })
++  await until('the engine', () => call('engine::functions::list', {}))
++
++  worker('queue', { adapter: { name: 'builtin', config: { store_method: 'file_based', file_path: at('queue'), save_interval_ms: 1000 } } })
++  worker('state')
++  worker('iii-directory', { auto_download: false, skills_folder: at('skills'), agents_folder: at('agents') })
++  worker('session-manager', { adapter: { name: 'fs', config: { data_dir: at('sessions') } } })
++  worker('context-manager', { lease_dir: at('leases') })
++  worker('cron')
++  worker('harness', { default_filesystem_root: 'off' })
++  await until('the harness', () => call('harness::harnesses::list', {}))
++  worker('acp-client')
++  await until('acp-client', () => call('acp-client::agents::list', {}))
++  await call('configuration::set', {
++    id: 'default-acp-client',
++    value: {
++      agents: { scripted: { name: 'Scripted', command: process.execPath, args: [AGENT], env: { ANSWERS: at('answers') } } },
++      auto_detect: false,
++      login_shell_path: false,
++      iii_cli: false,
++      // Every request passes with no card, unless a hook refuses it.
++      auto_allow: true,
++    },
++  })
++
++  return {
++    iii,
++    call,
++    project: at('project'),
++    logs: at('logs'),
++    /** What the agent was answered, in order. */
++    answers: () => (existsSync(at('answers')) ? readFileSync(at('answers'), 'utf8').trim().split('\n') : []),
++    kill: (name) => children[name].kill('SIGKILL'),
++    async stop({ keep }) {
++      for (const child of Object.values(children)) child.kill('SIGTERM')
++      await sleep(1000)
++      for (const child of Object.values(children)) child.kill('SIGKILL')
++      await iii.shutdown?.()
++      if (!keep) rmSync(root, { recursive: true, force: true })
++    },
++  }
++}
 -- 
 2.55.0
 

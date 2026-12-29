@@ -1,4 +1,4 @@
-name: A hook in a real Codex, with a made-up model
+name: Hooks with ACP agents - a real Codex, and end to end
 on:
   push:
     branches: ["proof/**"]
@@ -21,7 +21,7 @@ jobs:
         run: |
           mkdir work && cd work && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7a72b4ce7169a18240fbbb03875c033b5f97bbb && git checkout -q FETCH_HEAD
           git apply --index ../proof/test.patch && git diff --cached --stat
-          test "$(git write-tree)" = 7957c4b65460b97746781d0e13972ff3e70f0603
+          test "$(git write-tree)" = a31fce4f89b94e81825895a94cbac27c299bc0f2
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the pages of everything that is compiled
@@ -50,3 +50,41 @@ jobs:
         if: always()
         working-directory: work/acp-client
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      SKIP_UI_BUILD: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: proof, persist-credentials: false }
+      - name: Get the pull request's commit and put the test on it
+        run: |
+          mkdir work && cd work && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7a72b4ce7169a18240fbbb03875c033b5f97bbb && git checkout -q FETCH_HEAD
+          git apply --index ../proof/test.patch && git diff --cached --stat
+          test "$(git write-tree)" = a31fce4f89b94e81825895a94cbac27c299bc0f2
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages of everything that is compiled
+        working-directory: work
+        run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- queue state iii-directory session-manager context-manager cron harness acp-client
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build and test, as the pull request's workflow does
+        working-directory: work
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          acp-client/tests/e2e/run-tests.sh
+      - name: Again, to see that it holds
+        working-directory: work
+        run: for i in 1 2 3 4; do acp-client/tests/e2e/run-tests.sh --no-build || exit 1; done
+      - name: The logs when it failed
+        if: failure()
+        run: tail -n 60 /tmp/acp-client-e2e-*/logs/*.log || true
