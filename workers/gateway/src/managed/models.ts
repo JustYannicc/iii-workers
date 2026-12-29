@@ -2,12 +2,18 @@ import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import { Transform } from "node:stream";
 import type { Duplex } from "node:stream";
 
+import { inferenceKey } from "../inference-key.ts";
+import { refuseSocket } from "../model-routes.ts";
+import { refusedHeader, tooMany } from "../queue-share.ts";
+import type { QueueShare } from "../queue-share.ts";
 import { passOn } from "../relay-headers.ts";
 import { bodyLimit } from "../request-body.ts";
+import { takeIn } from "../take-in.ts";
 import { framingOf } from "../upstream-request.ts";
 import {
   open,
   refuse,
+  refusedShare,
   retrySeconds,
   send,
   unavailable,
@@ -74,11 +80,43 @@ const upload = (
   req.pipe(limited).pipe(outgoing);
 };
 
+// A new connection costs both sides a check of who is there, so a key with too
+// many requests on their way is refused before that. Not one byte of the request
+// went anywhere.
+const place = (req: IncomingMessage, client: Client, share: QueueShare) => {
+  // Reading the list of models takes no place in the queue.
+  const key =
+    client.kind === "http" && req.method !== "POST"
+      ? undefined
+      : inferenceKey(req);
+  if (key === undefined) {
+    return { free: true, visit: undefined };
+  }
+  const visit = share.arrive(key);
+  return { free: visit?.wait() === true, visit };
+};
+
+const refuseShare = async (req: IncomingMessage, client: Client) => {
+  if (client.kind === "http") {
+    await takeIn(req);
+    refuse(client.res, tooMany.status, refusedShare);
+    return;
+  }
+  client.report(tooMany.status);
+  refuseSocket(
+    client.socket,
+    "429 Too Many Requests",
+    refusedShare,
+    tooMany.retryAfterSeconds
+  );
+};
+
 // No personal relay helpers here that inspect, copy or account for a turn.
 export const models = async (
   req: IncomingMessage,
   client: Client,
-  target: Target
+  target: Target,
+  share: QueueShare
 ) => {
   const websocket = client.kind === "ws";
   const downstream = websocket ? client.socket : client.res;
@@ -95,6 +133,12 @@ export const models = async (
   } else {
     client.socket.pause();
   }
+  const { free, visit } = place(req, client, share);
+  if (!free) {
+    visit?.leave();
+    await refuseShare(req, client);
+    return;
+  }
   const stop = new AbortController();
   let outgoing: ClientRequest | undefined;
   let stream: Connection | undefined;
@@ -106,6 +150,7 @@ export const models = async (
     }
     target.cutoff?.removeEventListener("abort", cut);
     stop.abort();
+    visit?.leave();
     clearTimeout(handshaking);
     clearTimeout(total);
     clearTimeout(idle);
@@ -167,9 +212,14 @@ export const models = async (
       "Host",
       "localhost",
       ...(websocket ? upgrade : close),
+      ...(visit !== undefined && visit.refused > 0
+        ? [refusedHeader, String(visit.refused)]
+        : []),
     ]);
     outgoing = send(stream, req, headers);
     outgoing.on("error", cut);
+    // The writer has decided on this request. The answer itself can take long.
+    outgoing.once("information", () => visit?.leave());
     outgoing.once("upgrade", (answer, socket, head) => {
       clearTimeout(handshaking);
       if (
@@ -183,6 +233,7 @@ export const models = async (
         return;
       }
       committed = true;
+      visit?.leave();
       client.report(101);
       touch();
       client.socket.write(responseHead(answer, upgrade), "latin1");
@@ -207,6 +258,7 @@ export const models = async (
         return;
       }
       committed = true;
+      visit?.leave();
       touch();
       answer.on("error", cut);
       answer.on("data", touch);
