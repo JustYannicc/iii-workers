@@ -95,9 +95,9 @@ test('Markdown opens as finished text', async ({ page, stack }) => {
     await step('7 a new file can be written at once', async () => {
       await page.keyboard.press('Control+k')
       await page.keyboard.type('New file')
-      const row = page.getByRole('option', { name: /New file/ }).first()
-      await expect(row).toBeVisible()
-      await row.click()
+      await expect(page.getByText('Run command')).toBeVisible()
+      await page.waitForTimeout(500)
+      await page.keyboard.press('Enter')
       await page.waitForTimeout(1_000)
       await page.screenshot({ path: `${PICS}/7-naming.png` })
       await page.keyboard.type('fresh.md')
