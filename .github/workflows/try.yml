@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { commit: [140b3dd769c6dc622434c35a7038dbbe4782ce9b] }
+      matrix: { commit: [81a1f50cfa790cbaa1b9ef8103db3b78b156d519] }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       # Engine and workers from an earlier public run; the pages are built here from the commit above.
@@ -26,13 +26,13 @@ jobs:
           timeout 300 pnpm exec playwright install chromium
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database III_TELEMETRY_ENABLED=false CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
-          pnpm exec playwright test e2e/covered-page.spec.ts --reporter=line --workers=1
+          pnpm exec playwright test e2e/covered-page.spec.ts --reporter=line --workers=1 --repeat-each=3
           [ -f e2e/covered-page.spec.ts ] || exit 0
           # Without the fix the new test must fail, and at the comparison of the two pictures.
           git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD~1 -- src/App.tsx
           pnpm exec vite build > /tmp/vite2.log 2>&1 || { tail -40 /tmp/vite2.log; exit 1; }
           if FORCE_COLOR=0 pnpm exec playwright test e2e/covered-page.spec.ts --reporter=line --workers=1 --retries=0 > /tmp/red.log 2>&1; then echo "::error::green without the fix"; exit 1; fi
-          tail -40 /tmp/red.log; grep -q "asItIs.equals(without)" /tmp/red.log
+          tail -40 /tmp/red.log; grep -q "clearDifferences(page" /tmp/red.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
         with: { name: "browser-${{ matrix.commit }}", path: target/console-e2e/, retention-days: 5, if-no-files-found: ignore }
@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { commit: [c7a544d99609c6d23d5106a9474cf6eada33289a] }
+      matrix: { commit: [191b6d6a0a37b2bff9b1594dc9f997a56854258e] }
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
@@ -61,7 +61,7 @@ jobs:
           timeout 300 pnpm exec playwright install chromium
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database III_TELEMETRY_ENABLED=false CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
-          pnpm exec playwright test e2e/covered-page.spec.ts --reporter=line --workers=1
+          pnpm exec playwright test e2e/covered-page.spec.ts --reporter=line --workers=1 --repeat-each=3
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
         with: { name: "browser-next-${{ matrix.commit }}", path: target/console-e2e/, retention-days: 5, if-no-files-found: ignore }
@@ -69,7 +69,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7a544d99609c6d23d5106a9474cf6eada33289a && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 191b6d6a0a37b2bff9b1594dc9f997a56854258e && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: |
