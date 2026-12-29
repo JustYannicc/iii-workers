@@ -11,7 +11,7 @@ jobs:
     defaults: { run: { shell: bash, working-directory: harness } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 52fc5c9c81f21f8375720db440c832700f263f82 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 101b668f4c7991b9d0b713cd27b0aed6d7cb8448 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
