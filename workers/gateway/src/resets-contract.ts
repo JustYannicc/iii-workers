@@ -286,7 +286,15 @@ export const resetsAllow = defineFunction({
   input: Schema.Struct({ on: Schema.Boolean }),
   observable: false,
   onBehalf: "nobody_else",
-  output: Schema.Struct({ on: Schema.Boolean }),
+  output: Schema.Struct({
+    on: Schema.Boolean,
+    underway: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Switched off while a reset was already on its way: that one may still be used.",
+      })
+    ),
+  }),
   visibility: ["app"],
 });
 

@@ -361,8 +361,6 @@ export const accountWrite = Atom.family((index: string) => {
  * Has a lab's shares used by the proxy, or no longer. The gateway changes nothing when others are in
  * use than the person saw. Busy until what is in use has been read again, however it went.
  */
-const sendAllow = action(resetsAllow, writeOptions);
-
 export const applyShares = Atom.family((provider: SharedLab) => {
   const send = action(balanceApply, writeOptions);
   return Atom.fn<{
@@ -384,6 +382,7 @@ export const applyShares = Atom.family((provider: SharedLab) => {
   );
 });
 
+const sendAllow = action(resetsAllow, writeOptions);
 /** The switch that lets the gateway use saved resets by itself. */
 export const allowResets = Atom.fn<boolean>()((on, get) =>
   Effect.gen(function* allow() {

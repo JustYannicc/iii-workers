@@ -44,6 +44,10 @@ const show = async (
     readonly now?: typeof sampleList;
     readonly rows?: typeof sampleList;
     readonly use?: () => Promise<ResetResult>;
+    /** Runs with each press of the switch. */
+    readonly allow?: () => void;
+    /** Whether the switch cannot be read. */
+    readonly isAway?: () => boolean;
     /** What the gateway used by itself. */
     readonly used?: (typeof resetsUsed.output.Type)["uses"];
   } = {}
@@ -69,10 +73,14 @@ const show = async (
         return resets.list((given.now ?? rows).accounts, index);
       }
       case resetsUsed.id: {
+        if (given.isAway?.() === true) {
+          throw new Error("The gateway is away");
+        }
         return { instance: "main", on: allowed, uses: given.used ?? [] };
       }
       case resetsAllow.id: {
         allowed = decodeAllow(payload).on;
+        given.allow?.();
         return { on: allowed };
       }
       case resetUse.id: {
@@ -500,4 +508,23 @@ test("the switch for using saved resets by itself asks before it goes on, and no
   assert.equal(dialog(), null);
   assert.equal(count(resetsAllow.id), 2);
   assert.match(container.textContent ?? "", /when everything is used up: off/u);
+});
+
+test("a switch that could not be read again says so, and can still be switched off", async () => {
+  let isAway = false;
+  const { container, count } = await show("available", {
+    allow: () => {
+      isAway = true;
+    },
+    isAway: () => isAway,
+  });
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find(
+      (each) => each.textContent === label
+    );
+  await click(button("Switch on"));
+  await click(button("Switch it on"));
+  assert.match(container.textContent ?? "", /used up: not read just now/u);
+  await click(button("Switch off"));
+  assert.equal(count(resetsAllow.id), 2);
 });

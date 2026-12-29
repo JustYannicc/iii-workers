@@ -23,7 +23,7 @@ import {
   resetsUsed,
   resetUseWhenEmpty,
 } from "./resets-contract.ts";
-import { changeNote, readNote } from "./resets-note.ts";
+import { changeDays, resetNotes } from "./resets-note.ts";
 import { heldUntil, HOLD_MS, pressesOf } from "./resets-record.ts";
 import { DAY_MS, resetToUse } from "./resets-rule.ts";
 import type { Asked } from "./resets-rule.ts";
@@ -44,10 +44,18 @@ export const ResetLooks = Context.Reference<Map<string, number>>(
   "gateway/ResetLooks",
   { defaultValue: () => new Map() }
 );
+/** The uses under way, from before the switch is read for the last time until Claude answered. */
+const sending = new Set<symbol>();
 // Two looks at once would each choose one.
 const looks = Semaphore.makeUnsafe(1);
 
 const refused = (reason: "busy" | "no_record") => new ResetRefused({ reason });
+
+/** The person's switch on the Models page. */
+const isAllowed = Effect.gen(function* readSwitch() {
+  const { allowed } = yield* resetNotes;
+  return yield* allowed.read.pipe(Effect.mapError(refused));
+});
 
 const MAY_BE_USED = new Set(["already_used", "no_answer", "reset"]);
 
@@ -177,9 +185,9 @@ const useOne = (
       told: false,
     };
     // Written before anything is sent, first where only this gateway writes, then where another one sees it.
-    const isFree = yield* changeNote((note) =>
-      note.allowed && at - (note.days[account] ?? -Infinity) >= DAY_MS
-        ? { ...note, days: { ...note.days, [account]: at } }
+    const isFree = yield* changeDays((days) =>
+      at - (days[account] ?? -Infinity) >= DAY_MS
+        ? { ...days, [account]: at }
         : undefined
     ).pipe(Effect.mapError(refused));
     if (!isFree) {
@@ -270,11 +278,11 @@ const tell = (connection: Connection) =>
 /** The page's switch: `callers: "app"` lets only a page of the console through, where a person presses it. */
 export const resetsAllowLive = implement(resetsAllow, ({ on }) =>
   Effect.gen(function* allow() {
-    yield* changeNote((note) => ({ ...note, allowed: on })).pipe(
-      Effect.mapError(refused)
-    );
+    const { allowed } = yield* resetNotes;
+    yield* allowed.write(on).pipe(Effect.mapError(refused));
     (yield* EvlogLogger).set({ gateway: { resetWhenEmpty: { allowed: on } } });
-    return { on };
+    // Read after the write: a use that began before it says so here, and one after it finds it off.
+    return { on, ...(!on && sending.size > 0 && { underway: true as const }) };
   })
 );
 
@@ -285,7 +293,7 @@ export const resetsUsedLive = implement(resetsUsed, ({ instance: name }) =>
       (yield* usesOf(connection).pipe(Effect.mapError(refused))) ?? [];
     return {
       instance: connection.instance.name,
-      on: (yield* readNote.pipe(Effect.mapError(refused))).allowed,
+      on: yield* isAllowed,
       uses: uses.toReversed().map((use) => sentOf(connection, use)),
     };
   })
@@ -301,10 +309,12 @@ export const resetUseWhenEmptyLive = implement(
         log.set({ gateway: { resetWhenEmpty: { nothing } } });
         return { instance, nothing };
       };
-      const { allowed, days } = yield* readNote.pipe(Effect.mapError(refused));
-      if (!allowed) {
+      if (!(yield* isAllowed)) {
         return say("switched_off" as const);
       }
+      const days = yield* (yield* resetNotes).days.read.pipe(
+        Effect.mapError(refused)
+      );
       const now = yield* Clock.currentTimeMillis;
       const looked = yield* ResetLooks;
       const uses =
@@ -364,11 +374,17 @@ export const resetUseWhenEmptyLive = implement(
       if (!("ready" in account)) {
         return say("no_reset" as const);
       }
-      // Switched off while the accounts were read.
-      if (!(yield* readNote.pipe(Effect.mapError(refused))).allowed) {
+      // Its name first, then the switch, which may have been turned off while the accounts were read.
+      const thisUse = Symbol("use");
+      sending.add(thisUse);
+      const used = yield* Effect.gen(function* useIfAllowed() {
+        return (yield* isAllowed)
+          ? yield* useOne(connection, account, grant)
+          : undefined;
+      }).pipe(Effect.ensuring(Effect.sync(() => sending.delete(thisUse))));
+      if (used === undefined) {
         return say("switched_off" as const);
       }
-      const used = yield* useOne(connection, account, grant);
       yield* tell(connection);
       log.set({ gateway: { resetWhenEmpty: { used } } });
       return { instance, used };

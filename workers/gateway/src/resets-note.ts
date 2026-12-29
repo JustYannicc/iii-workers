@@ -1,7 +1,7 @@
-// What gateway::resets::use-when-empty goes by, in a file of the gateway's own: whether the person allows
+// What gateway::resets::use-when-empty goes by, in two files of the gateway's own: whether the person allows
 // it, and when it last sent a reset for an account. iii's state and settings hold neither, since others can
 // write there: a permission somebody else wrote, or a list of uses that was deleted or put back, must not
-// spend a reset. By the vendor's account, so one behind two proxies counts once.
+// spend a reset. Two files, so that noting a use, in another gateway too, never writes a permission.
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -10,36 +10,38 @@ import { Context, Effect, Option, Schema, Semaphore } from "effect";
 
 import { HistoryFile } from "./environment.ts";
 
-const Note = Schema.Struct({
-  /** Only gateway::resets::allow writes it, which only the gateway's page can call. */
-  allowed: Schema.Boolean,
-  /** By account, in milliseconds. */
-  days: Schema.Record(Schema.String, Schema.Int),
-});
-export type ResetNote = typeof Note.Type;
-const decodeNote = Schema.decodeUnknownEffect(Schema.fromJsonString(Note));
-const NONE: ResetNote = { allowed: false, days: {} };
+/** By the vendor's account, in milliseconds, so one behind two proxies counts once. */
+const Days = Schema.Record(Schema.String, Schema.Int);
+type ResetDays = typeof Days.Type;
 const isMissing = Schema.is(Schema.Struct({ code: Schema.Literal("ENOENT") }));
 
-export interface NoteFile {
+export interface OwnFile<A> {
   /** Fails on a file that cannot be read as such. */
-  readonly read: Effect.Effect<ResetNote, "no_record">;
-  readonly write: (note: ResetNote) => Effect.Effect<void, "no_record">;
+  readonly read: Effect.Effect<A, "no_record">;
+  readonly write: (note: A) => Effect.Effect<void, "no_record">;
 }
 
 const failed = () => "no_record" as const;
 
-export const noteFile = (file: string): NoteFile => ({
+/** `none` is what no file yet means; any other failure stops the function. */
+const ownFile = <A>(
+  file: string,
+  schema: Schema.Codec<A>,
+  none: A
+): OwnFile<A> => ({
   read: Effect.tryPromise({
-    // No file yet is no permission and no use; any other failure stops the function.
     catch: (error) =>
       isMissing(error) ? ("missing" as const) : ("no_record" as const),
     try: async () => await readFile(file, "utf-8"),
   }).pipe(
-    Effect.flatMap((text) => decodeNote(text).pipe(Effect.mapError(failed))),
+    Effect.flatMap((text) =>
+      Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text).pipe(
+        Effect.mapError(failed)
+      )
+    ),
     Effect.catchIf(
       (reason) => reason === "missing",
-      () => Effect.succeed(NONE)
+      () => Effect.succeed(none)
     ),
     Effect.mapError(failed)
   ),
@@ -63,36 +65,46 @@ export const noteFile = (file: string): NoteFile => ({
     }),
 });
 
-/** In place of the file beside the usage history, for tests. */
-export const ResetNotes = Context.Reference<Option.Option<NoteFile>>(
+export interface ResetNotes {
+  /** Written by gateway::resets::allow alone, which only the gateway's page can call. */
+  readonly allowed: OwnFile<boolean>;
+  readonly days: OwnFile<ResetDays>;
+}
+
+export const notesIn = (directory: string): ResetNotes => ({
+  allowed: ownFile(
+    path.join(directory, "resets-when-empty-allowed.json"),
+    Schema.Boolean,
+    false
+  ),
+  days: ownFile(path.join(directory, "resets-when-empty.json"), Days, {}),
+});
+
+/** In place of the files beside the usage history, for tests. */
+export const GivenNotes = Context.Reference<Option.Option<ResetNotes>>(
   "gateway/ResetNotes",
   { defaultValue: () => Option.none() }
 );
 
 /** The gateway's own, in GATEWAY_DATA_DIR. */
-const ownNote = Effect.gen(function* openNote() {
-  const given = yield* ResetNotes;
+export const resetNotes = Effect.gen(function* openNotes() {
+  const given = yield* GivenNotes;
   const beside = path.dirname(yield* HistoryFile);
-  return Option.getOrElse(given, () =>
-    noteFile(path.join(beside, "resets-when-empty.json"))
-  );
+  return Option.getOrElse(given, () => notesIn(beside));
 });
 
-export const readNote = ownNote.pipe(Effect.flatMap(({ read }) => read));
-
-// A switch turned off while a use is noted must not be written over.
 const changes = Semaphore.makeUnsafe(1);
 
-/** Changes the note as it is now; false when `change` wants nothing. */
-export const changeNote = (
-  change: (note: ResetNote) => ResetNote | undefined
+/** Notes the days as they are now; false when `change` wants nothing. */
+export const changeDays = (
+  change: (days: ResetDays) => ResetDays | undefined
 ) =>
   Effect.gen(function* changeOwn() {
-    const { read, write } = yield* ownNote;
-    const next = change(yield* read);
+    const { days } = yield* resetNotes;
+    const next = change(yield* days.read);
     if (next === undefined) {
       return false;
     }
-    yield* write(next);
+    yield* days.write(next);
     return true;
   }).pipe(Semaphore.withPermits(changes, 1));
