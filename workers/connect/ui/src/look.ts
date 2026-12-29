@@ -84,7 +84,9 @@ export const accountTitle = (row: NamedRow): AccountTitle => {
     return who === undefined ? { title: row.title } : { title: row.title, who };
   }
   if (!row.named) {
-    return { title: row.displayName ?? who ?? row.serviceName ?? "Account" };
+    // Never a login where the email is known. One with neither goes by its service.
+    const own = who === undefined ? undefined : (row.email ?? who);
+    return { title: row.displayName ?? own ?? row.serviceName ?? "Account" };
   }
   return who === undefined || row.account === who
     ? { title: row.account }

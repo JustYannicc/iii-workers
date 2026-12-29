@@ -7,6 +7,7 @@ import { Input } from "console-blocks/ui/input";
 import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { useId, useState } from "react";
 
+import { TYPE_AGAIN, useTyped } from "../streams.ts";
 import type { Mutable } from "../suites.ts";
 import { whyNotAppName } from "./app-name.ts";
 import { Covered } from "./covered.tsx";
@@ -266,14 +267,19 @@ const Making = ({
 /** What an app that is there has besides: a name, and whether new accounts use it. */
 const Name = ({ app }: { readonly app: App }) => {
   const id = useId();
+  const { isGone, onText, text } = useTyped({ own: app.name });
   return (
     <Field>
       <FieldLabel htmlFor={id}>Name</FieldLabel>
       <Input
         autoComplete="off"
-        defaultValue={app.name}
         id={id}
         name="app-name"
+        onChange={({ currentTarget: { value } }) => {
+          onText(value);
+        }}
+        placeholder={isGone ? TYPE_AGAIN : undefined}
+        value={text}
       />
     </Field>
   );

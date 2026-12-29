@@ -91,6 +91,8 @@ const LOGIN = {
   display_name: "ada@example.com",
   identity: { email: "ada@example.com", id: "u1", name: "ada-dev" },
 };
+/** One whose email the person gave beside the key, which connect says in what it displays alone. */
+const BESIDE_KEY = { ...LOGIN, identity: { id: "u1", name: "ada-dev" } };
 /** The same with a name of the person's: its fixed name was made from the email. */
 const NAMED_LOGIN = {
   ...WORK,
@@ -102,6 +104,7 @@ test.each([
   ["emails alone", [ADA, BO], "Account 2"],
   ["a name beside the email", [{ ...ADA, ...OUT }, WORK], "Work"],
   ["a login beside the email", [LOGIN, NAMED_LOGIN], "Account 1"],
+  ["an email given beside a key", [BESIDE_KEY, NAMED_LOGIN], "Account 1"],
   [
     "an email as the name",
     [ADA, { ...BO, title: "bo.work@example.com" }],
@@ -132,7 +135,8 @@ test.each([
       const held = heldNow();
       const [found] = DETAIL.exec(held) ?? [];
       assert.equal(found, undefined, where);
-      assert.equal(held.includes("ada-dev"), false, `${where}: the login`);
+      const [login] = /ada-dev|bo-dev/u.exec(held) ?? [];
+      assert.equal(login, undefined, `${where}: the login`);
     };
     holdsNone("rows");
     await menuOf(container, name);

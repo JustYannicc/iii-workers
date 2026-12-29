@@ -14,6 +14,7 @@ import type { App, AppGiven, Service } from "../../ui/src/one-flow/service.ts";
 import { appInputFrom } from "../../ui/src/one-flow/to-connect.ts";
 import { suitesOf } from "../../ui/src/suites.ts";
 import { type } from "./flow-dom.ts";
+import { broadcast, heldNow } from "./named-world.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -142,6 +143,24 @@ test("an app's name follows the allowed characters, and a wrong one costs no pas
   assert.match(save() ?? "", /Use up to 48 letters/u);
   assert.equal(field("Client Secret").value, "pasted-once");
   assert.deepEqual(saved, []);
+});
+
+test("a name typed for an app goes when the console goes on a stream, and the old one isn't saved for it", async () => {
+  const typed = draw(app);
+  const untouched = draw(app);
+  type(typed.field("Name"), "ada@exam");
+  await broadcast();
+  assert.equal(heldNow().includes("ada@exam"), false);
+  assert.equal(untouched.field("Name").value, "Work");
+  assert.equal(typed.field("Name").value, "");
+  assert.equal(typed.save(), "Give the app a name.");
+  assert.deepEqual(typed.saved, []);
+  type(typed.field("Name"), "Company");
+  typed.save();
+  assert.deepEqual(
+    typed.saved.map(({ name }) => name),
+    ["Company"]
+  );
 });
 
 test("an app of an address the service left can be edited, with nothing to allow or make default", () => {

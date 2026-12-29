@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
-import { fakeConsole } from "iii-effect-ui/testing";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { test, vi } from "vitest";
 
 import { linkNewKey } from "../../src/contracts.ts";
@@ -341,4 +341,100 @@ test("an email typed beside a key goes when the console goes on a stream; the ke
     ["acme", "", "typed-already"]
   );
   assert.equal(heldNow().includes("ada@exam"), false);
+});
+
+/** The text fields beside the key, by name. */
+const beside = (name: string) => {
+  const found = dialog().querySelector<HTMLInputElement>(
+    `input[name="${name}"]`
+  );
+  assert.ok(found, name);
+  return found;
+};
+const keyField = () => {
+  const found = dialog().querySelector<HTMLInputElement>(
+    'input[type="password"]'
+  );
+  assert.ok(found);
+  return found;
+};
+
+/** The same, whose key also takes a vault, with one filled in. */
+const VAULTED: ServiceEntry = {
+  ...DESK,
+  fields: [{ default: "iii secrets", label: "Vault", name: "vault" }],
+};
+const HERS = () => accountOf("desk", "ada", { site: "acme" });
+
+test("signing in again never leaves out an email that went with the switch, nor sends a default for it", async () => {
+  const { container, sent } = await page(VAULTED, [HERS()], HERS);
+  await choose(container, "ada", "Sign in again");
+  type(beside("user"), "ada.new@example.com");
+  type(beside("vault"), "Ada's vault");
+  type(keyField(), "new-key");
+  await broadcast();
+  assert.deepEqual(
+    ["user", "vault"].map((name) => {
+      const { placeholder, required, value } = beside(name);
+      return [value, required, placeholder];
+    }),
+    [
+      ["", true, "Type it again"],
+      ["", true, "Type it again"],
+    ]
+  );
+  await send("Connect");
+  type(beside("vault"), "Work");
+  await send("Connect");
+  type(beside("user"), "   ");
+  await send("Connect");
+  assert.match(dialog().textContent, /Fill in Email address\./u);
+  assert.deepEqual(sent, []);
+  assert.equal(keyField().value, "new-key");
+  type(beside("user"), "ada.new@example.com");
+  await send("Connect");
+  assert.deepEqual(
+    sent.map(({ fields: given, user }) => [user, given]),
+    [["ada.new@example.com", { vault: "Work" }]]
+  );
+});
+
+test("what nobody typed stays at the switch: a default, and a field left empty to keep what it has", async () => {
+  const { container, sent } = await page(VAULTED, [HERS()], HERS);
+  await choose(container, "ada", "Sign in again");
+  type(keyField(), "new-key");
+  await broadcast();
+  assert.equal(beside("vault").value, "iii secrets");
+  assert.equal(beside("user").required, false);
+  await send("Connect");
+  assert.deepEqual(
+    sent.map(({ fields: given, user }) => [user, given]),
+    [[undefined, { vault: "iii secrets" }]]
+  );
+});
+
+test("on a shared screen what was given in a refused try is not filled in again, and is asked for", async () => {
+  const { container, sent } = await page(VAULTED, [HERS()], () => {
+    throw typedFailure(linkNewKey.id, {
+      _tag: "SignInFailed",
+      kind: "service",
+      reason: "planted-words",
+      said: { args: { service: "Desk" }, id: "keys.not-found" },
+    });
+  });
+  await broadcast();
+  await choose(container, "ada", "Sign in again");
+  type(beside("user"), "ada.new@example.com");
+  type(beside("vault"), "Ada's vault");
+  type(keyField(), "wrong-key");
+  await send("Connect");
+  await vi.waitFor(() => {
+    assert.ok(dialog().querySelector('[role="alert"]'), dialog().textContent);
+  });
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(heldNow(), /ada\.new|Ada's vault/u);
+  assert.deepEqual([beside("user").value, beside("vault").value], ["", ""]);
+  type(keyField(), "right-key");
+  await send("Connect");
+  assert.equal(sent.length, 1);
 });
