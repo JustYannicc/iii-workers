@@ -1,37 +1,36 @@
-name: Changes during a read become one read (#3278)
+name: A message says that it is from a chat (#2798)
 on:
   push:
-    branches: ["proof/newest-list-2"]
+    branches: ["proof/says-from-a-chat"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never }
+env: { III_TELEMETRY_ENABLED: "false", STORYBOOK_DISABLE_TELEMETRY: "1", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
 jobs:
-  harness:
+  console:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 50
     steps:
-      - name: The pull request with the repair
+      - name: The pull request with the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a63d823b2ef3074af468a81b5c2543031dce5694 && git checkout -q FETCH_HEAD
-          for n in 3270; do curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/$n.diff" https://github.com/iii-hq/workers/pull/$n.diff && { git apply --exclude='*CHANGELOG.md' "$RUNNER_TEMP/$n.diff" || echo "::notice::$n does not apply, left out"; }; done
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d1044162d3fde7f8cef0609ad5066a2363ce2f47 && git checkout -q FETCH_HEAD
+          for f in stories.mjs Sent.stories.tsx; do curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/$f" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$f"; done
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
+      - name: Packages
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" harness
-      - name: An engine for the harness's tests
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - name: Format and Clippy
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: The new tests, ten times
-        run: |
-          cd harness && for i in $(seq 10); do cargo test --locked --all-features --lib -- discovery:: | grep -E "FAILED|panicked|test result" ; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; done
-      - name: All tests
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+      - name: Types and style
+        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check src/components/chat/chat-name/SentByChatMessage.tsx src/components/chat/chat-name/SentByChatMessage.test.tsx && pnpm lint:design
+      - name: All tests of the console
         if: ${{ !cancelled() }}
-        run: cd harness && cargo test --locked --all-features --no-fail-fast
+        run: cd ade/web && pnpm exec vitest run
+      - name: Pictures
+        if: ${{ !cancelled() }}
+        run: |
+          cp "$RUNNER_TEMP/Sent.stories.tsx" ade/web/src/components/chat/Sent.stories.tsx
+          cd ade/web && pnpm exec playwright install --with-deps chromium && pnpm exec storybook build -o "$RUNNER_TEMP/static" --disable-telemetry
+          node "$RUNNER_TEMP/stories.mjs" "$RUNNER_TEMP/static" "$RUNNER_TEMP/pictures" rows=proof-sent-by-a-chat--rows
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
