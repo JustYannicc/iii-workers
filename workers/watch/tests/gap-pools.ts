@@ -209,6 +209,9 @@ const plansOf = (evidence: Evidence, sizes: number) => {
     warns: growthBreach(plan.request, "claude", plan.verify)?.breach === true,
     ms: Math.round(performance.now() - began),
     reason: item(item(stages, 0).providers, 0).reason,
+    least: stages.map(
+      (stage) => item(stage.providers, 0).minimumAccounts ?? null
+    ),
     required: stages.map((stage) => item(stage.providers, 0).required),
   };
 };
@@ -244,6 +247,31 @@ const compare = (seed: number) => {
       "GAP",
       seed,
       `${gap.name} ${((gap.from - start) / HOUR).toFixed(2)} h ${Math.round((gap.to - gap.from) / MIN)} min | ${JSON.stringify(own.required)} dial ${own.dial} warns ${own.warns} | rose ${riseIn(lost, gap)} | ${own.ms} ms | ${own.reason}`
+    );
+  }
+  // Beside a filled gap a longer one in the first or last week leaves a minimum,
+  // which may never be more than the exact number.
+  for (const gap of gaps) {
+    const week = Math.floor((gap.from - start) / WEEK);
+    const edge = week === 0 ? cfg.weeks - 1 : 0;
+    if (cfg.weeks < 3 || (gap.name !== "stop20" && gap.name !== "works20")) {
+      continue;
+    }
+    const from = start + edge * WEEK + Math.floor((2 + 3 * draw()) * DAY);
+    const long = {
+      from,
+      name: "works20",
+      serves: true,
+      to: from + 40 * MIN,
+    } as const;
+    const own = plansOf(lose(lose(twinInput, gap, draw), long, draw), sizes);
+    const over = own.least.some(
+      (least, i) => (least ?? 0) > (twin.required[i] ?? Infinity)
+    );
+    say(
+      "BOUND",
+      seed,
+      `${gap.name} | least ${JSON.stringify(own.least)} exact ${JSON.stringify(own.required)} twin ${JSON.stringify(twin.required)}${over ? " TOO HIGH" : ""} | ${own.reason}`
     );
   }
 };
