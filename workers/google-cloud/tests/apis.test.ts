@@ -136,6 +136,21 @@ test("a batch refused by a spent quota is not asked for again one by one", async
   assert.equal(projects[0]?.outcome, "incomplete");
 });
 
+test("a batch answered with a redirect may have been switched on, so nothing is asked for again one by one", async () => {
+  const google = world();
+  google.its.refuses.set(GMAIL, { code: "", status: 302 });
+  const { projects } = await google.run(ensure);
+  assert.deepEqual(google.asked(), [
+    `work ${READ}`,
+    `work ${BATCH} ${CALENDAR} ${GMAIL}`,
+  ]);
+  assert.equal(projects[0]?.outcome, "incomplete");
+  assert.match(
+    projects[0]?.message ?? "",
+    /^Google did not confirm that it switched on /u
+  );
+});
+
 test("an account without rights is passed over for the next, the default first", async () => {
   const google = world();
   google.its.accounts = [

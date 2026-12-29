@@ -43,7 +43,7 @@ export const ProjectApis = Schema.Struct({
     "unavailable",
   ]).annotate({
     description:
-      "all_on: every API our Google services need is on. switching_on: Google accepted the rest and is not finished. incomplete: Google did not switch on those in refused. no_account: no connected account may change this project; a person has to act. unavailable: Google or a sign-in did not answer; it is tried again.",
+      "all_on: every API our Google services need is on. switching_on: Google accepted the rest and is not finished. incomplete: Google refused to switch on those in refused, or did not say whether it did. no_account: no connected account may change this project; a person has to act. unavailable: Google or a sign-in did not answer; it is tried again.",
   }),
   message: Schema.optionalKey(
     Schema.String.annotate({
@@ -60,7 +60,10 @@ export const ProjectApis = Schema.Struct({
     description: "Accepted by Google and not finished within the wait.",
   }),
   refused: Schema.Array(Schema.Struct({ api: Schema.String, ...why })).annotate(
-    { description: "What is not on, and why." }
+    {
+      description:
+        "What Google did not confirm to be on, and why. Without a status, or with one under 400 or from 500 on, it may be on all the same: the next look reads it.",
+    }
   ),
   read_first: Schema.Boolean.annotate({
     description:

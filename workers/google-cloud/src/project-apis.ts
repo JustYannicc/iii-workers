@@ -280,7 +280,7 @@ export const ensureProject = Effect.fn("google-cloud.ensureProject")(
       if (switched.refused.length > 0) {
         return {
           ...base,
-          message: `Google did not switch on ${listed(switched.refused.map(({ api }) => api))} in project ${project}; it is tried again by itself.`,
+          message: `Google did not confirm that it switched on ${listed(switched.refused.map(({ api }) => api))} in project ${project}; it is tried again by itself.`,
           outcome: "incomplete",
         } satisfies Project;
       }
