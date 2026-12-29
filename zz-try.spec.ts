@@ -74,7 +74,6 @@ test('the open file goes into the message', async ({ page, stack }) => {
       await add.click()
       await expect(note).toContainText('with what is not saved')
       await expect(chips).toHaveCount(2)
-      await page.keyboard.press('Control+z')
     })
     await step('3 a protected file stays out', async () => {
       await link('the secrets').click()
@@ -94,7 +93,8 @@ test('the open file goes into the message', async ({ page, stack }) => {
       await page.screenshot({ path: `${PICS}/4-viewer.png` })
       await page.keyboard.press('Escape')
       await expect(chips).toHaveCount(3)
-      await expect(chips.last()).toContainText('shots/pear.png')
+      await expect(chips.last()).toContainText('Image #1')
+      await expect(chips.last().locator('[title="shots/pear.png"]').first()).toBeAttached()
     })
     await step('5 the same picture from its tab', async () => {
       await link('the pear').click()
