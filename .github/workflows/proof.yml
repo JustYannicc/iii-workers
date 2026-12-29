@@ -1,4 +1,4 @@
-name: Does a model settle only when asked, and the folder question
+name: A model settles only when asked, the scenarios of 3277, two parts of the list
 on:
   push:
     branches: ["proof/**"]
@@ -55,3 +55,59 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 154e3b99236ba818d894e576b8d5752af5d887db && git checkout -qf FETCH_HEAD
           python3 -m pip install -q pyyaml pytest && python3 -m pytest -q .github/scripts/tests/test_rust_ci_workflows.py
           sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh
+  scenario:
+    name: "3277: its scenarios and the runner's own tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", INTEGRATION_PROFILE: debug }
+    steps:
+      - name: Get the commit and the engine
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d27fdb62425bcb33caf62909ec465a88c89e1bf3 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+          for ui in ide queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Format, lints and the runner's own tests
+        working-directory: harness/tests/integration
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build the workers
+        run: make -C harness integration-build
+      - name: Snoozing and the waiting list
+        run: |
+          for s in snoozed-wakes snooze-ends waiting-list; do make -C harness integration-run INTEGRATION_SCENARIO=$s INTEGRATION_ARTIFACTS=$RUNNER_TEMP/$s; done
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: evidence, path: "${{ runner.temp }}/*/ir*", if-no-files-found: ignore }
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pr: settles-when, at: dd0890b89a8623772686f1a2c8475c9f3e1dc369, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: settles-when, at: dd0890b89a8623772686f1a2c8475c9f3e1dc369, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: settles-when, at: dd0890b89a8623772686f1a2c8475c9f3e1dc369, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: settles-when, at: dd0890b89a8623772686f1a2c8475c9f3e1dc369, what: "style", run: "pnpm exec biome check src/components/chat/SettlesWhen.test.tsx src/components/chat/SettlesWhen.tsx src/lib/backend/observers.test.ts src/lib/backend/observers.ts" }
+          - { pr: group-settles, at: 179617cc94874d872f81a2df97706a23941eaefc, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: group-settles, at: 179617cc94874d872f81a2df97706a23941eaefc, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: group-settles, at: 179617cc94874d872f81a2df97706a23941eaefc, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: group-settles, at: 179617cc94874d872f81a2df97706a23941eaefc, what: "style", run: "pnpm exec biome check src/components/chat/ChatPanel.tsx src/components/chat/use-settle-actions.ts src/components/sidebar/ConversationSidebar.group-settle.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/conversation-tree.css src/components/sidebar/groups/GroupHeader.tsx src/components/sidebar/groups/GroupMark.tsx src/components/sidebar/groups/settle-test-kit.tsx src/components/sidebar/groups/use-list-groups.tsx src/lib/conversation-groups.ts src/lib/list-sections.ts src/lib/undo-offers.ts" }
+    name: "${{ matrix.pr }}: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
