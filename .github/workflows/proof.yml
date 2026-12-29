@@ -1,0 +1,33 @@
+name: The message box's menus, all in one
+on:
+  push:
+    branches: ["proof/menus-one-topic"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  III_CONSOLE_URL: http://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - {"name": "types and lint", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design && pnpm exec biome check --diagnostic-level=error src/components/chat/composer src/components/chat/lexical src/lib/mentions src/lib/saved-secrets.ts e2e/composer-menus.spec.ts e2e/composer-menus.client.ts"}
+          - {"name": "tests 1", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "pnpm exec vitest run --shard=1/4"}
+          - {"name": "tests 2", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "pnpm exec vitest run --shard=2/4"}
+          - {"name": "tests 3", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "pnpm exec vitest run --shard=3/4"}
+          - {"name": "tests 4", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "pnpm exec vitest run --shard=4/4"}
+          - {"name": "browser", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1"}
+    name: ${{ matrix.part.name }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
