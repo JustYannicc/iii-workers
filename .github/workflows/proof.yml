@@ -1,7 +1,7 @@
 name: A quiet run and a check before the agent, tried in a console
 on:
   push:
-    branches: ["proof/schedules-30"]
+    branches: ["proof/schedules-34"]
 permissions:
   contents: read
   actions: read
@@ -25,6 +25,7 @@ jobs:
           cd tree && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
           cd ade/web && for n in 1 2 3; do timeout 300 node_modules/.bin/playwright install --with-deps chromium && break; echo again; done
       - name: iii
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
