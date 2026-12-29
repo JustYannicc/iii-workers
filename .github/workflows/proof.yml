@@ -1,0 +1,22 @@
+name: Proof of public commits
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+jobs:
+  page:
+    name: github's phone page ${{ matrix.commit }}
+    strategy: { fail-fast: false, matrix: { commit: [64a3a7c4dcda6a823a78ee05c92c39dada2a01bd, a8db1897d4d23e0ac4ce614e85a4937a8bf32bd1] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { III_NATIVE_UI_BUDGET_SCALE: '4' }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm --filter '@iii-dev/native-ui...' --filter '@iii-workers/github-native-ui...' install --frozen-lockfile
+      - run: npx --yes @biomejs/biome@2.4.10 ci github/native-ui
+      - if: ${{ !cancelled() }}
+        run: bash scripts/check-terminology.sh
+      - if: ${{ !cancelled() }}
+        run: pnpm --filter '@iii-workers/github-native-ui' typecheck
+      - if: ${{ !cancelled() }}
+        run: pnpm --filter '@iii-workers/github-native-ui' test
