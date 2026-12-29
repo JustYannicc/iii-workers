@@ -606,9 +606,17 @@ export const authorization =
                   retryAfterSeconds: 1,
                 }),
         });
+        const over = services.asked?.();
+        const told = {
+          ...output,
+          decided: () => {
+            over?.();
+            output.decided?.();
+          },
+        };
         const reply = await counted(services, output, () =>
-          dispatch(services, principal, verify, input, output)
-        );
+          dispatch(services, principal, verify, input, told)
+        ).finally(over);
         // A definitive HTTP denial carries no model output. A pause after
         // Access answered must not turn it into a retryable refusal.
         if (reply?.status === 401 && output.write) {
