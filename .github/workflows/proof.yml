@@ -21,8 +21,8 @@ jobs:
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/iii
-      COMMIT: 8688e4e1a4f2a46844a4dd3fa9414f35b6ef3bdb
-      BASE: e7af295a79941e9e7938a5373665dcfab08b79e4
+      COMMIT: e8353110740f632821cfa0a1ad8140a9178abfd3
+      BASE: 1a9a7cf9d21e8b86a888f436e94c332fd171c117
       FOLDER: "."
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
