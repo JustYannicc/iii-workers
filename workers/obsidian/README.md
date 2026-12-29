@@ -136,6 +136,7 @@ Each returns `{ "path", "erased", "kept" }`: how many texts went, and how many s
 - **A change that is made says so.** When a write has landed but the folder on disk could not follow (a file edited in the same moment, a folder that cannot be written), it fails with `FolderUnavailable` and `landed`, the revision that has it. Do not send it again: the next call brings the folder along.
 - **Links and tags are read as Obsidian reads them**: `[[Name]]`, `[[Folder/Name|label]]`, `[[Name#heading]]`, embeds and Markdown links; a name means the exact path, else the note beside the linking one, else the shortest path. Tags come from the `tags` property and from `#tags` in the text; `#project` in a search finds `project` and `project/…`.
 - **An edit is a change to the revision it was read at** (`revision` from `obsidian::read`). Changes made since to other lines are kept; a change to the same lines lands nothing and fails with `Conflicted`, and waits in `obsidian::conflicts::list` until a person resolves it, keeping the vault's version, the conflicting one, or new text. Both sides stay in history.
+- **Every change is a version, also one made past the worker.** An agent's shell, an editor or a script writes into the folder without asking the worker. It looks at the folder about once a second, less often in one so large that a look takes long, and what is different becomes a commit. When a look fails, the next one comes half a minute later, and later each time, up to a quarter of an hour. Two changes of one file between two looks are one version. The other way round, something private that stood in a note for a few seconds only is a version too, until the person has it erased ([Deleting for good](#deleting-for-good)). The history lies in `.git` inside the folder: a program that may delete the folder may delete that too, and only a backup helps then.
 - **Git here takes only the worker's own settings:** not the machine's or the user's, and in the vault's `.git/config` only what `git init` and the worker write, and `core.excludesFile`. Every command names that `.git`, so git never looks for a repository, and one inside the folder is never looked into. A vault with another setting there, or whose `.git` is no folder of its own, is refused with `FolderUnavailable` (code `git-settings`), which names it, and nothing is changed; `git config --unset` takes a setting out. Its hooks do not run.
 - **The folder follows `main` without ever being reset.** The worker records which commit the folder was last brought to (`refs/obsidian/folder`). Before each write, what differs from it (a change made in the folder by hand, outside the worker) is committed and merged like any write, and the folder is then moved to `main` with a two-tree `read-tree`, which leaves untouched files alone and stops rather than overwrite a file edited meanwhile. A process stopped between moving `main` and moving the folder leaves that record behind, and the next write finishes the move.
 - **Who changed what** is in history: an agent's changes carry the `agentName` setting and the function that made them, a device's its name.
@@ -183,6 +184,16 @@ What it does on each sync, one at a time:
 
 `pnpm --filter obsidian live:plugin` proves it on `pnpm engine`: with the worker running on a throwaway folder, two throwaway devices, each the plugin's sync core over its own connection with files in memory, sync a note, follow each other on the hint alone, and merge edits to different lines.
 
+## Console page
+
+A **Notes** page in iii's console: every note with who changed it last, and for each one its versions under all the names it had, what each said, and **Bring back**. That makes a new version with the old text, in the person's name (`iii` in the history), so what it replaces is not lost; a deleted note comes back where it was, unless another one has taken its place. The page reads again on every `obsidian::on-change`. It is drawn with Dashboard Blocks from [`console-blocks`](https://github.com/JustYannicc/iii-workers/tree/main/packages/console-blocks) inside iii's frame; `pnpm --filter obsidian build:ui` builds it into `ui/dist`. Only the page may call `obsidian::page::*`; an agent has `obsidian::history` and `obsidian::restore`.
+
+## Events
+
+| Event | When |
+| --- | --- |
+| `obsidian::on-change` | The vault moved to a new revision, whoever changed it: `{ "head" }`. At least once while observed, never what changed or where: `obsidian::changes` tells that |
+
 ## Permissions
 
 Reads and writes may run without approval: a write changes only the person's own notes, and what they were before stays in the vault's history. The device functions are for devices: agents may not call them, and `agent-guard` denies `obsidian::sync::*` by default. `obsidian::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
@@ -191,7 +202,7 @@ What comes back, and what does not:
 
 - **A note that was changed, moved or deleted** comes back with `obsidian::restore`, from any revision in `obsidian::history`, as long as nothing the vault does not hold is at its path by then.
 - **The side of a conflict that was turned down** too: `obsidian::history` of the note lists both versions and the choice, and `obsidian::restore` takes any of them as the revision.
-- **A file that is not a note**, such as an image, can only be changed or deleted by a device, by hand in the folder, or when a conflict about it is settled. Its versions are in the history as well, but `obsidian::restore` takes notes only: Git in the vault folder brings such a file back.
+- **A file that is not a note**, such as an image, can only be changed or deleted by a device, by hand in the folder, or when a conflict about it is settled. Its versions are in the history as well, but `obsidian::restore` takes notes only: the console page brings such a file back.
 - **What the vault does not hold is never replaced or deleted** by a write: a file an ignore rule names, a hidden file or one the worker cannot read makes the write fail. Nothing here could bring it back, so it is left alone.
 - **What a device has not pushed yet** is on that device only. The vault knows nothing of it, so no function here can lose it or bring it back.
 - **The history itself** is the `.git` folder in the vault folder. No function shortens it, and a backup of the vault folder without it holds only the notes as they are now.

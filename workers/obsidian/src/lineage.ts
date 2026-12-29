@@ -19,6 +19,20 @@ export interface Deletion {
   readonly time: string;
 }
 
+/** A change that landed on main, and who made it. */
+export interface Change extends Deletion {
+  readonly commit: string;
+  /** Its place among them, the oldest first. */
+  readonly order: number;
+}
+
+/** One text a note had: who gave it that, and where the note was then. */
+export interface Version {
+  readonly at: Change;
+  readonly blob: string;
+  readonly path: string;
+}
+
 export interface Note {
   /** Where it is, or was last. */
   path: string;
@@ -30,18 +44,20 @@ export interface Note {
   readonly paths: Set<string>;
   /** Those of them that did not come from an agent: what the person knows it by. */
   readonly given: Set<string>;
+  /** Each change of it on main, the oldest first; a move is one too. */
+  versions: Version[];
   deleted: Deletion | undefined;
 }
 
-interface Change {
+interface FileChange {
   readonly path: string;
   readonly before: string | undefined;
   readonly after: string | undefined;
 }
 
 interface Step {
-  readonly by: Deletion;
-  readonly changes: Change[];
+  readonly by: Change;
+  readonly changes: FileChange[];
 }
 
 const RECORD = "\u001E";
@@ -80,7 +96,7 @@ const stepsOf = (dir: string) =>
       "--raw",
       "--no-renames",
       "--no-abbrev",
-      `--format=${RECORD}%ae${UNIT}%an${UNIT}%cI`,
+      `--format=${RECORD}%ae${UNIT}%an${UNIT}%cI${UNIT}%H`,
       MAIN,
     ],
     { accept: [128] }
@@ -100,9 +116,17 @@ const stepsOf = (dir: string) =>
           });
           raw = undefined;
         } else if (text.startsWith(RECORD)) {
-          const [email = "", name = "", time = ""] = text.slice(1).split(UNIT);
+          const [email = "", name = "", time = "", commit = ""] = text
+            .slice(1)
+            .split(UNIT);
           steps.push({
-            by: { by: removerOf(email), name, time: time.trim() },
+            by: {
+              by: removerOf(email),
+              commit: commit.trim(),
+              name,
+              order: steps.length,
+              time: time.trim(),
+            },
             changes: [],
           });
         } else if (text.startsWith(":")) {
@@ -186,19 +210,23 @@ const goesOnAs = (note: Note, twin: Note) => {
   for (const path of note.given) {
     twin.given.add(path);
   }
+  twin.versions = [...note.versions, ...twin.versions].toSorted(
+    (one, other) => one.at.order - other.at.order
+  );
 };
 
 /** Follows each note through the steps; `telling` are the texts it may be told by at another place. */
 const follow = (steps: readonly Step[], telling: ReadonlySet<string>) => {
   const notes: Note[] = [];
   const live = new Map<string, Note>();
-  const has = (note: Note, path: string, blob: string, by: Remover) => {
+  const has = (note: Note, path: string, blob: string, at: Change) => {
     note.path = path;
     note.blob = blob;
     note.blobs.add(blob);
     note.paths.delete(path);
     note.paths.add(path);
-    if (by !== "agent") {
+    note.versions.push({ at, blob, path });
+    if (at.by !== "agent") {
       note.given.add(path);
     }
     note.deleted = undefined;
@@ -217,7 +245,7 @@ const follow = (steps: readonly Step[], telling: ReadonlySet<string>) => {
     for (const { after, path } of changes) {
       const note = live.get(path);
       if (after !== undefined && note !== undefined) {
-        has(note, path, after, by.by);
+        has(note, path, after, by);
       } else if (after !== undefined) {
         const same = sameAs(after, path, gone, notes, telling);
         const next = same ?? {
@@ -227,11 +255,12 @@ const follow = (steps: readonly Step[], telling: ReadonlySet<string>) => {
           given: new Set<string>(),
           path,
           paths: new Set<string>(),
+          versions: [],
         };
         if (same === undefined) {
           notes.push(next);
         }
-        has(next, path, after, by.by);
+        has(next, path, after, by);
       }
     }
     // A move in two steps, the new name first: what is gone goes on under it.

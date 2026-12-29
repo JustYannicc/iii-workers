@@ -1,6 +1,6 @@
 /* oxlint-disable max-classes-per-file -- the ways a call fails, a few lines each, imported from one place. */
 // Every typed failure of the worker's functions, and the schemas the contracts share.
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 
 export class FolderNotSet extends Schema.TaggedError<FolderNotSet>()(
   "FolderNotSet",
@@ -228,3 +228,9 @@ const isDay = (day: string): boolean =>
 export const Day = Schema.String.check(
   Schema.makeFilter((day: string) => isDay(day) || "a date as YYYY-MM-DD")
 );
+
+/** Who changed a note, as the history tells it. */
+export const By = Schema.Literals(["device", "agent", "folder"]).annotate({
+  description:
+    "device: the person, in Obsidian; agent: an agent; folder: it disappeared from the folder on the disk, and nobody can tell who did it",
+});
