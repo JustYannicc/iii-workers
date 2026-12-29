@@ -8,6 +8,7 @@ import '../src/index.css'
    settings, tmux/ui/src/page/use-terminal.ts) or by the console's shared one. */
 const w = window as any
 const kind = new URLSearchParams(location.search).get('kind')
+w.__draw = new URLSearchParams(location.search).get('draw') ?? ''
 const place = document.getElementById('root') as HTMLElement
 place.style.cssText = 'width:1200px;height:760px'
 const frame = () => new Promise((r) => requestAnimationFrame(r))

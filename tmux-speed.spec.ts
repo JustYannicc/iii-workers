@@ -35,25 +35,21 @@ test('tmux: its xterm with WebGL, plain xterm, the shared terminal', async ({ pa
   await cdp.send('Performance.enable')
   const busy = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')!.value * 1000
   console.log('ROW', browser.version(), 'renderer', await page.evaluate(() => { const gl = document.createElement('canvas').getContext('webgl2'); const e = gl?.getExtension('WEBGL_debug_renderer_info'); return gl && e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'no webgl2' }))
+  const ways = ['webgl', 'shared', 'shared:rowclip', 'shared:rowclip,nomax', 'shared:rowclip,noclip,nomax', 'shared:nomax', 'shared:notext', 'shared:soft', 'shared:soft,rowclip,nomax', 'shared:desync,rowclip,nomax']
   for (let round = 0; round < rounds; round++) {
     // Another order each round, so that no one always goes first.
-    const kinds = ['webgl', 'shared', 'dom']
-    for (const kind of [...kinds.slice(round % 3), ...kinds.slice(0, round % 3)]) {
-      await page.goto(`http://ade.test/?kind=${kind}`)
+    const turn = (round * 3) % ways.length
+    for (const way of [...ways.slice(turn), ...ways.slice(0, turn)]) {
+      const [kind, draw = ''] = way.split(':')
+      await page.goto(`http://ade.test/?kind=${kind}&draw=${draw}`)
       await expect.poll(() => page.evaluate(() => (window as any).ready), { timeout: 15_000 }).toBe(true)
       await page.waitForTimeout(300)
       await page.evaluate(() => (window as any).repaint(30))
-      const row: Record<string, unknown> = { round, kind, grid: await page.evaluate(() => (window as any).grid) }
-      for (const [name, call, n] of [['repaint', 'repaint', 300], ['log', 'log', 8], ['echo', 'echo', 60]] as const) {
-        const before = await busy()
-        const ms = await page.evaluate(([c, count]) => (window as any)[c](count), [call, n] as const)
-        row[`${name} ms`] = Math.round(ms * 10) / 10
-        row[`${name} busy`] = Math.round((await busy()) - before)
-      }
-      row.lost = await page.evaluate(() => (window as any).lost ?? false)
-      if (round === 0) await profile(cdp, page, String(kind), () => page.evaluate(() => (window as any).repaint(200)))
-      if (round === 0 && process.env.TRY_PICS) await page.screenshot({ path: `${process.env.TRY_PICS}/${kind}.png` })
-      console.log('ROW', JSON.stringify(row))
+      const before = await busy()
+      const ms = await page.evaluate(() => (window as any).repaint(200))
+      console.log('ROW', way, `round ${round}`, `time/repaint ${(ms / 200).toFixed(2)}`, `work/repaint ${(((await busy()) - before) / 200).toFixed(2)}`)
+      if (round === 0) await profile(cdp, page, way, () => page.evaluate(() => (window as any).repaint(100)))
+      if (round === 0 && process.env.TRY_PICS) await page.screenshot({ path: `${process.env.TRY_PICS}/${way.replace(/[:,]/g, '-')}.png` })
     }
   }
 })

@@ -1,0 +1,98 @@
+diff --git a/ade/web/src/components/ui/terminal/src/renderer.ts b/ade/web/src/components/ui/terminal/src/renderer.ts
+index 55f8616..04dff68 100644
+--- a/ade/web/src/components/ui/terminal/src/renderer.ts
++++ b/ade/web/src/components/ui/terminal/src/renderer.ts
+@@ -288,12 +288,14 @@ function fillGhosttyRunText(
+     if (segmentEnd > segment) {
+       const segmentText =
+         segment === start && segmentEnd === end ? text : runText(cells.slice(segment, segmentEnd));
+-      context.fillText(
+-        segmentText,
+-        left + (segment - start) * cellWidth,
+-        baseline,
+-        (segmentEnd - segment) * cellWidth,
+-      );
++      if (draw('nomax')) context.fillText(segmentText, left + (segment - start) * cellWidth, baseline);
++      else
++        context.fillText(
++          segmentText,
++          left + (segment - start) * cellWidth,
++          baseline,
++          (segmentEnd - segment) * cellWidth,
++        );
+     }
+     if (segmentEnd === end) break;
+     context.textAlign = "center";
+@@ -308,6 +310,8 @@ function fillGhosttyRunText(
+   }
+ }
+ 
++/** Measuring only: which ways of drawing are on. */
++const draw = (way: string) => String((globalThis as { __draw?: string }).__draw ?? '').split(',').includes(way);
+ const NO_LINES = { strikethrough: false, overline: false } as const;
+ 
+ // Draws in the current fill style, so a block cursor can redraw them in its text colour.
+@@ -470,6 +474,13 @@ export function renderGhosttySnapshot(options: {
+       backgroundStart = backgroundEnd;
+     }
+ 
++    let lastFont = '';
++    if (draw('rowclip') && !draw('noclip')) {
++      context.save();
++      context.beginPath();
++      context.rect(0, top, rowWidth, height);
++      context.clip();
++    }
+     let runStart = 0;
+     while (runStart < row.cells.length) {
+       const first = row.cells[runStart];
+@@ -497,7 +508,12 @@ export function renderGhosttySnapshot(options: {
+       }
+       const runEnd = ghosttyTextRunEnd(row.cells, runStart, (cell) => sameTextStyle(cell, first));
+       const text = runText(row.cells.slice(runStart, runEnd));
+-      if (!first.invisible && text.trim().length > 0) {
++      if (!first.invisible && text.trim().length > 0 && draw('rowclip')) {
++        const font = fontForCell(first, fontSize, fontFamily);
++        if (font !== lastFont) context.font = lastFont = font;
++        context.fillStyle = cssColor(first.foreground);
++        fillGhosttyRunText(context, row.cells, runStart, runEnd, text, padding + runStart * metrics.width, top + metrics.baseline, metrics.width);
++      } else if (!first.invisible && text.trim().length > 0) {
+         context.save();
+         context.beginPath();
+         context.rect(
+@@ -539,6 +555,7 @@ export function renderGhosttySnapshot(options: {
+       runStart = runEnd;
+     }
+ 
++    if (draw('rowclip') && !draw('noclip')) context.restore();
+     for (let column = 0; column < row.cells.length; column += 1) {
+       const cell = row.cells[column];
+       if (!cell || cell.invisible) continue;
+diff --git a/ade/web/src/components/ui/terminal/src/surface.ts b/ade/web/src/components/ui/terminal/src/surface.ts
+index 4fbc24a..9a268d5 100644
+--- a/ade/web/src/components/ui/terminal/src/surface.ts
++++ b/ade/web/src/components/ui/terminal/src/surface.ts
+@@ -912,7 +912,11 @@ export class GhosttyTerminalSurface {
+       scrollbar,
+     );
+ 
+-    const context = canvas.getContext("2d", { alpha: false });
++    const context = canvas.getContext("2d", {
++      alpha: false,
++      ...(String((globalThis as { __draw?: string }).__draw ?? "").includes("soft") ? { willReadFrequently: true } : {}),
++      ...(String((globalThis as { __draw?: string }).__draw ?? "").includes("desync") ? { desynchronized: true } : {}),
++    });
+     if (!context) throw new Error("Canvas 2D is unavailable");
+     context.fillStyle = `rgb(${options.theme.background.r}, ${options.theme.background.g}, ${options.theme.background.b})`;
+     context.fillRect(0, 0, canvas.width, canvas.height);
+@@ -2649,8 +2653,10 @@ export class GhosttyTerminalSurface {
+         ? { selectionBackground: this.theme.selectionBackground }
+         : {}),
+     });
++    if (!String((globalThis as { __draw?: string }).__draw ?? "").includes("notext")) {
+     const output = this.snapshot.rowData.map(accessibleRowText).join("").trimEnd();
+     if (this.accessibleOutput.textContent !== output) this.accessibleOutput.textContent = output;
++    }
+     this.positionInput();
+     this.syncInputMirror(this.snapshot);
+     this.renderedCursorY =
