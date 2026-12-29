@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { existsSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 
 import { Effect, Fiber, Layer, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -174,6 +175,57 @@ test("a first fetch that stops halfway is told as unfinished, up to when it aske
   assert.equal(after.success.lastError, null);
 });
 
+test("a gateway with less room lets a fetch get through before it removes the oldest requests", async (context) => {
+  const rows = [event(2, now - hour), event(1, now - 9 * day)];
+  const stub = historyHarness(context, {
+    adminKey: null,
+    maxFileBytes: 1024,
+    pageSize: 1,
+    rows,
+  });
+  stub.control.fail = 404;
+  stub.control.failOn = 2;
+  const stopped = await stub.run(fetchOnce(stub));
+  assert.equal(stopped._tag, "Failure");
+  const during = await stub.run(call(historySync, {}));
+  assert.equal(during._tag, "Success");
+  stub.control.fail = undefined;
+  const fetched = await stub.run(fetchOnce(stub));
+  assert.ok(fetched._tag === "Success");
+  assert.equal(fetched.success.rows, 2);
+  // Now its own limit counts, which not even an empty file keeps here.
+  const after = await stub.run(call(historySync, {}));
+  assert.ok(after._tag === "Failure");
+  assert.match(after.failure.message, /cannot fit/u);
+});
+
+test("a file that does not say whose key and time zone it has is left to the gateway", async (context) => {
+  const stub = historyHarness(context, {
+    adminKey: null,
+    rows: [event(1, now - hour)],
+  });
+  const first = await stub.run(fetchOnce(stub));
+  assert.equal(first._tag, "Success");
+  const asked = stub.requests.length;
+  const forget = (table: string) => {
+    const db = new DatabaseSync(stub.path);
+    db.exec(`DELETE FROM ${table}`);
+    db.close();
+  };
+  forget("history_key");
+  const early = await stub.run(fetchOnce(stub));
+  assert.ok(early._tag === "Failure");
+  assert.match(early.failure.message, /from an earlier version/u);
+  // The gateway's upkeep marks it.
+  const upkeep = await stub.run(call(historySync, {}));
+  assert.equal(upkeep._tag, "Success");
+  forget("history_zone");
+  const zoneless = await stub.run(fetchOnce(stub));
+  assert.ok(zoneless._tag === "Failure");
+  assert.match(zoneless.failure.message, /being regrouped/u);
+  assert.equal(stub.requests.length, asked);
+});
+
 test("another key for the ids, and another time zone, are refused before anything is asked or counted twice", async (context) => {
   const stub = historyHarness(context, {
     adminKey: null,
@@ -212,6 +264,7 @@ test("the key stays redacted, and a missing, wrong or unknown field is refused",
     { ...input, timeZone: "Asia/Tokio" },
     { ...input, retentionDays: 400 },
     { ...input, adminKey: "" },
+    { ...input, adminKey: "two\nlines" },
   ]) {
     assert.ok(Result.isFailure(decode(wrong)));
   }

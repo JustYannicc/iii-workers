@@ -19,7 +19,7 @@ import {
   beginRun,
   claimPriceRefresh,
   clearError,
-  fileBytes,
+  hasUnmarkedRows,
   markAttempt,
   markError,
   openHistory,
@@ -27,6 +27,7 @@ import {
   pruneToSize,
   savePage,
   savePrices,
+  usedBytes,
 } from "./history-db.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import {
@@ -52,8 +53,11 @@ interface Database {
   readonly read: <A>(query: (db: DatabaseSync | null) => A) => A;
 }
 
-const write =
-  <P extends unknown[], A>(command: (db: DatabaseSync, ...args: P) => A) =>
+/** A write that also looks at the file itself. */
+const writeAt =
+  <P extends unknown[], A>(
+    command: (db: DatabaseSync, path: string, ...args: P) => A
+  ) =>
   (db: Database, args: P, key: string | undefined) => {
     if (key === undefined) {
       throw new HistoryReadFailure({
@@ -61,8 +65,11 @@ const write =
           "The history identifier key is required to update the history file.",
       });
     }
-    return command(db.write(key), ...args);
+    return command(db.write(key), db.path, ...args);
   };
+const write = <P extends unknown[], A>(
+  command: (db: DatabaseSync, ...args: P) => A
+) => writeAt((db, _path, ...args: P) => command(db, ...args));
 const read =
   <P extends unknown[], A>(
     command: (db: DatabaseSync | null, ...args: P) => A
@@ -78,31 +85,20 @@ const commands = {
   clearError: write(clearError),
   completeSweep: write(completeSweep),
   countEvents: write(countEvents),
-  fileBytes: (db: Database, _args: []) => fileBytes(db.path),
+  hasUnmarkedRows: read(hasUnmarkedRows),
   historySources: write(historySources),
   markAttempt: write(markAttempt),
   markError: write(markError),
   progressOf: write(progressOf),
   pruneBatch: write(pruneBatch),
-  pruneToSize: (
-    db: Database,
-    args: [number, number],
-    key: string | undefined
-  ) => {
-    if (key === undefined) {
-      throw new HistoryReadFailure({
-        message:
-          "The history identifier key is required to update the history file.",
-      });
-    }
-    return pruneToSize(db.write(key), db.path, ...args);
-  },
+  pruneToSize: writeAt(pruneToSize),
   rebucketBatch: write(rebucketBatch),
   releaseSweep: write(releaseSweep),
   savePage: write(savePage),
   savePrices: write(savePrices),
   saveSweepCursor: write(saveSweepCursor),
   saveSweepPage: write(saveSweepPage),
+  usedBytes: writeAt(usedBytes),
   priceSnapshot: read(priceSnapshot),
   status: read(historyReads.status),
   overview: read(historyReads.overview),

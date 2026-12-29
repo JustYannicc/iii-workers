@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
+import { Redacted } from "effect";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test, vi } from "vitest";
 
@@ -12,18 +15,60 @@ import {
   usageForecast,
   usageOverview,
 } from "../../src/history-contract.ts";
+import {
+  adoptZone,
+  markAttempt,
+  openHistory,
+  savePage,
+} from "../../src/usage/history-db.ts";
 import { historyReads } from "../../src/usage/history-read.ts";
 import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
 import { renderModels } from "./models.ts";
 
 const day = 86_400_000;
-const range = { from: SAMPLE_NOW - 90 * day, to: SAMPLE_NOW };
 
 /** What the page asked the usage for. */
 const asked: unknown[] = [];
 
+/** A history with a request on every one of 100 days up to `end`. */
+const requestsUntil = (end: number) => {
+  const key = Redacted.make(Buffer.alloc(32, 1));
+  const db = openHistory(DatabaseSync, ":memory:", key);
+  onTestFinished(() => {
+    db.close();
+  });
+  markAttempt(db, "source", end);
+  adoptZone(db, "source", "UTC");
+  const events = Array.from({ length: 100 }, (_, index) => {
+    const at = end - 1 - index * day;
+    return {
+      account: "account",
+      at,
+      failed: false,
+      hour: Math.floor(at / 3_600_000) * 3_600_000,
+      id: `event-${index}`,
+      known: 1,
+      lab: "claude",
+      model: "fixture-model",
+      status: null,
+      tokens: [100, 20, 0, 0, 0, 120] as const,
+    };
+  });
+  const run = { from: end - 100 * day, position: null, to: end };
+  savePage(db, "source", run, events, null, end);
+  return db;
+};
+
 /** The page over what the gateway itself answers for a source without a row, "" being none set up. */
-const open = async (source: string, endedAt?: string) => {
+const open = async (
+  source: string,
+  endedAt?: string,
+  db: DatabaseSync | null = null
+) => {
+  const range = {
+    from: (endedAt === undefined ? SAMPLE_NOW : Date.parse(endedAt)) - 90 * day,
+    to: endedAt === undefined ? SAMPLE_NOW : Date.parse(endedAt),
+  };
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(SAMPLE_NOW);
   const input = { source, timeZone: "UTC", pricesUrl: "" };
@@ -37,16 +82,16 @@ const open = async (source: string, endedAt?: string) => {
       }
       case historyStatus.id: {
         return {
-          ...historyReads.status(null, input),
+          ...historyReads.status(db, input),
           ...(endedAt !== undefined && { endedAt }),
         };
       }
       case usageOverview.id: {
         asked.push(payload);
-        return historyReads.overview(null, input, range);
+        return historyReads.overview(db, input, range);
       }
       case usageForecast.id: {
-        return historyReads.forecast(null, input, range);
+        return historyReads.forecast(db, input, range);
       }
       default: {
         throw new Error(`No answer for ${id}`);
@@ -132,7 +177,14 @@ test("the line under the dials keeps its distance from their cards", async () =>
 test("a history that is no longer fetched is read up to its end, and the page says until when", async () => {
   asked.length = 0;
   const endedAt = new Date(SAMPLE_NOW - 40 * day).toISOString();
-  const container = await open("source", endedAt);
+  const container = await open(
+    "source",
+    endedAt,
+    requestsUntil(Date.parse(endedAt))
+  );
+  await vi.waitFor(() => {
+    assert.ok(container.querySelector(".pool-breakdown-table"));
+  });
   const text = container.textContent ?? "";
   assert.equal(
     text.match(
@@ -140,14 +192,23 @@ test("a history that is no longer fetched is read up to its end, and the page sa
     )?.length,
     1
   );
-  assert.doesNotMatch(text, /last \d+ days|This week|Next week/u);
+  assert.doesNotMatch(
+    text,
+    /last \d+ (?:days|weeks)|This week|Next week|Forecast/iu
+  );
   assert.ok(asked.length > 0);
   assert.ok(
     asked.every((input) => JSON.stringify(input).includes(`"to":"${endedAt}"`))
   );
 });
 
-test("a history that is still fetched says nothing of an end", async () => {
-  const container = await open("source");
-  assert.doesNotMatch(container.textContent ?? "", /when it was last fetched/u);
+test("a history that is still fetched says nothing of an end, and looks ahead", async () => {
+  const container = await open("source", undefined, requestsUntil(SAMPLE_NOW));
+  await vi.waitFor(() => {
+    assert.ok(container.querySelector(".pool-breakdown-table"));
+  });
+  const text = container.textContent ?? "";
+  assert.doesNotMatch(text, /when it was last fetched/u);
+  assert.match(text, /last 90 days/u);
+  assert.match(text, /Forecast/u);
 });

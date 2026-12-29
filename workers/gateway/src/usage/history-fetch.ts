@@ -35,7 +35,8 @@ const positive = Schema.Int.check(Schema.isGreaterThan(0));
 /** What stands on stdin, as one JSON object. None of it has a default: it has to be the gateway's own. */
 export const HistoryFetchInput = Schema.Struct({
   adminKey: Schema.RedactedFromValue(
-    Schema.String.check(Schema.isMinLength(1))
+    // What a request's header can carry: anything else would look like a server that is away.
+    Schema.String.check(Schema.isPattern(/^[!-~]+$/u))
   ),
   historyMaxFileBytes: positive,
   historyRetentionDays: positive,
@@ -71,6 +72,11 @@ export const fetchHistory = (given: typeof HistoryFetchInput.Type) =>
     }
     const store = (yield* HistoryStore).withKey(idKey);
     const source = historySource(instance, url);
+    if (yield* store("hasUnmarkedRows")) {
+      return yield* historyFailure(
+        "The history file is from an earlier version. Start the gateway on it first, then run this again."
+      );
+    }
     yield* store("adoptZone", source, timeZone);
     const now = yield* Clock.currentTimeMillis;
     yield* importFromManager({
@@ -78,7 +84,7 @@ export const fetchHistory = (given: typeof HistoryFetchInput.Type) =>
       cutoff: Math.max(1, now - given.historyRetentionDays * DAY_MS),
       idKey,
       makeRoom: (targetBytes) =>
-        store("fileBytes").pipe(
+        store("usedBytes").pipe(
           Effect.flatMap((bytes) =>
             bytes <= targetBytes
               ? Effect.void
