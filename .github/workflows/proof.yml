@@ -10,14 +10,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "style", run: "pnpm exec biome --version && pnpm exec biome check src/lib/conversation-groups.ts src/lib/conversation-groups.chat-projects.test.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx" }
-          - { pr: order, at: d3225421f7ab936e35eff16f963cf5c9ed6194a7, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: order, at: d3225421f7ab936e35eff16f963cf5c9ed6194a7, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: order, at: d3225421f7ab936e35eff16f963cf5c9ed6194a7, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: order, at: d3225421f7ab936e35eff16f963cf5c9ed6194a7, what: "style", run: "pnpm exec biome check src/components/sidebar/use-steady-order.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.steady.test.tsx" }
+          - { pr: list, at: 22ff2c4488dd4d7548e0d5584043c4c2ba0f230c, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: list, at: 22ff2c4488dd4d7548e0d5584043c4c2ba0f230c, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: list, at: 22ff2c4488dd4d7548e0d5584043c4c2ba0f230c, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: list, at: 22ff2c4488dd4d7548e0d5584043c4c2ba0f230c, what: "style", run: "pnpm exec biome --version && pnpm exec biome check src/lib/conversation-groups.ts src/lib/conversation-groups.chat-projects.test.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ChatProjects.stories.tsx" }
+          - { pr: order, at: d974c6113daddb78258e13ddba935eaae5b4c1bb, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: order, at: d974c6113daddb78258e13ddba935eaae5b4c1bb, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: order, at: d974c6113daddb78258e13ddba935eaae5b4c1bb, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: order, at: d974c6113daddb78258e13ddba935eaae5b4c1bb, what: "style", run: "pnpm exec biome check src/components/sidebar/use-steady-order.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.steady.test.tsx" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
