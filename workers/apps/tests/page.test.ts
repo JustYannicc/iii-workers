@@ -63,10 +63,13 @@ const startFailing = (code: string) =>
   );
 
 test("a start whose answer was lost is not said to be worth trying again at once: it may have run", () => {
-  assert.match(
-    startFailing("answer_unwritten"),
-    /may have gone through.*Look before you try again\.$/u
-  );
+  for (const code of ["answer_unwritten", "invalid_output"]) {
+    assert.match(
+      startFailing(code),
+      /may have gone through.*Look before you try again\.$/u,
+      code
+    );
+  }
   assert.equal(startFailing("TIMEOUT"), "iii did not answer. Try again.");
 });
 

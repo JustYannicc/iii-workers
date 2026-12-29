@@ -839,6 +839,11 @@ export interface Failure {
   readonly _tag: string;
 }
 
+/** Whether the function called ran, and only its answer was lost or could not be read here. */
+const isRan = (failure: Failure): boolean =>
+  ranUnwritten(failure) ||
+  (failure instanceof CallFailed && failure.code === "invalid_output");
+
 /**
  * A failure, in words the page may show: the page's own sentence for connect's phrase or for a
  * failure without one, or the generic sentence. `name` is the name on the suite's row the call was
@@ -849,9 +854,7 @@ export const wordsFor = (failure: Failure, name?: string): string => {
     return failure.message;
   }
   if (!carriesSaid(failure)) {
-    return ranUnwritten(failure)
-      ? RAN
-      : (WITHOUT_PHRASE.get(failure._tag) ?? GENERIC);
+    return isRan(failure) ? RAN : (WITHOUT_PHRASE.get(failure._tag) ?? GENERIC);
   }
   const { said } = failure;
   const { count } = said.args;

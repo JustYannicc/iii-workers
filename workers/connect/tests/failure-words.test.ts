@@ -57,13 +57,15 @@ test("an interruption stays one and is never turned into words", async () => {
 });
 
 test("a call that ran and whose answer was lost is not said to have failed, nor to be tried again at once", () => {
-  const failed = new CallFailed({
-    code: "answer_unwritten",
-    functionId: "connect::accounts::remove",
-    message: PLANTED,
-  });
-  assert.equal(wordsFor(failed, "Notes"), RAN);
-  assert.equal(causeWords(Cause.fail(failed), "Notes"), RAN);
+  for (const code of ["answer_unwritten", "invalid_output"]) {
+    const failed = new CallFailed({
+      code,
+      functionId: "connect::accounts::remove",
+      message: PLANTED,
+    });
+    assert.equal(wordsFor(failed, "Notes"), RAN, code);
+    assert.equal(causeWords(Cause.fail(failed), "Notes"), RAN, code);
+  }
   assert.doesNotMatch(RAN, /didn't go through|Try again\.$/u);
 });
 

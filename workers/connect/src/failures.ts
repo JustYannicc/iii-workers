@@ -71,7 +71,7 @@ export const signInFailed = (kind: SignInFailed["kind"], reason: Said) =>
 export const unavailable = (service: string, reason: Said) =>
   kept(new ServiceUnavailable({ service, ...carried(reason) }));
 
-/** The same for a request of which no byte went out, marked so for the worker that asked. */
+/** The same for a request nobody took, marked so for the worker that asked. */
 export const notSent = (service: string, reason: Said) =>
   kept(new ServiceUnavailable({ not_sent: true, service, ...carried(reason) }));
 

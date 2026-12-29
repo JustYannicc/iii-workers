@@ -224,7 +224,7 @@ const nodeError = (code: string, syscall?: string) =>
     code,
   });
 const wrapped = (cause: Error) => new Error("fetch failed", { cause });
-test("only an address nobody found or a connection nobody took says that no byte went out", async () => {
+test("only an address nobody found or a connection nobody took says that nobody took the request", async () => {
   const { home } = await signedIn();
   assert.equal(reachedNobody(await failureAt(`${home.origin}/gone`)), false);
   await home.stop();

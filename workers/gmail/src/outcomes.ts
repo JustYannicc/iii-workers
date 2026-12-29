@@ -55,7 +55,7 @@ export const Outcomes = {
   }),
   not_changed: Failed.annotate({
     description:
-      "The ids it was not made on, with the failure's tag: Gmail refused it, or was never asked, as for a draft (OnlyDrafts) or where connect did not take the request (ServiceUnavailable). Nothing changed on these.",
+      "The ids it was not made on, with the failure's tag: Gmail refused it, or was never asked, as for a draft (OnlyDrafts) or where connect did not take the request or found nobody at Gmail (ServiceUnavailable). Nothing changed on these.",
   }),
   unknown: Failed.annotate({
     description:
