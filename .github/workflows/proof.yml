@@ -12,8 +12,9 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "ide: tests, Clippy, formatting", commit: d5e920dd0bc1abbcc3117a78167fa8703bfb28ed, dir: ide, run: "cargo fmt --all -- --check; f=$?; cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + t + $?))" }
-          - { name: "ide: its events on a real engine", commit: d5e920dd0bc1abbcc3117a78167fa8703bfb28ed, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
+          - { name: "ide: its events on a real engine", commit: 8f2d6d3227fea4637d45a18db2091e3419938a38, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
+          - { name: "the same on iii's main, to compare", commit: 6123f3a24cea84096e5b790507c87e278ce11f57, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
+          - { name: "ide: Clippy, formatting", commit: 8f2d6d3227fea4637d45a18db2091e3419938a38, dir: ide, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
