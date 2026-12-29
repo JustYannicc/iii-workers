@@ -326,16 +326,19 @@ export const usedBytes = (db: DatabaseSync, path: string) =>
   Number(db.prepare("PRAGMA freelist_count").get()?.freelist_count ?? 0) *
     Number(db.prepare("PRAGMA page_size").get()?.page_size ?? 0);
 
-const deleteOldestEvents = (db: DatabaseSync, limit: number) =>
+/** Not those of another source that is still being imported: its older rows come last, behind a hole. */
+const deleteOldestEvents = (db: DatabaseSync, source: string, limit: number) =>
   Number(
     transaction(db, () => {
       const { changes } = db
         .prepare(`
           DELETE FROM events WHERE (source, id) IN (
-            SELECT source, id FROM events ORDER BY at, source, id LIMIT ?
+            SELECT source, id FROM events
+            WHERE source = ? OR source NOT IN (SELECT source FROM progress WHERE range_to IS NOT NULL)
+            ORDER BY at, source, id LIMIT ?
           )
         `)
-        .run(limit);
+        .run(source, limit);
       // The days before that are no longer known, for every source that lost some.
       db.exec(
         "UPDATE progress SET started = (SELECT min(at) FROM events WHERE source = progress.source)"
@@ -386,6 +389,7 @@ const ROOM = 0.15;
 export const pruneToSize = (
   db: DatabaseSync,
   path: string,
+  source: string,
   targetBytes: number,
   maxBytes: number
 ): HistoryQuotaResult => {
@@ -419,6 +423,7 @@ export const pruneToSize = (
       );
       const removed = deleteOldestEvents(
         db,
+        source,
         Math.max(1, Math.ceil(eventCount * proportion))
       );
       if (removed === 0) {

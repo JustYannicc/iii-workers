@@ -151,7 +151,7 @@ Every field is required, and any other is refused:
 | `historyRetentionDays`, `historyMaxFileBytes` | As in the settings. The first says how far back the first fetch asks. At the second the command stops; a request takes about 600 bytes. |
 
 - **It is a process of its own,** so its memory is not the gateway's, and the gateway can run or restart meanwhile. It first prints the file it writes to: this has to be the gateway's.
-- **It only adds requests.** Old ones are removed by the gateway alone, by its own `historyRetentionDays` and `historyMaxFileBytes`, with or without a key. Its size limit waits until a fetch is through: where it is the lower one, the oldest requests go then.
+- **It only adds requests.** Old ones are removed by the gateway alone, by its own `historyRetentionDays` and `historyMaxFileBytes`, with or without a key. Its size limit waits until a fetch is through, also one that stopped halfway: where it is the lower one, the oldest requests go then.
 - **It goes on where an earlier one stopped.** While Manager Plus is away, each request is asked again every 30 seconds for about twenty minutes. A refused key, or any other answer that waiting does not mend, ends it at once.
 - **A later fetch** takes the last covered day again and everything since. It needs the same key for the ids, and another one is refused. With `GATEWAY_HISTORY_ID_SECRET`, list `gateway-history` beside `gateway` among that secret's consumers and set `III_URL`: the command joins the engine under this name to read the secret, and for nothing else.
 - **At the end it prints** the number of requests in the file and their span, or one line that says why it stopped, with exit code 1.
