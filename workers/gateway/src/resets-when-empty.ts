@@ -60,6 +60,9 @@ interface Known {
   readonly uses: readonly SavedUse[];
 }
 
+/** How far the clocks of two gateways may be apart. */
+const CLOCKS_APART_MS = 60_000;
+
 /** An account of which nothing is known counts as having room, and nothing is used for it. */
 const UNREAD: Asked = {
   busy: false,
@@ -85,8 +88,11 @@ const askOne = (
     const reading = yield* readResets(connection, file, "claude", now);
     const account = accountOf("claude", reading);
     const last = yield* pressesOf(account);
-    const busy = heldUntil(last, now) !== undefined;
+    const held = heldUntil(last, now) !== undefined;
+    // A send that lies ahead is a wrong clock's: it holds its own account, not every other one for long.
+    const busy = held && (last?.sentAt ?? 0) <= now + CLOCKS_APART_MS;
     const spent =
+      held ||
       stillOpen(last, reading, now).length > 0 ||
       now - (days[account] ?? -Infinity) < DAY_MS ||
       uses.some(
@@ -117,6 +123,25 @@ const askOne = (
   );
 
 type Ready = Asked & Effect.Success<ReturnType<typeof askOne>>[number];
+
+/** Every account Claude answered for, with how many presses it has had. */
+const pressesIn = (asked: readonly Ready[]) =>
+  new Map(
+    asked.flatMap((one) =>
+      "ready" in one
+        ? [[one.ready.account, one.ready.last?.turn ?? 0] as const]
+        : []
+    )
+  );
+
+/**
+ * Whether any of them was pressed since `before`, by a person or another gateway: that account may have
+ * room by now, whatever Claude said of it a moment ago.
+ */
+const wasPressed = (
+  before: ReadonlyMap<string, number>,
+  now: ReadonlyMap<string, number>
+) => [...now].some(([account, turn]) => before.get(account) !== turn);
 
 /** A use as it is told. One that used nothing took none away. */
 const sentOf = (
@@ -290,13 +315,34 @@ export const resetUseWhenEmptyLive = implement(
       const { body } = yield* connection.read("auth-files", ResetFiles);
       looked.set(connection.instance.url, now);
       yield* tell(connection);
-      const asked: readonly Ready[] = (yield* Effect.forEach(
-        body.files.filter((file) => providerOf(file) === "claude"),
-        (file) => askOne(connection, file, { days, now, out, uses })
-      )).flat();
-      const chosen = resetToUse(asked, now);
+      const look = Effect.gen(function* lookAtAll() {
+        const at = yield* Clock.currentTimeMillis;
+        const asked: readonly Ready[] = (yield* Effect.forEach(
+          body.files.filter((file) => providerOf(file) === "claude"),
+          (file) => askOne(connection, file, { days, now: at, out, uses })
+        )).flat();
+        return { chosen: resetToUse(asked, at), presses: pressesIn(asked) };
+      });
+      const first = yield* look;
+      if ("nothing" in first.chosen) {
+        return say(first.chosen.nothing);
+      }
+      // Reading every account takes a while, and a person may press in it. So all are read again before
+      // one is used, and no account may have had a press since the first look, nor in the second one.
+      const { chosen, presses } = yield* look;
       if ("nothing" in chosen) {
         return say(chosen.nothing);
+      }
+      const latest = new Map(
+        yield* Effect.forEach(presses.keys(), (account) =>
+          pressesOf(account).pipe(
+            Effect.map((last) => [account, last?.turn ?? 0] as const),
+            Effect.mapError(refused)
+          )
+        )
+      );
+      if (wasPressed(first.presses, presses) || wasPressed(presses, latest)) {
+        return say("one_on_its_way" as const);
       }
       const { account, grant } = chosen;
       if (!("ready" in account)) {
