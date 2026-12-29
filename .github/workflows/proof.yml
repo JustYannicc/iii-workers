@@ -15,6 +15,10 @@ jobs:
           - { name: "3611: ide's own tests", commit: 86254a5e4defada200a31cf9647ac71d00c3175e, dir: ide, run: "cargo test --locked --all-features --lib --no-fail-fast" }
           - { name: "3611: its events on a real engine", commit: 86254a5e4defada200a31cf9647ac71d00c3175e, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture --skip on_job_finished_reaches_each_observer_of_a_job_once_live_or_replayed" }
           - { name: "3611: Clippy, formatting, schemas", commit: 86254a5e4defada200a31cf9647ac71d00c3175e, dir: ide, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; k=$?; cargo test --locked --test code_golden_schemas; exit $((f + k + $?))" }
+          - { name: "mcp-client, who answered: its tests", commit: dc707c50971ce0fbc1213291d0d6d1721adb23c7, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "mcp-client, who answered: on a real engine", commit: dc707c50971ce0fbc1213291d0d6d1721adb23c7, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
+          - { name: "mcp-client, who answered: Clippy, formatting", commit: dc707c50971ce0fbc1213291d0d6d1721adb23c7, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "mcp-client, who answered: red without it", commit: dc707c50971ce0fbc1213291d0d6d1721adb23c7, dir: mcp-client, run: "sed -i '/result.insert(ANSWERED_BY.into(), id.into());/d' src/server/ask.rs; test $(git diff --numstat -- src/server/ask.rs | cut -f2) = 1 || exit 1; cargo test --locked --all-features --no-fail-fast --test forms > out 2>&1; tail -n 25 out; grep -q 'an_accept_with_may_answer_runs_the_call ... FAILED' out" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
