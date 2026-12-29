@@ -18,21 +18,25 @@ jobs:
       matrix:
         include:
           - name: "harness: format, Clippy, every test"
-            commit: 08c845fde16af0238bb6ced10f3ce2e8103bc64c
+            commit: 3442d558364ebd1c84ae5443f50e85bd44987989
             dir: harness
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
           - name: "home: every test"
-            commit: 08c845fde16af0238bb6ced10f3ce2e8103bc64c
+            commit: 3442d558364ebd1c84ae5443f50e85bd44987989
             dir: home
             run: cargo test --locked --all-features --no-fail-fast
           - name: "eval: its lock file and types"
-            commit: 08c845fde16af0238bb6ced10f3ce2e8103bc64c
+            commit: 3442d558364ebd1c84ae5443f50e85bd44987989
             dir: eval
             run: cargo check --locked --all-targets
           - name: what reads iii-permissions.yaml
-            commit: 08c845fde16af0238bb6ced10f3ce2e8103bc64c
+            commit: 3442d558364ebd1c84ae5443f50e85bd44987989
             dir: .
             run: policy
+          - name: "code-runner: every test"
+            commit: 3442d558364ebd1c84ae5443f50e85bd44987989
+            dir: code-runner
+            run: cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -60,13 +64,15 @@ jobs:
           rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
           if [ "${{ matrix.run }}" = policy ]; then curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"; exit $?; fi
           ${{ matrix.run }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
   scenarios:
     name: the scenarios on a real engine
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 08c845fde16af0238bb6ced10f3ce2e8103bc64c && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3442d558364ebd1c84ae5443f50e85bd44987989 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 22
