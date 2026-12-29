@@ -1,7 +1,7 @@
-name: A schedule that starts fresh in its chat, tried in a console
+name: A scheduled message that waits for an answer, tried in a console
 on:
   push:
-    branches: ["proof/schedules-31"]
+    branches: ["proof/schedules-33"]
 permissions:
   contents: read
 env: { III_TELEMETRY_ENABLED: "false", SKIP_UI_BUILD: "1" }
@@ -12,14 +12,14 @@ jobs:
       matrix:
         include:
           - { worker: cron, base: 1705d05c046a3bf817df36bb912ac5bdf312a2a3 }
-          - { worker: harness, base: 48f8d1abf50f00fa1bf707675533c646330023f3 }
+          - { worker: harness, base: 1705d05c046a3bf817df36bb912ac5bdf312a2a3 }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { WORKER: "${{ matrix.worker }}", BASE: "${{ matrix.base }}" }
     steps:
       - name: The base and the patch
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$WORKER.patch"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$BASE" && git checkout -q FETCH_HEAD
           git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat | tail -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
@@ -42,16 +42,15 @@ jobs:
       - name: The scripts, the base and the patch
         run: |
           git init -q try && cd try && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD && cd ..
-          at() { git init -q "$1" && cd "$1" && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$2" && git checkout -q FETCH_HEAD && git apply --index "../try/$3.patch" && cd ..; }
-          at tree 48f8d1abf50f00fa1bf707675533c646330023f3 harness; at crons 1705d05c046a3bf817df36bb912ac5bdf312a2a3 cron
-          rm -rf tree/cron && cp -r crons/cron tree/cron
+          git init -q tree && cd tree && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1705d05c046a3bf817df36bb912ac5bdf312a2a3 && git checkout -q FETCH_HEAD
+          git apply --index ../try/run.patch && git diff --cached --stat | tail -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { path: programs }
       - name: Packages and a browser
         run: |
-          set -o pipefail; cd tree && npm install -g pnpm@11.13.1 && pnpm install --no-frozen-lockfile --ignore-scripts | tail -2
+          set -o pipefail; cd tree && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
           cd ade/web && for n in 1 2 3; do timeout 300 node_modules/.bin/playwright install --with-deps chromium && break; echo again; done
       - name: iii
         run: |

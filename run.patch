@@ -1,0 +1,1731 @@
+diff --git a/cron/README.md b/cron/README.md
+index 1f025162c0..9c99d972fb 100644
+--- a/cron/README.md
++++ b/cron/README.md
+@@ -175,9 +175,9 @@ iii call cron::schedules::create --json '{
+ |---|---|
+ | `cron::schedules::create { … }` | `{ schedule, durable }` |
+ | `cron::schedules::update { id, revision?, … }` | `{ schedule, durable }`. Changes the fields it is given; `max_fires: null` and `expires_at: null` take the limit away. With `revision`, refused if the schedule changed since it was read. |
+-| `cron::schedules::pause { id }`, `resume { id }` | `{ schedule, durable }`. What passes while it is paused is not missed. A run in progress goes on, but for one that waits for its model: that one ends. |
++| `cron::schedules::pause { id }`, `resume { id }` | `{ schedule, durable }`. What passes while it is paused is not missed. A run in progress goes on, but one waiting for its model or a free chat ends. |
+ | `cron::schedules::skip { id, scheduled_at, undo? }` | `{ schedule, durable }`. The next fire, the one at `scheduled_at`, [does not run](#saved-schedules); with `undo`, it does after all. |
+-| `cron::schedules::delete { id }` | `{ deleted, id }`. Its history goes too; a run in progress goes on, but for one that waits for its model: that one ends. |
++| `cron::schedules::delete { id }` | `{ deleted, id }`. Its history goes too; a run in progress goes on, but one waiting for its model or a free chat ends. |
+ | `cron::schedules::run { id }` | `{ run }`, as soon as the run starts. Paused or not, and also while it [waits for its model](#a-model-that-cannot-work). |
+ | `cron::schedules::get { id }` | `{ schedule, durable? }`, with the target's `input`, which `list` leaves out. |
+ | `cron::runs::list { id, limit?, before? }` | `{ id, origin, owner, totals?, hours?, runs, before? }`, the newest first. |
+@@ -409,12 +409,18 @@ only shows them as a function call. What comes of it later is in the chat, and n
+ in this run. What an agent says only
+ beside a call, on its way, is no answer.
+ 
+-A run whose time is up while its chat waits for a permission or an answer is
+-`failed`, and says that this is what it waited for. The card stays, and the agent
+-goes on when somebody answers. A question from before the run that is still open
+-does not hold it up, and neither does what the chat observed before it, such as a
+-timer set for tomorrow. What the agent observes since the run began (or since a
+-minute before, as clocks differ) does: a sub-agent's report, an event it waits for,
++A scheduled message waits until its chat is free, including a chat you chose.
++While a question or approval is open, the run says `waiting.reason: "answer"`.
++Cron asks again every five seconds within the run's `timeout_ms`. With
++`overlap: "queue"` a newer run takes the place of one waiting for an answer.
++If you delete, pause or change the schedule while its message waits for a free
++chat, the run ends without sending it. A run by hand can start while paused.
++The message gives the time it goes through.
++
++A run whose agent asks for a permission or an answer is `failed` if its time
++runs out waiting. The agent goes on when somebody answers. A timer set before
++the run can stay in the chat too. The run waits for what the agent observes since
++it began (or since a minute before, as clocks differ): a sub-agent's report, an event it waits for,
+ or a timer it sets again. An agent that observes something it already observed gets
+ the observer from then, and its run does not wait for that one. A card of a
+ sub-agent is not seen: that run says that the agent was still working.
+@@ -427,8 +433,7 @@ that starts in another minute than it was planned for says that too. From five
+ minutes on (it makes up for a missed one, or waited behind another) it says that
+ it is late: the agent of "remind me at 16:00" then knows that 16:00 was two days
+ ago. A prompt that starts with `/` is sent as it is: words after a command are
+-part of it. How long a prompt then waits in the queue of a busy chat is not known
+-when it is sent, and not said. A run that waited for
++part of it. A run that waited for
+ [its model](#a-model-that-cannot-work) says what time it is and nothing else. One
+ that meets the limit on its way keeps the time it was sent with.
+ 
+@@ -445,7 +450,7 @@ ordinary one: it hears nothing of the wait.
+ 
+ | `waiting` | Description |
+ |---|---|
+-| `reason` | `limit`: the usage limit. `provider_away`: the provider does not answer. `signed_out`: nobody is signed in there any more, and a person has to. `unknown`: something a newer harness names and this worker doesn't know, so an update may say more. |
++| `reason` | `answer`: the chat has an open question or approval. `limit`: the usage limit. `provider_away`: the provider does not answer. `signed_out`: nobody is signed in there any more, and a person has to. `unknown`: something a newer harness names and this worker doesn't know, so an update may say more. |
+ | `since` | The first time that did not run; with a `run_id`, when that run began to wait. |
+ | `until` | When it goes on, or a run on its way tries again. Else, without a named time, an estimate, which moves on. |
+ | `provider_named` | Whether the provider said that the limit is back at `until`. |
+@@ -516,6 +521,9 @@ says so:
+ - Another harness that refuses the turn before its agent has the prompt (no
+   account it can read, say) does not keep it for the next turn or for
+   `harness::retry`. It stays in the chat, with the error.
++
++An older harness can queue a scheduled message while its chat is busy.
++
+ - In another harness, a prompt that waits behind another turn starts when that
+   turn ends, however it ends. iii's own agent reads it in the running turn or in
+   the next one. The run follows the turn that has it. If somebody stops iii's
+diff --git a/cron/src/fire.rs b/cron/src/fire.rs
+index aa955119cd..5ce7566f84 100644
+--- a/cron/src/fire.rs
++++ b/cron/src/fire.rs
+@@ -134,13 +134,14 @@ pub struct Firing<'a> {
+     /// It starts when its model can work again, and not when it was scheduled.
+     /// Its agent hears nothing of that.
+     pub waited: bool,
+-    /// Hears that the harness carries the run's chat on once its model can work
+-    /// again, how that stands, and `None` when it is over.
++    /// Why a message still unsent should stop. Only one waiting for an answer
++    /// gives way to a later fire.
++    pub newer: &'a (dyn Fn(bool) -> Option<&'static str> + Sync),
++    /// What the run waits for and `None` when it goes on.
+     pub on_carried: &'a (dyn Fn(Option<Carried>) + Sync),
+ }
+ 
+-/// A run whose turn failed because its model could not work, and whose chat
+-/// the harness carries on: it is still the same run.
++/// What a run in progress waits for in its chat.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct Carried {
+     pub session_id: String,
+@@ -245,7 +246,10 @@ impl Firing<'_> {
+                     self.through_the_harness(bus, target, authority.grant())
+                         .await
+                 }
+-                (Work::Agent { agent }, None) => self.wake(bus, agent).await,
++                (Work::Agent { agent }, None) => {
++                    self.wake(bus, agent, || Utc::now().timestamp_millis())
++                        .await
++                }
+                 (Work::Agent { .. }, Some(_)) => {
+                     Outcome::Blocked("only a person's schedule starts an agent".to_string())
+                 }
+@@ -323,7 +327,7 @@ impl Firing<'_> {
+     /// waits for its turn when the run fails, under an id the harness answered,
+     /// is then taken back, so that it does not run after all, together with
+     /// those of later runs.
+-    async fn wake(&self, bus: &dyn Bus, agent: &AgentWork) -> Outcome {
++    async fn wake(&self, bus: &dyn Bus, agent: &AgentWork, now: impl Fn() -> i64) -> Outcome {
+         let mut time = Time {
+             up: Instant::now() + self.timeout(),
+             waited: false,
+@@ -332,28 +336,13 @@ impl Firing<'_> {
+         let Some(session_id) = chat_of(self.definition, Some(self.run_id)) else {
+             return Outcome::Failed("the schedule has no chat".to_string());
+         };
+-        let asked_at = Utc::now().timestamp_millis();
+-        // One that waited for its model says nothing of that.
+-        let planned = if self.waited {
+-            asked_at
+-        } else {
+-            self.scheduled_at
+-        };
+-        let mut prompt = prompt(agent, self.definition, planned, asked_at);
+-        if agent.quiet {
+-            prompt = quiet::asked(&prompt);
+-        }
+-        // Without an `idempotency_key`: the harness takes a send with one for a
+-        // person's own message, which answers what the chat is asking. A run
+-        // is sent once.
+         let mut request = json!({
+             "session_id": session_id,
+-            "message": prompt,
+             // A run that fails is over: another harness does not keep its
+             // prompt for later. One whose model cannot work is not: nobody
+             // sits in front of it, so the harness tries again by itself. An
+             // older one ignores these.
+-            "options": { "drop_if_refused": true, "carry_on": true },
++            "options": { "drop_if_refused": true, "carry_on": true, "when_free": true },
+         });
+         if let Some(model) = &agent.model {
+             request["model"] = json!(model);
+@@ -392,48 +381,83 @@ impl Firing<'_> {
+                 request["options"]["agent"] = json!(profile);
+             }
+         }
+-        let mut patience = within(SEND_TIMEOUT);
+-        // The engine counts in milliseconds.
+-        if patience.as_millis() == 0 {
+-            return Outcome::Failed(no_answer(self.timeout()));
+-        }
+-        let mut sent = bus
+-            .call(Outgoing::new(HARNESS_SEND_FN, request.clone(), patience).traced(self.run_id))
+-            .await;
+-        if agent.other_harness().is_some() && sent.as_ref().is_err_and(moved_elsewhere) {
+-            // Somebody moved the schedule's chat to another harness: it goes on
+-            // there, with that harness's model. Nothing was sent yet.
+-            if let Some(request) = request.as_object_mut() {
+-                request.remove("harness");
+-                request.remove("model");
++        let mut waiting_for_answer = None;
++        let (sent, asked_at, prompt) = loop {
++            let answering = waiting_for_answer == Some(true);
++            if let Some(why) = (self.newer)(answering) {
++                return Outcome::Failed(why.into());
+             }
+-            patience = within(SEND_TIMEOUT);
++            let patience = within(SEND_TIMEOUT);
+             if patience.as_millis() == 0 {
+-                return Outcome::Failed(no_answer(self.timeout()));
+-            }
+-            sent = bus
+-                .call(Outgoing::new(HARNESS_SEND_FN, request, patience).traced(self.run_id))
+-                .await;
+-        }
+-        let sent = match sent {
+-            Ok(sent) => sent,
+-            Err(error) => {
+-                let out_of_time = patience < SEND_TIMEOUT;
+-                let waited = if out_of_time {
+-                    self.timeout()
+-                } else {
+-                    patience
++                let why = match waiting_for_answer {
++                    Some(true) => "a question in its chat was still open",
++                    Some(false) => "its chat wasn't free (something ran or a message waited there)",
++                    None => return Outcome::Failed(no_answer(self.timeout())),
+                 };
+-                // Only the answer may be lost. Nothing says then which prompt
+-                // in the queue is this run's, so none is taken back.
+-                if matches!(error, Error::Timeout) {
+-                    return Outcome::Failed(format!(
+-                        "{}; the prompt may be waiting in its chat, or have started",
+-                        no_answer(waited)
+-                    ));
++                return Outcome::Failed(format!(
++                    "the prompt was not sent: {why} after {}",
++                    spoken(self.timeout())
++                ));
++            }
++            let asked_at = now();
++            // One that waited for its model says nothing of that.
++            let planned = if self.waited {
++                asked_at
++            } else {
++                self.scheduled_at
++            };
++            let mut message = prompt(agent, self.definition, planned, asked_at);
++            if agent.quiet {
++                message = quiet::asked(&message);
++            }
++            request["message"] = json!(message);
++            let call =
++                Outgoing::new(HARNESS_SEND_FN, request.clone(), patience).traced(self.run_id);
++            let sent = match bus.call(call).await {
++                Ok(sent) => sent,
++                Err(error) if request["harness"].is_string() && moved_elsewhere(&error) => {
++                    // The chat moved to another harness. Use its model.
++                    if let Some(request) = request.as_object_mut() {
++                        request.remove("harness");
++                        request.remove("model");
++                    }
++                    continue;
+                 }
+-                return failed(&error, waited);
++                Err(error) => {
++                    let waited = if patience < SEND_TIMEOUT {
++                        self.timeout()
++                    } else {
++                        patience
++                    };
++                    if matches!(error, Error::Timeout) {
++                        return Outcome::Failed(format!(
++                            "{}; the prompt may be waiting in its chat, or have started",
++                            no_answer(waited)
++                        ));
++                    }
++                    return failed(&error, waited);
++                }
++            };
++            let busy = sent["busy"] == true && sent["accepted"] == false;
++            let question = busy && sent["open_asks"].as_u64().is_some_and(|n| n > 0);
++            if answering != question {
++                (self.on_carried)(question.then(|| Carried {
++                    session_id: session_id.clone(),
++                    reason: Reason::Answer,
++                    since: Some(Utc::now().timestamp_millis()),
++                    until: None,
++                    provider_named: false,
++                    tries: None,
++                }));
+             }
++            if !busy {
++                break (sent, asked_at, message);
++            }
++            if let Some(why) = (self.newer)(question) {
++                return Outcome::Failed(why.into());
++            }
++            waiting_for_answer = Some(question);
++            tokio::time::sleep(within(FOLLOW_EVERY)).await;
+         };
+         // The prompt waits behind another turn of its chat. An older harness
+         // does not say as what: it stays there.
+@@ -914,6 +938,7 @@ mod tests {
+     /// one over and over.
+     struct Harness {
+         sends: Result<Value, &'static str>,
++        busy: Mutex<VecDeque<usize>>,
+         statuses: Mutex<VecDeque<Value>>,
+         calls: Mutex<Vec<Outgoing>>,
+         /// The harness the chat was moved to: a send that names one is refused.
+@@ -953,6 +978,7 @@ mod tests {
+         fn with(statuses: &[Value]) -> Self {
+             Self {
+                 sends: Ok(json!({ "accepted": true })),
++                busy: Mutex::default(),
+                 statuses: Mutex::new(statuses.iter().cloned().collect()),
+                 calls: Mutex::default(),
+                 moved: false,
+@@ -995,6 +1021,18 @@ mod tests {
+             sent
+         }
+ 
++        fn last_send(&self) -> Value {
++            self.calls
++                .lock()
++                .unwrap()
++                .iter()
++                .rev()
++                .find(|c| c.function_id == HARNESS_SEND_FN)
++                .unwrap()
++                .payload
++                .clone()
++        }
++
+         fn sent(&self) -> Value {
+             let calls = self.calls.lock().unwrap();
+             let sent: Vec<_> = calls
+@@ -1031,13 +1069,13 @@ mod tests {
+                 let asks = self.asks.iter().filter(|ask| ask["state"] == *state);
+                 Ok(json!({ "entries": asks.collect::<Vec<_>>() }))
+             } else if call.function_id == MESSAGES_FN {
+-                let sent = self.sent()["message"].clone();
++                let sent = self.last_send()["message"].clone();
+                 let mut messages = vec![says("user", sent.as_str().unwrap())];
+                 messages.extend(self.after.iter().cloned());
+                 Ok(json!({ "messages": messages, "has_more": true }))
+             } else if call.function_id == CHATS_FN {
+                 let parent = &call.payload["metadata"]["parent_session_id"];
+-                assert_eq!(*parent, self.sent()["session_id"]);
++                assert_eq!(*parent, self.last_send()["session_id"]);
+                 let below = self.below.as_ref();
+                 let below = below.map(|chats| json!({ "sessions": chats }));
+                 below.ok_or(Error::Timeout)
+@@ -1051,6 +1089,10 @@ mod tests {
+                     in_chat.pop_front();
+                 }
+                 next.map_err(|()| Error::Timeout)
++            } else if call.function_id == HARNESS_SEND_FN
++                && let Some(open) = self.busy.lock().unwrap().pop_front()
++            {
++                Ok(json!({"accepted":false,"busy":true,"open_asks":open}))
+             } else if self.moved && call.payload.get("harness").is_some() {
+                 Err(Error::Remote {
+                     code: "invocation_failed".to_string(),
+@@ -1122,6 +1164,7 @@ mod tests {
+             run_id: "r1",
+             scheduled_at: planned.timestamp_millis(),
+             waited: false,
++            newer: &|_| None,
+             on_carried: &|_| (),
+         }
+         .run(harness)
+@@ -1158,6 +1201,7 @@ mod tests {
+                 "options": {
+                     "drop_if_refused": true,
+                     "carry_on": true,
++                    "when_free": true,
+                     "functions": { "allow": ["*"] },
+                     "agent": "ops",
+                 },
+@@ -1168,7 +1212,7 @@ mod tests {
+         run(&harness, &schedule(None, Some("ops"))).await;
+         assert_eq!(
+             harness.sent()["options"],
+-            json!({ "drop_if_refused": true, "carry_on": true, "functions": { "allow": ["*"] } })
++            json!({ "drop_if_refused": true, "carry_on": true, "when_free": true, "functions": { "allow": ["*"] } })
+         );
+     }
+ 
+@@ -1249,7 +1293,7 @@ mod tests {
+                 "session_id": "cron-s1-claude-code",
+                 "message": "Look at the failed runs",
+                 "harness": "claude-code",
+-                "options": { "drop_if_refused": true, "carry_on": true },
++                "options": { "drop_if_refused": true, "carry_on": true, "when_free": true },
+                 "session": {
+                     "title": "Morning check",
+                     "kind": "automation",
+@@ -1643,6 +1687,7 @@ mod tests {
+             run_id: "r1",
+             scheduled_at: planned.timestamp_millis(),
+             waited: true,
++            newer: &|_| None,
+             on_carried: &|_| (),
+         };
+         assert_eq!(waited.run(&harness).await, Outcome::Ok);
+@@ -1719,6 +1764,7 @@ mod tests {
+             run_id: "r1",
+             scheduled_at: Utc::now().timestamp_millis(),
+             waited: false,
++            newer: &|_| None,
+             on_carried: &|carried| told.lock().unwrap().push(carried),
+         };
+         assert_eq!(firing.run(&harness).await, Outcome::Ok);
+@@ -1777,6 +1823,7 @@ mod tests {
+             run_id: "r1",
+             scheduled_at: Utc::now().timestamp_millis(),
+             waited: false,
++            newer: &|_| None,
+             on_carried: &|carried| told.lock().unwrap().push(carried),
+         };
+         assert_eq!(firing.run(&harness).await, Outcome::Ok);
+@@ -1820,7 +1867,7 @@ mod tests {
+         assert_eq!(sent["session_id"], "chat-7");
+         assert_eq!(
+             sent["options"],
+-            json!({ "drop_if_refused": true, "carry_on": true, "require_existing_session": true })
++            json!({ "drop_if_refused": true, "carry_on": true, "when_free": true, "require_existing_session": true })
+         );
+         assert_eq!(
+             sent["session"],
+@@ -1869,6 +1916,144 @@ mod tests {
+         );
+     }
+ 
++    #[tokio::test(start_paused = true)]
++    async fn when_free_asks_again_and_sends_the_command_once_the_chat_is_free() {
++        let harness = Harness {
++            busy: Mutex::new([0, 2, 1, 0].into()),
++            ..Harness::with(&[json!({"status":"completed"})])
++        };
++        let mut saved = schedule(Some("chosen"), None);
++        let Work::Agent { agent } = &mut saved.target else {
++            unreachable!()
++        };
++        agent.prompt = "/compact".into();
++        let told = Mutex::new(Vec::new());
++        let firing = Firing {
++            definition: &saved,
++            authority: None,
++            run_id: "r1",
++            scheduled_at: Utc::now().timestamp_millis(),
++            waited: false,
++            newer: &|_| None,
++            on_carried: &|now| told.lock().unwrap().push(now.map(|it| it.reason)),
++        };
++        let began = Instant::now();
++        assert_eq!(firing.run(&harness).await, Outcome::Ok);
++        assert!(began.elapsed() >= 5 * FOLLOW_EVERY);
++        assert!(harness.taken_back().is_empty());
++        let told = told.into_inner().unwrap();
++        assert_eq!(&told[..2], &[Some(Reason::Answer), None]);
++        let calls = harness.calls.lock().unwrap();
++        assert_eq!(calls.len(), 6);
++        for call in &calls[..5] {
++            assert_eq!(call.function_id, HARNESS_SEND_FN);
++            assert_eq!(call.payload["session_id"], "chosen");
++            assert_eq!(call.payload["options"]["when_free"], true);
++            assert_eq!(call.payload["message"], "/compact");
++        }
++        assert_eq!(calls[5].function_id, HARNESS_STATUS_FN);
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn when_free_quiet_compares_the_prompt_at_the_time_it_was_sent() {
++        let saved = quietly(schedule(Some("chosen"), None));
++        let Work::Agent { agent } = &saved.target else {
++            unreachable!()
++        };
++        let done = json!({"status":"completed","turn_id":"t-1"});
++        let harness = Harness {
++            busy: Mutex::new([1].into()),
++            ..answering(json!({}), &done, nothing())
++        };
++        let planned = DateTime::parse_from_rfc3339("2026-12-24T09:00:00Z")
++            .unwrap()
++            .timestamp_millis();
++        let firing = Firing {
++            definition: &saved,
++            authority: None,
++            run_id: "r1",
++            scheduled_at: planned,
++            waited: false,
++            newer: &|_| None,
++            on_carried: &|_| (),
++        };
++        let now = || {
++            if harness.calls.lock().unwrap().is_empty() {
++                planned
++            } else {
++                planned + 40 * 60_000
++            }
++        };
++        assert_eq!(firing.wake(&harness, agent, now).await, Outcome::Quiet);
++        let calls = harness.calls.lock().unwrap();
++        let first = calls[0].payload["message"].as_str().unwrap();
++        let accepted = calls[1].payload["message"].as_str().unwrap();
++        assert!(first.contains("09:00") && !first.contains("09:40"));
++        assert!(accepted.contains("09:00") && accepted.contains("09:40"));
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn when_free_checks_before_the_first_send_and_after_the_last_pause() {
++        for stop_after in [Duration::ZERO, FOLLOW_EVERY] {
++            let mut saved = schedule(Some("chosen"), None);
++            saved.timeout_ms = 5000;
++            let harness = Harness {
++                busy: Mutex::new([0].into()),
++                ..Harness::with(&[])
++            };
++            let began = Instant::now();
++            let why = "the schedule was deleted before its message was sent";
++            let firing = Firing {
++                definition: &saved,
++                authority: None,
++                run_id: "r1",
++                scheduled_at: Utc::now().timestamp_millis(),
++                waited: false,
++                newer: &|_| (began.elapsed() >= stop_after).then_some(why),
++                on_carried: &|_| (),
++            };
++            assert_eq!(firing.run(&harness).await, Outcome::Failed(why.into()));
++            assert_eq!(
++                harness.calls.lock().unwrap().len(),
++                usize::from(!stop_after.is_zero())
++            );
++        }
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn when_free_spends_the_runs_own_time_and_takes_nothing_back() {
++        for (open, why) in [
++            (
++                0,
++                "its chat wasn't free (something ran or a message waited there)",
++            ),
++            (1, "a question in its chat was still open"),
++        ] {
++            let mut saved = in_claude_code(None);
++            saved.timeout_ms = 12_000;
++            let harness = Harness {
++                sends: Ok(json!({"accepted":false,"busy":true,"open_asks":open})),
++                ..Harness::with(&[])
++            };
++            let began = Instant::now();
++            assert_eq!(
++                run(&harness, &saved).await,
++                Outcome::Failed(format!("the prompt was not sent: {why} after 12 s"))
++            );
++            assert!(
++                began.elapsed() >= Duration::from_secs(12)
++                    && began.elapsed() < Duration::from_secs(13)
++            );
++            assert!(harness.taken_back().is_empty());
++            let calls = harness.calls.lock().unwrap();
++            assert_eq!(calls.len(), 3);
++            assert!(
++                calls.iter().all(|c| c.function_id == HARNESS_SEND_FN
++                    && c.payload["options"]["when_free"] == true)
++            );
++        }
++    }
++
+     /// Prevents: the prompt of a run that failed starting later all the same.
+     #[tokio::test(start_paused = true)]
+     async fn a_run_that_fails_takes_back_a_prompt_that_still_waits() {
+diff --git a/cron/src/keeper.rs b/cron/src/keeper.rs
+index 8152aecfe5..e1cb5860f9 100644
+--- a/cron/src/keeper.rs
++++ b/cron/src/keeper.rs
+@@ -183,7 +183,7 @@ impl Default for Patience {
+ pub struct Kept {
+     pub definition: Arc<Definition>,
+     pub log: Arc<Log>,
+-    /// The id of the run in progress, while its model cannot work.
++    /// The id of the run in progress and what it waits for.
+     pub carried: Option<Arc<(String, Carried)>>,
+ }
+ 
+@@ -440,6 +440,36 @@ impl Entry {
+         Some(Due::new(self, at.timestamp_millis()))
+     }
+ 
++    /// Until the harness takes the message, it still belongs to this revision.
++    fn newer(&self, started: &Definition, at: i64, answering: bool) -> Option<&'static str> {
++        let definition = self.definition();
++        if self.is_deleted() {
++            return Some("the schedule was deleted before its message was sent");
++        }
++        if started.enabled && !definition.enabled {
++            return Some("the schedule was paused before its message was sent");
++        }
++        if definition.revision != started.revision {
++            return Some("the schedule was changed before its message was sent");
++        }
++        if !answering || definition.overlap != Overlap::Queue {
++            return None;
++        }
++        let log = self.log();
++        let waiting = current(&definition, &log)
++            .waiting
++            .as_ref()
++            .is_some_and(|wait| wait.at > at);
++        let newer = waiting
++            || lock(&self.due).iter().any(|&due| {
++                due > at
++                    && due > since(&definition, &log)
++                    && !log.skips(due)
++                    && self.expects(&definition, &log, due)
++            });
++        newer.then_some("a newer run took its place")
++    }
++
+     /// The fires up to `until` that were not dealt with. One on its way to be
+     /// claimed is not missed.
+     fn passed(&self, definition: &Definition, log: &Log, until: DateTime<Utc>) -> Option<Gap> {
+@@ -1545,11 +1575,13 @@ impl Keeper {
+                 Cause::ByHand(Some(own)) => Some(own),
+                 _ => definition.authority.as_ref(),
+             };
++            let scheduled_at = run.scheduled_at.or(run.started_at).unwrap_or_default();
+             Firing {
+                 definition: &definition,
+                 authority,
+                 run_id: &run.id,
+-                scheduled_at: run.scheduled_at.or(run.started_at).unwrap_or_default(),
++                scheduled_at,
++                newer: &|answering| entry.newer(&definition, scheduled_at, answering),
+                 waited: matches!(cause, Cause::Owed),
+                 on_carried: &|carried| {
+                     self.note_carried(entry, carried.map(|carried| (run.id.clone(), carried)));
+diff --git a/cron/src/keeper/carried.rs b/cron/src/keeper/carried.rs
+index f35d819a07..205b7664b0 100644
+--- a/cron/src/keeper/carried.rs
++++ b/cron/src/keeper/carried.rs
+@@ -11,6 +11,7 @@
+ use iii_sdk::errors::Error;
+ 
+ use super::*;
++use crate::log::Reason;
+ 
+ const RETRY_FN: &str = "harness::retry";
+ const DONT_WAIT_FN: &str = "harness::usage-limits::dont-wait";
+@@ -50,6 +51,12 @@ impl Keeper {
+     /// wants goes on.
+     fn end_the_wait(&self, entry: &Arc<Entry>) {
+         let known = lock(&entry.carried).clone();
++        if known
++            .as_ref()
++            .is_some_and(|run| run.1.reason == Reason::Answer)
++        {
++            return;
++        }
+         let session_id = known.map(|run| run.1.session_id.clone()).or_else(|| {
+             // This worker started anew while the run waited.
+             let log = entry.log();
+@@ -88,7 +95,9 @@ impl Keeper {
+         let name = &definition.name;
+         let running = || format!("'{name}' is already running");
+         let by_a_person = matches!(cause, Cause::ByHand(None));
+-        let waits = lock(&entry.carried).clone().filter(|_| by_a_person);
++        let waits = lock(&entry.carried)
++            .clone()
++            .filter(|run| by_a_person && run.1.reason != Reason::Answer);
+         let run = waits.as_deref().and_then(|(id, _)| {
+             let log = entry.log();
+             log.active.iter().find(|run| run.id == *id).cloned()
+diff --git a/cron/src/keeper/tests/waits.rs b/cron/src/keeper/tests/waits.rs
+index e15b1de77d..c276b9fa2c 100644
+--- a/cron/src/keeper/tests/waits.rs
++++ b/cron/src/keeper/tests/waits.rs
+@@ -876,3 +876,139 @@ async fn a_new_chat_goes_by_the_model_its_profile_names_now() {
+     assert!(keeper.held_back(&entry).await.is_some());
+     keeper.shutdown();
+ }
++
++#[tokio::test(flavor = "multi_thread")]
++async fn when_free_a_newer_fire_replaces_a_run_waiting_for_an_answer() {
++    for overlap in [Overlap::Queue, Overlap::Skip] {
++        let world = with_limits(no_limit());
++        let busy = json!({"accepted":false, "busy":true, "open_asks":1});
++        world.serves(SEND, Duration::ZERO, Ok(busy));
++        let keeper = start(&world).await;
++        let (_, expression) = seconds(1).await;
++        let id = create(
++            &keeper,
++            Wanted {
++                overlap: Some(overlap),
++                ..waking(&expression)
++            },
++        )
++        .await;
++        let manual = keeper.run_now(&id, None).await.ok().unwrap().run.id;
++        until("the run by hand waits", || {
++            carried(&keeper, &id)
++                .is_some_and(|wait| wait.0 == manual && wait.1.reason == Reason::Answer)
++        })
++        .await;
++        assert_eq!(
++            code(keeper.run_now(&id, None).await),
++            codes::ALREADY_RUNNING
++        );
++        assert!(world.calls_of("harness::retry").is_empty());
++        until("the fire is accounted for", || {
++            let log = log(&keeper, &id);
++            match overlap {
++                Overlap::Queue => {
++                    log.totals.failed == 1
++                        && carried(&keeper, &id).is_some_and(|wait| wait.0 != manual)
++                }
++                Overlap::Skip => log.totals.skipped == 1,
++            }
++        })
++        .await;
++        let log = log(&keeper, &id);
++        match overlap {
++            Overlap::Queue => {
++                let failed = with_status(&log, RunStatus::Failed);
++                assert_eq!(failed[0].id, manual);
++                assert_eq!(
++                    failed[0].error.as_deref(),
++                    Some("a newer run took its place")
++                );
++            }
++            Overlap::Skip => assert_eq!(carried(&keeper, &id).unwrap().0, manual),
++        }
++        assert_eq!(log.active.len(), 1);
++        assert!(world.calls_of("harness::unqueue").is_empty());
++        keeper.shutdown();
++    }
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn when_free_sees_a_newer_fire_already_waiting_for_its_model() {
++    let world = with_limits(used_up(in_an_hour()));
++    let queued = Wanted {
++        overlap: Some(Overlap::Queue),
++        ..Wanted::default()
++    };
++    let (keeper, id, at) = one_that_waits(&world, queued).await;
++    let entry = keeper.entry(&id).ok().unwrap();
++    let started = entry.definition();
++    assert_eq!(
++        entry.newer(&started, at - 1, true),
++        Some("a newer run took its place")
++    );
++    assert_eq!(entry.newer(&started, at, true), None);
++    assert_eq!(entry.newer(&started, at - 1, false), None);
++    keeper.shutdown();
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn when_free_stops_only_for_changes_since_the_run_started() {
++    let world = with_limits(no_limit());
++    let keeper = start(&world).await;
++    let mut runs = Vec::new();
++    for change in ["deleted", "paused", "changed", "already paused"] {
++        let wanted = Wanted {
++            enabled: Some(change != "already paused"),
++            ..waking(HOURLY)
++        };
++        let id = create(&keeper, wanted).await;
++        let open = usize::from(change != "changed");
++        world.serves(
++            SEND,
++            Duration::ZERO,
++            Ok(json!({"accepted":false,"busy":true,"open_asks":open})),
++        );
++        let entry = keeper.entry(&id).ok().unwrap();
++        let started = entry.definition();
++        keeper.run_now(&id, None).await.ok().unwrap();
++        until("the first try", || sent(&world) > runs.len()).await;
++        match change {
++            "deleted" => keeper.delete(&id).await.ok().unwrap(),
++            "paused" => drop(keeper.pause(&id).await.ok().unwrap()),
++            "changed" => {
++                let rename = Wanted {
++                    name: Some("Other".into()),
++                    ..Wanted::default()
++                };
++                keeper.update(&id, None, rename).await.ok().unwrap();
++            }
++            _ => (),
++        }
++        let why = (change != "already paused")
++            .then(|| format!("the schedule was {change} before its message was sent"));
++        assert_eq!(entry.newer(&started, now_ms(), false), why.as_deref());
++        runs.push((id, why));
++    }
++    world.serves(
++        SEND,
++        Duration::ZERO,
++        Ok(json!({"accepted":true,"turn_id":"t-1"})),
++    );
++    for (id, why) in runs {
++        let status = if why.is_some() { "failed" } else { "ok" };
++        until("the run ended", || {
++            world
++                .events_of(ON_RUN_FN)
++                .iter()
++                .any(|event| event["schedule_id"] == id && event["run"]["status"] == status)
++        })
++        .await;
++        if why.is_some() && keeper.get(&id).is_ok() {
++            assert_eq!(log(&keeper, &id).latest.as_ref().unwrap().error, why);
++        }
++    }
++    assert_eq!(sent(&world), 5);
++    assert!(world.calls_of("harness::unqueue").is_empty());
++    keeper.shutdown();
++}
+diff --git a/cron/src/log.rs b/cron/src/log.rs
+index 127c446155..2ce6a8bad8 100644
+--- a/cron/src/log.rs
++++ b/cron/src/log.rs
+@@ -93,6 +93,8 @@ pub enum Reason {
+     ProviderAway,
+     /// Nobody is signed in there any more: a person has to.
+     SignedOut,
++    /// The chat has an open question or approval.
++    Answer,
+     /// Something a newer harness or cron worker names and this one doesn't know.
+     #[serde(other)]
+     Unknown,
+diff --git a/cron/src/manage.rs b/cron/src/manage.rs
+index ee86c0c134..c5fabc67c3 100644
+--- a/cron/src/manage.rs
++++ b/cron/src/manage.rs
+@@ -43,6 +43,8 @@ pub const CREATE_DESCRIPTION: &str = "Save a schedule that calls a function, or
+      timeout_ms?, max_fires?, expires_at? } -> { schedule, durable }. With id (32 hexadecimal \
+      digits in lower case), asking again answers the schedule it made: safe after \
+      OUTCOME_UNKNOWN. quiet: a run that finds nothing is marked so, and nobody has to be told. \
++     A scheduled message waits until its chat is free, including while a question or approval is open. This counts toward timeout_ms. \
++     With overlap queue, a newer run replaces one waiting for an answer. \
+      The expression has 6 fields \
+      (sec min hour day month weekday; a 7th year field is accepted) and is read in timezone (an \
+      IANA name, default UTC). It is kept in the state worker and survives restarts; each \
+@@ -52,10 +54,10 @@ pub const CREATE_DESCRIPTION: &str = "Save a schedule that calls a function, or
+ pub const UPDATE_DESCRIPTION: &str = "Change some fields of a saved schedule: { id, revision?, …the fields of \
+      cron::schedules::create } -> { schedule, durable }. max_fires: null and expires_at: null take \
+      the limit away. With revision, it fails with REVISION_CONFLICT when the schedule changed \
+-     since it was read.";
++     since it was read. A message still waiting for a free chat is not sent.";
+ 
+ pub const PAUSE_DESCRIPTION: &str = "Stop a saved schedule from firing, and keep it: { id } -> { schedule, durable }. A run in \
+-     progress goes on, but for one that waits for its model: that one ends.";
++     progress goes on, but one waiting for its model or a free chat ends.";
+ 
+ pub const RESUME_DESCRIPTION: &str = "Have a paused schedule fire again, from its next time on: { id, revision? } -> { schedule, \
+      durable }. What passed while it was paused was not missed. With revision, it fails with \
+@@ -68,13 +70,13 @@ pub const SKIP_DESCRIPTION: &str = "Have a saved schedule not run at its next ti
+      schedule is paused, TOO_LATE once it has come.";
+ 
+ pub const DELETE_DESCRIPTION: &str = "Delete a saved schedule and its history: { id } -> { deleted: true, id }. A run in progress \
+-     goes on, but for one that waits for its model: that one ends.";
++     goes on, but one waiting for its model or a free chat ends.";
+ 
+ pub const RUN_DESCRIPTION: &str = "Run a saved schedule now, whether or not it is paused: { id } -> { run }, as soon as the run \
+      starts. Read how it went with cron::runs::list. ALREADY_RUNNING while a run is in progress. \
+      A schedule that waits for its model starts all the same, and waits no more once that run got \
+-     through. When a run in progress is what waits, it is tried again now, and is the answer; an agent \
+-     gets ALREADY_RUNNING then too.";
++     through. A run in progress waiting for its model is tried again now, and is the answer. An agent \
++     gets ALREADY_RUNNING then too, as does anyone while the run waits for an answer in its chat.";
+ 
+ pub const RUNS_LIST_DESCRIPTION: &str = "What a schedule did, the newest first: { id, limit?, before? } -> { id, origin, owner, \
+      totals?, hours?, runs, before? }. A run has status 'running' | 'ok' | 'failed' | 'blocked' | \
+diff --git a/cron/src/schedules.rs b/cron/src/schedules.rs
+index 5d903cfcbd..4f7a682f86 100644
+--- a/cron/src/schedules.rs
++++ b/cron/src/schedules.rs
+@@ -51,10 +51,10 @@ pub const LIST_DESCRIPTION: &str = "Every schedule this worker runs: { store, du
+      filtered, broken? }] }, the next to run first. A saved one (cron::schedules::create) also has last?, \
+      skipped_at? (the next time, when somebody asked to skip it; next_at is the one after) and \
+      skipped_by? ({ name, session_id? }), \
+-     waiting? ({ reason: 'limit' | 'provider_away' | 'signed_out' | 'unknown', since, until?, \
+-     provider_named, passed?, run_id?, tries? }: its model is at its usage limit, its provider does not answer, or \
+-     nobody is signed in there ('unknown': something only a newer worker knows); one run is made at until for the fires that passed, or the run in \
+-     progress, run_id, is tried again then (tries: how often in vain), \
++     waiting? ({ reason: 'limit' | 'provider_away' | 'signed_out' | 'answer' | 'unknown', since, until?, \
++     provider_named, passed?, run_id?, tries? }: 'answer' waits for an open question or approval in its chat. \
++     For a usage limit, a provider that does not answer or a missing sign-in, one run is made at until for the fires that passed, \
++     or the run in progress, run_id, is tried again then (tries: how often in vain). 'unknown' is a reason a newer worker knows), \
+      last_failed?, fired, running, running_ids?, missed, overlap, timeout_ms, max_fires?, expires_at?, authority?, revision, \
+      created_by, created_at and updated_at. store is 'ready', 'starting' or 'none' (no state \
+      worker, nothing can be saved). Times are epoch ms. description is structured ({ kind: 'every' | 'daily' | \
+diff --git a/cron/ui/src/context-section/index.tsx b/cron/ui/src/context-section/index.tsx
+index bc5523c921..ff85b65205 100644
+--- a/cron/ui/src/context-section/index.tsx
++++ b/cron/ui/src/context-section/index.tsx
+@@ -14,6 +14,7 @@ import { useDateTimeFormat } from '@iii-dev/console-ui/hooks'
+ import { CalendarClock, Pencil, Play, Settings2 } from '@iii-workers/icons'
+ import { useEffect, useState } from 'react'
+ import {
++  canRun,
+   nextOf,
+   runLabel,
+   runWords,
+@@ -182,16 +183,16 @@ function ScheduleRow({
+                 type="button"
+                 className={`${uiClasses.treeItemAction} cron-ctx-run`}
+                 aria-label={runLabel(schedule, schedule.name)}
+-                aria-disabled={busy || works(schedule) || undefined}
++                aria-disabled={busy || !canRun(schedule) || undefined}
+                 onClick={() => {
+-                  if (!works(schedule)) void ask('cron::schedules::run')
++                  if (canRun(schedule)) void ask('cron::schedules::run')
+                 }}
+               >
+                 <Play aria-hidden />
+               </button>
+             }
+           />
+-          <TooltipContent side="bottom">{works(schedule) ? 'Running now' : runLabel(schedule)}</TooltipContent>
++          <TooltipContent side="bottom">{canRun(schedule) ? runLabel(schedule) : state}</TooltipContent>
+         </Tooltip>
+         <Switch
+           checked={schedule.enabled}
+diff --git a/cron/ui/src/context-section/section.test.tsx b/cron/ui/src/context-section/section.test.tsx
+index 850e06eb64..19d9b628d3 100644
+--- a/cron/ui/src/context-section/section.test.tsx
++++ b/cron/ui/src/context-section/section.test.tsx
+@@ -269,6 +269,17 @@ describe('the Schedules section', () => {
+     expect(call).toHaveBeenCalledWith('cron::schedules::run', { id: 'a' })
+   })
+ 
++  it('shows the question wait in the chat while the run is in progress', async () => {
++    schedules = [row('a', 'main', { running: 1, waiting: { reason: 'answer', run_id: 'r1' } })]
++    await render()
++    expect(view.querySelector('.cron-ctx-line')?.textContent).toMatch(
++      /^Waits until the question in its chat is answered · /,
++    )
++    expect(control('Run Schedule a now').getAttribute('aria-disabled')).toBe('true')
++    await click('Run Schedule a now')
++    expect(call).not.toHaveBeenCalledWith('cron::schedules::run', expect.anything())
++  })
++
+   it('has a run that waits on its way tried again', async () => {
+     const waiting = { reason: 'provider_away', until: Date.now() + 119.5 * 60_000, provider_named: false, run_id: 'r1' }
+     schedules = [row('a', 'main', { running: 1, waiting })]
+diff --git a/cron/ui/src/lib/schedules.ts b/cron/ui/src/lib/schedules.ts
+index 8195583eb0..e18ecc1cb9 100644
+--- a/cron/ui/src/lib/schedules.ts
++++ b/cron/ui/src/lib/schedules.ts
+@@ -24,9 +24,9 @@ export type Cadence =
+   | { kind: 'once'; at: number }
+   | { kind: 'custom' }
+ 
+-/** Its model cannot work now: nothing runs until it can, and then one run is made. */
++/** What the schedule or a run in progress waits for. */
+ export interface Waiting {
+-  /** `limit`: the usage limit. `provider_away`, `signed_out`. A newer worker may name others. */
++  /** `limit`: the usage limit. `provider_away`, `signed_out`, `answer`. A newer worker may name others. */
+   reason: string
+   /** When it goes on, epoch ms. Only while `named` or `started`; else the worker's own guess, which it moves on. */
+   until?: number
+@@ -241,6 +241,7 @@ function momentLabel(at: number, now: number): string {
+ const backAt = ({ until, named, started }: Waiting): number | undefined => (named || started ? until : undefined)
+ 
+ const WAITS_FOR: Record<string, string> = {
++  answer: 'Waits until the question in its chat is answered',
+   limit: 'Waits for the limit',
+   provider_away: 'Waits for its provider',
+   signed_out: 'Waits until somebody signs in',
+@@ -250,7 +251,7 @@ const WAITS_FOR: Record<string, string> = {
+ export function waitLabel(waiting: Waiting, now: number, endsAt = Number.POSITIVE_INFINITY): string {
+   const what = WAITS_FOR[waiting.reason] ?? 'Waits for its model'
+   // Another try is no help there, and a time would only promise one.
+-  if (waiting.reason === 'signed_out') return what
++  if (waiting.reason === 'signed_out' || waiting.reason === 'answer') return what
+   const goesOn = waiting.named ? 'goes on' : 'tries again'
+   const at = backAt(waiting)
+   if (at === undefined) return `${what}, tries again by itself`
+@@ -261,9 +262,12 @@ export function waitLabel(waiting: Waiting, now: number, endsAt = Number.POSITIV
+ /** Whether a run is at work, and not waiting for its model. */
+ export const works = ({ running, waiting }: Schedule): boolean => running > 0 && !waiting?.started
+ 
++export const canRun = (schedule: Schedule): boolean => !works(schedule) && schedule.waiting?.reason !== 'answer'
++
+ /** What the button that starts a run says; with a `name`, to who cannot see the row. */
+ export function runLabel({ waiting }: Schedule, name?: string): string {
+   const what = name ? ` ${name}` : ''
++  if (waiting?.reason === 'answer') return `Run${what} now`
+   if (waiting?.started) return `Try${what} again now`
+   return `Run${what} now${waiting ? ' anyway' : ''}`
+ }
+@@ -310,6 +314,7 @@ export function runWords(schedule: Schedule): string {
+   if (works(schedule)) return RUN_WORDS.running
+   if (schedule.waiting) {
+     const { passed, reason, started } = schedule.waiting
++    if (reason === 'answer') return 'Its message goes when the last question or approval is settled'
+     if (started) {
+       return reason === 'signed_out'
+         ? 'Sign in to its provider, and its run goes on by itself'
+diff --git a/cron/ui/src/saved/index.tsx b/cron/ui/src/saved/index.tsx
+index b78422caea..6d0082bca1 100644
+--- a/cron/ui/src/saved/index.tsx
++++ b/cron/ui/src/saved/index.tsx
+@@ -26,7 +26,16 @@ import { errorMessage } from '@iii-dev/console-ui/format'
+ import { useDateTimeFormat, useWorkerLive } from '@iii-dev/console-ui/hooks'
+ import { EllipsisVertical, Pencil, Play, Trash2 } from '@iii-workers/icons'
+ import { useCallback, useEffect, useState } from 'react'
+-import { readSaved, runLabel, type Schedule, scheduleLine, viewerTimezone, wentWrong, works } from '../lib/schedules'
++import {
++  canRun,
++  readSaved,
++  runLabel,
++  type Schedule,
++  scheduleLine,
++  viewerTimezone,
++  wentWrong,
++  works,
++} from '../lib/schedules'
+ import { type Draft, TEMPLATES } from './draft'
+ import { ScheduleEditor } from './editor'
+ 
+@@ -274,7 +283,7 @@ function SavedRow({
+                 <Pencil aria-hidden />
+                 Edit
+               </ShadcnDropdownMenuItem>
+-              <ShadcnDropdownMenuItem disabled={working} onClick={() => void ask('cron::schedules::run')}>
++              <ShadcnDropdownMenuItem disabled={!canRun(schedule)} onClick={() => void ask('cron::schedules::run')}>
+                 <Play aria-hidden />
+                 {runLabel(schedule)}
+               </ShadcnDropdownMenuItem>
+diff --git a/cron/ui/src/saved/saved.test.tsx b/cron/ui/src/saved/saved.test.tsx
+index bb2efc66b8..fbe83b1a47 100644
+--- a/cron/ui/src/saved/saved.test.tsx
++++ b/cron/ui/src/saved/saved.test.tsx
+@@ -20,11 +20,14 @@ vi.mock('@iii-dev/console-ui', async () => {
+     uiClasses: (await import('@iii-dev/console-ui/ui-classes')).default,
+     Badge: ({ children }: Props) => <span>{children}</span>,
+     Button: ({ variant: _variant, size: _size, ...props }: Props) => <button {...props} />,
+-    ConfirmDialog: ({ open, title, onConfirm }: Props) =>
++    ConfirmDialog: ({ open, title, description, onConfirm }: Props) =>
+       open ? (
+-        <button type="button" onClick={onConfirm as () => void}>
+-          {`Yes: ${title}`}
+-        </button>
++        <>
++          <p>{description as string}</p>
++          <button type="button" onClick={onConfirm as () => void}>
++            {`Yes: ${title}`}
++          </button>
++        </>
+       ) : null,
+     Input: ({ onChange, ...props }: Props) => (
+       <input {...props} onChange={(event) => (onChange as (text: string) => void)(event.target.value)} />
+@@ -247,6 +250,14 @@ describe('the list of saved schedules', () => {
+     expect(sent('cron::schedules::run')).toEqual([{ id: 'a' }])
+   })
+ 
++  it('shows a scheduled message waiting for an answer', async () => {
++    schedules = [row('a', { running: 1, waiting: { reason: 'answer', run_id: 'r1' } })]
++    await render()
++    expect(view.textContent).toContain('Waits until the question in its chat is answered · ')
++    expect(view.textContent).toContain('Waiting')
++    expect(view.textContent).not.toContain('Try again now')
++  })
++
+   it('has one whose run waits on its way tried again', async () => {
+     const waiting = { reason: 'signed_out', until: Date.now() + 3_600_000, provider_named: false, run_id: 'r1' }
+     schedules = [row('a', { running: 1, waiting })]
+@@ -272,6 +283,7 @@ describe('the list of saved schedules', () => {
+     await render()
+     await press('Delete')
+     expect(sent('cron::schedules::delete')).toEqual([])
++    expect(view.textContent).toContain('A run at work goes on, one that waits ends')
+     await press('Yes: Delete Schedule a?')
+     expect(sent('cron::schedules::delete')).toEqual([{ id: 'a' }])
+   })
+diff --git a/harness/README.md b/harness/README.md
+index 2737b7090c..65322b78ff 100644
+--- a/harness/README.md
++++ b/harness/README.md
+@@ -1197,6 +1197,11 @@ began marking, made of the card's own option labels (one `Header: label` line
+ per question, a multi-select's labels in option order joined with `, `): a
+ card an earlier harness left open clears without anyone writing.
+ 
++A scheduled message waits until the chat is free, including when a question or
++approval is open. With `options.when_free: true`, `harness::send` answers
++`{ session_id, accepted: false, busy: true, open_asks }` while a turn or
++compaction runs, a message waits or a card is open. The sender can try again.
++
+ `harness::ask::dismiss { session_id, question_id, by }` clears a question
+ the person knows has gone stale, for any class. It closes the entry as
+ `dismissed` and delivers nothing: the agent is not told and no turn starts.
+diff --git a/harness/src/functions/ext_turn.rs b/harness/src/functions/ext_turn.rs
+index 99e3b891d5..ada14a4cbf 100644
+--- a/harness/src/functions/ext_turn.rs
++++ b/harness/src/functions/ext_turn.rs
+@@ -663,6 +663,7 @@ pub async fn send(
+     target: ForeignTarget,
+     stored: Option<StoredSession>,
+     person: bool,
++    mut guard: Option<crate::locks::LockGuard>,
+ ) -> Result<SendResponse, HarnessError> {
+     let options = req.options.clone().unwrap_or_default();
+     if options.require_existing_session && (req.session_id.is_none() || stored.is_none()) {
+@@ -676,10 +677,11 @@ pub async fn send(
+     let cfg = deps.cfg().await;
+     // Taken before the idempotency read, so a retried send waits for the
+     // first one's answer instead of racing it.
+-    let mut guard = match req.session_id.as_deref() {
+-        Some(id) => Some(deps.locks.guard(id).await),
+-        None => None,
+-    };
++    if guard.is_none()
++        && let Some(id) = req.session_id.as_deref()
++    {
++        guard = Some(deps.locks.guard(id).await);
++    }
+     if let Some(key) = &req.idempotency_key
+         && let Some(first) = known_send(deps, key, req.session_id.as_deref()).await?
+     {
+@@ -1251,12 +1253,7 @@ fn accepted(session_id: String, turn_id: String) -> SendResponse {
+         session_id,
+         turn_id,
+         accepted: true,
+-        merged: None,
+-        queued: None,
+-        entry_id: None,
+-        deduplicated: None,
+-        reasoning: None,
+-        compaction: None,
++        ..Default::default()
+     }
+ }
+ 
+@@ -2152,6 +2149,14 @@ pub(crate) fn holds_queue(record: &ExtTurnRecord) -> bool {
+         && !record.drop_if_refused
+ }
+ 
++pub(super) async fn busy(deps: &Deps, id: &str) -> Result<bool, HarnessError> {
++    let Some(turn) = get_record(deps, id).await? else {
++        return Ok(false);
++    };
++    Ok(!turn.status.is_terminal()
++        || (holds_queue(&turn) && undelivered_message(deps, id, &turn).await?.is_some()))
++}
++
+ /// The turn new work queues behind, under the session lock: the running
+ /// one, or one that holds the queue ([`holds_queue`]). That one is handed
+ /// its refused message again first, as `harness::retry` does, so the new
+diff --git a/harness/src/functions/ext_turn_steer_tests.rs b/harness/src/functions/ext_turn_steer_tests.rs
+index 8cde5b15d7..2ac484c43b 100644
+--- a/harness/src/functions/ext_turn_steer_tests.rs
++++ b/harness/src/functions/ext_turn_steer_tests.rs
+@@ -313,3 +313,13 @@ async fn a_send_from_the_harness_s_own_worker_is_not_steered() {
+     assert_eq!(own.turn_id, first.turn_id);
+     assert!(stack.calls(STEER).is_empty());
+ }
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_waits_before_steering() {
++    let stack = steering_harness().await;
++    start(&stack, "first").await;
++    still_busy(&stack, "morning", 0).await;
++    still_busy(&stack, "/compact", 0).await;
++    assert!(stack.calls(STEER).is_empty());
++    assert_eq!(send_text(&stack, "more", "mine").await.merged, Some(true));
++}
+diff --git a/harness/src/functions/ext_turn_tests.rs b/harness/src/functions/ext_turn_tests.rs
+index 600f757d7b..648c30ea93 100644
+--- a/harness/src/functions/ext_turn_tests.rs
++++ b/harness/src/functions/ext_turn_tests.rs
+@@ -994,6 +994,7 @@ async fn a_require_existing_session_send_that_loses_the_race_starts_no_turn() {
+             target.clone(),
+             Some(read_before.clone()),
+             true,
++            None,
+         )
+     };
+ 
+@@ -5394,3 +5395,85 @@ mod aloud;
+ mod limits;
+ #[path = "ext_turn_steer_tests.rs"]
+ mod steer;
++
++async fn send_when_free(stack: &Stack, text: &str) -> SendResponse {
++    let req = request(json!({"session_id":"s1","message":text,"options":{"when_free":true}}));
++    handle(&stack.deps, req).await.unwrap()
++}
++
++async fn still_busy(stack: &Stack, text: &str, open: usize) {
++    let before = stack.data.lock().unwrap().state.clone();
++    let messages = stack.appended("s1");
++    let ensured = stack.calls("session::ensure").len();
++    let sent = send_when_free(stack, text).await;
++    assert!(sent.busy && !sent.accepted && sent.queued.is_none());
++    assert_eq!(sent.open_asks, Some(open));
++    assert_eq!(stack.data.lock().unwrap().state, before);
++    assert_eq!(stack.appended("s1"), messages);
++    assert_eq!(stack.calls("session::ensure").len(), ensured);
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_waits_for_the_other_harness_and_its_approval() {
++    let stack = Stack::new().await.with_fake_worker().await;
++    foreign_session(&stack);
++    let req = request(
++        json!({"session_id":"s1","message":"first","options":{"when_free":true},"idempotency_key":"once"}),
++    );
++    let first = Box::pin(crate::functions::send::handle_call(&stack.deps, req))
++        .await
++        .unwrap();
++    assert!(first.accepted);
++    assert!(!stack.record("s1").await.person);
++    still_busy(&stack, "morning", 0).await;
++    ask_open(&stack.deps, ask_open_req(&first.turn_id, json!({})))
++        .await
++        .unwrap();
++    complete_turn(&stack, &first.turn_id).await;
++    still_busy(&stack, "morning", 1).await;
++    let answer = serde_json::from_value(json!({
++        "session_id":"s1","question_id":"q","by":{"channel":"chat"},
++        "answers":[{"header":"Permission","choice":"Allow once"}]
++    }))
++    .unwrap();
++    crate::ask_store::answer(&stack.deps, answer).await.unwrap();
++    let compacting = stack.deps.compactions.begin("s1", "c").unwrap();
++    still_busy(&stack, "morning", 0).await;
++    drop(compacting);
++    let sent = send_when_free(&stack, "morning").await;
++    assert!(sent.accepted && !sent.busy && sent.queued.is_none());
++    assert_eq!(stack.calls("acp-fake::harness::turn").len(), 2);
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_waits_for_the_queue_and_a_turn_awaiting_retry() {
++    let stack = claude_harness(json!({}), json!("down")).await;
++    send_text(&stack, "first").await;
++    assert!(holds_queue(&stack.record("s1").await));
++    assert!(queued_entries(&stack).await.is_empty());
++    stack.data.lock().unwrap().tmux = tmux_accounts();
++    still_busy(&stack, "morning", 0).await;
++    let missing = stack.record("s1").await.undelivered_entry_id.unwrap();
++    stack
++        .data
++        .lock()
++        .unwrap()
++        .messages
++        .get_mut("s1")
++        .unwrap()
++        .retain(|row| row["entry_id"] != missing);
++    let sent = send_when_free(&stack, "morning").await;
++    assert!(sent.accepted && !sent.busy && sent.queued.is_none());
++
++    let stack = Stack::new().await.with_fake_worker().await;
++    foreign_session(&stack);
++    let turn = start(&stack, "first").await;
++    start(&stack, "second").await;
++    stack.data.lock().unwrap().fail_append = true;
++    let end = report_req(json!({"session_id":"s1","turn_id":turn,"kind":"completed"}));
++    assert!(report(&stack.deps, end).await.is_err());
++    stack.data.lock().unwrap().fail_append = false;
++    assert_eq!(stack.record("s1").await.status, TurnStatus::Completed);
++    assert_eq!(queued_entries(&stack).await.len(), 1);
++    still_busy(&stack, "morning", 0).await;
++}
+diff --git a/harness/src/functions/mod.rs b/harness/src/functions/mod.rs
+index 6d087cd246..fd304549d0 100644
+--- a/harness/src/functions/mod.rs
++++ b/harness/src/functions/mod.rs
+@@ -50,7 +50,8 @@ use crate::error::HarnessError;
+ 
+ pub const SEND_ID: &str = "harness::send";
+ pub const SEND_DESC: &str = "Entry point: ensure the session, persist the incoming message, and kick off a turn; returns \
+-     fast (or merges into a running turn).";
++     fast (or merges into a running turn). With options.when_free, a busy chat answers \
++     { session_id, accepted: false, busy: true, open_asks } and the sender can try again.";
+ 
+ pub const COMPACT_ID: &str = "harness::compact";
+ pub const COMPACT_DESC: &str = "Compact a session's conversation now and wait for the outcome: summarise its older \
+diff --git a/harness/src/functions/send.rs b/harness/src/functions/send.rs
+index e5ec6f50aa..2f18595916 100644
+--- a/harness/src/functions/send.rs
++++ b/harness/src/functions/send.rs
+@@ -66,6 +66,9 @@ impl From<String> for MessageInput {
+ /// Per-send options frozen onto the turn record (harness.md § `harness::send`).
+ #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+ pub struct SendOptions {
++    /// Send only when the chat is free. Otherwise returns accepted: false, busy: true and open_asks.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub when_free: bool,
+     /// Refuse a missing session and never ensure/create it. Durable ask
+     /// delivery uses this so an answer cannot resurrect a deleted session.
+     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+@@ -307,11 +310,16 @@ fn apply_resolved_reasoning(
+     options.provider_options = (!map.is_empty()).then_some(map);
+ }
+ 
+-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
++#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+ pub struct SendResponse {
+     pub session_id: String,
++    #[serde(default, skip_serializing_if = "String::is_empty")]
+     pub turn_id: String,
+     pub accepted: bool,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub busy: bool,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub open_asks: Option<usize>,
+     /// True when folded into an in-flight turn (steering).
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub merged: Option<bool>,
+@@ -408,7 +416,7 @@ pub(crate) async fn send_and_settle(
+         written_at,
+     ))
+     .await?;
+-    let settle = answer.map(|text| {
++    let settle = answer.filter(|_| response.accepted).map(|text| {
+         let (deps, session_id) = (deps.clone(), response.session_id.clone());
+         let known = response.deduplicated.is_some();
+         tokio::spawn(async move {
+@@ -487,7 +495,10 @@ fn written_by_a_person(ctx: Option<&iii_sdk::InvocationCtx>, req: &SendRequest)
+         MessageInput::Text(_) => true,
+         MessageInput::Message(message) => matches!(message.as_ref(), AgentMessage::User(_)),
+     };
+-    !automated && written && req.idempotency_key.is_some()
++    !automated
++        && written
++        && req.idempotency_key.is_some()
++        && !req.options.as_ref().is_some_and(|o| o.when_free)
+ }
+ 
+ /// The text of a person's message that may answer a card, `None` when it has
+@@ -549,6 +560,56 @@ pub(crate) async fn handle_from_invoke(
+     .await
+ }
+ 
++/// Check under the session lock, which the send keeps through the start.
++pub(super) async fn chat_busy(
++    deps: &Deps,
++    id: &str,
++    route: &super::harnesses::Route,
++) -> Result<(bool, usize), HarnessError> {
++    use crate::session_status::{AWAITING_ANSWER_REASON, projection};
++    use crate::types::turn::CallState;
++    let timeout = deps.cfg().await.session_timeout_ms;
++    let mut open = crate::ask_store::open_count(deps, id).await?;
++    let working = match route {
++        super::harnesses::Route::Iii => crate::state::get_turn_unhydrated(&deps.iii, id, timeout)
++            .await?
++            .is_some_and(|turn| {
++                // An older card may have only the turn's status to show for it.
++                if open == 0 && projection(&turn) == Some(("done", Some(AWAITING_ANSWER_REASON))) {
++                    open = 1;
++                }
++                if !turn.status.is_terminal() {
++                    open += turn
++                        .calls
++                        .values()
++                        .filter(|call| {
++                            call.state == CallState::Pending
++                                && call.held_by.as_deref() == Some(crate::hooks::APPROVAL_GATE_ID)
++                        })
++                        .count();
++                }
++                !turn.status.is_terminal() || turn.continues || turn.owes_completion
++            }),
++        super::harnesses::Route::Foreign(_) => super::ext_turn::busy(deps, id).await?,
++    };
++    let busy = working
++        || open > 0
++        || deps.compactions.is_running(id)
++        || !crate::state::list_queued(&deps.iii, id, timeout)
++            .await?
++            .is_empty();
++    Ok((busy, open))
++}
++
++fn busy_reply(session_id: String, open_asks: usize) -> SendResponse {
++    SendResponse {
++        session_id,
++        busy: true,
++        open_asks: Some(open_asks),
++        ..Default::default()
++    }
++}
++
+ async fn handle_with_delivery_lock(
+     deps: &Deps,
+     req: SendRequest,
+@@ -575,9 +636,20 @@ async fn handle_with_delivery_lock(
+             Value::Null,
+         ));
+     }
++    let when_free = req
++        .session_id
++        .as_deref()
++        .filter(|_| req.options.as_ref().is_some_and(|o| o.when_free));
++    let guard = when_free.and_then(|id| deps.locks.try_guard(id));
+     let (route, stored) =
+         super::harnesses::resolve_route(deps, req.harness.as_deref(), req.session_id.as_deref())
+             .await?;
++    if let Some(id) = when_free {
++        let (busy, open) = chat_busy(deps, id, &route).await?;
++        if guard.is_none() || busy {
++            return Ok(busy_reply(id.into(), open));
++        }
++    }
+     if let super::harnesses::Route::Foreign(target) = route {
+         // A harness that takes `/compact` gets it as its turn's message: its
+         // agent compacts its own conversation.
+@@ -604,7 +676,7 @@ async fn handle_with_delivery_lock(
+         let person = channel == DeliveryChannel::Direct
+             && !spoken(&req)
+             && written_by_a_person(iii_sdk::current_invocation().as_ref(), &req);
+-        return super::ext_turn::send(deps, req, target, stored, person).await;
++        return super::ext_turn::send(deps, req, target, stored, person, guard).await;
+     }
+     if let Some(command) = command_of(&req) {
+         return start_compaction(deps, req, command).await;
+@@ -612,7 +684,7 @@ async fn handle_with_delivery_lock(
+     let (out, queued_entry_id) = start_with_delivery_lock(
+         deps,
+         req,
+-        caller_holds_target_session_lock,
++        caller_holds_target_session_lock || guard.is_some(),
+         channel,
+         written_at,
+     )
+@@ -626,7 +698,7 @@ async fn handle_with_delivery_lock(
+         entry_id: queued_entry_id,
+         deduplicated: out.deduplicated.then_some(true),
+         reasoning: out.reasoning,
+-        compaction: None,
++        ..Default::default()
+     })
+ }
+ 
+@@ -712,12 +784,8 @@ async fn start_compaction(
+             session_id: existing.session_id,
+             turn_id: existing.turn_id,
+             accepted: true,
+-            merged: None,
+-            queued: None,
+-            entry_id: None,
+             deduplicated: Some(true),
+-            reasoning: None,
+-            compaction: None,
++            ..Default::default()
+         });
+     }
+     let (model, provider) = resolve_model_route(
+@@ -760,12 +828,8 @@ async fn start_compaction(
+             session_id,
+             turn_id,
+             accepted: true,
+-            merged: None,
+-            queued: None,
+-            entry_id: None,
+             deduplicated: Some(true),
+-            reasoning: None,
+-            compaction: None,
++            ..Default::default()
+         });
+     }
+     let request = crate::compaction::Request {
+@@ -814,6 +878,9 @@ async fn start_compaction(
+                 crate::compaction::run_claimed(&background, request, id, running).await;
+             });
+         }
++        None if req.options.as_ref().is_some_and(|o| o.when_free) => {
++            return Ok(busy_reply(session_id, 0));
++        }
+         None => {
+             remember_compact_send(deps, &req, &session_id, &turn_id, &entry_id).await;
+             let request = crate::compaction::Request {
+@@ -829,15 +896,11 @@ async fn start_compaction(
+         session_id,
+         turn_id,
+         accepted: true,
+-        merged: None,
+-        queued: None,
+-        entry_id: None,
+-        deduplicated: None,
+-        reasoning: None,
+         compaction: Some(CompactionStarted {
+             compaction_id,
+             entry_id,
+         }),
++        ..Default::default()
+     })
+ }
+ 
+diff --git a/harness/src/functions/send_delivery_tests.rs b/harness/src/functions/send_delivery_tests.rs
+index dbcea6c94d..da44a1ba28 100644
+--- a/harness/src/functions/send_delivery_tests.rs
++++ b/harness/src/functions/send_delivery_tests.rs
+@@ -5847,3 +5847,160 @@ mod sent_again_after_a_crash {
+         assert_eq!(transcript(&stack)[0], TEXT);
+     }
+ }
++
++fn when_free(text: &str) -> SendRequest {
++    serde_json::from_value(json!({
++        "session_id":"chosen", "message":text, "options":{"when_free":true}
++    }))
++    .unwrap()
++}
++
++async fn busy(stack: &Stack, text: &str, open: usize) {
++    let (before, patched, calls) = {
++        let data = stack.data.lock().unwrap();
++        (data.state.clone(), data.patched.clone(), data.calls.len())
++    };
++    let mut req = when_free(text);
++    req.idempotency_key = Some("once".into());
++    let (reply, settle) = Box::pin(send_and_settle(&stack.deps, req)).await.unwrap();
++    assert!(settle.is_none());
++    assert_eq!(
++        serde_json::to_value(reply).unwrap(),
++        json!({
++            "session_id":"chosen","accepted":false,"busy":true,"open_asks":open
++        })
++    );
++    let data = stack.data.lock().unwrap();
++    assert_eq!(data.state, before);
++    assert!(data.messages.is_empty());
++    assert_eq!(data.patched, patched);
++    assert!(
++        !data.calls[calls..]
++            .iter()
++            .any(|(f, _)| f == "session::ensure")
++    );
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_waits_for_the_last_answer_in_a_chosen_chat() {
++    let stack = Stack::new().await;
++    stack.reset("chosen", TurnStatus::Completed).await;
++    let ask = serde_json::from_value(json!({
++        "questions":[{"header":"Builds","question":"How?","options":[{"label":"Share"},{"label":"Isolate"}]}]
++    })).unwrap();
++    for q in ["one", "two"] {
++        crate::ask_store::accept(&stack.deps, "chosen", "t-chosen", q, &ask)
++            .await
++            .unwrap();
++    }
++    for (q, count) in [("one", 2), ("two", 1)] {
++        busy(&stack, "morning", count).await;
++        busy(&stack, "/compact", count).await;
++        let dismiss = serde_json::from_value(json!({
++            "session_id":"chosen","question_id":q,"by":{"channel":"chat"}
++        }))
++        .unwrap();
++        crate::ask_store::dismiss(&stack.deps, dismiss)
++            .await
++            .unwrap();
++    }
++    let sent = handle(&stack.deps, when_free("morning")).await.unwrap();
++    assert!(sent.accepted && !sent.busy && sent.queued.is_none());
++    assert_eq!(stack.data.lock().unwrap().messages["chosen"].len(), 1);
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_checks_the_turn_queue_compaction_and_lock() {
++    let stack = Stack::new().await;
++    stack.reset("chosen", TurnStatus::Running).await;
++    busy(&stack, "morning", 0).await;
++    stack.reset("chosen", TurnStatus::Completed).await;
++    let guard = stack.deps.locks.guard("chosen").await;
++    busy(&stack, "morning", 0).await;
++    drop(guard);
++    let running = stack.deps.compactions.begin("chosen", "c").unwrap();
++    busy(&stack, "morning", 0).await;
++    drop(running);
++    stack.reset("chosen", TurnStatus::Running).await;
++    let mut person = request("chosen", "another thought", Some("p"), None);
++    person.options.as_mut().unwrap().require_existing_session = true;
++    assert_eq!(
++        handle(&stack.deps, person).await.unwrap().queued,
++        Some(true)
++    );
++    stack.reset("chosen", TurnStatus::Completed).await;
++    busy(&stack, "morning", 0).await;
++    crate::state::delete_turn(&stack.deps.iii, "chosen", 1000)
++        .await
++        .unwrap();
++    busy(&stack, "morning", 0).await;
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_waits_for_a_card_without_an_ask_entry_until_dismissed() {
++    let stack = Stack::new().await;
++    stack.reset("chosen", TurnStatus::Completed).await;
++    let mut turn = crate::state::get_turn(&stack.deps.iii, "chosen", 1000)
++        .await
++        .unwrap()
++        .unwrap();
++    turn.ask_step = Some(turn.step);
++    crate::state::put_turn(&stack.deps.iii, &turn, 1000)
++        .await
++        .unwrap();
++    busy(&stack, "morning", 1).await;
++    let dismissed = serde_json::from_value(json!({
++        "session_id":"chosen","turn_id":turn.turn_id,"question_id":"legacy","outcome":"dismissed"
++    }))
++    .unwrap();
++    crate::functions::ask_settle::settle(&stack.deps, dismissed)
++        .await
++        .unwrap();
++    assert!(
++        handle(&stack.deps, when_free("morning"))
++            .await
++            .unwrap()
++            .accepted
++    );
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_with_a_key_answers_no_card() {
++    let stack = Stack::new().await;
++    stack.reset("chosen", TurnStatus::Completed).await;
++    let mut req = when_free("morning");
++    req.idempotency_key = Some("once".into());
++    let (sent, settle) = Box::pin(send_and_settle(&stack.deps, req)).await.unwrap();
++    assert!(sent.accepted && settle.is_none());
++    let turn = crate::state::get_turn(&stack.deps.iii, "chosen", 1000)
++        .await
++        .unwrap()
++        .unwrap();
++    assert_eq!(turn.written_at, None);
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_compact_loses_the_start_to_another_compaction() {
++    let stack = Stack::new().await;
++    stack.reset("chosen", TurnStatus::Completed).await;
++    let req = when_free("/compact");
++    let command = command_of(&req).unwrap();
++    let _running = stack.deps.compactions.begin("chosen", "c").unwrap();
++    let reply = start_compaction(&stack.deps, req, command).await.unwrap();
++    assert!(reply.busy && !reply.accepted && reply.compaction.is_none());
++    assert!(stack.data.lock().unwrap().messages.is_empty());
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_starts_a_new_chat() {
++    let stack = Stack::new().await;
++    let mut req = when_free("morning");
++    req.session_id = None;
++    req.model = Some("m".into());
++    let sent = handle(&stack.deps, req).await.unwrap();
++    assert!(sent.accepted && !sent.busy && sent.queued.is_none());
++    assert_eq!(
++        stack.data.lock().unwrap().messages[&sent.session_id].len(),
++        1
++    );
++}
+diff --git a/harness/src/turn_loop/stack_tests.rs b/harness/src/turn_loop/stack_tests.rs
+index 494c1d3896..7d7b1596c0 100644
+--- a/harness/src/turn_loop/stack_tests.rs
++++ b/harness/src/turn_loop/stack_tests.rs
+@@ -6505,3 +6505,33 @@ async fn an_extend_whose_profile_does_not_resolve_is_refused_and_the_turn_goes_o
+     let counts: Vec<u32> = record.failed_calls.values().map(|f| f.count).collect();
+     assert_eq!(counts, [crate::call::REPEATED_FAILURE_LIMIT]);
+ }
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn when_free_waits_for_a_call_at_the_approval_gate() {
++    for (gate, open) in [(crate::hooks::APPROVAL_GATE_ID, 1), ("test::gate", 0)] {
++        let hooks = json!({"harness::hook::on-pre-call":{"decision":"hold","target":gate}});
++        let (reply, calls, turn) = run_on_fake_engine(
++            json!({}),
++            json!([]),
++            Some(hold_reply()["message"].clone()),
++            hooks,
++            |deps| async move {
++                let step = Box::pin(step_one(deps.clone())).await.unwrap();
++                assert_eq!(step.status, TurnStatus::AwaitingFunctions);
++                let req = serde_json::from_value(json!({
++                    "session_id":"s","message":"morning","options":{"when_free":true}
++                }))
++                .unwrap();
++                Box::pin(crate::functions::send::handle_call(&deps, req))
++                    .await
++                    .unwrap()
++            },
++        )
++        .await;
++        assert_eq!(turn["calls"]["call_hold"]["held_by"], gate);
++        assert_eq!(turn["calls"]["call_hold"]["state"], "pending");
++        assert!(reply.busy && !reply.accepted && reply.queued.is_none());
++        assert_eq!(reply.open_asks, Some(open));
++        assert!(!calls.iter().any(|(id, _)| id == "test::hold"));
++    }
++}
+diff --git a/harness/tests/golden/schemas/harness.send.json b/harness/tests/golden/schemas/harness.send.json
+index 9b1df205e0..d5af1af93d 100644
+--- a/harness/tests/golden/schemas/harness.send.json
++++ b/harness/tests/golden/schemas/harness.send.json
+@@ -359,6 +359,10 @@
+               }
+             ],
+             "description": "The message was said aloud and its reply will be read aloud. In a side chat a notice asks for a short reply that names file and line; anywhere else it changes nothing. Such a message never answers a question of the agent: that takes a tap."
++          },
++          "when_free": {
++            "description": "Send only when the chat is free. Otherwise returns accepted: false, busy: true and open_asks.",
++            "type": "boolean"
+           }
+         },
+         "type": "object"
+@@ -588,6 +592,9 @@
+       "accepted": {
+         "type": "boolean"
+       },
++      "busy": {
++        "type": "boolean"
++      },
+       "compaction": {
+         "anyOf": [
+           {
+@@ -620,6 +627,14 @@
+           "null"
+         ]
+       },
++      "open_asks": {
++        "format": "uint",
++        "minimum": 0.0,
++        "type": [
++          "integer",
++          "null"
++        ]
++      },
+       "queued": {
+         "description": "True when the message was queued while a step was streaming; it lands in the transcript when the stream ends.",
+         "type": [
+@@ -647,8 +662,7 @@
+     },
+     "required": [
+       "accepted",
+-      "session_id",
+-      "turn_id"
++      "session_id"
+     ],
+     "title": "SendResponse",
+     "type": "object"
+diff --git a/scripts/terminology-allowlist.txt b/scripts/terminology-allowlist.txt
+index eebafdca8f..dfe7554706 100644
+--- a/scripts/terminology-allowlist.txt
++++ b/scripts/terminology-allowlist.txt
+@@ -76,9 +76,10 @@ harness/src/functions/ext_turn.rs:expects_wake|armed_wakes
+ harness/tests/e2e/src/context.rs:expects_wake|armed_wakes
+ harness/src/types/turn.rs:took_wakes
+ 
+-# cron reads `expects_wake` from a harness older than the rename (and a test
+-# covers that fallback); its native UI reads the `wakes` key of saved drafts.
+-cron/src/fire.rs:expects_wake
++# cron reads `expects_wake` and `armed_wakes` from a harness older than the
++# rename (and a test covers that fallback); its native UI reads the `wakes` key
++# of saved drafts.
++cron/src/fire.rs:expects_wake|armed_wakes
+ cron/native-ui/src/model/draft.ts:wakes
+ 
+ # Default (kits/base) has no harness floor, so it names the field an older
