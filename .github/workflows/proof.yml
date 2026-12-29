@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 955f502f26f843478cd88ddcd723d0572c9ec78e && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1f298c6661dfeb0ea33075cd29833e7b718fdb9a && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" iii-directory
@@ -41,6 +41,28 @@ jobs:
           grep -q 'engine not reachable' "$RUNNER_TEMP/tests.log" && { echo "the scenarios ran without an engine"; b=1; }
           grep -q 'a_skill_kept_for_two_agents_is_served_once ... ok' "$RUNNER_TEMP/tests.log" || { echo "the new test did not run"; b=1; }
           (cd ui && pnpm exec tsc --noEmit); d=$?
-          (cd ui && pnpm exec biome check src/configuration/index.tsx); e=$?
+          (cd ui && npx --yes @biomejs/biome@2.4.10 check src/configuration/index.tsx); e=$?
           echo "formatting $a, tests $b, Clippy $c, page's types $d, page's style $e"
           exit $((a + b + c + d + e))
+  codex:
+    name: Codex gets Claude Code's skills, all tests of acp-client, Clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 914e646449b1680eabb1f3b5bc6483f8bb817b6a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+      - working-directory: acp-client
+        shell: bash {0}
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          for t in codex_gets_the_skills_of_one_more_folder a_double_leaves_the_other_folders_skill; do
+            grep -q "$t ... ok" "$RUNNER_TEMP/tests.log" || { echo "$t did not run"; b=1; }
+          done
+          echo "formatting $a, tests $b, Clippy $c"
+          exit $((a + b + c))
