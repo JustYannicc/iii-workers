@@ -64,3 +64,26 @@ Reach for it before asking the person to paste a note. Notes are private: quote 
 - `obsidian::sync::read` — device sync: a file's bytes at a revision.
 - `obsidian::sync::push` — device sync: a device's edits as one operation.
 - `obsidian::sync::status` — device sync: what became of an operation.
+- `obsidian::on-change` — the change event: observe it, never call it (only this worker does).
+- `obsidian::page::notes` — the person's page in the console: every note, with who changed it last.
+- `obsidian::page::versions` — the same page: one note's versions.
+- `obsidian::page::text` — the same page: what a note said in one version.
+- `obsidian::page::bring-back` — the same page: the person's button that brings a version back. An agent uses `obsidian::restore`.
+
+## Observing events
+
+`obsidian::on-change` is raised each time the vault moves to a new revision, whoever changed it, with the new `head` and nothing else. Ask `obsidian::changes` what changed since the revision you know; ask again after a reconnect too, since an observer that was away misses the event.
+
+```ts
+worker.registerFunction("digest::on-notes", async ({ input }) => {
+  const { changes } = await worker.call({
+    function_id: "obsidian::changes",
+    payload: { from: lastSeen, to: input.head },
+  });
+  return null;
+});
+worker.observe(
+  { function_id: "obsidian::on-change", capture: ["input"] },
+  "digest::on-notes"
+);
+```

@@ -3,7 +3,7 @@
 import nodePath from "node:path";
 
 import { Effect, Schema, Semaphore } from "effect";
-import { call, raise } from "iii-effect";
+import { call, raise, sayingChanges } from "iii-effect";
 
 import { FolderUnavailable } from "./contract/failures.ts";
 import { onChange } from "./contract/page.ts";
@@ -95,7 +95,10 @@ export const announce = (dir: string, head: string, except?: string) =>
       (record) => record.device !== except
     );
     yield* Effect.forkDetach(
-      raise(onChange, { head }, { timeout: "3 seconds" }).pipe(Effect.ignore)
+      raise(onChange, { head }, { timeout: "3 seconds" }).pipe(
+        sayingChanges("telling observers that the vault moved"),
+        Effect.ignore
+      )
     );
     yield* Effect.forkDetach(
       Effect.forEach(

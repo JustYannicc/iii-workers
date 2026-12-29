@@ -14,6 +14,7 @@ import {
   append,
   appendDaily,
   bringBack,
+  conflicts,
   create,
   edit,
   history,
@@ -29,7 +30,7 @@ import {
 import { settings } from "../src/settings.ts";
 import { lookAtFolder } from "../src/watching.ts";
 import { erased, forgotten, main, pushed } from "./erase-run.ts";
-import { no, ok, onPage, valuesFor, vault } from "./vault-run.ts";
+import { gitIn, no, ok, onPage, valuesFor, vault } from "./vault-run.ts";
 
 /** What the page is answered. */
 const page = async <A, E>(
@@ -141,6 +142,26 @@ test("changes made in the folder past the worker are versions too, each of them"
     notes.map(({ by, deleted }) => `${by} ${deleted}`),
     ["folder true", "folder true", "folder true"]
   );
+});
+
+test("a worker stopped halfway goes on, and what changed meanwhile is a version too, no clash", async () => {
+  const root = await vault({ "A.md": "a1\n" });
+  await look(root);
+  const first = main(root);
+  await writeFile(nodePath.join(root, "A.md"), "a2\n");
+  await look(root);
+  // As it is when the worker stops before the change it has recorded lands.
+  gitIn(root, "update-ref", "refs/heads/main", first);
+  await writeFile(nodePath.join(root, "A.md"), "a3\n");
+  await look(root);
+  assert.deepEqual(await said(root, "A.md"), ["a1\n", "a2\n", "a3\n"]);
+  assert.equal(await inFolder(root, "A.md"), "a3\n");
+  // And when nothing changed since, the look only lands it.
+  gitIn(root, "update-ref", "refs/heads/main", first);
+  await ok(root, call(append, { path: "A", text: "a4" }));
+  assert.equal(await inFolder(root, "A.md"), "a3\na4\n");
+  const { conflicts: waiting } = await ok(root, call(conflicts, {}));
+  assert.deepEqual(waiting, []);
 });
 
 test("a look at a folder nobody touched makes no version, and the worker's own writes make one each", async () => {

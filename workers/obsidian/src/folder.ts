@@ -112,6 +112,10 @@ export const absorbFolder = (dir: string, what = HAND) =>
       let from = base;
       if (tree !== (yield* treeOf(dir, base))) {
         from = yield* commitTree(dir, tree, [base], what, SERVER);
+        // Said before it lands: a worker stopped in between takes what changes next as made on it.
+        yield* git(dir, ["update-ref", FOLDER, from]);
+      }
+      if (!(yield* isAncestor(dir, from, head))) {
         yield* landCommit(dir, from, SERVER);
       }
       const now = yield* headOf(dir);
