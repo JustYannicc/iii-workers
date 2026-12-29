@@ -1,0 +1,46 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - { commit: b9b373118d9c7b6ed54803ea5fb647a9487aa494, run: checks, files: "src/components/chat/ChatPanel.narrow.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/chat/LexicalShell.tsx src/components/chat/background/BackgroundItemView.tsx src/components/ui/CodeEditor.test.tsx src/components/ui/CodeEditor.tsx src/components/ui/CommandCard.tsx src/components/ui/TerminalCommandLine.tsx src/hooks/use-theme-on-return.test.tsx src/hooks/use-theme.ts src/pages/Workers/index.tsx src/pages/Workers/settings.tsx " }
+          - { commit: fe18c51ef46cc666cdb1c927b5de79c2d9de65b0, run: checks, files: "e2e/stress/workspaces.config.ts e2e/stress/workspaces.spec.ts src/App.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatAside.tsx src/components/chat/ChatPanel.narrow.test.tsx src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/chat/LexicalShell.tsx src/components/chat/ModelPicker.selection.test.tsx src/components/chat/ModelPicker.tsx src/components/chat/background/BackgroundItemView.tsx src/components/chat/use-draft-on-return.test.tsx src/components/chat/use-draft-on-return.ts src/components/sidebar/ConversationSidebar.tsx src/components/ui/CodeEditor.test.tsx src/components/ui/CodeEditor.tsx src/components/ui/CommandCard.tsx src/components/ui/TerminalCommandLine.tsx src/components/workspace/kept-workspaces.test.tsx src/components/workspace/kept-workspaces.tsx src/hooks/use-saved-state.test.tsx src/hooks/use-saved-state.ts src/hooks/use-theme-on-return.test.tsx src/hooks/use-theme.ts src/lib/catalog-forms-on-return.test.tsx src/lib/chat-list-arrangement.ts src/lib/pinned-conversations.test.ts src/lib/pinned-conversations.ts src/lib/ui-loader.tsx src/lib/workspace-guards.ts src/pages/Workers/index.tsx src/pages/Workers/settings.tsx src/stress/workspaces-main.tsx src/stress/workspaces-sdk.ts src/types/injectable-ui.ts " }
+          - { commit: b9b373118d9c7b6ed54803ea5fb647a9487aa494, run: chat }
+          - { commit: fe18c51ef46cc666cdb1c927b5de79c2d9de65b0, run: web-1 }
+          - { commit: fe18c51ef46cc666cdb1c927b5de79c2d9de65b0, run: web-2 }
+          - { commit: fe18c51ef46cc666cdb1c927b5de79c2d9de65b0, run: switching }
+    name: ${{ matrix.run }} ${{ matrix.commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ matrix.commit }}
+      RUN: ${{ matrix.run }}
+      FILES: ${{ matrix.files }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        working-directory: ade/web
+        run: |
+          set -o pipefail
+          case "$RUN" in
+            checks) pnpm exec tsc -b && pnpm exec biome check $FILES && pnpm lint:design ;;
+            chat) pnpm exec vitest run src/components/chat src/components/ui src/hooks src/pages/Workers 2>&1 | tail -n 200 ;;
+            web-1) pnpm exec vitest run --shard=1/2 2>&1 | tail -n 200 ;;
+            web-2) pnpm exec vitest run --shard=2/2 2>&1 | tail -n 200 ;;
+            switching) pnpm exec playwright install --with-deps chromium && pnpm test:workspaces ;;
+          esac
