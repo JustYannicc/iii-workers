@@ -214,7 +214,7 @@ What nobody sees in a value stands in the line by its number: `"Road\u3164trip"`
 
 |  | For | By its number |
 | --- | --- | --- |
-| a name | what two things may differ in: a name, a title, a label, an id, an account, an address, a file | control and format characters, those that turn the direction, everything Unicode calls ignorable, every blank but the plain one, U+2800. An emoji's joiner and selector too, since many are drawn the same without: `"Team 👩\u200d💻"` |
+| a name | what two things may differ in: a name, a title, a label, an id, an account, an address, a file | control and format characters, those that turn the direction, everything Unicode calls ignorable, every blank but the plain one, U+2800. An emoji's joiner and selector too, since many are drawn the same without: `"Team 👩\u200d💻"`. The flags of England, Scotland and Wales have their letters in one: `"🏴\u{gbeng} Choir"` |
 | a text | a message, a note, a description | the same, but what is ordinary there stays: an emoji and a keycap whole, a joiner between two letters of a script that is written with it (Persian, Sinhala, Hindi), and another blank inside a line, such as the no-break one French has before `!` and `?` |
 
 `exact`, `exactList`, `cutList`, `cutName`, `cutNameSized`, `bare`, `plainId`, `address` and the account go by the first, `cut` and `cutSized` by the second. Half a character is written out in both. A cut counts the characters as they are shown, and never ends inside a number. A name that is cut always has its first character, an emoji made of several whole: a line without room for that is refused, as any line without room.

@@ -98,12 +98,33 @@ export const unseenInJson = (json: string) =>
   json.replaceAll(UNSEEN_IN_NAMES, numbered);
 
 /**
- * A name in quotes, whole. Two that differ in what nobody sees read differently. One longer than the whole
- * line has no room anywhere: it is not read to its end.
+ * The flags of England, Scotland and Wales: a black flag, five letters nobody sees and the sign that ends them.
+ * Only these three, as Unicode recommends no other. None of them is a number, so `\u{gbeng}` is never read as one.
+ */
+const FLAG_OF_LETTERS =
+  /(?<=\u{1F3F4})\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu;
+/** How far such a letter stands behind the plain one. */
+const LETTERS_FROM = 0xe_00_00;
+
+/** The letters of such a flag in one, since their six numbers alone take 54 characters: `\u{gbeng}`. */
+const inLetters = (found: string) =>
+  `\\u{${Array.from(found, (letter) =>
+    String.fromCodePoint((letter.codePointAt(0) ?? 0) - LETTERS_FROM)
+  )
+    .slice(0, -1)
+    .join("")}}`;
+
+/**
+ * A name in quotes, whole. Two that differ in what nobody sees read differently. One twice as long as the
+ * whole line has no room anywhere, since only a flag is shown in less than it takes, 11 characters for 14: it
+ * is not read to its end.
  */
 export const quotedName = (words: string) =>
   unseenInJson(
-    JSON.stringify(words.length > SHOWN ? words.slice(0, SHOWN) : words)
+    JSON.stringify(words.slice(0, 2 * SHOWN)).replaceAll(
+      FLAG_OF_LETTERS,
+      inLetters
+    )
   );
 
 /**

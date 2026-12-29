@@ -6,7 +6,7 @@ const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 /** How a line writes a whole text out: in quotes, with what nobody sees by its number. */
 export type Whole = (words: string) => string;
 
-/** How much room one character of a name gets at most: any emoji takes less, the flag of England 56. */
+/** How much room one character of a name gets at most: any emoji takes less. */
 const MOST_OF_ONE = 64;
 
 /**
@@ -38,12 +38,14 @@ export const fittingStart = (
   whole: Whole,
   isName = false
 ) => {
-  if (words.length <= most && whole(words).length <= most) {
+  // A name can be shown in fewer characters than it has, but never in half as many (`quotedName`).
+  const room = isName ? 2 * most : most;
+  if (words.length <= room && whole(words).length <= most) {
     return;
   }
   let start = "";
   // One more than fits, so a long text is not taken apart to its end.
-  const read = isName ? Math.max(most, MOST_OF_ONE) + 1 : most + 1;
+  const read = isName ? Math.max(room, MOST_OF_ONE) + 1 : room + 1;
   for (const { segment } of characters.segment(words.slice(0, read))) {
     if (whole(`${start}${segment}…`).length > most) {
       return isName && start === "" ? firstOf(segment, most, whole) : start;
