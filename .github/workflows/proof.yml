@@ -1,0 +1,52 @@
+name: A hook in a real Codex, with a made-up model
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  codex:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_BACKTRACE: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: proof, persist-credentials: false }
+      - name: Get the pull request's commit and put the test on it
+        run: |
+          mkdir work && cd work && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7a72b4ce7169a18240fbbb03875c033b5f97bbb && git checkout -q FETCH_HEAD
+          git apply --index ../proof/test.patch && git diff --cached --stat
+          test "$(git write-tree)" = 7957c4b65460b97746781d0e13972ff3e70f0603
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages of everything that is compiled
+        working-directory: work
+        run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- acp-client
+      - name: Install Codex, as iii's own workflow does
+        run: |
+          for version in 0.156.0 0.180.0; do
+            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version"
+            "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version
+          done
+      - name: Build
+        working-directory: work/acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --features test-fixtures --test real_codex --no-run
+      - name: Codex 0.156.0
+        if: always()
+        working-directory: work/acp-client
+        run: REAL_CODEX="$RUNNER_TEMP/codex/0.156.0/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored
+      - name: Codex 0.180.0
+        if: always()
+        working-directory: work/acp-client
+        run: REAL_CODEX="$RUNNER_TEMP/codex/0.180.0/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored
+      - name: Clippy and format
+        if: always()
+        working-directory: work/acp-client
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
