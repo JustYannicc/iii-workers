@@ -681,7 +681,7 @@ export const keepAlive = schedule(
       "Checks every connected web account whose last check is older than keep_alive_hours, or whose sign-in ends soon on a site that renews it before its end, renewing its session or marking it needs_person; checks one again after a growing pause where a check could not finish; looks again at an account its site may have called signed out wrongly; and ends or checks again the sign-ins kept as not confirmed; an account whose route is not available is never opened.",
     id: KEEP_ALIVE,
   },
-  () => sweepDue.pipe(oneJob.withPermit, Effect.asVoid, Effect.orDie)
+  () => sweepDue.pipe(Semaphore.withPermit(oneJob), Effect.asVoid, Effect.orDie)
 );
 
 /** The id of the job between the hours, for renewals that are owed. */
@@ -698,7 +698,7 @@ export const renewEnding = schedule(
   () =>
     // Nothing while the hourly job runs, which looks at these accounts too.
     sweepEnding.pipe(
-      oneJob.withPermitsIfAvailable(1),
+      Semaphore.withPermitsIfAvailable(oneJob, 1),
       Effect.asVoid,
       Effect.orDie
     )
