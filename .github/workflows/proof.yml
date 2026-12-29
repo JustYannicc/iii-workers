@@ -8,17 +8,19 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         run:
-          - cargo test --locked --no-fail-fast
-          - cargo fmt --all -- --check; a=$?; cargo clippy --locked --all-targets -- -D warnings; exit $((a + $?))
-          - cd .. && pnpm --dir browser/ui test && pnpm --dir browser/native-ui typecheck && pnpm --dir browser/native-ui test
+          - 'cargo test --locked --no-fail-fast'
+          - 'cargo fmt --all -- --check; a=$?; cargo clippy --locked --all-targets -- -D warnings; exit $((a + $?))'
+          - 'cd .. && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"'
+          - 'cd .. && pnpm --filter ''chat-app...'' --filter ''@iii-workers/shell-ui...'' --filter ''@iii-workers/console-worker-ui...'' install --frozen-lockfile && pnpm --filter chat-app lint:design && pnpm --filter chat-app test && pnpm --filter ''@iii-workers/console-worker-ui'' test'
+          - 'cd .. && scripts/check-terminology.sh; a=$?; npx --yes @biomejs/biome@2.4.10 ci browser/native-ui; b=$?; pnpm --dir browser/ui test; c=$?; pnpm --dir browser/native-ui typecheck; d=$?; pnpm --dir browser/native-ui test; exit $((a + b + c + d + $?))'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 0c60a8542d30f117aa86601ee1e05fbbaf7c37a2
+      COMMIT: 614e519cbf166760f205032c2426bdac8b9491d7
       FOLDER: browser
       ALSO: ""
       SKIP_UI_BUILD: "1"
