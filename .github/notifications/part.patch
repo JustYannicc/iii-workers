@@ -1275,10 +1275,36 @@ index e60b5c4bf0..6ec287f6ce 100644
  }
  
 diff --git a/ade/web/src/lib/notices/words.ts b/ade/web/src/lib/notices/words.ts
-index 175905eb70..94375b94e6 100644
+index 175905eb70..483a449441 100644
 --- a/ade/web/src/lib/notices/words.ts
 +++ b/ade/web/src/lib/notices/words.ts
-@@ -54,7 +54,7 @@ export function systemWords(
+@@ -29,10 +29,12 @@ export function toastWords(
+ ): { title: string; description: string; from?: string } {
+   const { told } = notice
+   if (!told) return { title: noticeTitle(notice), description: name ?? '' }
++  // It says that this is the name of a chat.
++  const chat = name ? `the chat “${name}”` : undefined
+   const from = told.byAgent
+-    ? `From ${name ?? 'a chat'}`
+-    : name
+-      ? `Says it’s from ${name}`
++    ? `From ${chat ?? 'a chat'}`
++    : chat
++      ? `Says it’s from ${chat}`
+       : 'From a program'
+   return { title: told.title, description: told.text ?? '', from }
+ }
+@@ -44,7 +46,8 @@ export function systemWords(
+   { showNames, showWords }: { showNames: boolean; showWords: boolean },
+ ): string | undefined {
+   if (told) return showWords ? told.title : undefined
+-  return showNames ? name : undefined
++  // As in a toast, it says that this is the name of a chat.
++  return showNames && name ? `The chat “${name}”` : undefined
+ }
+ 
+ /**
+@@ -54,7 +57,7 @@ export function systemWords(
   * decides (`showNames`).
   */
  export function noticeName(
@@ -1287,6 +1313,46 @@ index 175905eb70..94375b94e6 100644
    conversations: readonly { id: string; title: string }[],
  ): string | undefined {
    if (chats) return undefined
+diff --git a/ade/web/src/lib/notices/worker.test.ts b/ade/web/src/lib/notices/worker.test.ts
+index 0a0e9ca26d..d0b03e582c 100644
+--- a/ade/web/src/lib/notices/worker.test.ts
++++ b/ade/web/src/lib/notices/worker.test.ts
+@@ -85,14 +85,18 @@ describe('its words', () => {
+     expect(toastWords(from(true), 'Release')).toEqual({
+       title: 'The build failed',
+       description: 'Two tests',
+-      from: 'From Release',
++      from: 'From the chat “Release”',
+     })
+     expect(toastWords(from(true), undefined).from).toBe('From a chat')
+     expect(toastWords(from(false), undefined).from).toBe('From a program')
+     // Nobody checked that.
+     expect(toastWords(from(false), 'Release').from).toBe(
+-      'Says it’s from Release',
++      'Says it’s from the chat “Release”',
+     )
++    expect(toastWords(from(true), 'iii').from).toBe('From the chat “iii”')
++    // The list has no name for it.
++    expect(toastWords(from(true), '').from).toBe('From a chat')
++    expect(toastWords(from(false), '').from).toBe('From a program')
+   })
+ 
+   it('are in no title of the system, which a locked screen shows', () => {
+@@ -105,6 +109,14 @@ describe('its words', () => {
+       systemWords(from(true), 'Release', { ...names, showWords: true }),
+     ).toBe('The build failed')
+   })
++
++  it('name a chat as a chat, where the system may show names', () => {
++    const names = { showNames: true, showWords: false }
++    expect(systemWords(notice(), 'iii', names)).toBe('The chat “iii”')
++    expect(systemWords(notice(), undefined, names)).toBeUndefined()
++    const none = { ...names, showNames: false }
++    expect(systemWords(notice(), 'iii', none)).toBeUndefined()
++  })
+ })
+ 
+ describe('on the desk', () => {
 diff --git a/ade/web/src/lib/notification-switch.ts b/ade/web/src/lib/notification-switch.ts
 index 5e934b9c3c..a67d4847a1 100644
 --- a/ade/web/src/lib/notification-switch.ts

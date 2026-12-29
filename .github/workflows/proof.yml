@@ -1,44 +1,38 @@
-name: Notifications on everything joined
+name: "A notification says that it's a chat's name"
 on:
   push:
-    branches: ["proof/notifications-joined-page-2"]
+    branches: ["proof/notifications-names-1"]
 permissions:
   contents: read
 env:
-  COMMIT: 5d70ba5fe7db021829e341c0c9a7ea18e21e74ea
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
-  web:
+  console:
+    name: "console: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part:
-          - { name: types and build, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm run build" }
-    name: "web: ${{ matrix.part.name }}"
+        include:
+          - { what: "all tests, part 1 of 3", run: "pnpm exec vitest run --shard=1/3" }
+          - { what: "all tests, part 2 of 3", run: "pnpm exec vitest run --shard=2/3" }
+          - { what: "all tests, part 3 of 3", run: "pnpm exec vitest run --shard=3/3" }
+          - { what: "types, design lint, format", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec biome check src/lib/notices/words.ts src/lib/notices/worker.test.ts" }
     steps:
-      - uses: actions/checkout@v5
-        with: { sparse-checkout: .github/notifications, path: proof, persist-credentials: false }
-      - run: |
-          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git apply --index ../proof/.github/notifications/part.patch && git diff --cached --stat | tail -3
-          cd .. && rm -rf proof && shopt -s dotglob && mv code/* . && rmdir code
-      - uses: actions/setup-node@v4
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d7778380dbb994a89f178e2cd60ef0c9059eab48 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: ${{ matrix.part.run }}
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - run: ${{ matrix.run }}
         working-directory: ade/web
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "web-${{ strategy.job-index }}", path: "${{ runner.temp }}/tests-*.json", retention-days: 5, if-no-files-found: ignore }
-  ade:
-    name: "ade: tests, Clippy and format"
+  joined:
+    name: "the notices on everything joined"
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { FOLDER: ade, ALSO: "", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    timeout-minutes: 30
+    env: { COMMIT: 5d70ba5fe7db021829e341c0c9a7ea18e21e74ea }
     steps:
       - uses: actions/checkout@v5
         with: { sparse-checkout: .github/notifications, path: proof, persist-credentials: false }
@@ -46,26 +40,8 @@ jobs:
           git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git apply --index ../proof/.github/notifications/part.patch && git diff --cached --stat | tail -3
           cd .. && rm -rf proof && shopt -s dotglob && mv code/* . && rmdir code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: Build the pages of everything that is compiled
-        run: |
-          need="$FOLDER $ALSO"; seen=
-          while set -- $need; [ $# -gt 0 ]; do
-            w=$1; shift; need="$*"
-            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
-            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
-          done
-          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
-          echo "compiled:$seen"; echo "pages: $pages"
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - working-directory: ade
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo test --locked --all-features --no-fail-fast; t=$?
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          cargo fmt --all -- --check; f=$?
-          echo "tests $t, Clippy $c, format $f"; exit $((t + c + f))
-        shell: bash {0}
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - run: pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib/notices src/components/notices
+        working-directory: ade/web
