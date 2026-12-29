@@ -9,7 +9,7 @@ import type { MemoryState } from "iii-effect";
 import { resetsList, resetUse } from "../src/contracts.ts";
 import { claudeActive, codexIdle, FIXTURE_NOW } from "./fixtures.ts";
 import { harness } from "./harness.ts";
-import type { Answer, Seen } from "./harness.ts";
+import type { Answer, daysInMemory, Seen } from "./harness.ts";
 
 export const CLAUDE = claudeActive.auth_index;
 export const CODEX = codexIdle.auth_index;
@@ -106,6 +106,7 @@ export const world = (
     readonly grants?: Schema.JsonArray;
     readonly holder?: string;
     readonly notify?: NonNullable<Parameters<typeof harness>[1]>["notify"];
+    readonly resetDays?: ReturnType<typeof daysInMemory>;
     readonly now?: number;
     readonly caller?: string | null;
     readonly resetQuota?: Answer;
@@ -184,6 +185,7 @@ export const world = (
       caller: given.caller === undefined ? "browser:models" : given.caller,
       now: () => given.now ?? FIXTURE_NOW,
       ...(given.notify !== undefined && { notify: given.notify }),
+      ...(given.resetDays !== undefined && { resetDays: given.resetDays }),
       respond,
       state,
     }
