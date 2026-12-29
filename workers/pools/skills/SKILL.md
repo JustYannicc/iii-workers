@@ -19,4 +19,4 @@ The managed side of Account Pools. The ordinary Gateway relays a team installati
 
 ## Functions
 
-- `pools::status` — whether the worker would admit team traffic now, and if not, why (`starting`, `access_unavailable`, `ledger_unavailable`, `draining`, `stopped`).
+- `pools::status` — whether the worker would admit team traffic now, and if not, why (`starting`, `access_unavailable`, `ledger_unavailable`, `busy`, `draining`, `stopped`).
