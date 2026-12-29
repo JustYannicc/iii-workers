@@ -1,6 +1,5 @@
-// A request that changes something stays with its service: a redirect out of it is the answer, unless
-// the caller says that the service keeps the result of a write elsewhere. Against connect's own
-// request code and a service on this machine, then against the stand-in workers test with.
+// A request that changes something stays with its service: a redirect out of it is the answer. Against
+// connect's own request code and a service on this machine, then against the stand-in workers test with.
 import assert from "node:assert/strict";
 
 import { Exit, Result, Schema } from "effect";

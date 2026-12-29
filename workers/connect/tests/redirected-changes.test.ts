@@ -173,6 +173,16 @@ test("a change that was sent again as it was is refused as itself", async () => 
   assert.doesNotMatch(refused.message, UNSURE);
 });
 
+test("a 401 after a redirect does not speak for the sign-in, so the change is not sent a third time", async () => {
+  const { home, kit, leadsTo, run } = await signedIn();
+  leadsTo("/lapsed");
+  const refused = refusalOf(
+    await run(kit.send({ method: "POST", path: "/to/307" }))
+  );
+  assert.equal(refused.status, 401);
+  assert.deepEqual(home.seen, ["POST /to/307", "POST /lapsed"]);
+});
+
 test("connect::request hands on the redirect of a change with its own status, and asks nothing more", async () => {
   const { home, leadsTo, run } = await signedIn();
   leadsTo("/api/me");
