@@ -119,7 +119,7 @@ type Progress = Effect.Success<ReturnType<typeof claimProgress>>;
 export const admitUsage = (
   progress: Progress,
   bucket: number,
-  delivery: string
+  deliveries: readonly string[]
 ) =>
   Effect.gen(function* recordAdmission() {
     if (bucket < progress.opening) {
@@ -131,9 +131,10 @@ export const admitUsage = (
     const sql = yield* SqlClient.SqlClient;
     const inserted =
       yield* sql`INSERT INTO gateway_usage_admissions(delivery,bucket)
-      SELECT ${delivery}::uuid, ${bucket}::bigint FROM gateway_usage_progress p
+      SELECT given.id::uuid, ${bucket}::bigint FROM gateway_usage_progress p
+      CROSS JOIN jsonb_array_elements_text(${JSON.stringify(deliveries)}::jsonb) AS given(id)
       WHERE p.generation=${progress.generation} AND p.first_bucket=${progress.first}
-        AND NOT EXISTS (SELECT FROM ledger_attempts WHERE delivery=${delivery})
+        AND NOT EXISTS (SELECT FROM ledger_attempts WHERE delivery=given.id::uuid)
         AND ((p.next_bucket <= ${bucket} AND NOT EXISTS (
           SELECT FROM ledger_usage_losses WHERE bucket=${bucket})
           AND NOT EXISTS (SELECT FROM gateway_usage_ranges
@@ -143,7 +144,7 @@ export const admitUsage = (
           WHERE r.opening AND r.first_bucket=${bucket} AND l.bucket=${bucket}
           AND r.generation <= p.generation AND r.finalized_at IS NULL)))
       RETURNING delivery`;
-    if (inserted.length !== 1) {
+    if (inserted.length !== deliveries.length) {
       return yield* invalid;
     }
   });

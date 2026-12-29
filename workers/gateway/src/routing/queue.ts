@@ -11,14 +11,50 @@ interface Waiter {
 }
 
 const alwaysReady = () => true;
+// The pace of so many turns counts, once at least so many were seen.
+const paceOf = 32;
+const fewest = 8;
 const ready = (queue: Waiter[]) => queue[0]?.eligible() === true;
 
+/** How many wait in these queues, of each at most so many. */
+const least = (queues: Iterable<readonly Waiter[]>, most: number) =>
+  [...queues].reduce((sum, { length }) => sum + Math.min(length, most), 0);
+
 /** One admission decision at a time, never a permit held while streaming.
- * Rotate waiting teams, then callers within each team, preserving each caller's FIFO. */
-export const fairQueue = (limit: number, waitMs: number) => {
+ * Rotate waiting teams, then callers within each team, preserving each caller's FIFO.
+ * Whoever cannot get their turn in time is refused at once instead of after the
+ * whole wait. That goes by their own turn, never by how many wait in all, and by
+ * the fastest turns lately, so it refuses nobody who might still have got one. */
+export const fairQueue = (
+  limit: number,
+  waitMs: number,
+  now = () => performance.now()
+) => {
   const teams = new Map<string, Map<string, Waiter[]>>();
   let running: Waiter | undefined;
   let size = 0;
+  const took: number[] = [];
+  let began = 0;
+  // The turns others and this caller's own earlier requests have before the next
+  // one of this caller, if everybody who waits now stays.
+  const turnsBefore = ({ caller, team }: Principal) => {
+    const callers = teams.get(team);
+    const own = callers?.get(caller)?.length ?? 0;
+    if (!callers || own === 0) {
+      return 0;
+    }
+    const inTeam = least(callers.values(), own);
+    let before = inTeam;
+    for (const [name, others] of teams) {
+      if (name !== team) {
+        before += Math.min(least(others.values(), limit), inTeam);
+      }
+    }
+    return before;
+  };
+  const tooLate = (principal: Principal) =>
+    took.length >= fewest &&
+    turnsBefore(principal) * Math.min(...took) > waitMs;
   const remove = (entry: Waiter) => {
     const callers = teams.get(entry.team);
     const queue = callers?.get(entry.caller);
@@ -60,19 +96,22 @@ export const fairQueue = (limit: number, waitMs: number) => {
         teams.set(next.team, callers);
       }
       running = next;
+      began = now();
       Deferred.doneUnsafe(next.ready, Effect.void);
     }
   };
   return <A, E, R>(
-    { caller, team }: Principal,
+    principal: Principal,
     work: Effect.Effect<A, E, R>,
     signal?: AbortSignal,
     prepare?: { read: Effect.Effect<void, RoutingError>; ready: () => boolean }
   ) =>
     Effect.suspend(() => {
+      const { caller, team } = principal;
       if (
         signal?.aborted === true ||
-        size + Number(running !== undefined) > limit
+        size + Number(running !== undefined) > limit ||
+        tooLate(principal)
       ) {
         return Effect.fail(refusal("queue_full"));
       }
@@ -109,6 +148,7 @@ export const fairQueue = (limit: number, waitMs: number) => {
         );
       } else {
         running = entry;
+        began = now();
       }
       // Count the place before joining the read. Only the wait for other
       // decisions spends the fair queue budget. Never interrupt a write.
@@ -131,6 +171,8 @@ export const fairQueue = (limit: number, waitMs: number) => {
             signal?.removeEventListener("abort", cancel);
             if (running === entry) {
               running = undefined;
+              took.push(now() - began);
+              took.splice(0, took.length - paceOf);
             } else {
               remove(entry);
             }

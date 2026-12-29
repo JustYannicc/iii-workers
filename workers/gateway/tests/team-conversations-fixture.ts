@@ -146,6 +146,7 @@ export const pool = async (size: number, maxStreams = 4) => {
       outbox: {
         begin: () => Effect.succeed(undefined),
         finish: () => Effect.succeed(undefined),
+        refuse: () => Effect.void,
       },
       proxy: {
         dispatch: async ({ account }, _path, body) => {

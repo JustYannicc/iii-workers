@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
+
 import { Clock, Effect, Option, Semaphore } from "effect";
+import { constUndefined } from "effect/Function";
 import { SqlClient } from "effect/sql";
 import { CurrentInvocation } from "iii-effect";
 import { check, fenced, lockCreation } from "iii-effect-adapters/generation";
@@ -12,6 +15,7 @@ import { onRouteRetry } from "../routing/transaction.ts";
 import { admissionQuarter, boundarySkewMs } from "./admission-quarter.ts";
 import type { AnswerUsage } from "./answer.ts";
 import type { DirectoryEvidence } from "./contributions.ts";
+import { refusalBatch } from "./refusal-batch.ts";
 import { openToolUsage } from "./tool-intake.ts";
 import { deliverWeeks, enqueueWeek } from "./tool-outbox.ts";
 import { coverage } from "./usage-coverage.ts";
@@ -84,6 +88,19 @@ const recover = (token: Generation) =>
       pendingWeeks: prior.pendingWeeks,
     };
   });
+
+/** A request that was refused before it was admitted. */
+export interface RefusedRequest {
+  /** Undefined if nobody could tell which model it meant. */
+  readonly target:
+    | { readonly model: string; readonly provider: string }
+    | undefined;
+  readonly team: string;
+  readonly caller: string;
+  readonly waitMs: number;
+  /** The accounts are full, so this is demand the pool could not serve. */
+  readonly denied: boolean;
+}
 
 export const openOutbox = (generation: Generation, toolsEnabled = false) =>
   Effect.gen(function* openUsageWriter() {
@@ -158,7 +175,7 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
             yield* onRouteRetry(token)
           );
           if (progress) {
-            yield* admitUsage(progress, bucket, delivery.deliveryId);
+            yield* admitUsage(progress, bucket, [delivery.deliveryId]);
           }
           yield* sql`INSERT INTO gateway_outbox(delivery,bucket,turn)
           VALUES (${delivery.deliveryId},${bucket},${JSON.stringify(delivery.turn)}::jsonb)`;
@@ -195,6 +212,116 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
           }
         })
       );
+
+    const refused = refusalBatch(history);
+    let lost = 0;
+    /** Notes a refused request with the quarter it happened in. Asks nobody and
+     * never fails, so a refusal cannot end the writer or keep a caller waiting. */
+    const refuse = (request: RefusedRequest) =>
+      Effect.gen(function* noteRefusal() {
+        const now = yield* Clock.currentTimeMillis;
+        const bucket = refused.quarter(bucketTime(now));
+        const { target, team, caller, waitMs, denied } = request;
+        const delivery = target
+          ? yield* provisional(
+              { ...target, id: randomUUID(), peakStreams: 0 },
+              team,
+              bucket,
+              waitMs
+            ).pipe(
+              Effect.flatMap((given) =>
+                completed(
+                  given,
+                  denied ? "denied" : "failed",
+                  true,
+                  "never_dispatched"
+                )
+              ),
+              Effect.orElseSucceed(constUndefined)
+            )
+          : undefined;
+        if (!delivery) {
+          history.lose(bucket);
+          lost += 1;
+        } else if (!refused.add({ caller, delivery })) {
+          lost += 1;
+        }
+      });
+    /** How many refusals never get a record, since this was last asked. */
+    const lostRefusals = () => {
+      const count = lost;
+      lost = 0;
+      return count;
+    };
+    // Writes the oldest ones of a quarter, and says how many. After a commit whose
+    // answer got lost some are there already: under the quarter's lock that shows.
+    const writeRefusals = Effect.suspend(() => {
+      const some = refused.next();
+      if (!some) {
+        return Effect.succeed(0);
+      }
+      const { bucket, rows } = some;
+      const releases: (() => void)[] = [];
+      return run(
+        false,
+        Effect.gen(function* writeTogether() {
+          yield* lock(bucket);
+          const closed =
+            yield* sql`SELECT 1 FROM ledger_intervals WHERE bucket=${bucket}`;
+          const local = yield* Clock.currentTimeMillis;
+          if (
+            closed.length > 0 ||
+            Math.abs(local - (yield* history.time)) > boundarySkewMs
+          ) {
+            history.lose(bucket);
+            return yield* invalid;
+          }
+          const ids = rows.map(({ delivery }) => delivery.deliveryId);
+          const there = yield* sql<{ id: string }>`SELECT given.id FROM
+            jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) AS given(id)
+            WHERE EXISTS (SELECT FROM gateway_outbox WHERE delivery=given.id::uuid)
+              OR EXISTS (SELECT FROM ledger_attempts WHERE delivery=given.id::uuid)`;
+          const known = new Set(there.map(({ id }) => id));
+          const fresh = rows.filter(
+            ({ delivery }) => !known.has(delivery.deliveryId)
+          );
+          const confirms = rows.map(({ caller, delivery }) =>
+            history.reserve(delivery, caller, undefined, (release) => {
+              releases.push(release);
+            })
+          );
+          if (fresh.length > 0) {
+            if (progress) {
+              yield* admitUsage(
+                progress,
+                bucket,
+                fresh.map(({ delivery }) => delivery.deliveryId)
+              );
+            }
+            const values = fresh.map(({ delivery }) => ({
+              id: delivery.deliveryId,
+              turn: delivery.turn,
+            }));
+            yield* sql`INSERT INTO gateway_outbox(delivery,bucket,turn,ready)
+              SELECT (given->>'id')::uuid,${bucket}::bigint,given->'turn',true
+              FROM jsonb_array_elements(${JSON.stringify(values)}::jsonb) AS given`;
+          }
+          yield* sql.afterCommit(Effect.all(confirms, { discard: true }));
+        })
+      ).pipe(
+        Effect.onError(() =>
+          Effect.sync(() => {
+            for (const release of releases) {
+              release();
+            }
+          })
+        ),
+        Effect.map(() => {
+          refused.written(rows);
+          return rows.length;
+        })
+      );
+    });
 
     let expired: boolean | undefined = false;
     const flush = run(
@@ -267,6 +394,10 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
           yield* history.time;
           return false;
         }
+        // The seal waits for the refusals of its quarter that are still to be written.
+        if (history.expects(bucket)) {
+          return false;
+        }
         yield* lock(bucket);
         if (progress && unanswered) {
           const saved = yield* savedClose(token.generation, bucket);
@@ -335,6 +466,9 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
       restartTracking: progress !== undefined,
       begin,
       finish,
+      refuse,
+      lostRefusals,
+      writeRefusals,
       flush,
       certify,
       expiredPending,

@@ -1,5 +1,5 @@
 import { boundAccessClient } from "access/client";
-import { Data, Effect, Redacted, References, Semaphore } from "effect";
+import { Cause, Data, Effect, Redacted, References, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   check,
@@ -94,10 +94,23 @@ export const managedExclusions = (
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
 
+// So many passes in a row may fail to write refusals before that counts as usage
+// that cannot be recorded.
+const maxFailedWrites = 5;
+// As many as can wait at once. Whatever comes meanwhile is the next pass's, so
+// that refusals never keep the usage records from being delivered and closed.
+const maxWrites = 64;
+
 export const usageMaintenance = (
   outbox: Pick<
     Effect.Success<ReturnType<typeof openOutbox>>,
-    "certify" | "expiredPending" | "flush" | "flushWeeks" | "tools"
+    | "certify"
+    | "expiredPending"
+    | "flush"
+    | "flushWeeks"
+    | "lostRefusals"
+    | "tools"
+    | "writeRefusals"
   >,
   file?: string,
   loggers?: Loggers,
@@ -110,13 +123,54 @@ export const usageMaintenance = (
   // A tick can still be running when the gate empties. Serialize the
   // entire pass, including publication of the expiry reading.
   const serial = Semaphore.makeUnsafe(1);
+  // A few failures cost nothing: what was refused is tried again. A database that
+  // keeps refusing them would refuse the bookings too, so then the pass fails.
+  let inARow = 0;
+  const writeAll = Effect.gen(function* writeWaiting() {
+    let all = 0;
+    for (let n = 0; n < maxWrites; n += 1) {
+      const written = yield* outbox.writeRefusals;
+      if (written === 0) {
+        break;
+      }
+      all += written;
+    }
+    return all;
+  });
+  const writeRefusals = writeAll.pipe(
+    Effect.tap(() =>
+      Effect.sync(() => {
+        inARow = 0;
+      })
+    ),
+    Effect.catchCause((cause) => {
+      inARow += 1;
+      return Cause.hasInterrupts(cause) || inARow >= maxFailedWrites
+        ? Effect.failCause(cause)
+        : Effect.succeed(0);
+    })
+  );
+  // One line a pass, however many it were. Only the number: whose they were is
+  // nobody's business in a log.
+  const tellLost = Effect.suspend(() => {
+    const lost = outbox.lostRefusals();
+    return lost > 0 && loggers
+      ? Effect.logWarning("denial_record_failed").pipe(
+          Effect.provideService(References.CurrentLogAnnotations, { lost }),
+          Effect.provideService(References.CurrentLogSpans, []),
+          Effect.provideService(References.CurrentLoggers, loggers)
+        )
+      : Effect.void;
+  });
   const pass = Effect.gen(function* maintainUsage() {
     closing = false;
+    yield* tellLost;
+    const refused = yield* Effect.suspend(() => writeRefusals);
     const delivered = yield* outbox.flush;
     yield* report;
     closing = true;
     const advanced = yield* outbox.certify;
-    return advanced || delivered > 0;
+    return advanced || delivered > 0 || refused > 0;
   }).pipe(serial.withPermits(1), privateSql);
   // Only the collector can originate a release. Drain inherited rows
   // even when collection is off. A failed sample must not stop routing.

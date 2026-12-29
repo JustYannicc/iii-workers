@@ -161,3 +161,114 @@ test("an abort at handoff cannot consume that team's turn", async () => {
   assert.equal(yielded, true);
   assert.deepEqual(order, ["next", "other"]);
 });
+
+// A queue whose turns take as long as the test says, seen from outside.
+const paced = async (
+  turnMs: number,
+  body: (queue: {
+    readonly come: (caller: string, count?: number) => void;
+    readonly refused: () => number;
+    readonly settle: Effect.Effect<void>;
+    readonly turns: (count: number) => Effect.Effect<void>;
+    readonly waiting: () => number;
+  }) => Effect.Effect<void>
+) => {
+  await Effect.runPromise(
+    Effect.gen(function* runPaced() {
+      let clock = 0;
+      const queue = fairQueue(128, 5000, () => clock);
+      const gates: Deferred.Deferred<undefined>[] = [];
+      let refused = 0;
+      const hold = Effect.suspend(() => {
+        const gate = Deferred.makeUnsafe<undefined>();
+        gates.push(gate);
+        return Deferred.await(gate);
+      });
+      const refuse = () =>
+        Effect.sync(() => {
+          refused += 1;
+        });
+      const come = (caller: string, count = 1) => {
+        const one = queue({ ...principal, caller }, hold).pipe(
+          Effect.catch(refuse)
+        );
+        for (let n = 0; n < count; n += 1) {
+          Effect.runFork(one);
+        }
+      };
+      const settle = Effect.promise(async () => {
+        const { promise, resolve } = Promise.withResolvers<undefined>();
+        setImmediate(() => {
+          resolve(undefined);
+        });
+        await promise;
+      });
+      const turns = (count: number): Effect.Effect<void> =>
+        Effect.gen(function* takeTurns() {
+          if (count > 0) {
+            clock += turnMs;
+            const gate = gates.shift();
+            assert.ok(gate);
+            yield* Deferred.succeed(gate, undefined);
+            yield* settle;
+            yield* turns(count - 1);
+          }
+        });
+      yield* body({
+        come,
+        refused: () => refused,
+        settle,
+        turns,
+        waiting: () => gates.length,
+      });
+    })
+  );
+};
+
+test("fifty-six at once are never refused early at the pace that serves them in time", async () => {
+  // The last of them has its turn after about four seconds.
+  await paced(72, ({ come, refused, settle, turns }) =>
+    Effect.gen(function* allAtOnce() {
+      come("before", 9);
+      yield* settle;
+      yield* turns(9);
+      come("one", 56);
+      yield* settle;
+      assert.equal(refused(), 0);
+      yield* turns(56);
+      assert.equal(refused(), 0);
+    })
+  );
+});
+
+test("whoever cannot get a turn in time hears it at once, and a second person still gets one", async () => {
+  await paced(200, ({ come, refused, settle, turns }) =>
+    Effect.gen(function* tooSlow() {
+      come("before", 9);
+      yield* settle;
+      yield* turns(9);
+      // Five seconds are 25 turns. One runs and 26 wait.
+      come("one", 75);
+      yield* settle;
+      assert.equal(refused(), 75 - 27);
+      come("two");
+      yield* settle;
+      assert.equal(refused(), 75 - 27);
+      yield* turns(3);
+      assert.equal(refused(), 75 - 27);
+    })
+  );
+});
+
+test("a queue that has seen too few turns refuses nobody early", async () => {
+  await paced(5000, ({ come, refused, settle, turns }) =>
+    Effect.gen(function* knowsNothing() {
+      come("before", 7);
+      yield* settle;
+      yield* turns(7);
+      come("one", 75);
+      yield* settle;
+      assert.equal(refused(), 0);
+    })
+  );
+});
