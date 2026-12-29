@@ -342,6 +342,12 @@ const isRouteState = Schema.is(WebRouteState);
 /** A route's name as the page may say it: a plain word or two the person chose, else nothing. */
 const PLAIN_ROUTE = /^[a-z0-9][a-z0-9 _-]{0,31}$/iu;
 
+/**
+ * One part of a path that is no sentence. The page tells a person to copy the request of that name,
+ * so nobody's description puts other words there, or sends them to a host that is not the site's.
+ */
+const PLAIN_PART = /^[A-Za-z0-9._~-]{1,64}$/u;
+
 /** What web-sessions says of a route that is not up, as its answer carries it. */
 interface RouteGiven {
   readonly route_state?: string;
@@ -452,11 +458,21 @@ export const webAnswer = <E, R>(service: Service, asks: WebAsks<E, R>) =>
         return notReady("other");
       }
       const options = yield* homesOf(site, asks.lists, asks.listing);
-      const { brings } = answer.value;
-      const ready =
-        brings === undefined
-          ? { ready: true, ...choices.value }
-          : { own_hosts: brings, ready: true, ...choices.value };
+      const { brings, brings_line: line } = answer.value;
+      const ready: Types.Mutable<typeof webCanSignInFn.output.Type> = {
+        ready: true,
+        ...choices.value,
+      };
+      if (brings !== undefined) {
+        ready.own_hosts = brings;
+        if (
+          line !== undefined &&
+          brings.includes(line.host) &&
+          PLAIN_PART.test(line.name)
+        ) {
+          ready.own_line = line;
+        }
+      }
       return options.homes.length === 0 ? ready : { ...ready, ...options };
     }
     const row = notReady(answer.value.why, answer.value);

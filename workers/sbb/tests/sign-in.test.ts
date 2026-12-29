@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { call } from "iii-effect";
 import { test } from "vitest";
-import { check } from "web-sessions/contracts";
+import { canSignIn, check } from "web-sessions/contracts";
 import { withWebSessions } from "web-sessions/testing";
 
 import manifest from "../package.json" with { type: "json" };
@@ -28,6 +28,21 @@ test("SBB offers the registered site to Connect without a route or app", () => {
       "POST https://graphql.www.sbb.ch/",
     ]
   );
+});
+
+test("who brings the sign-in of their own browser is told the line that holds it, not the page's", async () => {
+  const h = await withWebSessions(site, { "/": "", "/en": "" });
+  try {
+    const result = await h.run(call(canSignIn, { site: "sbb" }));
+    assert.equal(result._tag, "Success");
+    // The stand-in serves every host of the site on this machine.
+    assert.deepEqual(result.success.brings_line, {
+      host: "127.0.0.1",
+      name: "access-token",
+    });
+  } finally {
+    await h.close();
+  }
 });
 
 // The site's own header: a visitor's sign-in button and a signed-in person's account menu.

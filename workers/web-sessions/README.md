@@ -388,6 +388,7 @@ Some sites refuse a new sign-in in a browser they do not know. The person can ha
 - **Nothing changes before the person's yes.** What the check said yes to waits in this process's memory for ten minutes: no account is made, no session saved, and a sign-in open in its tab goes on. `name` is whose account the site says it is, where its description has `signed_in_as`; `before` compares it with the name the account had. A yes connects the account as any sign-in does, and ends one open in its tab. It counts only for the account as it was when the person was asked: one signed in or removed meanwhile stays as it is, with `connected: false`. A no, the ten minutes, a newer one and a restart forget it.
 - **It is the same session as in their browser.** Signing out there ends it here too, and forgetting the account here does not sign that browser out. A site may tie a session to the browser it was made in, and then refuses it here.
 - **Cookies only.** A site whose pages keep the sign-in in storage (`auth` with `storage`) takes none, which `accounts::can-sign-in` says by leaving out `brings`, the hosts whose cookies it takes.
+- **Which request to copy.** A copied command holds the cookies of one address. Where the site's pages fetch the account's token from a host of its own (`apis[].auth[].token` with an `origin` that is none of the site's), the sign-in is there and a page's own request holds none of it: `accounts::can-sign-in` then names that request in `brings_line`, by the last part of its path and its host.
 
 ### What a started sign-in returns
 
