@@ -76,7 +76,8 @@ for (const query of ['dark', 'light', 'old', 'broken']) {
     // tmux takes the wheel: it goes back through its own history.
     await page.keyboard.press('Control+u'); await page.keyboard.type('seq 200'); await page.keyboard.press('Enter')
     await expect.poll(pane).toContain('200')
-    await page.locator('.tmux-xterm').hover(); await page.mouse.wheel(0, -300)
+    // The first turn only opens tmux's history.
+    await page.locator('.tmux-xterm').hover(); for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, -100); await page.waitForTimeout(80) }
     await expect.poll(() => tmux('display', '-p', '#{pane_in_mode} #{scroll_position}')).toMatch(/^1 [1-9]/)
     await page.screenshot({ path: `${pics}/${query}-back.png` })
     expect(s.errors.filter((e) => !e.includes('no engine'))).toEqual([])
@@ -84,7 +85,7 @@ for (const query of ['dark', 'light', 'old', 'broken']) {
 }
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 412, height: 780 }, hasTouch: true, isMobile: true })
-  for (const query of ['dark', 'old']) test(`swipe: ${query}`, async ({ page, context }) => {
+  for (const query of ['dark', 'old', 'before']) test(`swipe: ${query}`, async ({ page, context }) => {
     const s = await start(page, query)
     await expect.poll(() => s.opens.length, { timeout: 15_000 }).toBeGreaterThan(0)
     await expect.poll(size).toBe(await grid(page))
@@ -92,8 +93,10 @@ test.describe('on a phone', () => {
     await expect.poll(pane).toContain('300')
     await page.waitForTimeout(300)
     const cdp = await context.newCDPSession(page)
+    console.log('MOUSE', query, tmux('display', '-p', '#{client_flags} #{mouse_any_flag} #{mouse}'))
     await cdp.send('Input.synthesizeScrollGesture', { x: 200, y: 300, yDistance: 250, gestureSourceType: 'touch', speed: 600 })
     await expect.poll(() => tmux('display', '-p', '#{pane_in_mode} #{scroll_position}')).toMatch(/^1 [1-9]/)
+    console.log('SWIPED', query, tmux('display', '-p', '#{scroll_position}'))
     if (query === 'dark') { await page.touchscreen.tap(200, 200); await expect(page.locator('[data-terminal-keys]')).toBeVisible() }
     await page.screenshot({ path: `${pics}/phone-${query}.png` })
     expect(s.errors).toEqual([])

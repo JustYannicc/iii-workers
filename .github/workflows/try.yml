@@ -1,7 +1,7 @@
 name: tmux's page on the shared terminal, with a real tmux
 on:
   push:
-    branches: ["proof/tmux-shared-1"]
+    branches: ["proof/tmux-shared-2"]
 permissions:
   contents: read
 jobs:
@@ -12,11 +12,12 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2e78a2fd32eb9ded606de172e7cd4dde7e17fe1 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 26d15623502c91c899de29cadf1f0116ac9d97fc && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
           mkdir -p "$RUNNER_TEMP/try"
           for f in tmux-try.spec.ts tmux-try.fixture.tsx tmux-try-fixture-page.ts tmux-try-console.ts; do git show FETCH_HEAD:$f > ade/web/e2e/$f; done
           git show FETCH_HEAD:tmux-try-pty.py > "$RUNNER_TEMP/try/tmux-try-pty.py"
+          git show FETCH_HEAD:use-terminal-before.ts > "$RUNNER_TEMP/try/use-terminal-before.ts"
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && sudo apt-get install -y tmux fonts-noto-cjk && tmux -V
@@ -39,6 +40,7 @@ jobs:
         working-directory: ade/web
         run: |
           mkdir -p $GITHUB_WORKSPACE/pics
+          cp $RUNNER_TEMP/try/use-terminal-before.ts ../../tmux/ui/src/page/
           TRY_DIR=$RUNNER_TEMP/try TRY_PICS=$GITHUB_WORKSPACE/pics CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/out pnpm exec playwright test e2e/tmux-try.spec.ts --reporter=line --workers=2
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
@@ -49,7 +51,7 @@ jobs:
     timeout-minutes: 40
     env: { CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2e78a2fd32eb9ded606de172e7cd4dde7e17fe1 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 26d15623502c91c899de29cadf1f0116ac9d97fc && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1

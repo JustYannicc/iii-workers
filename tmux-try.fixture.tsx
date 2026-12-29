@@ -5,7 +5,9 @@ import '../../../tmux/ui/styles.css'
 import { createApi } from '../../../tmux/ui/src/lib/api'
 import { createOutputRouter } from '../../../tmux/ui/src/lib/output-router'
 import { TerminalView } from '../../../tmux/ui/src/page/TerminalView'
-import { useTmuxTerminal } from '../../../tmux/ui/src/page/use-terminal'
+import { useTmuxTerminal as now } from '../../../tmux/ui/src/page/use-terminal'
+import { useTmuxTerminal as before } from '../../../tmux/ui/src/page/use-terminal-before'
+const useTmuxTerminal: typeof now = location.search.includes('before') ? (before as any) : now
 const w = window as any
 const listeners: ((e: unknown) => void)[] = []
 w.output = (event: unknown) => listeners[0]?.(event)
