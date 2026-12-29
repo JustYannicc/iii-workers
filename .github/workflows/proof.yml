@@ -45,7 +45,7 @@ jobs:
       - name: Types, style of the changed files, tests
         run: |
           R=$PWD; BIOME=$R/ade/web/node_modules/.bin/biome; bad=0
-          for P in cron/ui; do
+          for P in cron/ui cron/native-ui; do
             F=$(git diff --cached --name-only --diff-filter=d -- "$P" | grep -E '\.(ts|tsx|css|mjs)$' | grep -v '\.d\.' | sed "s#^$P/##" || true)
             cd "$R/$P"
             [ -z "$F" ] || $BIOME check $F || { echo "::error::biome $P"; bad=1; }
