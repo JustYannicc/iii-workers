@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import type { Schema } from "effect";
 import { test } from "vitest";
 
+import { CommentMayBePublic, createComment } from "../src/contracts.ts";
 import { plainOf } from "../src/items/plain.ts";
-import { theIssue } from "./items-issue.ts";
+import { textToAdf } from "../src/rich-text.ts";
+import { theIssue, TITLE } from "./items-issue.ts";
 import type { IssueOptions } from "./items-issue.ts";
 import { byId, inputOf, named, press } from "./items-press.ts";
 import { ok } from "./worker.ts";
@@ -213,16 +215,98 @@ test("a change of a comment that the customer reads says so", async () => {
   assert.equal(internal?.also, undefined);
 });
 
-test("on a service desk's request a comment says that the customer reads it", async () => {
-  const project = { id: "10000", key: "PROJ", projectTypeKey: "service_desk" };
-  const { approved, found } = await press(
-    { project },
-    ({ action }) => action === "comment"
-  );
+const DESK = { id: "10000", key: "PROJ", projectTypeKey: "service_desk" };
+const isComment = ({ action }: { readonly action: string }) =>
+  action === "comment";
+
+test("on a service desk's request whoever comments has to choose who reads it", async () => {
+  const {
+    approved,
+    found,
+    issue: there,
+    sent,
+  } = await press({ project: DESK }, isComment);
   const [comment] = found;
   assert.ok(comment);
-  assert.deepEqual(comment.also, ["The customer reads it"]);
-  ok(await approved(byId(comment.function_id), inputOf(comment)));
+  // Nothing is chosen beforehand, and nothing said that only one of the two makes true.
+  assert.deepEqual(comment.needs, [
+    { field: "text", name: "Comment", required: true },
+    {
+      field: "internal",
+      name: "Who reads it",
+      of: "boolean",
+      required: true,
+      values: [
+        { id: true, name: "Internal note" },
+        { id: false, name: "Reply to the customer" },
+      ],
+    },
+  ]);
+  assert.equal(comment.also, undefined);
+  assert.deepEqual(comment.input.names, { issue: TITLE });
+  const add = byId(comment.function_id);
+  const input = inputOf(comment);
+  ok(await approved(add, input));
+  assert.deepEqual(sent.at(-1)?.body, {
+    body: textToAdf("And more."),
+    properties: [{ key: "sd.public.comment", value: { internal: true } }],
+  });
+  assert.equal(there.comments.length, 2);
+  ok(await approved(add, { ...input, internal: false }));
+  assert.deepEqual(sent.at(-1)?.body, { body: textToAdf("And more.") });
+  assert.equal(there.comments.length, 3);
+  // Without the choice nothing goes out.
+  const { internal: _, ...silent } = input;
+  const refused = await approved(add, silent);
+  assert.equal(refused._tag, "Failure");
+  assert.equal(there.comments.length, 3);
+});
+
+test("on any other issue a comment asks for its text alone, and says that everyone reads it", async () => {
+  const { found } = await press({}, isComment);
+  assert.deepEqual(
+    found.map(({ input, needs }) => ({ names: input.names, needs })),
+    [
+      {
+        names: { issue: TITLE, seenBy: "everyone who sees the issue" },
+        needs: [{ field: "text", name: "Comment", required: true }],
+      },
+    ]
+  );
+});
+
+test("a note that Jira does not say is internal is a failure that says it is there", async () => {
+  const { approved } = theIssue({
+    instead: ({ method }, rest) =>
+      method === "POST" && rest.endsWith("/comment")
+        ? {
+            body: {
+              created: "2026-12-08",
+              id: "7",
+              jsdPublic: true,
+              updated: "2026-12-08",
+            },
+            status: 201,
+          }
+        : undefined,
+    project: DESK,
+  });
+  const result = await approved(createComment, {
+    internal: true,
+    key: "PROJ-1",
+    names: { issue: TITLE },
+    text: "Not for them",
+  });
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof CommentMayBePublic);
+  assert.match(
+    result.failure.message,
+    /^half_done: The comment 7 is on the request/u
+  );
+});
+
+test("where nobody knows who reads a comment, none is offered", async () => {
+  const project = DESK;
   // Of a kind nobody knows the readers of, its function refuses: so it is not offered.
   const strange = await press(
     { project: { ...project, projectTypeKey: "customer_service" } },

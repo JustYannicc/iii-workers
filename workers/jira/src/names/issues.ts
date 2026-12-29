@@ -1,6 +1,6 @@
 // What an issue and what hangs on it are called at Jira now: its title, its subtasks, its fields,
 // a comment, a logged time, a file, a link, the status a transition leads to.
-import { fromAdf, one, several, textsAt } from "atlassian";
+import { fromAdf, one, several, textsAt, valueAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
@@ -168,7 +168,7 @@ export const CUSTOMER_READS = new Map([
 ]);
 
 /** Whether an issue is a service desk's request; undefined when Jira does not say, or names a type nobody knows. */
-const isRequest = (at: Site, issue: string) =>
+export const isRequest = (at: Site, issue: string) =>
   Effect.gen(function* isRequestOf() {
     const { fields } = yield* at
       .send({
@@ -228,6 +228,16 @@ export const commentReadBy = (
       isRequest(at, issue(given)).pipe(Effect.map(newReaders)),
     when,
   });
+
+/** The same for a comment whose call can say `internal` instead, as it has to on a request. */
+export const newCommentReadBy: Reads = one({
+  description: `Who will read the comment: "${EVERYONE}". Left out on a service desk's request, in a project of the type service_desk (jira::projects::list), where internal says it. A type besides software, business, product_discovery and service_desk is refused: nothing says who reads a comment there.`,
+  instead: ON_A_REQUEST,
+  of: [],
+  read: (given, at) =>
+    isRequest(at, issueOf(given)).pipe(Effect.map(newReaders)),
+  when: (given) => valueAt(given, "internal") === undefined,
+});
 
 /** Whose a comment is, and what it says now: what a change or a deletion takes away. */
 export const commentAuthor: Reads = one({

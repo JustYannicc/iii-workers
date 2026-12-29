@@ -254,8 +254,16 @@ export const Need = Schema.Struct({
     "What the field starts with."
   ),
   values: optional(
-    Schema.Array(Schema.String),
-    "It takes one of these, which are what a person reads too."
+    Schema.Union([
+      Schema.Array(Schema.String),
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.Union([Schema.Boolean, Schema.String]),
+          name: Schema.String,
+        })
+      ),
+    ]),
+    "It takes one of these. A text is what a person reads too; of the others the id goes in and the person reads the name. None is chosen beforehand unless value says so."
   ),
 });
 export type Need = typeof Need.Type;

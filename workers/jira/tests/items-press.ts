@@ -33,7 +33,8 @@ const put = (into: Input, field: string, value: Schema.Json): Input => {
 /** What somebody would fill in. */
 const filled = ({ of, removes, value, values }: Need): Schema.Json => {
   if (values !== undefined) {
-    return values[0] ?? "";
+    const [first = ""] = values;
+    return Predicate.isObject(first) ? first.id : first;
   }
   if (of === "labels") {
     return [removes === true ? "dry" : "wet"];

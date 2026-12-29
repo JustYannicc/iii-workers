@@ -13,6 +13,7 @@ import { functions } from "../src/api.ts";
 import { BY_HAND } from "../src/by-hand.ts";
 import {
   ChoiceNotFound,
+  CommentNotAdded,
   createComment,
   transitionIssue,
   updateComment,
@@ -47,6 +48,8 @@ const text = (words: string) => ({
 interface Try {
   readonly contract: Contract;
   readonly input: Given;
+  /** What Jira answers the change with, where that matters. */
+  readonly made?: Schema.Json;
   /** What Jira holds besides, or otherwise. */
   readonly there: There;
 }
@@ -204,12 +207,6 @@ const ofType = (projectTypeKey: string) => ({
 /** Every call that puts a new comment on an issue, with `seenBy` as who reads it. */
 const comments = (seenBy: string) => [
   {
-    contract: taking(createComment),
-    input: { key: "PROJ-1", names: { ...issue, seenBy }, text: "Done" },
-    line: (given: Given) => byHand("comments::create", given),
-    says: /^THE CUSTOMER READS THIS\. Comment on PROJ-1/u,
-  },
-  {
     contract: taking(transitionIssue),
     input: {
       comment: "Dry now",
@@ -289,6 +286,64 @@ test("a new comment on a request says that the customer reads it, or does not go
   );
 });
 
+/** A comment by the function written by hand, which says on a request with `internal` who reads it. */
+const added = (more: Given) => ({
+  contract: taking(createComment),
+  input: joined({ key: "PROJ-1", names: issue, text: "Done" }, more),
+});
+const OPEN = { names: { ...issue, seenBy: EVERYONE } };
+const addedLine = (more: Given) =>
+  byHand("comments::create", added(more).input);
+
+test("the line of a comment on a request says first who reads it", () => {
+  assert.match(
+    addedLine({ internal: true }),
+    /^INTERNAL NOTE, the customer does not read it\. Comment on PROJ-1/u
+  );
+  assert.match(
+    addedLine({ internal: false }),
+    /^THE CUSTOMER READS THIS\. Comment on PROJ-1/u
+  );
+  assert.match(addedLine(OPEN), /^Comment on PROJ-1/u);
+  // Refused before anybody is asked: said the way it was before, and said twice.
+  assert.match(
+    addedLine({ names: { ...issue, seenBy: CUSTOMER } }),
+    /refused: on a service desk's request internal has to say who reads the comment/u
+  );
+  assert.match(
+    addedLine({ ...OPEN, internal: false }),
+    /refused: names\.seenBy is not taken beside internal/u
+  );
+});
+
+test("a comment on a request goes out only with internal, and one elsewhere only without", async () => {
+  await gone(
+    [true, false].map((internal) => ({
+      ...added({ internal }),
+      made: {
+        created: "2026-12-08",
+        id: "101",
+        jsdPublic: !internal,
+        updated: "2026-12-08",
+      },
+      there: requested(),
+    }))
+  );
+  const [silent, elsewhere, unknown] = await stopped([
+    { ...added(OPEN), there: requested() },
+    { ...added({ internal: true }), there: ofType("software") },
+    { ...added({ internal: true }), there: ofType("customer_service") },
+  ]);
+  for (const [failure, says] of [
+    [silent, /internal has to say who reads the comment/u],
+    [elsewhere, /only for a service desk's request.*Leave it out/u],
+    [unknown, /does not say whether this is a service desk's request/u],
+  ] as const) {
+    assert.ok(failure instanceof CommentNotAdded);
+    assert.match(failure.message, says);
+  }
+});
+
 const commentNames = (seenBy: string) => ({
   ...issue,
   author: "Bentley Cook",
@@ -313,7 +368,7 @@ const raw = (seenBy: string) => ({
 test("in a project of another type nothing says who reads a comment, and none goes out", async () => {
   for (const type of ["customer_service", "brand_new"]) {
     const there = ofType(type);
-    const tries = [EVERYONE, CUSTOMER].flatMap((seenBy) => [
+    const tries: Try[] = [EVERYONE, CUSTOMER].flatMap((seenBy) => [
       ...comments(seenBy).map((each) => ({ ...each, there })),
       {
         contract: taking(updateComment),
@@ -326,6 +381,7 @@ test("in a project of another type nothing says who reads a comment, and none go
         there,
       },
     ]);
+    tries.push({ ...added(OPEN), there });
     // oxlint-disable-next-line no-await-in-loop -- one after the other keeps the failure readable
     for (const failure of await stopped(tries)) {
       assert.ok(failure instanceof NotWhatWasApproved, type);
@@ -333,7 +389,7 @@ test("in a project of another type nothing says who reads a comment, and none go
       assert.equal(failure.what, "names.seenBy", type);
     }
   }
-  const everyone = comments(EVERYONE);
+  const everyone = [...comments(EVERYONE), added(OPEN)];
   for (const type of ["software", "business", "product_discovery"]) {
     // oxlint-disable-next-line no-await-in-loop -- as above
     await gone(everyone.map((each) => ({ ...each, there: ofType(type) })));
