@@ -61,7 +61,7 @@ SENTENCES = {
                "again by itself. The host history names the worker."),
     "watch_silent": "Watch has not reported for 120 seconds. Capacity alarms may be missing.",
     "unhealthy": ("Watch reports that the pool needs attention. See \"accountsOut\" in the operator report first, "
-                  "then capacity and quota readings."),
+                  "for Claude \"usagePages\" too, then capacity and quota readings."),
     "undelivered": "Watch could not deliver a notice. Check its destination.",
     "writer_silent": "The pool's writer has not updated its health files for 90 seconds.",
     "audit": "Delivery of administrative records is delayed or cannot be confirmed.",

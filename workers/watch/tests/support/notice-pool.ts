@@ -1,5 +1,6 @@
-// A pool of one Codex account, with a peer beside it where a test wants one, whose Watch sends its
-// notices to a receiver that keeps their texts.
+// A pool of one account, of Codex unless a test says otherwise, with a peer
+// beside it where a test wants one, whose Watch sends its notices to a receiver
+// that keeps their texts.
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -73,7 +74,8 @@ export const unknown = {
   unavailableReason: "writer_unconfirmed" as const,
 };
 
-export const fixture = async () => {
+export const fixture = async (served = provider) => {
+  const delivery = { ...target, providers: [served] };
   const copy = await db.clone();
   onTestFinished(async () => {
     await copy.close();
@@ -103,7 +105,7 @@ export const fixture = async () => {
     } = {
       token,
       healthFile,
-      delivery: target,
+      delivery,
       policy: {
         annualLimit: null,
         weekStartsOn: 1,
@@ -123,13 +125,13 @@ export const fixture = async () => {
     ) =>
       Effect.gen(function* recordSample() {
         const at = time(i);
-        const r = route(at);
+        const r = { ...route(at), provider: served };
         const {
           status,
           remaining = 99,
           ...named
         } = pair === true || pair === false ? { status: "unavailable" } : pair;
-        const peer = { account: "peer", provider, ...named };
+        const peer = { account: "peer", provider: served, ...named };
         const routes = [
           ...(state ? [r, { ...r, model: "other" }] : []),
           ...(pair === false
@@ -147,7 +149,9 @@ export const fixture = async () => {
               ]),
         ];
         const capabilities = [
-          ...(state ? [{ ...slot, ...state, observedAt: at }] : []),
+          ...(state
+            ? [{ ...slot, provider: served, ...state, observedAt: at }]
+            : []),
           ...(pair === false
             ? []
             : [
@@ -164,7 +168,7 @@ export const fixture = async () => {
         );
         yield* tick(config, at + 15_000);
       });
-    const send = dispatchOne(token, target).pipe(Effect.provide(receiver));
+    const send = dispatchOne(token, delivery).pipe(Effect.provide(receiver));
     return { sample, send, token, config };
   });
   const client = pgliteClient(copy);

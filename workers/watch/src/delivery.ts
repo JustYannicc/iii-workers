@@ -158,6 +158,12 @@ const whichOne = (slot: string | undefined) =>
     ? ' See "accountsOut" in the operator report for which one.'
     : "";
 
+// An account whose sign-in Claude refused can be in both lists.
+const staleReadings = (name: string) =>
+  name === "claude"
+    ? 'Readings stale or unavailable. Look first at "accountsOut" in the operator report: an account there may need a new sign-in. One that is only in "usagePages", with "answered": false, waits for Claude\'s usage page. Leave it alone: a new sign-in does not help.'
+    : 'Readings stale or unavailable. Look first at "accountsOut" in the operator report: an account may need a new sign-in.';
+
 const summary = (
   notice: typeof Notice.Type,
   config: Target,
@@ -191,7 +197,7 @@ const summary = (
     case "readings": {
       return action === "recovered"
         ? "Readings current again."
-        : 'Readings stale or unavailable. Look first at "accountsOut" in the operator report: an account may need a new sign-in.';
+        : staleReadings(notice.provider);
     }
     case "capacity": {
       if (action === "recovered") {
