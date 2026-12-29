@@ -12,7 +12,8 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "clone: permissions", folder: approval-gate, commit: 24b0ad474d175f0dcc5397a892c3fd0fd7824dfd, also: "state queue session-manager harness", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness: lint", folder: harness, commit: da73148fcd94d2c0813ffc2d5b269a01f4d17712, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness: tests", folder: harness, commit: da73148fcd94d2c0813ffc2d5b269a01f4d17712, also: "", run: "cargo test --locked --all-features --no-fail-fast" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -62,3 +63,20 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  console:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    name: "console: tests ${{ matrix.part }} of 3"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4ccb66c8eca50d5fbbf1384fd82d99edbd7c3eab && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          if [ "${{ matrix.part }}" = 1 ]; then pnpm lint:design && pnpm exec tsc -b --noEmit; fi
+          pnpm exec vitest run --shard=${{ matrix.part }}/3
