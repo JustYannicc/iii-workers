@@ -82,6 +82,8 @@ export interface Fake {
   unavailableReason: string;
   /** The id of connect's phrase for that reason. */
   unavailableSaid: string;
+  /** Whether connect marks that failure as one of which nothing went out. */
+  isUnsent: boolean;
   /** The status Connect reports even when the listing is cached. */
   needsSignIn: boolean;
   /** The reason connect gives when every request needs the person to sign in again, if it does. */
@@ -301,6 +303,7 @@ export const standIn = (
     unavailableAt: undefined,
     unavailableReason: "aws did not answer in time",
     unavailableSaid: "api.not-answered",
+    isUnsent: false,
     signInAgain: undefined,
     needsSignIn: false,
     toolCallFails: undefined,
@@ -396,6 +399,7 @@ export const standIn = (
           rpc(input).method === fake.unavailableAt
         ) {
           return yield* new ServiceUnavailable({
+            ...(fake.isUnsent && { not_sent: true }),
             reason: fake.unavailableReason,
             said: { args: {}, id: fake.unavailableSaid },
             service: "aws",

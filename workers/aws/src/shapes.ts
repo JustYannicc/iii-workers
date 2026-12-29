@@ -50,13 +50,13 @@ export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
   }
 }
 
-/** AWS, connect or a stock worker could not be reached, or gave no answer. */
+/** No usable answer from AWS, connect or a stock worker: not reached, or none came. The reason says which. */
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()(
   "ServiceUnavailable",
   { reason: Schema.String, service: Schema.String }
 ) {
   override get message() {
-    return `${this.service} could not be reached: ${this.reason}`;
+    return `No usable answer from ${this.service}: ${this.reason}`;
   }
 }
 

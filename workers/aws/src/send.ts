@@ -2,7 +2,7 @@
 // AWS request of the worker goes through `send`; it puts the answer's status on the wide event
 // and turns connect's and AWS's refusals into the worker's failures.
 import { getAccount, request } from "connect/contracts";
-import { given } from "connect/service";
+import { given, wasNotSent } from "connect/service";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import type { Json } from "effect/Schema";
@@ -189,13 +189,14 @@ export const send = Effect.fn("aws.send")(function* send(
         Effect.catchTags({
           ...fromConnect,
           CallFailed: unanswered(minutes),
-          // Connect's own wait for AWS ran out, or AWS went away mid-call.
-          ServiceUnavailable: ({ reason, said }) =>
+          // Connect's own wait for AWS ran out, or AWS went away mid-call, unless connect knows that
+          // nothing went out.
+          ServiceUnavailable: (failure) =>
             Effect.fail(
               unavailable(
-                said?.id === CALLER_UNKNOWN
-                  ? reason
-                  : `${reason.replace(/\.$/u, "")}. ${MAY_HAVE_RUN}`
+                failure.said?.id === CALLER_UNKNOWN || wasNotSent(failure)
+                  ? failure.reason
+                  : `${failure.reason.replace(/\.$/u, "")}. ${MAY_HAVE_RUN}`
               )
             ),
         })
@@ -203,11 +204,12 @@ export const send = Effect.fn("aws.send")(function* send(
   const reply = yield* readReply(answer);
   log.set({ aws: { status: reply.status } });
   if (reply.status < 200 || reply.status >= 300) {
-    // A 5xx to a tool call can come from AWS's front end after the tool started.
+    // A 5xx to a tool call can come from AWS's front end after the tool started, and a redirect does
+    // not say what became of it. Only a 4xx says that it did not run.
     const reason = reasonOf(reply.body);
+    const isOpen = mayRun && (reply.status < 400 || reply.status >= 500);
     return yield* new AwsRefused({
-      reason:
-        mayRun && reply.status >= 500 ? `${reason}. ${MAY_HAVE_RUN}` : reason,
+      reason: isOpen ? `${reason}. ${MAY_HAVE_RUN}` : reason,
       status: reply.status,
     });
   }

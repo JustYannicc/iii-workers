@@ -86,6 +86,10 @@ test("a tool call the engine or connect gave up on says it may have run; one ref
       },
       mayHaveRun: false,
     },
+    {
+      fails: { isUnsent: true, unavailableAt: "tools/call" },
+      mayHaveRun: false,
+    },
     { fails: { unavailableAt: "initialize" }, mayHaveRun: false },
   ];
   for (const { fails, mayHaveRun } of cases) {
@@ -100,6 +104,8 @@ test("a tool call the engine or connect gave up on says it may have run; one ref
       mayHaveRun,
       JSON.stringify(fails)
     );
+    // Not that it was not reached, right before that it may have been.
+    assert.doesNotMatch(result.failure.message, /could not be reached/u);
   }
 });
 
@@ -119,9 +125,10 @@ test("a protocol error from AWS's MCP server is McpError, with secrets withheld"
   assert.match(result.failure.message, /aws_session_token=\[withheld\]/u);
 });
 
-test("a 5xx to a tool call says it may have run; a 4xx does not", async () => {
+test("a 5xx or a redirect to a tool call says it may have run; a 4xx does not", async () => {
   for (const [status, mayHaveRun] of [
     [502, true],
+    [302, true],
     [403, false],
   ] as const) {
     const world = standIn({ toolCallStatus: status });
