@@ -8,19 +8,22 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         run:
-          - cargo test --locked --no-fail-fast
-          - cargo fmt --all -- --check; a=$?; cargo clippy --locked --all-targets -- -D warnings; exit $((a + $?))
-          - cd ../crates/browser-sign-ins && env -u DBUS_SESSION_BUS_ADDRESS cargo test --locked --no-fail-fast
-          - cd ../crates/browser-sign-ins && cargo test --locked --no-fail-fast --no-default-features; a=$?; cargo fmt -- --check; b=$?; cargo clippy --locked --all-targets -- -D warnings; c=$?; cargo clippy --locked --all-targets --no-default-features -- -D warnings; exit $((a + b + c + $?))
-          - cd .. && pnpm --dir browser/ui test && pnpm --dir browser/native-ui typecheck && pnpm --dir browser/native-ui test
+          - 'cargo test --locked --no-fail-fast'
+          - 'cargo fmt --all -- --check; a=$?; cargo clippy --locked --all-targets -- -D warnings; exit $((a + $?))'
+          - 'cd .. && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"'
+          - 'cd .. && pnpm --filter ''chat-app...'' --filter ''@iii-workers/shell-ui...'' --filter ''@iii-workers/console-worker-ui...'' install --frozen-lockfile && pnpm --filter chat-app lint:design && pnpm --filter chat-app test && pnpm --filter ''@iii-workers/console-worker-ui'' test'
+          - 'cd .. && scripts/check-terminology.sh; a=$?; npx --yes @biomejs/biome@2.4.10 ci browser/native-ui; b=$?; pnpm --dir browser/ui test; c=$?; pnpm --dir browser/native-ui typecheck; d=$?; pnpm --dir browser/native-ui test; exit $((a + b + c + d + $?))'
+          - 'cd ../crates/browser-sign-ins && env -u DBUS_SESSION_BUS_ADDRESS cargo test --locked --all-features --no-fail-fast'
+          - 'cd ../crates/browser-sign-ins && cargo test --locked --no-fail-fast --no-default-features; a=$?; cargo fmt --all -- --check; b=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo clippy --locked --all-targets --no-default-features -- -D warnings; exit $((a + b + c + $?))'
+          - 'cd .. && cargo install --locked cargo-audit@0.22.2 && cargo audit --file crates/browser-sign-ins/Cargo.lock; a=$?; cargo audit --file browser/Cargo.lock; exit $((a + $?))'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 895b525e06ac60eeca403fbab1398b70a9d24ed2
+      COMMIT: 964478a3a9eca381f1228b0b053dd36c4c879f32
       FOLDER: browser
       ALSO: ""
       SKIP_UI_BUILD: "1"
