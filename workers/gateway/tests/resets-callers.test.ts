@@ -9,6 +9,7 @@ import { parse } from "yaml";
 
 import { isRecord, matches, ruleOf } from "../../../scripts/worker-shape.ts";
 import {
+  resetsAllow,
   resetsList,
   resetsUsed,
   resetUse,
@@ -53,7 +54,7 @@ test("both functions say they are the page's own, and the policy file denies the
   );
   assert.ok(isRecord(policy) && Array.isArray(policy.rules));
   const rules = policy.rules.map(ruleOf);
-  for (const spec of [resetsList, resetUse, resetsUsed]) {
+  for (const spec of [resetsList, resetUse, resetsUsed, resetsAllow]) {
     assert.equal(spec.callers, "app");
     assert.deepEqual(spec.visibility, ["app"]);
     const first = rules.find(
@@ -78,6 +79,12 @@ test("a managed gateway does not have the functions at all", () => {
   );
   assert.deepEqual(
     ids(personalFunctions()).filter((id) => id.startsWith("gateway::resets::")),
-    [resetsList.id, resetUse.id, resetUseWhenEmpty.id, resetsUsed.id]
+    [
+      resetsList.id,
+      resetUse.id,
+      resetUseWhenEmpty.id,
+      resetsUsed.id,
+      resetsAllow.id,
+    ]
   );
 });

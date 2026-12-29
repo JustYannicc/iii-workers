@@ -223,17 +223,18 @@ const SentReset = Schema.Struct({
 export const resetUseWhenEmpty = defineFunction({
   callers: "any",
   description:
-    "Uses one saved Claude limit reset, if there is need: only for an account whose week is used up and renews in more than 12 hours, one a day for each, and only while no other Claude account has room or before the reset ends within a day. It decides everything itself and says what it did, or why nothing. A used reset is gone.",
+    "Uses one saved Claude limit reset, if there is need: only for an account whose week is used up and renews in more than 12 hours, one a day for each, and only while no other Claude account has room or before the reset ends within a day. It works only where the person allowed it on the Models page, decides everything itself and says what it did, or why nothing. A used reset is gone.",
   error: Schema.Union([...ReadFailure.members, ResetRefused]),
   id: "gateway::resets::use-when-empty",
   input: Schema.Struct({ instance: Instance }),
   keeps:
-    "It deletes nothing: the saved reset turns into the week's limit it refills, which is all it is for, and only where that is used up.",
+    "A used reset cannot be taken back. It is used only where an account's week is used up, and refills that week, which is all it is for.",
   onBehalf: "nobody_else",
   output: Schema.Struct({
     instance: Schema.String,
     nothing: Schema.optionalKey(
       Schema.Literals([
+        "switched_off",
         "looked_just_now",
         "one_on_its_way",
         "none_used_up",
@@ -267,9 +268,25 @@ export const resetsUsed = defineFunction({
   observable: false,
   output: Schema.Struct({
     instance: Schema.String,
+    on: Schema.Boolean.annotate({
+      description: "Whether the person allows it",
+    }),
     uses: Schema.Array(SentReset),
   }),
   readOnly: true,
+  visibility: ["app"],
+});
+
+export const resetsAllow = defineFunction({
+  callers: "app",
+  description:
+    "Lets the gateway use saved Claude limit resets by itself, or stops it, for a person who pressed the switch on the Models page. Uses none.",
+  error: ResetRefused,
+  id: "gateway::resets::allow",
+  input: Schema.Struct({ on: Schema.Boolean }),
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ on: Schema.Boolean }),
   visibility: ["app"],
 });
 

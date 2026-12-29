@@ -6,20 +6,21 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Effect, Option, Predicate, Schema } from "effect";
-import { call, memoryState } from "iii-effect";
+import { call, CallFailed, memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
-import { stateKeys } from "iii-effect/state";
+import { stateKeys, stateSet } from "iii-effect/state";
 import { onTestFinished, test, vi } from "vitest";
 
 import {
   ResetRefused,
+  resetsAllow,
   resetsUsed,
   resetUseWhenEmpty,
 } from "../src/contracts.ts";
-import { daysFile } from "../src/resets-days.ts";
+import { noteFile } from "../src/resets-note.ts";
 import { claudeActive, FIXTURE_NOW } from "./fixtures.ts";
-import { assertNothingPrivate, daysInMemory } from "./harness.ts";
+import { assertNothingPrivate, noteInMemory } from "./harness.ts";
 import type { Answer } from "./harness.ts";
 import {
   CLAIM_URL,
@@ -75,6 +76,7 @@ const empty = (
 ) =>
   world({
     files: [claudeActive],
+    resetNote: noteInMemory(true),
     ...present(told.now),
     ...given,
     answers: { [USAGE_URL]: usage(told), ...given.answers },
@@ -119,6 +121,93 @@ test("an account whose week is used up gets the reset that ends first, once", as
   assertNothingPrivate(JSON.stringify(from.events));
 });
 
+/** Used-up Claude with a reset, and nobody has allowed anything. */
+const notAllowed = (caller: string) => {
+  const resetNote = noteInMemory();
+  const from = world({
+    answers: { [USAGE_URL]: usage() },
+    caller,
+    files: [claudeActive],
+    resetNote,
+  });
+  return { ...from, resetNote };
+};
+
+test.each(["harness", "browser:models", "iii-cli:call"])(
+  "until the person allowed it nothing happens for %s, and Claude is not even asked",
+  async (caller) => {
+    const from = notAllowed(caller);
+    assert.equal(await nothing(from), "switched_off");
+    assert.deepEqual(from.seen, []);
+  }
+);
+
+test.each(["harness", "mcp-apps", "cron", "iii-cli:call", "agent-guard", null])(
+  "%s cannot switch it on, and spends nothing by trying",
+  async (caller) => {
+    const from = world({
+      answers: { [USAGE_URL]: usage() },
+      caller,
+      files: [claudeActive],
+    });
+    const tried = await from.run(
+      Effect.gen(function* tryAll() {
+        const asked = yield* Effect.result(call(resetsAllow, { on: true }));
+        // Nor by writing where others can: the gateway reads its permission from neither.
+        for (const key of ["when-empty", "allowed", "resets-when-empty"]) {
+          yield* call(stateSet, {
+            key,
+            scope: "gateway.resets",
+            value: { allowed: true, days: {}, on: true },
+          });
+        }
+        return { asked, look: yield* call(resetUseWhenEmpty, {}) };
+      })
+    );
+    assert.ok(tried._tag === "Success", JSON.stringify(tried));
+    const { asked, look: after } = tried.success;
+    assert.ok(asked._tag === "Failure" && asked.failure instanceof CallFailed);
+    assert.equal(asked.failure.code, "denied");
+    assert.equal(after.nothing, "switched_off");
+    assert.deepEqual(from.spends(), []);
+  }
+);
+
+test("the person switches it on and off on the page, and off holds for everybody", async () => {
+  const page = notAllowed("browser:models");
+  const press = async (on: boolean) =>
+    await page.run(call(resetsAllow, { on }));
+  const on = await press(true);
+  assert.equal(on._tag, "Success");
+  const agent = (now: number) =>
+    empty({ now }, { caller: "harness", resetNote: page.resetNote });
+  const { used } = await answered(agent(FIXTURE_NOW));
+  assert.equal(used?.outcome, "reset");
+  const off = await press(false);
+  assert.equal(off._tag, "Success");
+  assert.equal(await nothing(agent(FIXTURE_NOW + 48 * HOUR)), "switched_off");
+});
+
+test("switched off while the accounts are read, nothing is sent any more", async () => {
+  const note = noteInMemory(true);
+  let reads = 0;
+  const from = empty(
+    {},
+    {
+      resetNote: {
+        ...note,
+        read: Effect.suspend(() => {
+          reads += 1;
+          return reads === 1
+            ? note.read
+            : Effect.succeed({ allowed: false, days: {} });
+        }),
+      },
+    }
+  );
+  assert.equal(await nothing(from), "switched_off");
+});
+
 test("99 percent is used up, 98 is not", async () => {
   const { used } = await answered(empty({ used: 99 }));
   assert.equal(used?.outcome, "reset");
@@ -160,6 +249,7 @@ test("a reset that does not say it refills the week, or cannot be used now, is l
 test("Codex is never asked and never used", async () => {
   const from = world({
     answers: { [USAGE_URL]: usage({ grants: [] }) },
+    resetNote: noteInMemory(true),
   });
   assert.equal(await nothing(from), "no_reset");
   assert.ok(from.calls.every(({ url }) => url.includes("api.anthropic.com")));
@@ -189,6 +279,7 @@ const both = (
   const unread = Predicate.isString(other) ? UNREAD[other] : undefined;
   const told = Predicate.isString(other) ? {} : other;
   return world({
+    resetNote: noteInMemory(true),
     ...given,
     answersOf: {
       [CLAUDE]: { [USAGE_URL]: usage(one) },
@@ -327,8 +418,8 @@ test("called again and again it asks Claude once in five minutes, and two calls 
 
 test("a list that somebody deleted or damaged makes no room for a second use", async () => {
   const state = memoryState();
-  const resetDays = daysInMemory();
-  const from = empty({}, { resetDays, state });
+  const resetNote = noteInMemory(true);
+  const from = empty({}, { resetNote, state });
   await answered(from);
   const listed = await from.run(call(stateKeys, { scope: "gateway.resets" }));
   assert.ok(listed._tag === "Success");
@@ -336,7 +427,7 @@ test("a list that somebody deleted or damaged makes no room for a second use", a
     for (const key of listed.success.keys) {
       state("state::set", { key, scope: "gateway.resets", value });
     }
-    return await look(empty({ now: FIXTURE_NOW + HOUR }, { resetDays, state }));
+    return await look(empty({ now: FIXTURE_NOW + HOUR }, { resetNote, state }));
   };
   const deleted = await put(null);
   assert.ok(deleted._tag === "Success");
@@ -349,12 +440,12 @@ test("a list that somebody deleted or damaged makes no room for a second use", a
 });
 
 test("one subscription behind two instances still gets one a day", async () => {
-  const resetDays = daysInMemory();
-  const first = await answered(empty({}, { resetDays }));
+  const resetNote = noteInMemory(true);
+  const first = await answered(empty({}, { resetNote }));
   assert.equal(first.used?.outcome, "reset");
   // Another proxy: another list in iii's state, and the same account at Claude.
   assert.equal(
-    await nothing(empty({ now: FIXTURE_NOW + HOUR }, { resetDays })),
+    await nothing(empty({ now: FIXTURE_NOW + HOUR }, { resetNote })),
     "used_today"
   );
 });
@@ -374,8 +465,8 @@ test("without a note of its own nothing is sent", async () => {
   const from = empty(
     {},
     {
-      resetDays: {
-        ...daysInMemory(),
+      resetNote: {
+        ...noteInMemory(true),
         write: () => Effect.fail("no_record" as const),
       },
     }
@@ -387,20 +478,24 @@ test("without a note of its own nothing is sent", async () => {
   assert.deepEqual(from.spends(), []);
 });
 
-test("the note is a file of its own: none yet is none, a damaged one stops it", async () => {
+test("the note is a file of its own: none yet allows nothing, a damaged one stops it", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "gateway-resets-"));
   onTestFinished(() => {
     rmSync(directory, { force: true, recursive: true });
   });
   const file = path.join(directory, "data", "resets.json");
-  const days = daysFile(file);
-  assert.deepEqual(await Effect.runPromise(days.read), {});
-  await Effect.runPromise(days.write({ account: 1 }));
-  assert.deepEqual(await Effect.runPromise(daysFile(file).read), {
-    account: 1,
+  const note = noteFile(file);
+  assert.deepEqual(await Effect.runPromise(note.read), {
+    allowed: false,
+    days: {},
   });
+  const kept = { allowed: true, days: { account: 1 } };
+  await Effect.runPromise(note.write(kept));
+  assert.deepEqual(await Effect.runPromise(noteFile(file).read), kept);
+  writeFileSync(file, '{"allowed":"yes","days":{}}');
+  assert.equal(await Effect.runPromise(Effect.flip(note.read)), "no_record");
   writeFileSync(file, "{");
-  assert.equal(await Effect.runPromise(Effect.flip(days.read)), "no_record");
+  assert.equal(await Effect.runPromise(Effect.flip(note.read)), "no_record");
 });
 
 test("an account Claude says nothing of resets for counts by its week all the same", async () => {
@@ -440,6 +535,7 @@ test("each use is told of once, without the account outside iii, and the page ca
   assert.equal(queue.handed.length, 1);
   const listed = await empty({}, { state }).run(call(resetsUsed, {}));
   assert.ok(listed._tag === "Success", JSON.stringify(listed));
+  assert.equal(listed.success.on, true);
   assert.deepEqual(listed.success.uses, [
     {
       at: new Date(FIXTURE_NOW).toISOString(),
@@ -485,19 +581,19 @@ test.each([2, 3])(
 
 test("a use that iii's state cannot note is not sent, and is that day's one", async () => {
   const state = memoryState();
-  const resetDays = daysInMemory();
+  const resetNote = noteInMemory(true);
   const full: MemoryState = (id, payload) => {
     if (id === "state::compare-and-set") {
       throw new Error("no room");
     }
     return state(id, payload);
   };
-  const from = empty({}, { resetDays, state: full });
+  const from = empty({}, { resetNote, state: full });
   const refused = await look(from);
   assert.ok(refused._tag === "Failure", JSON.stringify(refused));
   assert.deepEqual(from.spends(), []);
   assert.equal(
-    await nothing(empty({ now: FIXTURE_NOW + HOUR }, { resetDays, state })),
+    await nothing(empty({ now: FIXTURE_NOW + HOUR }, { resetNote, state })),
     "used_today"
   );
 });

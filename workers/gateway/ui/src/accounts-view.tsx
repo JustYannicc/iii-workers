@@ -179,7 +179,7 @@ export const AccountsSection = ({
         </span>
         <ResetsRead />
       </div>
-      <UsedByGateway />
+      <UsedByGateway announce={announce} confirm={confirm} />
       {labs.map((lab) => {
         const members = accounts.filter((account) => account.kind === lab);
         const name = labName(lab);

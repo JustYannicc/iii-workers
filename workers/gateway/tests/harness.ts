@@ -65,10 +65,11 @@ import {
   usageReadLive,
 } from "../src/handlers.ts";
 import { ManagementKeys } from "../src/management.ts";
-import { ResetDays } from "../src/resets-days.ts";
-import type { DaysFile } from "../src/resets-days.ts";
+import { ResetNotes } from "../src/resets-note.ts";
+import type { NoteFile, ResetNote } from "../src/resets-note.ts";
 import {
   ResetLooks,
+  resetsAllowLive,
   resetsUsedLive,
   resetUseWhenEmptyLive,
 } from "../src/resets-when-empty.ts";
@@ -109,14 +110,14 @@ const PRIVATE = [
   KEY,
 ];
 
-/** The day's resets as the gateway notes them in its own file, kept in memory. */
-export const daysInMemory = (): DaysFile => {
-  let days: Readonly<Record<string, number>> = {};
+/** The gateway's own note for its resets, kept in memory. */
+export const noteInMemory = (allowed = false): NoteFile => {
+  let note: ResetNote = { allowed, days: {} };
   return {
-    read: Effect.sync(() => days),
+    read: Effect.sync(() => note),
     write: (next) =>
       Effect.sync(() => {
-        days = next;
+        note = next;
       }),
   };
 };
@@ -207,8 +208,8 @@ export const harness = (
     readonly balanceRules?: readonly string[];
     readonly startHistory?: boolean;
     readonly now?: () => number;
-    /** The gateway's own note of the day's resets; one of its own without it. */
-    readonly resetDays?: DaysFile;
+    /** The gateway's own note for its resets; without it one that allows none. */
+    readonly resetNote?: NoteFile;
     /** iii's notify worker, where the test has one. */
     readonly notify?: ReturnType<typeof deviceQueue>["layer"];
   } = {}
@@ -285,6 +286,7 @@ export const harness = (
     resetUseLive,
     resetUseWhenEmptyLive,
     resetsUsedLive,
+    resetsAllowLive,
     balanceSharesLive,
     ...(options.balance?.rule === undefined || options.ruleVendors === undefined
       ? []
@@ -396,8 +398,8 @@ export const harness = (
       Layer.mergeAll(
         balanceStoreLayer,
         Layer.succeed(ResetLooks)(new Map()),
-        Layer.succeed(ResetDays)(
-          Option.some(options.resetDays ?? daysInMemory())
+        Layer.succeed(ResetNotes)(
+          Option.some(options.resetNote ?? noteInMemory())
         )
       )
     ),

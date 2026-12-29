@@ -154,7 +154,7 @@ export const fixtureConsole = (options?: FixtureOptions) => {
         return await fixture.list();
       }
       case resetsUsed.id: {
-        return { instance: "main", uses: [] };
+        return { instance: "main", on: false, uses: [] };
       }
       case resetsList.id: {
         const { accounts } = await fixture.list();

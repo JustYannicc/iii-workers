@@ -38,6 +38,7 @@ rules:
   - "!gateway::resets::list"
   - "!gateway::resets::use"
   - "!gateway::resets::used"
+  - "!gateway::resets::allow"
   # Whether the shares are written to the proxy is a person's to decide, at the Models page.
   - "!gateway::balance::apply"
   - "!gateway::balance::run"
