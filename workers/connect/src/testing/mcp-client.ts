@@ -249,10 +249,17 @@ const handlers = (world: McpClientWorld) =>
     ),
     implement(mcpServersList, () =>
       Effect.succeed({
-        servers: [...world.servers].map(([name, { since, state }]) => {
-          const row = { name, stage: null, state };
-          return since === undefined ? row : { ...row, since };
-        }),
+        servers: [...world.servers].map(
+          ([name, { managedBy, since, state }]) => {
+            const row = {
+              manual: managedBy === undefined,
+              name,
+              stage: null,
+              state,
+            };
+            return since === undefined ? row : { ...row, since };
+          }
+        ),
       })
     ),
     implement(mcpServersCheck, (input) => {

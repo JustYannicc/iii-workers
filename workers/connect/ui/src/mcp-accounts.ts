@@ -262,7 +262,8 @@ const MANUAL_REFUSALS: Partial<Record<McpAccountRefused["code"], string>> = {
   changed: "This connection changed. Check it and try again.",
   unsupported: "This can't be managed here yet.",
   sign_in_unavailable: START_AGAIN,
-  guard_missing: REFUSAL_WORDS.guard_missing,
+  // Trying a connection again needs what a sign-in does, and may be no sign-in at all.
+  guard_missing: "This can't be done here yet.",
   cant_check: CANT_CHECK,
 };
 

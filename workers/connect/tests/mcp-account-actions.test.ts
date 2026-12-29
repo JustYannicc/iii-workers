@@ -275,7 +275,7 @@ test("a manual entry replacing an account stays read-only even with a stale loca
   mcp.calls.length = 0;
   const listed = await run(mcpAccountsListLive.handler({}));
   assert.ok(Exit.isSuccess(listed));
-  assert.equal(listed.value.services[0]?.accounts[0]?.by, "hand");
+  assert.equal(listed.value.services[0]?.accounts[0]?.by, "conflict");
   assert.equal(
     refusalOf(await run(mcpAccountsSignInLive.handler(work))).code,
     "set_up_by_hand"

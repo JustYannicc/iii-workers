@@ -4510,7 +4510,7 @@ export const McpManualAccount = Schema.Struct({
   revision: McpFingerprint,
   auth: McpManualAuth.annotate({
     description:
-      "How it is signed in to. none: it is set up without a sign-in or a key, and its server has asked for no browser sign-in.",
+      "How it is signed in to. none: it is set up without a sign-in or a key and its server has asked for no browser sign-in, or its settings can't be read.",
   }),
   agents: Schema.optionalKey(McpAgents),
   owner: Schema.optionalKey(

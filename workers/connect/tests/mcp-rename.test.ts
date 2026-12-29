@@ -148,7 +148,7 @@ test("while mcp-client does not say which entries are connect's, a renamed accou
   setUpByHand(mcp, "cloudflare-main", MCP_URL);
   assert.deepEqual(await read(), [
     lab,
-    { by: "hand", label: "main", title: undefined },
+    { by: "conflict", label: "main", title: undefined },
   ]);
 });
 

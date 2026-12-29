@@ -13,7 +13,7 @@ import {
 } from "../src/mcp-accounts.ts";
 import { listServicesLive } from "../src/services.ts";
 import { mcpUnder } from "../ui/src/mcp-accounts.ts";
-import type { McpRow } from "../ui/src/mcp-accounts.ts";
+import type { McpRow, McpServiceShown } from "../ui/src/mcp-accounts.ts";
 import { catalogue } from "../ui/src/service-list.ts";
 import { mcpAccountRows, snapshot } from "../ui/src/state.ts";
 import { suitesOf, signInsOf } from "../ui/src/suites.ts";
@@ -273,4 +273,27 @@ test("the Services tabs count one Cloudflare row with multiple accounts and no k
     rows[0]?.mcp[0]?.row?.accounts.map(({ label }) => label),
     ["home", "work"]
   );
+});
+
+test("another worker's connected server is only under Connected while that worker signs it in again", () => {
+  const manual: NonNullable<McpServiceShown["manual"]> = {
+    actions: [],
+    approved: true,
+    auth: "oauth",
+    owner: "another_worker",
+    pending: true,
+    revision: "a".repeat(64),
+    server: "notes-theirs",
+    state: "connected",
+  };
+  const tabsWith = (account: typeof manual) =>
+    (["attention", "available", "connected"] as const).filter(
+      (tab) =>
+        mcpUnder([{ id: "manual/x", manual: account, name: "x" }], tab).length >
+        0
+    );
+  assert.deepEqual(tabsWith(manual), ["connected"]);
+  assert.deepEqual(tabsWith({ ...manual, state: "sign_in_again" }), [
+    "attention",
+  ]);
 });

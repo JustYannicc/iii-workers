@@ -311,6 +311,8 @@ test("a public server is tried again like any other, and lacks nothing where no 
   assert.equal(refusalOf(await act(row, "sign_out")).code, "refused");
   assert.equal(native.writes.length, 1);
   mcp.deny = [];
+  // The press says why, though the row lacks nothing for it.
+  assert.equal(refusalOf(await act(row, "reconnect")).code, "guard_missing");
   const [uncovered] = await list();
   assert.deepEqual([uncovered?.actions, uncovered?.blocked], [[], undefined]);
   native.servers = [
