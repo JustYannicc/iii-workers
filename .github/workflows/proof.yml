@@ -10,12 +10,12 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   scenario:
-    name: a skill and a server that are off, on the real engine (INT-090)
+    name: a skill and a server that are off, on the real engine (INT-092)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3072c4a13409032fe465add315101871e1d903f3 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3629fae4c94ad4e07016f88fe4f4dba57426fc83 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get the engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -37,7 +37,7 @@ jobs:
         shell: bash {0}
         run: |
           red=0
-          for id in INT-090 INT-050 INT-028; do
+          for id in INT-092 INT-050 INT-028; do
             make -C harness integration-run INTEGRATION_SCENARIO=$id; r=$?; echo "$id: exit $r"; [ $r = 0 ] || red=1
           done
           exit $red
