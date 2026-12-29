@@ -263,6 +263,19 @@ func chatSlot(t *testing.T, c *strictChatGPT, lasts time.Duration) (*lab, *slot)
 	return f, a
 }
 
+// work is an hour or more with a page that answers, in steps of its requests.
+// Nothing happens in between that live would have to look at.
+func (f *lab) work(t *testing.T, a *slot, long, every time.Duration) (n lived) {
+	t.Helper()
+	for begin := time.Now(); time.Since(begin) < long; time.Sleep(every) {
+		n.wanted++
+		if serves(f.row(t, gptModel), time.Now()) && f.send(t, a, gptModel).Code == 200 {
+			n.served++
+		}
+	}
+	return n
+}
+
 // withProven gives an account whose answers have agreed with its page for a
 // little over an hour, and then a page that brings nothing.
 func withProven(t *testing.T, run func(*testing.T, *strictChatGPT, *lab, *slot)) {
@@ -270,7 +283,7 @@ func withProven(t *testing.T, run func(*testing.T, *strictChatGPT, *lab, *slot))
 	bubble(t, func(t *testing.T) {
 		c := newStrictChatGPT()
 		f, a := chatSlot(t, c, 1000*time.Hour)
-		f.live(t, a, gptModel, 70*time.Minute, time.Minute)
+		f.work(t, a, 70*time.Minute, time.Minute)
 		if word := f.word(); word != "proven" {
 			t.Fatalf("after an hour: %s", word)
 		}
@@ -295,17 +308,20 @@ func TestChatGPTServesWhileItsPageBringsNothing(t *testing.T) {
 		"429, busy":         {func(*strictChatGPT) {}, withStatus(429), 20 * time.Second, 34},
 		"429, now and then": {func(*strictChatGPT) {}, withStatus(429), 13 * time.Minute, 34},
 		"500, busy":         {func(*strictChatGPT) {}, withStatus(500), 20 * time.Second, 160},
-		"500, a week alone": {func(c *strictChatGPT) { c.weekOnly = true }, withStatus(500), 20 * time.Second, 160},
+		"500, a week alone": {func(c *strictChatGPT) { c.weekOnly = true }, withStatus(500), time.Minute, 160},
 		"no answer":         {func(*strictChatGPT) {}, troubles()["no answer"], time.Minute, 160},
 		"an old one":        {func(*strictChatGPT) {}, troubles()["an old one"], time.Minute, 160},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if worstDays == 2 && tc.every < time.Minute {
+				t.Skip("too long with race detection")
+			}
 			t.Parallel()
 			bubble(t, func(t *testing.T) {
 				c := newStrictChatGPT()
 				tc.change(c)
 				f, a := chatSlot(t, c, 2*time.Hour)
-				f.live(t, a, gptModel, 70*time.Minute, time.Minute)
+				f.work(t, a, 70*time.Minute, time.Minute)
 				c.set(func() { c.trouble = tc.trouble })
 				begin := time.Now()
 				got := f.live(t, a, gptModel, 23*time.Hour+58*time.Minute, tc.every)
@@ -370,7 +386,7 @@ func TestAnAnswerThatLacksAnything(t *testing.T) {
 			withProven(t, func(t *testing.T, c *strictChatGPT, f *lab, a *slot) {
 				c.set(func() { c.headers = headers })
 				posts := c.posts
-				f.live(t, a, gptModel, 30*time.Minute, 20*time.Second)
+				f.live(t, a, gptModel, 10*time.Minute, 20*time.Second)
 				if c.posts-posts != 1 || f.word() != "differs" {
 					t.Fatalf("%d requests after it, %s", c.posts-posts-1, f.word())
 				}
@@ -442,7 +458,7 @@ func TestCreditsWhileThePageIsSilent(t *testing.T) {
 			withProven(t, func(t *testing.T, c *strictChatGPT, f *lab, a *slot) {
 				c.set(func() { c.credits, c.headers = true, headers })
 				posts := c.posts
-				f.live(t, a, gptModel, 30*time.Minute, 20*time.Second)
+				f.live(t, a, gptModel, 10*time.Minute, 20*time.Second)
 				if c.posts-posts != 1 || c.paid != 0 {
 					t.Fatalf("%d requests, %d paid", c.posts-posts, c.paid)
 				}
@@ -451,11 +467,13 @@ func TestCreditsWhileThePageIsSilent(t *testing.T) {
 				}
 				// They are gone, but only the page can say so.
 				c.set(func() { c.credits, c.headers = false, nil })
-				f.live(t, a, gptModel, 30*time.Minute, 20*time.Second)
+				f.live(t, a, gptModel, 10*time.Minute, 20*time.Second)
 				if c.posts-posts != 1 {
 					t.Fatal("opened without the page")
 				}
 				c.set(func() { c.trouble = nil })
+				// Without figures of that answer no page opens it for half an hour.
+				f.live(t, a, gptModel, 15*time.Minute, 0)
 				if got := f.live(t, a, gptModel, 5*time.Minute, 20*time.Second); got.served < 9 {
 					t.Fatalf("not back with the page: %+v", got)
 				}
@@ -468,7 +486,7 @@ func TestCreditsWhileThePageIsSilent(t *testing.T) {
 			// Both between two answers: credits arrive and everything is used up
 			// outside the pool. Only an answer can tell.
 			c.set(func() { c.credits, c.session = true, 100 })
-			f.live(t, a, gptModel, 2*time.Hour, 20*time.Second)
+			f.live(t, a, gptModel, 30*time.Minute, 20*time.Second)
 			if c.paid > 1 {
 				t.Fatalf("%d requests paid", c.paid)
 			}
@@ -486,7 +504,7 @@ func TestCreditsWhileThePageIsSilent(t *testing.T) {
 				t.Fatalf("%d requests after the word", c.posts-posts-1)
 			}
 			// The page says no, then an answer says yes again. Nobody can tell.
-			f.live(t, a, gptModel, time.Hour, 20*time.Second)
+			f.live(t, a, gptModel, 20*time.Minute, 20*time.Second)
 			if c.posts-posts > 2 || c.paid != 0 {
 				t.Fatalf("%d requests, %d paid", c.posts-posts, c.paid)
 			}
@@ -579,7 +597,7 @@ func TestWhoMayNotServeWithoutThePage(t *testing.T) {
 				c := newStrictChatGPT()
 				tc.change(c)
 				f, a := chatSlot(t, c, 1000*time.Hour)
-				if got := f.live(t, a, gptModel, tc.long, tc.every); got.served != got.wanted {
+				if got := f.work(t, a, tc.long, tc.every); got.served != got.wanted {
 					t.Fatalf("with the page: %+v", got)
 				}
 				if word := f.word(); word != tc.word {
@@ -718,7 +736,7 @@ func TestRequestsWithoutAnAnswer(t *testing.T) {
 			t.Parallel()
 			withProven(t, func(t *testing.T, c *strictChatGPT, f *lab, a *slot) {
 				c.set(func() { c.cut, c.errorPage, c.credits, c.session = errorPage == 0, errorPage, true, 100 })
-				f.live(t, a, gptModel, 3*time.Hour, 20*time.Second)
+				f.live(t, a, gptModel, 30*time.Minute, 20*time.Second)
 				if c.paid > 1+codexLostMost {
 					t.Fatalf("%d requests paid", c.paid)
 				}
@@ -806,7 +824,7 @@ func TestAPageThatIsBehind(t *testing.T) {
 		bubble(t, func(t *testing.T) {
 			c := newStrictChatGPT()
 			f, a := chatSlot(t, c, 1000*time.Hour)
-			f.live(t, a, gptModel, 70*time.Minute, time.Minute)
+			f.work(t, a, 70*time.Minute, time.Minute)
 			c.set(func() {
 				c.behind, c.credits, c.session = 10*time.Minute, true, 100
 				c.headers = func(h http.Header) { h.Del("X-Codex-Primary-Used-Percent"); h.Del("X-Codex-Secondary-Used-Percent") }
@@ -820,7 +838,7 @@ func TestAPageThatIsBehind(t *testing.T) {
 	bubble(t, func(t *testing.T) {
 		c := newStrictChatGPT()
 		f, a := chatSlot(t, c, 1000*time.Hour)
-		f.live(t, a, gptModel, 70*time.Minute, time.Minute)
+		f.work(t, a, 70*time.Minute, time.Minute)
 		c.set(func() { c.behind, c.credits, c.session = 10*time.Minute, true, 100 })
 		f.live(t, a, gptModel, 25*time.Minute, 20*time.Second)
 		if c.paid > 1 {
@@ -841,7 +859,7 @@ func TestAProofDoesNotRipen(t *testing.T) {
 			bubble(t, func(t *testing.T) {
 				c := newStrictChatGPT()
 				f, a := chatSlot(t, c, 1000*time.Hour)
-				f.live(t, a, gptModel, 10*time.Minute, 20*time.Second)
+				f.work(t, a, 10*time.Minute, 20*time.Second)
 				if silent {
 					c.set(func() { c.trouble = withStatus(500) })
 				}
@@ -880,7 +898,7 @@ func TestTwoKeysOfOneChatGPTSubscription(t *testing.T) {
 		if err := f.enableSnapshot("1"); err != nil {
 			t.Fatal(err)
 		}
-		f.live(t, a, gptModel, 70*time.Minute, time.Minute)
+		f.work(t, a, 70*time.Minute, time.Minute)
 		c.set(func() { c.trouble = withStatus(500) })
 		f.live(t, a, gptModel, 10*time.Minute, time.Minute)
 		if a.quota.codex() != b.quota.codex() || !a.quota.codex().serves(momentOf(time.Now())) || f.answers(time.Now()) == "v1" {

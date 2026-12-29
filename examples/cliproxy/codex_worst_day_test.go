@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+func (d *worstDay) sofar() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.served
+}
+
 // Claude's worst day, for ChatGPT: the page is in one kind of trouble after the
 // other, sign-ins are renewed, five hours end, answers take up to forty seconds
 // and arrive out of order, connections break, a request is refused with 401,
@@ -61,9 +67,9 @@ func TestTheWorstChatGPTDay(t *testing.T) {
 					switch at {
 					case 80 * time.Minute:
 						c.set(func() { c.trouble = withStatus(500) })
-						before = d.served
+						before = d.sofar()
 					case 6 * time.Hour:
-						servedSilent = d.served - before
+						servedSilent = d.sofar() - before
 						c.set(func() { c.trouble = nil })
 					case 6*time.Hour + 10*time.Minute:
 						c.set(func() { c.trouble = withStatus(429) })
