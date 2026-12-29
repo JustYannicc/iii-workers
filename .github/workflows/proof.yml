@@ -1,49 +1,28 @@
-name: A link after a review
+name: A table and a link with iii's main
 on:
   push:
-    branches: ["proof/review-two-2"]
+    branches: ["proof/review-main-1"]
 permissions:
   contents: read
   actions: read
-env:
-  COMMIT: e4c8a99b111862aa44997aad893eb270d26ba163
 jobs:
+  page:
+    name: the IDE's page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b6379be7378a5d6f2a77b49b41d8e78eddabd22d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
+      - run: pnpm --dir ide/ui test && pnpm --dir ide/ui build
   web:
     name: the console's Markdown
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e4c8a99b111862aa44997aad893eb270d26ba163 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2c9a5f9dcd6b367e29b3c7d43bca92a800d44fab && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
       - run: cd ade/web && pnpm exec biome check src/lib/markdown.tsx src/lib/markdown-file-navigation.test.tsx && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components/chat
-  try:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-review.spec.ts > ade/web/e2e/zz-review.spec.ts
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        # The other workers as an earlier run built them.
-        with: { pattern: "bin-*", path: got/old, run-id: 52525094120, github-token: "${{ github.token }}" }
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { pattern: "bin-*", path: got/new, run-id: 52544853965, github-token: "${{ github.token }}" }
-      - name: Programs, engine, packages and browser side by side
-        run: |
-          for t in got/old/*/bin.tar.zst got/new/*/bin.tar.zst; do tar --zstd -xf "$t"; done
-          (cd "$RUNNER_TEMP" && at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu && curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c - && mkdir -p e && tar xzf e.tar.gz -C e && cp "$(find "$PWD/e" -name iii -type f | head -1)" "$GITHUB_WORKSPACE/bin/iii") & engine=$!
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          wait $engine; chmod +x bin/*; bin/iii --version; ls bin ade/web/dist/index.html
-          cd ade/web && node scripts/generate-vendor-shims.mjs && { { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium; }
-      - name: Try
-        working-directory: ade/web
-        run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test e2e/zz-review.spec.ts --reporter=line --workers=1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pics, path: pics/, retention-days: 3, if-no-files-found: ignore }
