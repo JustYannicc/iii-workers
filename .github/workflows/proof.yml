@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-fourteen"]
+    branches: ["proof/n22-fifteen"]
 permissions:
   contents: read
 jobs:
@@ -12,10 +12,12 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "996558a74daadb917a15ba157102c94edc32c104", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925, through a real engine", os: ubuntu-24.04, commit: "996558a74daadb917a15ba157102c94edc32c104", folder: ide, run: "e2e worktree_create repository_clone" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "dd9d8f55b0725f511eb5325afe89e29b33cb29cd", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "dd9d8f55b0725f511eb5325afe89e29b33cb29cd", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "ide, #2922", os: ubuntu-24.04, commit: "f3dae9c8a2241333100db72068186798e12a309f", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #3178", os: ubuntu-24.04, commit: "85a39d53761d93c499a84e7457806f1f9c40bb8d", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2924", os: ubuntu-24.04, commit: "8ec3620ee3bb455a315b44242fe2c6707ff633ac", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "59dfd86871394e62350808ede1a2b796d7e2a168", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "77540e6f5b7d49e8fc59d8b061189cc3f902ca8b", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "77540e6f5b7d49e8fc59d8b061189cc3f902ca8b", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -171,8 +173,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: "#2925", commit: "996558a74daadb917a15ba157102c94edc32c104" }
-          - { n: "#2936", commit: "dd9d8f55b0725f511eb5325afe89e29b33cb29cd" }
+          - { n: "#2936", commit: "77540e6f5b7d49e8fc59d8b061189cc3f902ca8b" }
     runs-on: windows-latest
     timeout-minutes: 75
     defaults: { run: { shell: bash } }
@@ -199,3 +200,42 @@ jobs:
             grep -q "cargo test --locked --manifest-path ide/Cargo.toml --test $t" .github/workflows/windows-harness-workers.yml
             cargo test --locked --manifest-path ide/Cargo.toml --test $t
           done
+  full:
+    name: "ide, #2922, on a disk that is really full"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - name: Get the commit, and a small ext4 disk
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f3dae9c8a2241333100db72068186798e12a309f && git checkout -q FETCH_HEAD && git log --oneline -1
+          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+          truncate -s 40M "$RUNNER_TEMP/small.img" && mkfs.ext4 -q -m 0 "$RUNNER_TEMP/small.img"
+          sudo mkdir /mnt/small && sudo mount -o loop "$RUNNER_TEMP/small.img" /mnt/small && sudo chmod 1777 /mnt/small
+          rustup show active-toolchain || rustup toolchain install
+          cat >> ide/src/worktree/aside_tests.rs <<'RUST'
+
+          #[tokio::test]
+          async fn only_here_on_a_disk_that_is_really_full() {
+              use std::io::Write;
+              let r = repos();
+              let (with, without) = (made(&r, "a").await, made(&r, "b").await);
+              fs::remove_file(admin(&without).join(mark::RESERVE)).unwrap();
+              let mut fill = fs::File::create(r.repo.with_file_name("fill")).unwrap();
+              for size in [1 << 20, 4096, 1] {
+                  let part = vec![1; size];
+                  while fill.write_all(&part).is_ok() {}
+              }
+              let error = fs::write(r.repo.with_file_name("one-more"), "x").unwrap_err();
+              assert_eq!(error.kind(), ErrorKind::StorageFull);
+              stays(&without, "No space left").await;
+              goes(&with).await;
+              assert!(!with.exists() && without.join("base.txt").exists());
+          }
+          RUST
+      - name: One goes, the one without a reserve stays
+        working-directory: ide
+        run: |
+          cargo test --locked --lib --no-run
+          TMPDIR=/mnt/small cargo test --locked --lib -- --nocapture only_here_on_a_disk 2>&1 | tee "$RUNNER_TEMP/out"
+          grep -q "1 passed" "$RUNNER_TEMP/out"; df -h /mnt/small
