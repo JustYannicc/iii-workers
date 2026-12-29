@@ -18,7 +18,7 @@ jobs:
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7bcbc3588fe8d875327fe0dd46f34f2eb9f562ec && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2025e9c7eab6c7b288c6d7ca388dcba5e5f06563 && git checkout -q FETCH_HEAD
       - name: Build the worker's pages
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build && { [ ! -d llm-router/ui ] || pnpm --dir llm-router/ui build; }
       - name: Get the engine some tests start
