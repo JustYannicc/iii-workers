@@ -13,7 +13,11 @@ const shown = (page: Page) => page.locator('[data-pinned]').evaluateAll((l) => l
 const both = async (pages: Page[], ids: string[], why: string) => {
   for (const page of pages) await expect.poll(() => shown(page), { message: why, timeout: 10_000 }).toEqual(ids)
 }
-const kept = async (stack: HarnessStack) => ((await stack.invoke('session::list', { pinned: true })) as { sessions: { session_id: string }[] }).sessions.map((s) => s.session_id)
+/** As the engine keeps them, by their position. */
+const kept = async (stack: HarnessStack) =>
+  ((await stack.invoke('session::list', { pinned: true })) as { sessions: { session_id: string; metadata: { pinned: { position: number } } }[] }).sessions
+    .sort((a, b) => a.metadata.pinned.position - b.metadata.pinned.position)
+    .map((s) => s.session_id)
 const local = (page: Page) => page.evaluate(() => localStorage.getItem('iii-chat-pinned'))
 const menu = async (page: Page, id: string, name: RegExp) => {
   await row(page, id).click({ button: 'right' })
