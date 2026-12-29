@@ -22,6 +22,8 @@ jobs:
           - { name: cached clippy, commit: d16672143779bd9d3cfabb005fa478c00c110b61, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: before-expiry tests, commit: cf38de046a61550e3cf0378773995bff529a56f2, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
           - { name: before-expiry clippy, commit: cf38de046a61550e3cf0378773995bff529a56f2, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: late tests, commit: 5c161f915abaf67c70f2eda3b4bbc848b6d456d4, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: late clippy, commit: 5c161f915abaf67c70f2eda3b4bbc848b6d456d4, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -40,3 +42,21 @@ jobs:
           bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - working-directory: harness
         run: (rustup show active-toolchain || rustup toolchain install) && ${{ matrix.run }}
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: late page types, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
+          - { name: late page tests, run: "node node_modules/vitest/vitest.mjs run src/lib src/hooks src/components/chat src/components/sidebar" }
+          - { name: late page style, run: "npx --yes @biomejs/biome@2.4.10 check src/lib/completion-bell.test.ts src/lib/completion-bell.ts src/lib/finished-unseen.test.ts src/lib/finished-unseen.ts src/lib/idle-compaction.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5c161f915abaf67c70f2eda3b4bbc848b6d456d4 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: ${{ matrix.run }}
