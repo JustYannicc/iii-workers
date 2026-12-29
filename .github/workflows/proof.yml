@@ -140,6 +140,14 @@ jobs:
             commit: 83c0e66d65b1cd14a8247cc33b24570d77204314
             dir: .
             run: "cd ade/web && pnpm exec tsc -b && pnpm exec biome check src/lib/saved-copy src/lib/console-ui-hooks-remember.test.tsx src/lib/ui-loader.tsx && pnpm exec vitest run"
+          - name: "briefs page"
+            commit: 25511ed30a10f7b9ff8914592b3e4e25dcc7229f
+            dir: .
+            run: "node --test packages/console-ui/result-brief.test.mjs && cd ade/web && pnpm exec tsc -b && pnpm exec biome check src/lib/sessions src/components/function-call src/components/chat/MessageList.tsx && pnpm exec vitest run"
+          - name: "briefs session-manager"
+            commit: 25511ed30a10f7b9ff8914592b3e4e25dcc7229f
+            dir: .
+            run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" session-manager && cd session-manager && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
