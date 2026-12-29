@@ -318,12 +318,25 @@ test("accounts of one page say when the first of them ends, once that is soon", 
   const bo = google({ account: "bo", ends: soon, title: "bo@example.com" });
   const first = google({ ends: { ...soon, at: "2027-03-12T12:00:00.000Z" } });
   assert.deepEqual(said([bo, first]), [
-    `Google (ada@example.com and bo@example.com): The first ends on 12 March. ${CURE}${OPEN}`,
+    `Google (ada@example.com and bo@example.com): The next ends on 12 March. ${CURE}${OPEN}`,
   ]);
   // One that is over says no day, and one that isn't soon none yet.
   const over = { ...soon, at: "2027-03-01T00:00:00.000Z" };
   assert.deepEqual(said([{ ...bo, ends: over }, google({ ends: curable })]), [
     `Google (bo@example.com and ada@example.com): ${CURE}${OPEN}`,
+  ]);
+});
+
+test("one without a name to show goes by its service there, and on a shared screen by a stand-in", () => {
+  const nameless = { account: "ada-example-com", ends: curable, title: "" };
+  const bo = google({ account: "bo", ends: curable, title: "bo@example.com" });
+  const beside = { details: [], tag: "" };
+  assert.deepEqual(said([google({ ...nameless, beside }), bo]), [
+    `Google (Google and bo@example.com): ${CURE}${OPEN}`,
+  ]);
+  const live = google({ account: "bo", ends: curable, title: "Account 2" });
+  assert.deepEqual(said([google({ ...nameless, made: true }), live]), [
+    `Google (Account and Account 2): ${CURE}${OPEN}`,
   ]);
 });
 

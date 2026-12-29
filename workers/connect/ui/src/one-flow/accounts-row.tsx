@@ -2,7 +2,7 @@
 // that are open while no dialog shows them, and what the last try of each way said.
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtomValue } from "iii-effect-ui/react";
+import { useAtomValue, useBroadcasting } from "iii-effect-ui/react";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -52,12 +52,19 @@ const SaidOnRow = ({
   readonly inDialog: boolean;
   readonly problem: string | null;
 }) => {
-  const [read, setRead] = useState<string | null>(null);
-  const seen = inDialog || problem === null ? problem : read;
-  if (seen !== read) {
-    setRead(seen);
+  const live = useBroadcasting();
+  const [last, setLast] = useState({ live, problem, wasRead: false });
+  // The same sentence in its other reading is no other one.
+  const isSame = problem === last.problem || live !== last.live;
+  const wasRead = problem !== null && (inDialog || (last.wasRead && isSame));
+  if (
+    last.live !== live ||
+    last.problem !== problem ||
+    last.wasRead !== wasRead
+  ) {
+    setLast({ live, problem, wasRead });
   }
-  return problem === null || problem === seen ? null : (
+  return problem === null || wasRead ? null : (
     <>
       <Said said={problem} />
       <OwnBrowserButton onPress={onOwnBrowser} />

@@ -1,7 +1,7 @@
 // An MCP server's accounts as the data the one flow draws: those connect adds, and those set up on
 // the console's own MCP page, which connect only signs in and out. The rules go by what a row says,
 // never by which server it is.
-import { withCalled } from "../called.ts";
+import { isShared, withCalled } from "../called.ts";
 import { NOT_FINISHED } from "../failure-words.ts";
 import {
   CANT_CHECK,
@@ -180,6 +180,8 @@ export interface UnderWay {
   readonly now?: number;
   /** Whether one of its calls is on its way: the next has to wait for it. */
   readonly busy?: boolean;
+  /** The console is on a stream or a shared screen. */
+  readonly live?: boolean;
   /** The one whose sign-in just ended: what the list said before is not said again until it is read. */
   readonly settling?: string | undefined;
   /** The one whose sign-in is open: it waits for the person, whatever else the list says of it. */
@@ -198,7 +200,14 @@ const checksOf = (row: McpAccountRow): boolean =>
 /** A server's accounts. */
 export const mcpAccountsFrom = (
   shown: McpServiceShown,
-  { busy = false, missed = {}, now = 0, settling, waiting }: UnderWay = NOTHING
+  {
+    busy = false,
+    live = false,
+    missed = {},
+    now = 0,
+    settling,
+    waiting,
+  }: UnderWay = NOTHING
 ): readonly Account[] => {
   const statusNow = (row: McpAccountRow): Status => {
     const status =
@@ -226,7 +235,7 @@ export const mcpAccountsFrom = (
   };
   const rows = shown.row?.accounts ?? [];
   return rows.map((row) => {
-    const called = mcpCalled(shown.name, rows, row.label);
+    const called = mcpCalled(shown.name, rows, row.label, live);
     const account: Mutable<Account> = {
       id: row.server,
       name: called.tag,
@@ -235,7 +244,7 @@ export const mcpAccountsFrom = (
       whyNot: whyNotFor(shown, row, busy),
       status: statusNow(row),
     };
-    if (called.hidden === true) {
+    if (isShared(called)) {
       account.nameless = true;
     }
     if (checksOf(row)) {

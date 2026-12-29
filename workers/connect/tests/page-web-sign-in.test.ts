@@ -12,6 +12,7 @@ import { test } from "vitest";
 
 import type { Account } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { readAs } from "../ui/src/both-ways.ts";
 import { notReadyWords } from "../ui/src/failure-words.ts";
 import type { NotReadyAnswer } from "../ui/src/failure-words.ts";
 import { webSignInOf } from "../ui/src/sign-in-tab.ts";
@@ -322,7 +323,10 @@ for (const timing of ["opening", "waiting", "unreadable"] as const) {
         () => registry.get(waitState).waiting.length === 0
       )
     );
-    assert.match(registry.get(announcement)?.text ?? "", /is connected/u);
+    assert.match(
+      readAs(registry.get(announcement)?.text ?? "", false),
+      /is connected/u
+    );
     assert.equal(registry.get(waitState).said, null);
   });
 }

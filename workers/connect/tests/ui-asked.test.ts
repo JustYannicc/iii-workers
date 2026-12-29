@@ -15,6 +15,7 @@ import {
   signInTab,
 } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { readAs } from "../ui/src/both-ways.ts";
 import {
   askedLast,
   hereFallback,
@@ -237,7 +238,7 @@ test("one that ran out while the accounts cannot be read is still said to have",
   );
   await start(several);
   await vi.waitFor(() => {
-    assert.match(problem() ?? "", /expired/u);
+    assert.match(readAs(problem() ?? "", false), /expired/u);
   });
   assert.deepEqual(waits(), []);
   assert.equal(fallback(), true);
@@ -278,7 +279,7 @@ test("a forgotten sign-in that brought nothing says so and offers a new tab", as
   await vi.waitFor(() => {
     assert.equal(last()?.refused, true);
   });
-  assert.match(problem() ?? "", /expired/u);
+  assert.match(readAs(problem() ?? "", false), /expired/u);
   assert.equal(fallback(), true);
 });
 

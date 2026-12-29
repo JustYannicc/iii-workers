@@ -1,6 +1,6 @@
 // What the page says of an input a worker asked for ahead. Whom it is for has an email in its name
-// mostly: a line is drawn covered (one-flow/covered.tsx), a question names it unless the screen is
-// shared, and what is said aloud or on a button leaves it out.
+// mostly, and everything names it so. On a stream or a shared screen (`live`) a line is drawn covered
+// (one-flow/covered.tsx), and a question, a button and what is said aloud leave it out.
 import { isPersonal, personalParts } from "./personal.ts";
 import type { InputRow } from "./suites.ts";
 
@@ -48,8 +48,10 @@ export const whomAloud = (name: string): string | undefined => {
   return READABLE.test(left) ? left : undefined;
 };
 
-const aloudFor = ({ for: whom }: AheadRow): string => {
-  const said = whom === undefined ? undefined : whomAloud(whom.name);
+/** Whom it is for, where that is said or stands on a button: live without their email. */
+const aloudFor = ({ for: whom }: AheadRow, live: boolean): string => {
+  const say = live ? whomAloud : whomShown;
+  const said = whom === undefined ? undefined : say(whom.name);
   return said === undefined ? "" : ` for ${said}`;
 };
 
@@ -69,27 +71,36 @@ const whomDrawn = (name: string): string => {
     : shown;
 };
 
-const forWhom = ({ for: whom }: AheadRow): string =>
-  whom === undefined ? "" : ` for ${whomDrawn(whom.name)}`;
+const forWhom = ({ for: whom }: AheadRow, live: boolean): string => {
+  const draw = live ? whomDrawn : whomShown;
+  return whom === undefined ? "" : ` for ${draw(whom.name)}`;
+};
 
 const neededOf = ({ called, label }: InputRow): string =>
   called?.needed ?? `“${label}”`;
 
 /** What is asked for, on a button: "a new password for Bo Lee". */
-export const askedAloud = (input: InputRow, ahead: AheadRow): string =>
-  `${neededOf(input)}${aloudFor(ahead)}`;
+export const askedAloud = (
+  input: InputRow,
+  ahead: AheadRow,
+  live: boolean
+): string => `${neededOf(input)}${aloudFor(ahead, live)}`;
 
 /** The line under an account that works, while something is asked for ahead. */
-export const aheadLine = (input: InputRow, ahead: AheadRow): string => {
+export const aheadLine = (
+  input: InputRow,
+  ahead: AheadRow,
+  live: boolean
+): string => {
   const needs = neededOf(input);
   if (ahead.refused !== true) {
-    return `iii needs ${needs}${forWhom(ahead)}.`;
+    return `iii needs ${needs}${forWhom(ahead, live)}.`;
   }
   const last =
     input.called === undefined
       ? "what you gave last"
       : `the last ${input.called.last}`;
-  return `${input.serviceName} refused ${last}. iii needs another${forWhom(ahead)}.`;
+  return `${input.serviceName} refused ${last}. iii needs another${forWhom(ahead, live)}.`;
 };
 
 /** What stands beside the field, so that nobody wonders later where it went. */
@@ -109,18 +120,22 @@ const timeOf = (until: string): string =>
   });
 
 /** One that is given, in the list of what is saved: "New password for Bo Lee …". */
-export const savedAhead = (name: string, ahead: AheadRow): string =>
-  `${name}${forWhom(ahead)}`;
+export const savedAhead = (
+  name: string,
+  ahead: AheadRow,
+  live: boolean
+): string => `${name}${forWhom(ahead, live)}`;
 
 /** On the small line under it. */
 export const savedUntil = ({ until }: AheadRow): string =>
   `Saved until ${timeOf(until)}.`;
 
-/** An input by its name, on a button or in what the page says aloud: also whose, without their email. */
+/** An input by its name, on a button or in what the page says aloud: also whose, live without their email. */
 export const inputAloud = (
   name: string,
-  { ahead }: Pick<InputRow, "ahead">
-): string => (ahead === undefined ? name : `${name}${aloudFor(ahead)}`);
+  { ahead }: Pick<InputRow, "ahead">,
+  live: boolean
+): string => (ahead === undefined ? name : `${name}${aloudFor(ahead, live)}`);
 
 /**
  * Whom it is for, in a question: with their email, since nobody should have to guess there. `live`:

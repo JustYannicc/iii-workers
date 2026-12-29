@@ -19,6 +19,8 @@ import {
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { atService } from "../called.ts";
+import { isPersonal } from "../personal.ts";
 import { useRowPress } from "../row-presses.tsx";
 import { AheadLines } from "./ahead-lines.tsx";
 import type { AheadAt } from "./ahead.ts";
@@ -333,10 +335,16 @@ const offIn = (
 ): readonly MenuEntry[] =>
   locked ? [...cannot, ...entries.filter(changes)] : cannot;
 
-const calledOf = (account: Account, service: Service): string =>
-  account.through === undefined && account.nameless !== true
-    ? account.name
-    : `${account.name} at ${(account.through ?? service).name}`;
+const calledOf = (
+  { name, nameless, through }: Account,
+  service: Service
+): string => {
+  const way = (through ?? service).name;
+  if (nameless === true) {
+    return atService(name, way);
+  }
+  return through === undefined ? name : `${name} at ${way}`;
+};
 
 /** Something that could be signed in to and is not: what it is for, and the one press it takes. */
 export const OfferLine = ({
@@ -429,7 +437,9 @@ const AccountHead = ({
   return (
     <>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="min-w-0 truncate font-medium">
+        <span
+          className={`min-w-0 font-medium ${isPersonal(name) ? "wrap-anywhere" : "truncate"}`}
+        >
           {website?.name ?? name}
         </span>
         {state !== undefined && <StateLabel state={state} />}

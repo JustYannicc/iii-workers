@@ -5,8 +5,12 @@ import { Button } from "console-blocks/ui/button";
 import { Field, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
 import type * as Atom from "effect/reactivity/Atom";
-import { useAtomValue, usePrivateQuestion } from "iii-effect-ui/react";
-import { useId, useState } from "react";
+import {
+  useAtomValue,
+  useBroadcasting,
+  usePrivateQuestion,
+} from "iii-effect-ui/react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { Give } from "../actions.ts";
@@ -17,6 +21,7 @@ import { AccountLimits } from "../limits.tsx";
 import { calledIn, removalWords, renameWords } from "../look.ts";
 import { whyNotRename } from "../manage.ts";
 import type { Manage } from "../manage.ts";
+import { isPersonal } from "../personal.ts";
 import { goesWith, nothingElse } from "../removal.ts";
 import type { GoesToo } from "../removal.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
@@ -67,7 +72,19 @@ const Rename = ({
   readonly onRename: (typed: string) => string | null;
 }) => {
   const id = useId();
+  const live = useBroadcasting();
+  const field = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<string>();
+  // An email that stands in the field, the account's or a typed one, goes with the mode.
+  useLayoutEffect(() => {
+    if (live && field.current !== null && isPersonal(field.current.value)) {
+      field.current.value = "";
+    }
+  }, [live]);
+  // Only a name to change stands in it: an email it goes by was given by nobody here.
+  const isNamed = live
+    ? !unnamed && called.hidden !== true
+    : called.given !== undefined;
   return (
     <Dialog
       description={
@@ -108,10 +125,11 @@ const Rename = ({
           <FieldLabel htmlFor={id}>Name</FieldLabel>
           <Input
             autoComplete="off"
-            defaultValue={unnamed || called.hidden === true ? "" : called.tag}
+            defaultValue={isNamed ? called.tag : ""}
             id={id}
             name="name"
             placeholder={called.tag}
+            ref={field}
           />
           {renames !== undefined && (
             <p className="text-muted-foreground text-pretty">

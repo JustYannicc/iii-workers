@@ -113,14 +113,15 @@ export const catalogue = (
   mcp: readonly McpRow[] = [],
   manual: readonly ManualAccount[] = [],
   tools: readonly ToolInUse[] = [],
-  fromVault: readonly VaultAccount[] = []
+  fromVault: readonly VaultAccount[] = [],
+  live = false
 ) => {
   const services = data.services.filter(
     ({ declared, id }) => declared?.setup_only !== true && !isSetupOnly(id)
   );
   const suites = withTools(
     withVaultItems(
-      suitesOf(services, data.accounts, data.clients, readiness),
+      suitesOf(services, data.accounts, data.clients, readiness, live),
       fromVault
     ),
     tools

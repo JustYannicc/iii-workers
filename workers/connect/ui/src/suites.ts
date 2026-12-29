@@ -13,7 +13,12 @@ import type {
 } from "../../src/contracts.ts";
 import { IDENTITY_CENTER_REGIONS } from "../../src/identity-center-regions.ts";
 import { freeName } from "../../src/own-label.ts";
-import { accountNames, appNamesOf, readable } from "./account-name.ts";
+import {
+  accountNames,
+  accountsAtApp,
+  appNamesOf,
+  readable,
+} from "./account-name.ts";
 import type { AccountEnd } from "./ends-words.ts";
 import { appOf } from "./oauth-client-rows.ts";
 import type { Installation, ToolInUse } from "./page-lists.ts";
@@ -176,7 +181,16 @@ export interface AccountRow {
    * For an account that would be called like its service, since nobody named it and the service said
    * no name: what its own line calls it instead, and since when it is there, to tell it by.
    */
-  readonly nameless?: { readonly addedAt: string; readonly name: string };
+  readonly nameless?: {
+    readonly addedAt: string;
+    readonly name: string;
+    /** What its line calls it on a console of one's own: its service's name. */
+    readonly service: string;
+  };
+  /** Its email or phone number, where one is known (account-name.ts's emailOf). */
+  readonly email?: string | undefined;
+  /** The site it is at, for a service with one for each account. */
+  readonly place?: string;
   readonly account: string;
   /** For a website that belongs to an app: the app's account it was signed in for. */
   readonly appAccount?: string;
@@ -547,6 +561,8 @@ export interface OAuthApp {
 }
 
 export interface SuiteRow {
+  /** The console is on a stream or a shared screen: its accounts go by names without a detail. */
+  readonly live?: true;
   /** Kept apart from another suite, whose row is where an account is added (src/apart.ts). */
   readonly apart?: true;
   /** The name of that other row, where the OAuth app both use is set up. */
@@ -928,7 +944,8 @@ const noteUnused = (
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[],
-  peers: readonly Account[]
+  peers: readonly Account[],
+  atApp: readonly Account[]
 ): AccountRow => {
   const on = members.filter((member) => account.services.includes(member.id));
   const firstOn = on.find(canConnect);
@@ -944,7 +961,8 @@ const accountRow = (
       account,
       members[0]?.suite_name ?? "Account",
       members,
-      peers
+      peers,
+      atApp
     ),
     ...proofOf(account),
     ...checkEndedOf(account),
@@ -999,6 +1017,9 @@ const accountRow = (
   }
   if (account.title !== undefined) {
     row.title = account.title;
+  }
+  if (account.site !== undefined) {
+    row.place = account.site;
   }
   if (account.app_account !== undefined) {
     row.appAccount = account.app_account;
@@ -1657,7 +1678,7 @@ export const signInsOf = (
         return undefined;
       }
       const peers = regular.filter((account) => account.service === id);
-      const appNames = appNamesOf(sorted, services, regular);
+      const atApp = accountsAtApp(sorted, services, regular);
       const row: Mutable<SuiteRow> = {
         accounts: peers
           .toSorted(
@@ -1667,7 +1688,10 @@ export const signInsOf = (
           )
           .map((account) =>
             withOpenSignIn(
-              { ...accountRow(account, sorted, peers), ...appNames },
+              {
+                ...accountRow(account, sorted, peers, atApp),
+                ...appNamesOf(atApp),
+              },
               account
             )
           ),
@@ -1830,9 +1854,12 @@ export const suitesOf = (
   services: readonly ServiceEntry[],
   accounts: readonly ListedAccount[],
   clients: readonly ClientEntry[] = [],
-  readiness?: WebReadiness
+  readiness?: WebReadiness,
+  /** Whether the console is on a stream or a shared screen: every name on these rows goes by it. */
+  live = false
 ): readonly SuiteRow[] => {
-  const rows = signInsOf(services, accounts, clients, readiness);
+  const made = signInsOf(services, accounts, clients, readiness);
+  const rows = live ? made.map((row) => ({ ...row, live })) : made;
   const byService = new Map(services.map((service) => [service.id, service]));
   const parentOf = new Map<string, string>();
   for (const row of rows) {

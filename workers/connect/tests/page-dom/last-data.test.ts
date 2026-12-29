@@ -76,6 +76,7 @@ import {
   pressIn,
   type,
 } from "./flow-dom.ts";
+import { broadcast } from "./named-world.ts";
 
 const LISTS = "connect::accounts::list";
 const APPS = "connect::connections::list";
@@ -908,7 +909,7 @@ const ON_LISTS = [
   "Check now: songs",
   "Add account for Cloud",
 ];
-const ON_APPS = "Sign in again: Account at TypeSafe";
+const ON_APPS = "Sign in again: TypeSafe";
 
 test("every button waits for the list its row comes from, and for no other", async () => {
   const engine = await seenOnce({
@@ -928,7 +929,7 @@ test("every button waits for the list its row comes from, and for no other", asy
   assert.deepEqual(await offered(back, "songs"), ["Limits"]);
   assert.deepEqual(await offered(back, "pocket"), ["Limits"]);
   // What an entry can't do anyway stays off: here Limits would open the way to set the app up.
-  assert.deepEqual(await offeredBy(back, "Account at TypeSafe"), []);
+  assert.deepEqual(await offeredBy(back, "TypeSafe"), []);
   await back.press("OAuth apps");
   const onApps = [
     "Add OAuth app for Music",
@@ -1696,13 +1697,16 @@ for (const [id, said, locked] of [
 // 8. A remembered Connected is never passed off as live.
 
 test("while a remembered Connected is shown the page says that it is being updated, once", async () => {
+  await broadcast();
   const engine = await seenOnce();
   engine.hold(LISTS);
   const back = await engine.open();
   assert.match(lineOf(back.container, "songs").textContent, /Connected/u);
   assert.equal(back.text().match(/Updating…/gu)?.length, 1);
-  // What is kept is covered like what is read.
-  assert.ok(findButton(back.container, "Show email of songs"));
+  // What is kept is covered on a shared screen like what is read.
+  assert.ok(
+    findButton(back.container, "email of songs hidden in broadcast mode")
+  );
   assert.ok(!document.documentElement.outerHTML.includes(EMAIL));
   engine.world.accounts = [
     account("music", "songs", { status: "needs_sign_in" }),
@@ -1724,8 +1728,7 @@ test("nothing of the lists is written to the browser's storage", async () => {
   await until(() => {
     isRead(back);
   });
-  // Read again from memory, and covered on the page.
-  await pressIn(back.container, "Show email of songs");
+  // Read again from memory.
   assert.ok(back.text().includes(EMAIL));
   assert.deepEqual([localStorage.length, sessionStorage.length], [0, 0]);
 });

@@ -29,6 +29,7 @@ import {
   pressIn,
   send,
 } from "./flow-dom.ts";
+import { broadcast, heldNow, onStream } from "./named-world.ts";
 
 const START = "connect::accounts::web-sign-in";
 const TRY = "connect::accounts::own-sign-in";
@@ -437,4 +438,21 @@ test("the address picked for the sign-in is the one the brought one is tried at"
     triedWith(page).map(({ origin }) => origin),
     [second]
   );
+});
+
+test("whose account it is stands readable, and on a shared screen under a cover, switched while it is asked", async () => {
+  const { container } = await opened(() => ({
+    ...ASKS,
+    name: "ada@example.com",
+  }));
+  await handOver(container);
+  await says("this is the account of ada@example.com");
+  await broadcast();
+  await says("Is that you?");
+  assert.doesNotMatch(heldNow(), /ada@|example-com/u);
+  buttonIn(dialog(), "name hidden in broadcast mode");
+  await pressIn(dialog(), "name hidden in broadcast mode");
+  assert.doesNotMatch(heldNow(), /ada@/u);
+  await onStream(false);
+  await says("this is the account of ada@example.com");
 });

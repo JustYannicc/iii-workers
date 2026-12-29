@@ -1,18 +1,18 @@
 // The dialogs of a server's account: its name, what it may do, its limits, its removal.
-import { useAtomSet } from "iii-effect-ui/react";
+import { useAtomSet, useBroadcasting } from "iii-effect-ui/react";
 import type { ReactNode } from "react";
 
+import { bothWays } from "../both-ways.ts";
 import { aloud } from "../called.ts";
-import { whyNotMcpTitle } from "../mcp-accounts.ts";
+import { mcpCalled, whyNotMcpTitle } from "../mcp-accounts.ts";
 import type { McpServiceShown } from "../mcp-accounts.ts";
-import { renamedTo } from "../personal.ts";
+import { isPersonal, renamedTo } from "../personal.ts";
 import { announce, removeMcpAccount, renameMcpAccount } from "../state.ts";
 import { tidyTitle } from "../steps.ts";
 import { AccountUses } from "./account-uses.tsx";
 import type { Calls } from "./mcp-sign-in.ts";
 import { AccountMenu, noLimits } from "./menu-dialog.tsx";
 import type { AccountMenuEntry } from "./menu-dialog.tsx";
-import { calledOf } from "./service.ts";
 import type { Account, Service } from "./service.ts";
 
 export const McpMenu = ({
@@ -36,11 +36,14 @@ export const McpMenu = ({
   const rename = useAtomSet(renameMcpAccount, { mode: "promise" });
   const remove = useAtomSet(removeMcpAccount, { mode: "promise" });
   const say = useAtomSet(announce);
+  const live = useBroadcasting();
   const row = shown.row?.accounts.find(({ server }) => server === picked?.id);
   if (picked === undefined || row === undefined) {
     return null;
   }
-  const called = calledOf(picked);
+  const calledAs = (now: boolean) =>
+    mcpCalled(service.name, shown.row?.accounts ?? [], row.label, now);
+  const called = calledAs(live);
   const { agents = "unknown", label } = row;
   const account = { label, service: service.id };
   return (
@@ -61,7 +64,11 @@ export const McpMenu = ({
         if (why === null) {
           void calls.run(async () => {
             await rename({ ...account, title });
-            say(renamedTo("The account", title));
+            say(
+              bothWays((now) =>
+                renamedTo("The account", title, now && isPersonal(title))
+              )
+            );
           });
         }
         return why;
@@ -70,7 +77,12 @@ export const McpMenu = ({
         onRemove: () => {
           void calls.run(async () => {
             await remove(account);
-            say(`Removed ${aloud(called, `the ${service.name} account`)}.`);
+            say(
+              bothWays(
+                (now) =>
+                  `Removed ${aloud(calledAs(now), `the ${service.name} account`)}.`
+              )
+            );
           });
         },
         says: () =>

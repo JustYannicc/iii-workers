@@ -13,6 +13,7 @@ import { connectionsAt } from "../src/consoles.ts";
 import { accountChanged } from "../src/contracts.ts";
 import type { accountAttempt } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { readAs } from "../ui/src/both-ways.ts";
 import { takeReturn, waitForAttempt } from "../ui/src/come-back.ts";
 import { backIn, openWhenBack } from "../ui/src/open-when-back.ts";
 import { consoleOf } from "../ui/src/sign-in-tab.ts";
@@ -203,7 +204,7 @@ test("a sign-in the person cancelled says so on its row", async () => {
     service: "todoist",
     state: "failed",
   }));
-  const said = registry.get(problems).todoist ?? "";
+  const said = readAs(registry.get(problems).todoist ?? "", false);
   assert.match(said, /declined\. Try again/u);
   assert.ok(!said.includes("planted-words"));
 });
@@ -224,9 +225,9 @@ const connected = (account: string) => ({
 test("that a newer sign-in took its place is said until that account connects", async () => {
   const registry = await comesBack(() => replaced, "work");
   const said = () => registry.get(problems).todoist;
-  assert.match(said() ?? "", /took this one's place/u);
+  assert.match(readAs(said() ?? "", false), /took this one's place/u);
   await registry.fire(accountChanged.id, connected("home"));
-  assert.match(said() ?? "", /took this one's place/u);
+  assert.match(readAs(said() ?? "", false), /took this one's place/u);
   await registry.fire(accountChanged.id, connected("work"));
   await Effect.runPromise(
     waitFor("the sentence to go", () => said() === undefined, {
@@ -278,7 +279,10 @@ test("one that still waited after its account connected is told when a later one
       answer = replaced;
     }
   );
-  assert.match(registry.get(problems).todoist ?? "", /took this one's place/u);
+  assert.match(
+    readAs(registry.get(problems).todoist ?? "", false),
+    /took this one's place/u
+  );
 });
 
 test("a sign-in that connected leaves no problem on its row", async () => {

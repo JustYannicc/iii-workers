@@ -127,7 +127,11 @@ export const confirmPrivate = async (
   }
 };
 
-const useBroadcasting = () =>
+/**
+ * Whether the console is on a stream or a shared screen now; the page is drawn anew when that
+ * changes. For a page that shows details openly everywhere else.
+ */
+export const useBroadcasting = (): boolean =>
   useSyncExternalStore(onBroadcast, isBroadcasting, () => false);
 
 /** What a question a page draws itself goes by. */

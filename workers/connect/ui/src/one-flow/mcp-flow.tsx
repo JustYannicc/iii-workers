@@ -1,7 +1,7 @@
 // The row of a server whose accounts mcp-client keeps for connect: its accounts as the list has them,
 // its dialog (mcp-sign-in.ts) and its accounts' menu (mcp-menu.tsx). Nobody is asked for a label: the
 // page picks the first free one.
-import { useAtomRefresh } from "iii-effect-ui/react";
+import { useAtomRefresh, useBroadcasting } from "iii-effect-ui/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -92,6 +92,7 @@ export const McpFlow = ({
   const service = mcpServiceFrom(shown, reading);
   const accounts = mcpAccountsFrom(shown, {
     busy: calls.busy,
+    live: useBroadcasting(),
     missed,
     now,
     settling: settling?.mcp?.server,

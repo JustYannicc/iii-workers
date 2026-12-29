@@ -29,6 +29,7 @@ import {
 } from "../../src/contracts.ts";
 import { asShown } from "./as-shown.ts";
 import { untilEnded } from "./attempt-state.ts";
+import { bothWays } from "./both-ways.ts";
 import {
   attemptWords,
   inWords,
@@ -341,10 +342,11 @@ const askOnce = (service: string, ask: StepInput) =>
     if (signedIn !== undefined) {
       registry.set(announcement, {
         seq: (registry.get(announcement)?.seq ?? 0) + 1,
-        text:
-          signedIn === "" || isPersonal(signedIn)
+        text: bothWays((live) =>
+          signedIn === "" || (live && isPersonal(signedIn))
             ? "Connected."
-            : `Connected as ${signedIn}.`,
+            : `Connected as ${signedIn}.`
+        ),
         urgency: "polite",
       });
       registry.refresh(stepRows);

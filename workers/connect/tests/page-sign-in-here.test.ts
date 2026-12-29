@@ -15,6 +15,7 @@ import { onTestFinished, test, vi } from "vitest";
 import { attemptEnded } from "../src/contracts.ts";
 import type { NotHere, accountAttempt } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { readAs } from "../ui/src/both-ways.ts";
 import {
   APP_LACKS_RIGHTS,
   attemptWords,
@@ -269,8 +270,7 @@ test("a sign-in the browser would not open says why in the page's words, never c
   await click(registry, { inBrowser: { private: false }, panels });
   assert.deepEqual(panels.opened, []);
   assert.deepEqual(registry.get(waitState).waiting, []);
-  const said = registry.get(problems).todoist;
-  assert.ok(said !== undefined);
+  const said = readAs(registry.get(problems).todoist ?? "", false);
   assert.ok(
     said.startsWith("iii's browser doesn't let this sign-in open there"),
     said
@@ -853,7 +853,8 @@ test("a reload remembers only the confirmed client and callback, and a mismatch 
   await Effect.runPromise(
     waitFor(
       "the exact callback",
-      () => registry.get(problems).todoist?.includes(callback) === true,
+      () =>
+        readAs(registry.get(problems).todoist ?? "", false).includes(callback),
       { within: "5 seconds" }
     )
   );

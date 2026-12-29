@@ -6,7 +6,9 @@ import { test } from "vitest";
 
 import {
   aheadLine,
+  askedAloud,
   howLong,
+  inputAloud,
   savedAhead,
   savedUntil,
   whomShown,
@@ -31,32 +33,51 @@ const password: InputRow = {
 };
 const { called: _called, ...uncalled } = password;
 
-test("the line says what iii needs and for whom, also once the service refused the last one", () => {
+test.each([
+  ["on a console of one's own", false, "Bo Lee (bo@example.com)"],
+  // Brackets would stand around the cover.
+  ["on a shared screen", true, "Bo Lee bo@example.com"],
+])("the line says what iii needs and for whom, %s", (_where, live, bo) => {
   const refused = { ...forBo, refused: true as const };
   assert.deepEqual(
     [
-      aheadLine(password, forBo),
-      aheadLine(password, refused),
-      aheadLine(password, { until: UNTIL }),
-      aheadLine(password, { refused: true, until: UNTIL }),
-      aheadLine(uncalled, forBo),
-      aheadLine(uncalled, refused),
+      aheadLine(password, forBo, live),
+      aheadLine(password, refused, live),
+      aheadLine(password, { until: UNTIL }, live),
+      aheadLine(password, { refused: true, until: UNTIL }, live),
+      aheadLine(uncalled, forBo, live),
+      aheadLine(uncalled, refused, live),
       // What else stands in brackets stays there.
-      aheadLine(password, {
-        for: { id: "7", name: "Bo Lee (Sales)" },
-        until: UNTIL,
-      }),
+      aheadLine(
+        password,
+        { for: { id: "7", name: "Bo Lee (Sales)" }, until: UNTIL },
+        live
+      ),
     ],
     [
-      "iii needs a new password for Bo Lee bo@example.com.",
-      "Google Admin refused the last password. iii needs another for Bo Lee bo@example.com.",
+      `iii needs a new password for ${bo}.`,
+      `Google Admin refused the last password. iii needs another for ${bo}.`,
       "iii needs a new password.",
       "Google Admin refused the last password. iii needs another.",
-      "iii needs “New password” for Bo Lee bo@example.com.",
-      "Google Admin refused what you gave last. iii needs another for Bo Lee bo@example.com.",
+      `iii needs “New password” for ${bo}.`,
+      `Google Admin refused what you gave last. iii needs another for ${bo}.`,
       "iii needs a new password for Bo Lee (Sales).",
     ]
   );
+});
+
+test("a button names the person's email, except on a shared screen", () => {
+  assert.equal(
+    askedAloud(password, forBo, false),
+    "a new password for Bo Lee (bo@example.com)"
+  );
+  assert.equal(askedAloud(password, forBo, true), "a new password for Bo Lee");
+  const only = { ...forBo, for: { id: "8", name: "bo@example.com" } };
+  assert.equal(
+    inputAloud("Password", { ahead: only }, false),
+    "Password for bo@example.com"
+  );
+  assert.equal(inputAloud("Password", { ahead: only }, true), "Password");
 });
 
 test("a long name is cut before the address, and the address never is", () => {
@@ -88,8 +109,13 @@ test("beside the field stands how long it is kept, as it is for this one", () =>
 });
 
 test("what is given is said with whom it is for, and below that until when", () => {
+  const { label } = password;
   assert.equal(
-    savedAhead(password.label, forBo),
+    savedAhead(label, forBo, false),
+    "New password for Bo Lee (bo@example.com)"
+  );
+  assert.equal(
+    savedAhead(label, forBo, true),
     "New password for Bo Lee bo@example.com"
   );
   assert.match(savedUntil(forBo), /^Saved until \d\d:40\.$/u);

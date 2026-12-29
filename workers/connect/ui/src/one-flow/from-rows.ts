@@ -2,7 +2,7 @@
 // asks what a service has or how it signs in, never which one it is.
 import { toolLines } from "../account-tools.ts";
 import { vaultLine } from "../account-vault.ts";
-import { withCalled } from "../called.ts";
+import { isShared, withCalled } from "../called.ts";
 import type { Called } from "../called.ts";
 import {
   dayOf,
@@ -467,7 +467,9 @@ const aboutOf = (
   { state }: Status
 ): readonly string[] =>
   [
-    // An email or a phone number stands covered above these. A website is its app account's.
+    // Live an email or a phone number stands covered above these, else whoever it is stands there
+    // readable. A website is its app account's.
+    suite.live !== true ||
     row.appAccount !== undefined ||
     called.details.includes(accountTitle(row).who ?? "")
       ? undefined
@@ -479,6 +481,7 @@ const aboutOf = (
     // With no name to tell it by, the day it was added does.
     row.nameless !== undefined &&
     isNameless(row) &&
+    (suite.live === true || called.service !== undefined) &&
     row.appAccount === undefined
       ? `Added on ${dayOf(row.nameless.addedAt)}`
       : undefined,
@@ -552,6 +555,13 @@ const programOf = ({ program }: AccountRow): Partial<Account> => {
   };
 };
 
+/** Whether an account of another service can go by the same name. */
+const sharesItsName = (
+  { live }: SuiteRow,
+  row: AccountRow,
+  called: Called
+): boolean => isShared(called) || (live === true && isNameless(row));
+
 export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
   suite.accounts.map((row) => {
     const called = calledIn(suite, row);
@@ -561,7 +571,7 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
       status: statusFrom(suite, row),
       ...withCalled(called),
     };
-    if (isNameless(row) || called.hidden === true) {
+    if (sharesItsName(suite, row, called)) {
       account.nameless = true;
     }
     if (canCheckNow(suite, row)) {
@@ -578,7 +588,7 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     if (row.kept?.checking === true) {
       account.checksSignIn = true;
     }
-    const asked = askedAheadOf(row);
+    const asked = askedAheadOf(row, suite.live === true);
     if (asked.length > 0) {
       account.asked = asked;
     }

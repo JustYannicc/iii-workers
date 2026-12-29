@@ -147,7 +147,7 @@ test("Check now asks connect for that one account, and the row says what came of
   });
   now.checked = { proof: "proved", proved_at: before(0) };
   assert.match(line(), /Checked 10 hours ago/u);
-  await page.press("Check now: Account at Exa");
+  await page.press("Check now: Exa");
   await vi.waitFor(() => {
     assert.match(line(), /Checked just now/u);
   });

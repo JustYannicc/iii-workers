@@ -24,8 +24,8 @@ import {
 } from "./flow-dom.ts";
 import { drawFlow as draw, PAGE, settled, suite } from "./flow-row.ts";
 
-/** What the only account goes by while its email is covered. */
-const ADA = "Account";
+/** What the only account goes by. */
+const ADA = "ada@example.com";
 
 const press = (within: ParentNode, name: string) => {
   const button = [...within.querySelectorAll("button")].find(
@@ -585,17 +585,23 @@ test("a sign-in pressed while another of the service is being opened leaves that
     ...todoist,
     accounts: [
       { ...ada, needsPerson: true },
-      { ...ada, account: "bob", needsPerson: true, who: "bob@example.com" },
+      {
+        ...ada,
+        account: "bob",
+        email: "bob@example.com",
+        needsPerson: true,
+        who: "bob@example.com",
+      },
     ],
     apart: true,
     clients: [],
   });
   render({ opening: true });
-  await fix(container, "Account 1", "Sign in again");
+  await fix(container, ada.who, "Sign in again");
   assert.deepEqual(starts, []);
   assert.equal(dialogIsOpen(), false);
   render({ opening: false });
-  await fix(container, "Account 1", "Sign in again");
+  await fix(container, ada.who, "Sign in again");
   assert.equal(starts.length, 1);
 });
 
@@ -698,7 +704,7 @@ test("a renamed account says who it is, and only one of several says it is the d
     accounts: [{ ...first, named: true }, second],
   });
   const line = lineOf(container, first.account);
-  buttonIn(line, `Show email of ${first.account}`);
+  assert.ok(line.textContent.includes(first.who), "the email stands beside it");
   assert.match(line.textContent, /Default/u);
   assert.doesNotMatch(
     lineOf(container, accountTitle(second).title).textContent,

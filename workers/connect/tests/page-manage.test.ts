@@ -13,6 +13,7 @@ import { onTestFinished, test } from "vitest";
 import { AccountNotFound } from "../src/contracts.ts";
 import type { removeAccount } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { readAs } from "../ui/src/both-ways.ts";
 import {
   announcement,
   keyLeft,
@@ -121,7 +122,7 @@ test("an account with no identity is named by its suite, never by connect's name
   }));
   registry.set(makeDefault, { account: "main", suite: google(), who: " " });
   await settled(registry, makeDefault);
-  const said = registry.get(announcement)?.text ?? "";
+  const said = readAs(registry.get(announcement)?.text ?? "", false);
   assert.equal(said, "the Google account is Google's default now.");
   assert.ok(!said.includes("main"), "connect's own name is not said");
 });
@@ -172,7 +173,7 @@ const saidOfKey = async (
   return {
     failed: registry.get(problems).google,
     noted: registry.get(keyLeft)?.words,
-    said: registry.get(announcement)?.text ?? "",
+    said: readAs(registry.get(announcement)?.text ?? "", false),
   };
 };
 

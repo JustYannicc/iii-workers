@@ -31,6 +31,7 @@ import {
   stepsList,
   stepsWorkersChanged,
 } from "../src/contracts.ts";
+import { readAs } from "../ui/src/both-ways.ts";
 import {
   announcement,
   canSignInHere,
@@ -786,7 +787,7 @@ test.each([
     registry.mount(announcement);
     registry.set(check, { suite, who: "Main" });
     await vi.advanceTimersByTimeAsync(0);
-    assert.match(registry.get(announcement)?.text ?? "", said);
+    assert.match(readAs(registry.get(announcement)?.text ?? "", false), said);
   }
 );
 

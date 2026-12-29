@@ -86,6 +86,32 @@ export const personalParts = (
 export const isPersonal = (text: string): boolean =>
   personalParts(text).some(({ what }) => what !== undefined);
 
+/** Whether it is one, and nothing beside it. */
+export const isDetail = (text: string | undefined): text is string => {
+  const [only, another] = personalParts(text ?? "");
+  return only?.what !== undefined && another === undefined;
+};
+
+/** The shortest a name is cut to: labelFrom in src/keys.ts keeps 28 characters, Rename 32. */
+const CUT = 27;
+
+/**
+ * Whether a name was made from a detail, cut and numbered or not: connect's fixed one often is, and
+ * so is an email typed in Rename.
+ */
+export const isMadeFrom = (name: string, detail: string): boolean => {
+  const whole = detail
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/gu, "-")
+    .replaceAll(/^-+|-+$/gu, "");
+  const fits =
+    name !== "" &&
+    (name === whole || (name.length >= CUT && whole.startsWith(name)));
+  // A website's name can be numbered once more, after its app's account already was.
+  const before = name.replace(/-\d+$/u, "");
+  return fits || (before !== name && isMadeFrom(before, detail));
+};
+
 /** What a detail is; a name that holds one among other words is called by the first. */
 export const whatIs = (text: string): Personal =>
   personalParts(text).find(({ what }) => what !== undefined)?.what ?? "name";
