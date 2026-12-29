@@ -144,3 +144,18 @@ jobs:
       - name: Words
         if: always()
         run: sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh
+  policy:
+    name: The tests that read the permissions file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Run them
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+          bash "$RUNNER_TEMP/policy.sh"
