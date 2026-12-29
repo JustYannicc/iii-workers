@@ -241,7 +241,8 @@ export const decisionOn = (held: HeldCall, answer: Answer): Decision => {
 /**
  * Whether what waits now is exactly what a page showed: the same request with the same values, and
  * not allowed meanwhile. A call can come back under its link with another request, such as access to
- * a folder, and a Deny sent while an allowed call runs could end that one.
+ * a folder, and a Deny sent while an allowed call runs could end that one. This holds back a page from
+ * before the Allow. One opened after it offers its Deny for the allowed call, and says so.
  */
 export const isSameRequest = (shown: HeldCall, now: HeldCall) => {
   const asked = (held: HeldCall) => {

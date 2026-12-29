@@ -208,6 +208,12 @@ const answers = (held: HeldCall, offer: Offer | undefined) => {
 const RUNNING =
   "This was allowed. It runs now, unless a last check stops it. It will not be repeated. Open the link again to see how it ended.";
 
+const NO_ANSWER =
+  "This is marked as allowed, and no answer came back. It may have run, may still be running, or never started. It will not be repeated. Check the result where it would show.";
+/** iii's agent can wait for good for a call whose release was lost. The gate takes no second Allow for it. */
+const STILL_WAITS =
+  "If its chat doesn't go on, you can deny it. If it never started, the agent is told no and can continue. If it is still running, a Deny does not stop it. Nothing that already ran is taken back.";
+
 /** One held call, with Allow only when all of it is on the page. Without an offer it changed under an open page. */
 export const heldPage = (
   held: HeldCall,
@@ -217,10 +223,17 @@ export const heldPage = (
 ): Page => {
   const reached = offer === undefined ? "changed" : "opened";
   if (shown.blocked.includes("started")) {
+    // The gate itself runs a call from outside, and takes no further answer for it.
+    const [note, no] = isOutside(held)
+      ? [paragraph(RUNNING), ""]
+      : [
+          `${paragraph(NO_ANSWER)}${paragraph(STILL_WAITS)}`,
+          answers(held, offer),
+        ];
     return page(
       200,
       titleOf(held),
-      `${news(held, reached)}<div class="note">${paragraph(isOutside(held) ? RUNNING : "This is marked as allowed, and no answer came back. It may have run, may still be running, or never started. It will not be repeated. Check the result where it would show.")}</div>${details(held, shown, now)}`
+      `${news(held, reached)}<div class="note">${note}</div>${details(held, shown, now)}${no}`
     );
   }
   const reasons = shown.blocked.map((why) => WHY[why]);
@@ -295,7 +308,7 @@ export const listPage = (
   const unknown =
     released.length === 0
       ? ""
-      : `<h2>Allowed, not known whether it ran</h2>${paragraph("Nothing to decide here. Check the result where it would show.")}${links(released)}`;
+      : `<h2>Allowed, not known whether it ran</h2>${paragraph("Check the result where it would show. If a chat doesn't go on, open its call here.")}${links(released)}`;
   const { lost, unreadable } = more;
   const hidden =
     unreadable === 0
@@ -319,7 +332,7 @@ const notKnownWhetherItRan = (more: string) =>
     502,
     "Not known whether it ran",
     paragraph(
-      "You allowed it and no clear answer came back. It may have run, may still be running, or never started. Nothing is repeated. Check the result where it would show."
+      "You allowed it and no clear answer came back. It may have run, may still be running, or never started. Nothing is repeated. Check the result where it would show. If that doesn't come, open the link again."
     ) + more
   );
 const denyNotKnown = page(

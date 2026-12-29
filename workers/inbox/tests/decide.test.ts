@@ -169,6 +169,7 @@ test("while an allowed call runs, an older page sends no answer and says so", as
     const late = await answer(tokenOf(page.html), decision);
     assert.match(late.html, /that answer decided nothing/u);
     assert.match(late.html, /It will not be repeated/u);
+    assert.match(late.html, /Answer this/u);
   }
   assert.deepEqual(gate.told, []);
 });
@@ -560,11 +561,61 @@ test("no later page takes back that a call may have run", async () => {
   assert.deepEqual(gate.told, ["allow"]);
 });
 
-test("a call already allowed without an answer offers no decision", async () => {
-  const { open } = await world({ ...held, approved: true });
+test("a call already allowed without an answer can only be denied, so that its chat goes on", async () => {
+  const lost = { ...held, approved: true };
+  const { answer, gate, open } = await world(lost);
   const shown = await open();
   assert.match(shown.html, /It will not be repeated/u);
-  assert.ok(!shown.html.includes("<form"));
+  assert.match(shown.html, /If it is still running, a Deny does not stop it/u);
+  assert.match(shown.html, /value="deny"/u);
+  assert.doesNotMatch(shown.html, /value="(?:allow|always)"/u);
+  // Nor is an Allow taken that the page did not offer.
+  const allowed = await answer(tokenOf(shown.html), "allow");
+  assert.equal(allowed.status, 403);
+  assert.deepEqual(gate.told, []);
+  const again = await open();
+  const denied = await answer(tokenOf(again.html), "deny");
+  assert.match(denied.html, /part of it may already have run/u);
+  assert.deepEqual(gate.told, ["deny"]);
+  assert.deepEqual(gate.released, []);
+  assert.deepEqual(gate.calls, []);
+});
+
+test("a no after a lost answer reaches the call, and the overview says where", async () => {
+  const { answer, gate, open } = await world();
+  gate.ends = "lost";
+  const shown = await open();
+  const unclear = await answer(tokenOf(shown.html), "allow");
+  assert.match(unclear.html, /open the link again/u);
+  delete gate.ends;
+  gate.calls = [{ ...held, approved: true }];
+  const overview = await open("/decide");
+  assert.match(
+    overview.html,
+    /If a chat doesn(?:'|&#39;)t go on, open its call here/u
+  );
+  const again = await open();
+  await answer(tokenOf(again.html), "deny");
+  assert.deepEqual(gate.told, ["allow", "deny"]);
+  assert.deepEqual(gate.released, ["c_1"]);
+});
+
+test("a no to a call that ran, or still runs, is not said to have reached it", async () => {
+  for (const [how, words] of [
+    [{ says: "already_settled" }, /changed nothing.*it may have run/su],
+    [{ ends: "lost" }, /Not known whether your no arrived/u],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- each case has a listener of its own.
+    const { answer, gate, open } = await world({ ...held, approved: true });
+    Object.assign(gate, how);
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const shown = await open();
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const told = await answer(tokenOf(shown.html), "deny");
+    assert.match(told.html, words);
+    assert.doesNotMatch(told.html, /was told no/u);
+    assert.deepEqual(gate.released, []);
+  }
 });
 
 test("a refusal by the gate is told as nothing run", async () => {
