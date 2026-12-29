@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 
-import {
-  Clock,
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  Layer,
-  Redacted,
-} from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
 import { LeaseLost } from "iii-effect-adapters/generation";
@@ -27,6 +19,7 @@ import {
 import { managedInventory } from "../src/team/managed-recovery.ts";
 import { WriterSignals } from "../src/team/writer-signals.ts";
 import { replayStore } from "./routing-shadow.ts";
+import { steppedClock } from "./stepped-clock.ts";
 import { route } from "./team-dispatch-fixture.ts";
 import { configFor } from "./team-vault-fixture.ts";
 import { collectSignals } from "./writer-signals.ts";
@@ -215,35 +208,57 @@ test.each([
   ]);
 });
 
-test("a writer that wakes too late says so, and a good inventory says nothing", async () => {
+const fourReads = (observed: readonly number[]) => observed.length === 4;
+
+const probeOn = async (
+  { at, clock }: ReturnType<typeof steppedClock>,
+  stopping: (observed: readonly number[]) => boolean,
+  read: (observed: readonly number[]) => void = () => {}
+) => {
   const { signals, events, missed } = collectSignals();
-  let now = 0;
-  let wakes = 0;
-  const nanos = () => BigInt(now) * 1_000_000n;
-  const clock: Clock.Clock = {
-    currentTimeMillisUnsafe: () => now,
-    currentTimeMillis: Effect.sync(() => now),
-    currentTimeNanosUnsafe: nanos,
-    currentTimeNanos: Effect.sync(nanos),
-    monotonicTimeNanosUnsafe: nanos,
-    monotonicTimeNanos: Effect.sync(nanos),
-    sleep: (duration) =>
-      Effect.sync(() => {
-        wakes += 1;
-        now += Duration.toMillis(duration) + (wakes === 1 ? 5000 : 0);
-      }),
-  };
+  const observed: number[] = [];
   await Effect.runPromise(
     idleProbe(
       live,
-      { read: Effect.void },
-      () => wakes === 3,
+      {
+        read: Effect.sync(() => {
+          observed.push(at.now);
+          read(observed);
+        }),
+      },
+      () => stopping(observed),
       { healthy: true },
       new Set()
     ).pipe(
       Effect.provideService(WriterSignals, signals),
       Effect.provideService(Clock.Clock, clock)
     )
+  );
+  return { events, missed, observed };
+};
+
+test("a timer that ends just before the scheduled second loses no inventory", async () => {
+  // The clock reaches the second between two looks of the loop.
+  const between = await probeOn(
+    steppedClock([-1], [1]),
+    (observed) => observed.length === 3
+  );
+  assert.deepEqual(between.missed, []);
+  assert.deepEqual(between.observed, [0, 35_001, 95_000]);
+  // It is still short of it at the next look: the rest is waited for.
+  const short = await probeOn(
+    steppedClock([-1]),
+    (observed) => observed.length === 3
+  );
+  assert.deepEqual(short.missed, []);
+  assert.deepEqual(short.observed, [0, 35_000, 95_000]);
+});
+
+test("a writer that wakes too late says so, and a good inventory says nothing", async () => {
+  const stepped = steppedClock([5000]);
+  const { events, missed } = await probeOn(
+    stepped,
+    () => stepped.at.wakes === 3
   );
   assert.deepEqual(missed, ["late"]);
   assert.deepEqual(events, [
@@ -252,6 +267,43 @@ test("a writer that wakes too late says so, and a good inventory says nothing", 
     "scheduled_inventory_available",
   ]);
 });
+
+test("a read over a scheduled start is told once and not repeated", async () => {
+  const stepped = steppedClock([]);
+  const { missed, observed } = await probeOn(stepped, fourReads, (seen) => {
+    if (seen.length === 2) {
+      stepped.at.now += 60_000;
+    }
+  });
+  assert.deepEqual(missed, ["still_reading"]);
+  assert.deepEqual(observed, [0, 35_000, 155_000, 215_000]);
+});
+
+test("a clock set back or forward repeats no inventory", async () => {
+  // Back by ten seconds while waiting for 95 s: that second still comes once.
+  const back = await probeOn(steppedClock([0, -10_000]), fourReads);
+  assert.deepEqual(back.missed, []);
+  assert.deepEqual(back.observed, [0, 35_000, 95_000, 155_000]);
+  // Forward by ten minutes: one miss, and none of the seconds between.
+  const forward = await probeOn(steppedClock([0, 600_000]), fourReads);
+  assert.deepEqual(forward.missed, ["late"]);
+  assert.deepEqual(forward.observed, [0, 35_000, 755_000, 815_000]);
+});
+
+test.each([0, -1, 5000])(
+  "a writer that stops during a wait ending %i ms off reads and tells nothing more",
+  async (off) => {
+    const stepped = steppedClock([off]);
+    const { events, missed, observed } = await probeOn(
+      stepped,
+      () => stepped.at.wakes > 0
+    );
+    assert.equal(stepped.at.wakes, 1);
+    assert.deepEqual(observed, [0]);
+    assert.deepEqual(events, ["scheduled_inventory_available"]);
+    assert.deepEqual(missed, []);
+  }
+);
 
 test.each(["expired", "draining", "lost"])(
   "no scheduled read starts when the writer is %s",

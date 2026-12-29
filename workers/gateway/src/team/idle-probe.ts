@@ -233,28 +233,28 @@ export const idleProbe = <A>(
         );
       }
     });
-    let last = yield* Clock.currentTimeMillis;
-    if (!stopped()) {
-      yield* tick;
-    }
+    let at = yield* Clock.currentTimeMillis;
+    let due = at;
     while (!stopped()) {
-      const now = yield* Clock.currentTimeMillis;
-      // A previous read can span a scheduled start. Never replay the gap.
-      if (now >= nextProbe(last)) {
-        skip("still_reading");
-        last = now;
-      }
-      const due = nextProbe(Math.max(last, now));
-      yield* Effect.sleep(due - now);
-      const at = yield* Clock.currentTimeMillis;
-      if (stopped() || at < due) {
+      if (at < due) {
+        // A timer can end just before the clock reaches its second. Then the
+        // same start is still due, and the next round waits for the rest.
+        yield* Effect.sleep(due - at);
+        at = yield* Clock.currentTimeMillis;
         continue;
       }
-      last = at;
-      if (at < due + 5000) {
-        yield* tick;
-      } else {
+      const late = at >= due + 5000;
+      due = nextProbe(at);
+      if (late) {
         skip("late");
+        continue;
+      }
+      yield* tick;
+      at = yield* Clock.currentTimeMillis;
+      // Only a read can span a scheduled start. Never replay the gap.
+      if (at >= due && !stopped()) {
+        skip("still_reading");
+        due = nextProbe(at);
       }
     }
   });
