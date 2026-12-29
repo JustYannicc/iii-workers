@@ -1,47 +1,34 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/draft-after-break-4"]
+    branches: ["proof/saved-list-bot-2"]
 permissions:
   contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
 jobs:
-  harness:
+  green:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 6
       matrix:
         include:
-          - name: "console on the real stack"
-            commit: 194b74a96231f1eb817b2bf667d4e157252e265f
-            dir: .
-            run: "unset SKIP_UI_BUILD; .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database ide harness harness-integration ade && B=\"$PWD/target/stack\" && cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm typecheck:e2e && export III_BIN=\"$III_ENGINE_BIN\" HARNESS_INTEGRATION_BIN=\"$B/harness-integration\" HARNESS_BIN=\"$B/harness\" CONSOLE_BIN=\"$B/ade\" QUEUE_BIN=\"$B/queue\" III_DIRECTORY_BIN=\"$B/iii-directory\" SESSION_MANAGER_BIN=\"$B/session-manager\" CONTEXT_MANAGER_BIN=\"$B/context-manager\" CRON_BIN=\"$B/cron\" STATE_BIN=\"$B/state\" DATABASE_BIN=\"$B/database\" IDE_BIN=\"$B/ide\" CONSOLE_E2E_ARTIFACTS_DIR=\"$B/../console-e2e\" && pnpm test:e2e e2e/connection-break.spec.ts --repeat-each 3"
-          - name: "types, style and every test of the page"
-            commit: 194b74a96231f1eb817b2bf667d4e157252e265f
-            dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/draft-after-break.ts src/lib/draft-after-break.test.ts src/lib/draft-replaced.ts src/lib/reload-hold.ts src/hooks/use-conversations.ts src/hooks/use-conversations.draft-break.test.tsx src/hooks/use-draft-after-break.ts src/components/EngineDisconnectOverlay.tsx src/lib/onboarding/api.ts src/components/chat/ChatView.tsx src/lib/functions-catalog.ts src/lib/engine-return.readers.test.tsx e2e/connection-break.spec.ts && pnpm exec vitest run"
-          - name: "types, style and every test of the page with 2912"
-            commit: 8b1dbcfacbf0f14278092c3e0007c0949c10529e
-            dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/hooks/use-conversations.ts src/hooks/use-draft-after-break.ts && pnpm exec vitest run"
+          - { name: "types, style and page tests of 3217 and 3550", at: 3f7c2bb1775972a15a0426aa3b8f5ff68c53785a, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx e2e/stress/chat-traffic.spec.ts && pnpm exec vitest run)" }
+          - { name: "types, style and page tests of 3435", at: 736a7eacfae12189e3a56cdb7e1fda384bb169cc, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chats.ts src/hooks/use-saved-chats.test.tsx && pnpm exec vitest run)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Build the worker's pages
+      - name: Build the worker's pages, if it has any
         run: |
-          more=; [ "${{ matrix.dir }}" != approval-gate ] || more="state queue session-manager"
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness ${{ matrix.dir }} $more
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -50,12 +37,16 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ matrix.dir }}
+      - name: The ADE and a browser
+        if: matrix.cold
         run: |
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
+          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
+          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml
+          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-      - name: Keep what the console's tests left
-        if: failure() && matrix.name == 'console on the real stack'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with: { name: console-e2e, path: target/console-e2e, retention-days: 1, if-no-files-found: ignore }
