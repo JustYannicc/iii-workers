@@ -6,9 +6,9 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: cee03050aef34c1c2f87eea604dcc3c12ff846da
+  COMMIT: c228eff8039ec5d64bbf495b947876b870288094
   III_TELEMETRY_ENABLED: "false"
-  GET: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+  GET: git init -q . && for try in 1 2 3 4; do git fetch -q --depth 1 https://github.com/JustYannicc/iii.git $COMMIT && break; sleep 20; done && git checkout -q FETCH_HEAD && git log --oneline -1
 jobs:
   build:
     name: build the engine
