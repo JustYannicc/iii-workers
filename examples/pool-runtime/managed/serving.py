@@ -18,6 +18,9 @@ ANSWER_SECONDS = 15
 # or only at its next quarter hour. So long the wait goes on after the last look that found both.
 WITH_LEDGER = ("usage_quarter", "usage_database")
 LEDGER_SECONDS = 16 * 60
+# A writer that only has too much to do says so and is given this long before the grace begins. It comes back once the
+# pool is open again, not when the word is missing for a look.
+BUSY_SECONDS = 60
 
 
 class Failed(Exception):
@@ -51,7 +54,7 @@ class Serving:
         self.paused_at = None
         self.waiting = None
         self.cause = None, 0
-        self.starting = self.records = self.only_pools = self.ledger_down = False
+        self.starting = self.records = self.busy = self.only_pools = self.ledger_down = False
         self.with_ledger = None, 0
         # What failed to answer or was missing since the pool last served: (cause, stage, service).
         self.unanswered = set()
@@ -157,10 +160,11 @@ class Serving:
                 require(set(value) == {"protocol", "ready"}, "invalid Pools status")
             else:
                 require(set(value) == {"protocol", "ready", "reason"} and
-                        value["reason"] in ("starting", "access_unavailable", "ledger_unavailable"),
+                        value["reason"] in ("starting", "access_unavailable", "ledger_unavailable", "busy"),
                         "Pools stopped or invalid status")
                 self.starting = value["reason"] == "starting"
                 self.records = value["reason"] == "ledger_unavailable"
+                self.busy = value["reason"] == "busy"
         if not value["ready"]:
             reason = f" ({value['reason']})" if "reason" in value else ""
             self.found.append((f"{name} is not ready{reason}", ("readiness_lost", "detection", role)))
@@ -175,7 +179,7 @@ class Serving:
         return self.driver.generation(twice=not self.paused and left >= LEASE_SECONDS)
 
     def observe(self):
-        self.starting = self.records = self.only_pools = self.ledger_down = False
+        self.starting = self.records = self.busy = self.only_pools = self.ledger_down = False
         self.unverified = False
         self.found, self.cut = [], None
         if not self.live():
@@ -230,6 +234,11 @@ class Serving:
         # Another word beside it doesn't explain Ledger, and without one only the end of such a wait does.
         return word if away in (None, word) and not self.starting and now < until else None
 
+    def only_busy(self):
+        """Whether the writer has nothing but too much to do: this look verified the containers, the registrations, the
+        lease and its generation, Ledger and Access, and the writer of this launch reports no fault and no stop."""
+        return self.busy and self.only_pools and not self.ledger_down and self.driver.undisturbed()
+
     def wait_outside(self, away):
         """Record the wait as soon as the ordinary grace would have ended, and another cause once it has held as long."""
         now = time.monotonic()
@@ -269,7 +278,7 @@ class Serving:
     def check(self):
         left, start, known = SERVING_GRACE, time.monotonic(), False
         began = start
-        patience = ANSWER_SECONDS
+        patience, calm = ANSWER_SECONDS, BUSY_SECONDS
         try:
             while not self.stopping.is_set():
                 # Time after a look that found something away is settled by the
@@ -307,6 +316,10 @@ class Serving:
                     away = None
                     excused = min(patience, spent)
                     patience -= excused
+                    spent -= excused
+                elif not (healthy or unavailable or away) and self.only_busy():
+                    excused = min(calm, spent)
+                    calm -= excused
                     spent -= excused
                 left = min(SERVING_GRACE, left + spent / REFILL) if known and away else left - spent
                 start, known = now, away is not None

@@ -21,11 +21,13 @@ interface Pool {
   readonly tookMs?: number;
   /** Fails instead of answering that it is not ready. */
   readonly fails?: boolean;
+  /** What it says when it is not ready. */
+  readonly reason?: "busy";
 }
 
 /** Asks a made-up pool under a test clock. */
 const watching = async (
-  { ready, tookMs = 0, fails = false }: Pool,
+  { ready, tookMs = 0, fails = false, reason }: Pool,
   body: (now: {
     readonly questions: Question[];
     readonly open: Effect.Effect<boolean>;
@@ -47,7 +49,11 @@ const watching = async (
         questions.push({ at, ready: now });
         yield* Effect.sleep(tookMs);
         return yield* now || !fails
-          ? Effect.succeed({ protocol: 1, ready: now })
+          ? Effect.succeed({
+              protocol: 1,
+              ready: now,
+              ...(!now && reason && { reason }),
+            })
           : Effect.fail(
               new CallFailed({
                 code: "TIMEOUT",
@@ -195,6 +201,23 @@ test("ten refused questions in five seconds say one line", async () => {
         yield* TestClock.adjust(5000 + 9 * 500);
         assert.equal(questions.length, 11);
         assert.deepEqual(said, ["Warn"]);
+      })
+  );
+});
+
+test("a pool that is too busy is left alone for five seconds, and that uses up no soon question", async () => {
+  await watching(
+    { ready: (at) => at >= 20_000, reason: "busy", tookMs: 1500 },
+    ({ questions, open }) =>
+      Effect.gen(function* busy() {
+        yield* TestClock.adjust(19_000);
+        assert.deepEqual(
+          questions.map(({ at }) => at),
+          [0, 5000, 10_000, 15_000]
+        );
+        assert.equal(yield* open, false);
+        yield* TestClock.adjust(2500);
+        assert.equal(yield* open, true);
       })
   );
 });

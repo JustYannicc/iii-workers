@@ -351,8 +351,12 @@ export const recover = (
       proxy.matchesSlots
     );
     const costs = learnCosts(config.reserve.basisPoints);
+    let savedAt = Number.NEGATIVE_INFINITY;
     const router = makeRouter({
       costs,
+      onSaved: () => {
+        savedAt = performance.now();
+      },
       ...(grants.admissionCheck && { admissionCheck: grants.admissionCheck }),
       grantExclusions,
       inactiveAccounts: config.inactiveAccounts,
@@ -553,6 +557,7 @@ export const recover = (
         lastSuccessAt: inventory.lastSuccessAt,
       },
       router,
+      savedAt: () => savedAt,
       report,
       outbox,
       activate,

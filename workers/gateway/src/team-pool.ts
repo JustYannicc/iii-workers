@@ -49,11 +49,16 @@ const maxSoon = 120;
  * be back a moment later, and nothing gets through until it is asked again. A
  * full check of a pool reads its database, so soon questions are counted: a
  * ready answer gives two back, and a pool that stays away uses them up once.
+ * A pool that is too busy is left alone for a whole round: asking and letting
+ * requests in again at once only keeps it busy.
  */
 const nextQuestion = () => {
   let soon = maxSoon;
-  return (ready: boolean, tookMs: number) => {
-    if (ready) {
+  return ({ ready, reason }: Partial<typeof Status.Type>, tookMs: number) => {
+    if (reason === "busy") {
+      return Math.max(0, roundMs - tookMs);
+    }
+    if (ready === true) {
       soon = Math.min(maxSoon, soon + 2);
     } else if (soon > 0) {
       soon -= 1;
@@ -78,7 +83,7 @@ export const managedPool = Layer.effect(TeamPool)(
       const value = Option.getOrUndefined(result);
       readings.update(answered, value);
       yield* Effect.sleep(
-        waitMs(value?.ready === true, Number(answered - asked) / 1_000_000)
+        waitMs(value ?? {}, Number(answered - asked) / 1_000_000)
       );
     });
     yield* poll.pipe(Effect.forever, Effect.forkScoped);

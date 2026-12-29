@@ -7,11 +7,12 @@ export const Reason = Schema.Literals([
   "starting",
   "access_unavailable",
   "ledger_unavailable",
+  "busy",
   "draining",
   "stopped",
 ]).annotate({
   description:
-    "Why the worker is not ready: starting (recovering or waiting for accounts), access_unavailable, ledger_unavailable, draining (shutting down) or stopped (stopped after a write it could not resolve; the next owner recovers)",
+    "Why the worker is not ready: starting (recovering or waiting for accounts), access_unavailable, ledger_unavailable, busy (its own check was too slow, although it still saves requests), draining (shutting down) or stopped (stopped after a write it could not resolve; the next owner recovers)",
 });
 
 const fields = Schema.Struct({
