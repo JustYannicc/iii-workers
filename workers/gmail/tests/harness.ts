@@ -4,6 +4,7 @@ import {
   request,
   ServiceUnavailable,
   SignInRequired,
+  UnknownService,
 } from "connect/contracts";
 import type { Account } from "connect/contracts";
 import { asSent } from "connect/testing";
@@ -67,6 +68,8 @@ export interface Options {
   readonly within?: Duration.Input;
   /** Whether connect finds nobody at Gmail's address for this request, so that nothing of it goes out. */
   readonly findsNobody?: (sent: Sent) => boolean;
+  /** Whether connect does not know Gmail yet at this request, as right after it restarted. */
+  readonly knowsNoGmail?: (sent: Sent) => boolean;
   /** Whether the account has to be signed in again, or has Gmail off: connect refuses both alike. */
   readonly isSignedOut?: () => boolean;
   /** connect::call-tool, standing in; not there unless given. */
@@ -107,6 +110,9 @@ export const gmail = (
       Effect.gen(function* answered() {
         const input = asSent(given);
         const named = input.account ?? "personal";
+        if (options.knowsNoGmail?.(input) === true) {
+          return yield* new UnknownService({ known: [], service: "gmail" });
+        }
         if (options.findsNobody?.(input) === true) {
           return yield* new ServiceUnavailable({
             not_sent: true,

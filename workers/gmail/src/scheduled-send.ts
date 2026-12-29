@@ -18,7 +18,7 @@ import { Scheduled } from "./scheduled-contracts.ts";
 import { gone, sendApproved } from "./send-approved.ts";
 import { onRoute, stillThere } from "./send-by-tools.ts";
 import { service } from "./service.ts";
-import { stillOwned } from "./whose.ts";
+import { onceKnown, stillOwned } from "./whose.ts";
 
 /** The scheduled sends' rows. */
 export const rows = rowsIn("gmail.scheduled", Scheduled);
@@ -125,6 +125,7 @@ const whatBecameOf = Effect.fnUntraced(function* whatBecameOf(
             draftNow(payload).pipe(Effect.mapError(gone(payload.draft_id)))
           )
         ),
+        onceKnown,
         asRun,
         asUnit("gmail.scheduled.look", { scheduled_id: payload.id })
       )
