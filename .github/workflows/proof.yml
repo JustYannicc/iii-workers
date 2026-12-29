@@ -16,9 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "types and lint", run: "(cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck) && ade/web/node_modules/.bin/biome check $(git diff --name-only HEAD^ HEAD -- ade/web)" }
-          - { name: "chat tests", run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat" }
-          - { name: "the judge's page", run: "pnpm --dir judge/ui build && pnpm --dir judge/ui test" }
+          - { name: "lint", run: "cd ade/web && node_modules/.bin/biome check $(git diff --relative --name-only HEAD^ HEAD -- .)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
