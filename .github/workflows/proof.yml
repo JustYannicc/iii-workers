@@ -1,0 +1,36 @@
+name: A worker with two chat lists
+on: { push: { branches: ["proof/chat-lists"] } }
+permissions: { contents: read }
+env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git d34f7ecc8e36d15722c0aef4ff9a6f164ba94992 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22.20.0, package-manager-cache: false }
+      - name: both lockfiles as they are
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd chat-lists && pnpm install --frozen-lockfile
+      - name: page, types and tests
+        run: pnpm run build && pnpm run test
+        working-directory: chat-lists/ui
+      - name: bundle and worker tests
+        if: always()
+        run: pnpm run build:bundle && ls -la dist/bundle && pnpm run test
+        working-directory: chat-lists
+      - name: it starts without an engine and stops when asked
+        if: always()
+        run: timeout -s TERM -k 10 8 node dist/bundle/index.mjs; code=$?; echo "exit $code"; [ $code = 124 ] || [ $code = 0 ]
+        shell: bash {0}
+        working-directory: chat-lists
+      - name: style, as iii's CI does it
+        if: always()
+        run: npx --yes @biomejs/biome@2.4.10 ci .
+        working-directory: chat-lists
+      - name: iii's checks of the worker's files
+        if: always()
+        run: |
+          sudo apt-get install -y -q ripgrep > /dev/null && bash scripts/check-terminology.sh
+          ls .github/scripts scripts | grep -iE "valid|deploy|manifest|worker" || true
+          python3 -m pip install -q pyyaml && python3 -c "import yaml;d=yaml.safe_load(open('.deploy/workers.yaml'));print(d['workers']['chat-lists']['artifact']['include'])"
