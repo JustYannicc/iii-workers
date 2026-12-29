@@ -22,11 +22,14 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
-        run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- queue iii-directory session-manager context-manager cron state database harness
+        id: pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" queue iii-directory session-manager context-manager cron state database harness
       - name: Cron's page
         run: pnpm --dir cron/native-ui typecheck && pnpm --dir cron/native-ui test
       - name: Engine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.pages.outcome == 'success' }}
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
@@ -34,7 +37,7 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
           bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
       - name: Format, Clippy and tests of the harness and cron
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.pages.outcome == 'success' }}
         run: |
           rustup show active-toolchain || rustup toolchain install
           set +e; cd harness; cargo fmt --all -- --check; f=$?
@@ -45,10 +48,10 @@ jobs:
           (cd ../cron && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib --bins); r=$?
           echo "cron $r fmt $f clippy $c tests $t schemas $s suite $i"; [ $((f + c + t + s + i + r)) = 0 ]
       - name: Build the stack
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.pages.outcome == 'success' }}
         run: make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
       - name: Every direct scenario
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.pages.outcome == 'success' }}
         run: make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_JOBS=2
       - name: What a failed run saw
         if: failure()
@@ -56,29 +59,3 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
         with: { name: evidence, path: target/integration, retention-days: 3 }
-  answer:
-    name: what a turn answered, with the provider's own reason
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      COMMIT: aed55e7c4914cf87f462d1cc0600f5df4c22d8c5
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
-        run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- harness
-      - name: Format, Clippy and tests
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          set +e; cd harness; cargo fmt --all -- --check; f=$?
-          cargo clippy --locked -p harness --all-targets -- -D warnings; c=$?
-          cargo test --locked -p harness --lib -- turn_answer status; t=$?
-          cargo test --locked -p harness --test schemas --test foreign_session_status; s=$?
-          echo "fmt $f clippy $c tests $t schemas $s"; [ $((f + c + t + s)) = 0 ]
