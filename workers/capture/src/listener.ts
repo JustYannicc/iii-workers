@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, Schedule } from "effect";
 import type { Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -16,8 +16,9 @@ import {
 } from "./device-response.ts";
 import type { Delivery } from "./device-response.ts";
 import { downloadLimits, downloads } from "./downloads.ts";
+import { tellOfDevices } from "./key-notice.ts";
 import { keyPlace, openList } from "./key-place.ts";
-import { isKeyRequest, makeKeys } from "./keys.ts";
+import { isKeyRequest, listAway, makeKeys } from "./keys.ts";
 import type { Keys } from "./keys.ts";
 import { keepMarks, marksIn } from "./marks.ts";
 import { askedFor, page } from "./pages.ts";
@@ -241,6 +242,9 @@ export const makeListener = (
         }
         const refusal = keptOut(keys, req, res);
         if (refusal !== undefined) {
+          if (refusal.status === 503) {
+            run(listAway);
+          }
           reply(res, delivery, refusal.status, refusal.value);
           return;
         }
@@ -342,6 +346,16 @@ const deviceKeys = Effect.gen(function* openDeviceKeys() {
   }
   const list = yield* Effect.acquireRelease(openList(place), (open) =>
     Effect.sync(open.close)
+  );
+  if (list.isNew) {
+    yield* Effect.logWarning(
+      "Capture made a new list of device keys. Nobody is on it."
+    );
+  }
+  // Whoever couldn't be told of a new device at once is told later.
+  yield* tellOfDevices(list).pipe(
+    Effect.repeat(Schedule.spaced("5 minutes")),
+    Effect.forkScoped
   );
   return makeKeys(place, list);
 });

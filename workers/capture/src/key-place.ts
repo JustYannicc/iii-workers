@@ -1,18 +1,17 @@
 // Whether devices sign in with keys of their own, from the environment: the machine's choice,
 // never a setting, or every program on the engine could switch it.
-import { BlockList, isIP } from "node:net";
 import path from "node:path";
 
 import { Effect } from "effect";
 
-import { openKeyList } from "./key-list.ts";
+import { addressOf, openKeyList } from "./key-list.ts";
 import { ListenerFailed } from "./place.ts";
 
 export interface KeyPlace {
   /** The listener's own address as devices know it. It is part of what they sign. */
   readonly address: string;
   /** Whose requests need no key: single tailnet addresses. */
-  readonly exempt: BlockList;
+  readonly exempt: ReadonlySet<string>;
   readonly file: string;
   /** Refuse requests without a key. */
   readonly required: boolean;
@@ -25,6 +24,13 @@ const isAddress = (address: string) =>
   URL.canParse(address) &&
   address.startsWith("https://") &&
   new URL(address).origin === address;
+
+/** Single IP addresses, separated by commas, or nothing when one of them is none. */
+export const addressesOf = (text: string) => {
+  const given = text === "" ? [] : text.split(",");
+  const addresses = given.flatMap((one) => addressOf(one.trim()) ?? []);
+  return addresses.length === given.length ? addresses : undefined;
+};
 
 /** How devices sign in with keys, from the environment; `undefined` when they don't. */
 export const keyPlace = (
@@ -55,19 +61,15 @@ export const keyPlace = (
       "CAPTURE_KEY_FILE must be an absolute path without dot segments"
     );
   }
-  const exempt = new BlockList();
-  for (const one of without === "" ? [] : without.split(",")) {
-    const family = isIP(one.trim());
-    if (family === 0) {
-      return misconfigured(
-        "CAPTURE_KEY_EXEMPT must be single IP addresses, separated by commas"
-      );
-    }
-    exempt.addAddress(one.trim(), family === 6 ? "ipv6" : "ipv4");
+  const exempt = addressesOf(without);
+  if (exempt === undefined) {
+    return misconfigured(
+      "CAPTURE_KEY_EXEMPT must be single IP addresses, separated by commas"
+    );
   }
   return Effect.succeed({
     address,
-    exempt,
+    exempt: new Set(exempt),
     file,
     required: required === "yes",
   });

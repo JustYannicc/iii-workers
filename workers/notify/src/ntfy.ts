@@ -39,6 +39,7 @@ const PRODUCERS = new Set([
   "gmail",
   "onepassword",
   "apps",
+  "capture",
 ]);
 const TITLE_BYTES = 240;
 const BODY_BYTES = 4000;

@@ -1,9 +1,15 @@
 // The listener with keys, over the wire: beside the login alone, and with a key required.
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { connect } from "node:net";
 
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
+import { testLayer } from "iii-effect";
+import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
 import { onTestFinished, test } from "vitest";
 
+import { fingerprint } from "../src/key-list.ts";
+import { tellOfDevices } from "../src/key-notice.ts";
 import { keyPlace } from "../src/key-place.ts";
 import { makeKeys } from "../src/keys.ts";
 import { ADDRESS, keyFile, keyList, makeDevice } from "./key-device.ts";
@@ -16,6 +22,7 @@ import {
   OTHER_ID,
   OWNER,
   putText,
+  putWav,
   wavOf,
 } from "./wire-fixtures.ts";
 import { startListener } from "./wire-harness.ts";
@@ -267,6 +274,86 @@ test("with a key required the login alone is refused, except from the addresses 
   await letIn(device);
   const bearer = await bearerOf(device);
   assert.equal(await statusOf(history(OWNER, bearer)), 200);
+});
+
+test("one code asked for twice at once lets one device in, and only from its address", async () => {
+  const { list, post, value } = await start();
+  const { code } = list.newCode(Date.now(), ["192.0.2.7"]);
+  const asking = async (address: string) =>
+    await post(
+      "code",
+      {
+        code,
+        proof: { ...makeDevice().signs("capture-pair", await value()) },
+        says: "Phone",
+      },
+      [OWNER, from(address)]
+    );
+  assert.deepEqual(await asking("192.0.2.8"), {
+    said: { code: "UNKNOWN_CODE" },
+    status: 401,
+  });
+  const both = await Promise.all([asking("192.0.2.7"), asking("192.0.2.7")]);
+  assert.deepEqual(
+    both.map(({ status }) => status).toSorted((a, b) => a - b),
+    [200, 401]
+  );
+  assert.equal(list.devices().length, 1);
+});
+
+test("a device that is taken off gets no more of a running download", async () => {
+  const { bearerOf, letIn, list, listener, statusOf } = await start();
+  const device = makeDevice();
+  await letIn(device);
+  const bearer = await bearerOf(device);
+  const item = note({ audio: "wav", text: "" });
+  const kept = putWav("X-Flint-Item", item, wavOf(8_000_000));
+  assert.equal(await statusOf(kept), 201);
+  const ended = Promise.withResolvers<boolean>();
+  listener.server.once("request", (_request, response) => {
+    response.once("close", () => {
+      ended.resolve(response.writableFinished);
+    });
+  });
+  const socket = connect(listener.port, "127.0.0.1");
+  onTestFinished(() => {
+    socket.destroy();
+  });
+  socket.write(get(`/v1/items/${ID}/audio`, [OWNER, bearer]));
+  // The answer has begun, and nobody reads on.
+  await once(socket, "readable");
+  list.takeBack(1, Date.now());
+  assert.equal(await ended.promise, false);
+});
+
+test("the person is told of a new device once, also when that works only later", async () => {
+  const { layer, queue } = deviceQueue();
+  const list = keyList();
+  const { key } = makeDevice();
+  const { code } = list.newCode(1);
+  list.letIn({ code, from: undefined, key, says: "Phone" }, 1);
+  const tell = async () => {
+    await Effect.runPromise(
+      tellOfDevices(list).pipe(
+        Effect.provide(
+          layer.pipe(Layer.provideMerge(testLayer({ name: "capture" })))
+        )
+      )
+    );
+  };
+  queue.device = false;
+  await tell();
+  queue.device = true;
+  queue.answer = "OutboxUnavailable";
+  await tell();
+  assert.equal(list.untold().length, 1);
+  queue.answer = "accepted";
+  await tell();
+  await tell();
+  assert.equal(queue.handed.length, 2);
+  assert.match(queue.handed[1]?.body ?? "", /^Phone has a key/u);
+  assert.ok((queue.handed[1]?.body ?? "").includes(fingerprint(key)));
+  assert.equal(queue.handed[0]?.deliveryId, queue.handed[1]?.deliveryId);
 });
 
 test("after a restart the device is still on the list and signs in again", async () => {

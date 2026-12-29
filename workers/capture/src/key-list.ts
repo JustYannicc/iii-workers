@@ -3,6 +3,7 @@
 // engine function reads it, changes it or makes a code, or every program there could let one in.
 import { createHash, randomInt } from "node:crypto";
 import { closeSync, lstatSync, mkdirSync, openSync } from "node:fs";
+import { isIP, SocketAddress } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -10,8 +11,11 @@ import { Schema } from "effect";
 
 const VERSION = 1;
 const CODE_MS = 10 * 60_000;
-/** Wrong codes until the code that waits is void. */
-const TRIES = 10;
+/**
+ * Wrong codes until the code that waits is void. Only one waits at a time, so this limits all tries
+ * together, and a person can make a new code at once.
+ */
+const TRIES = 5;
 /** 32 letters and digits that are hard to mix up: five random bits each, twelve of them. */
 const LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LENGTH = 12;
@@ -22,19 +26,22 @@ CREATE TABLE IF NOT EXISTS devices (
   key TEXT NOT NULL UNIQUE,
   says TEXT NOT NULL,
   let_in_at INTEGER NOT NULL,
+  told_at INTEGER,
   taken_back_at INTEGER
 ) STRICT;
 CREATE TABLE IF NOT EXISTS code (
   one INTEGER PRIMARY KEY CHECK (one = 1),
   digest TEXT NOT NULL,
   ends_at INTEGER NOT NULL,
+  machines TEXT NOT NULL,
   tries INTEGER NOT NULL
 ) STRICT;
 `;
 
-const DEVICES = "SELECT nr, says, let_in_at, taken_back_at FROM devices";
+const DEVICES = "SELECT nr, key, says, let_in_at, taken_back_at FROM devices";
 
 const Device = Schema.Struct({
+  key: Schema.String,
   let_in_at: Schema.Int,
   nr: Schema.Int,
   says: Schema.String,
@@ -43,6 +50,7 @@ const Device = Schema.Struct({
 const Code = Schema.Struct({
   digest: Schema.String,
   ends_at: Schema.Int,
+  machines: Schema.String,
   tries: Schema.Int,
 });
 const Version = Schema.Struct({ user_version: Schema.Int });
@@ -56,7 +64,23 @@ const PRIVATE_FOLDER = 0o700;
 const PRIVATE_FILE = 0o600;
 const MODES = 0o1_0000;
 
-/** Refuse a folder or a file that anybody else could change or read. Never repair one. */
+/** Make the file, unless it is there: the worker and the command may both start on a new one. */
+const make = (file: string) => {
+  try {
+    closeSync(openSync(file, "wx", PRIVATE_FILE));
+    return true;
+  } catch (error) {
+    if (lstatSync(file, { throwIfNoEntry: false }) === undefined) {
+      throw error;
+    }
+    return false;
+  }
+};
+
+/**
+ * Refuse a folder or a file that anybody else could change or read. Never repair one. Whether the
+ * file is new.
+ */
 const keepPrivate = (file: string) => {
   const folder = path.dirname(file);
   mkdirSync(folder, { mode: PRIVATE_FOLDER, recursive: true });
@@ -69,9 +93,7 @@ const keepPrivate = (file: string) => {
   ) {
     throw new Error(`${folder} must be this user's own, with mode 0700`);
   }
-  if (lstatSync(file, { throwIfNoEntry: false }) === undefined) {
-    closeSync(openSync(file, "wx", PRIVATE_FILE));
-  }
+  const isNew = make(file);
   const found = lstatSync(file);
   if (
     !found.isFile() ||
@@ -80,6 +102,7 @@ const keepPrivate = (file: string) => {
   ) {
     throw new Error(`${file} must be this user's own file, with mode 0600`);
   }
+  return { found, isNew };
 };
 
 /** A code as it was made, however a person typed it. */
@@ -94,8 +117,33 @@ const digestOf = (code: string) =>
     )
     .digest("base64url");
 
-/** What a device calls itself: shown in a terminal, so nothing that could steer one. */
-export const isName = (says: string) => /^[^\p{C}]{1,60}$/u.test(says);
+/**
+ * What a device calls itself. It is shown in a terminal and in a notice, so nothing that could
+ * steer the one or be a link in the other.
+ */
+export const isName = (says: string) =>
+  /^[^\p{C}]{1,60}$/u.test(says) &&
+  says.trim() !== "" &&
+  !/:\/\/|www\./iu.test(says);
+
+/** What a person compares on both sides: the beginning of the key's SHA-256. */
+export const fingerprint = (key: string) =>
+  createHash("sha256")
+    .update(Buffer.from(key, "base64url"))
+    .digest("hex")
+    .slice(0, 12)
+    .replaceAll(/(?<four>.{4})(?=.)/gu, "$<four>-");
+
+/** An IP address in the one way it is compared here, or nothing when it is none. */
+export const addressOf = (text: string) => {
+  const family = isIP(text);
+  return family === 0
+    ? undefined
+    : new SocketAddress({
+        address: text,
+        family: family === 6 ? "ipv6" : "ipv4",
+      }).address;
+};
 
 /** Where a key stands, and as which device once it was let in. */
 export type Standing =
@@ -104,7 +152,7 @@ export type Standing =
 
 /** Open the list in `file`, creating it when it isn't there. */
 export const openKeyList = (file: string) => {
-  keepPrivate(file);
+  const { found: opened, isNew } = keepPrivate(file);
   const db = new DatabaseSync(file, { timeout: 1000 });
   const { user_version: version } = oneVersion(
     db.prepare("PRAGMA user_version").get()
@@ -133,8 +181,36 @@ export const openKeyList = (file: string) => {
     }
   };
 
-  const waitingCode = () =>
-    oneCode(db.prepare("SELECT digest, ends_at, tries FROM code").get());
+  // A file that was moved away or replaced would go on being read here, while the command changes
+  // another one. Nobody with a key gets in then, until a person looked and started the worker anew.
+  const still = () => {
+    const now = lstatSync(file, { throwIfNoEntry: false });
+    if (now?.ino !== opened.ino || now.dev !== opened.dev) {
+      throw new Error(`${file} is not the file that was opened`);
+    }
+  };
+
+  /** The code that waits, if this one is it and comes from where it may. A wrong one is counted. */
+  const isGood = (code: string, from: string | undefined, now: number) => {
+    const waiting = oneCode(
+      db.prepare("SELECT digest, ends_at, machines, tries FROM code").get()
+    );
+    if (
+      waiting === undefined ||
+      waiting.ends_at <= now ||
+      waiting.tries >= TRIES
+    ) {
+      return false;
+    }
+    const good =
+      waiting.digest === digestOf(code) &&
+      (waiting.machines === "" ||
+        (from !== undefined && waiting.machines.split(",").includes(from)));
+    if (!good) {
+      db.exec("UPDATE code SET tries = tries + 1");
+    }
+    return good;
+  };
 
   return {
     close: () => {
@@ -143,22 +219,38 @@ export const openKeyList = (file: string) => {
       }
     },
     /** Every device that was ever let in, by number. */
-    devices: () => allDevices(db.prepare(`${DEVICES} ORDER BY nr`).all()),
+    devices: () => {
+      still();
+      return allDevices(db.prepare(`${DEVICES} ORDER BY nr`).all());
+    },
     /** Whether this device may still come in. */
-    isIn: (nr: number) => oneDevice(byNr.get(nr))?.taken_back_at === null,
-    /** Use the code up for this key. The device's number, or nothing when the code isn't good. */
-    letIn: (code: string, key: string, says: string, now: number) =>
-      alone(() => {
-        const waiting = waitingCode();
-        if (
-          waiting === undefined ||
-          waiting.ends_at <= now ||
-          waiting.tries >= TRIES
-        ) {
-          return;
-        }
-        if (waiting.digest !== digestOf(code)) {
-          db.exec("UPDATE code SET tries = tries + 1");
+    isIn: (nr: number) => {
+      still();
+      return oneDevice(byNr.get(nr))?.taken_back_at === null;
+    },
+    /** Whether the file was made just now, with nobody on it. */
+    isNew,
+    /**
+     * Use the code up for this key. The device's number, or nothing when the code isn't good:
+     * nobody learns whether it was wrong, used, too old or from another machine.
+     */
+    letIn: (
+      {
+        code,
+        from,
+        key,
+        says,
+      }: {
+        readonly code: string;
+        readonly from: string | undefined;
+        readonly key: string;
+        readonly says: string;
+      },
+      now: number
+    ) => {
+      still();
+      return alone(() => {
+        if (!isGood(code, from, now)) {
           return;
         }
         // A key that was taken back stays out: the device makes a new one.
@@ -174,22 +266,28 @@ export const openKeyList = (file: string) => {
           "INSERT INTO devices (key, says, let_in_at) VALUES (?, ?, ?)"
         ).run(key, says, now);
         return oneDevice(byKey.get(key))?.nr;
-      }),
-    /** A code that lets one device in, once, within ten minutes. An earlier one is void. */
-    newCode: (now: number) => {
+      });
+    },
+    /**
+     * A code that lets one device in, once, within ten minutes, and from these addresses only when
+     * there are any. An earlier one is void.
+     */
+    newCode: (now: number, machines: readonly string[] = []) => {
+      still();
       const letters = Array.from(
         { length: CODE_LENGTH },
         () => LETTERS[randomInt(LETTERS.length)]
       ).join("");
       db.prepare(
-        "INSERT OR REPLACE INTO code (one, digest, ends_at, tries) VALUES (1, ?, ?, 0)"
-      ).run(digestOf(letters), now + CODE_MS);
+        "INSERT OR REPLACE INTO code (one, digest, ends_at, machines, tries) VALUES (1, ?, ?, ?, 0)"
+      ).run(digestOf(letters), now + CODE_MS, machines.join(","));
       return {
         code: letters.replaceAll(/(?<four>.{4})(?=.)/gu, "$<four>-"),
         endsAt: now + CODE_MS,
       };
     },
     standing: (key: string): Standing => {
+      still();
       const known = oneDevice(byKey.get(key));
       if (known === undefined) {
         return { is: "unknown" };
@@ -200,12 +298,27 @@ export const openKeyList = (file: string) => {
       };
     },
     /** Take a device off. Whether there was one to take off. */
-    takeBack: (nr: number, now: number) =>
-      db
-        .prepare(
-          "UPDATE devices SET taken_back_at = ? WHERE nr = ? AND taken_back_at IS NULL"
-        )
-        .run(now, nr).changes > 0,
+    takeBack: (nr: number, now: number) => {
+      still();
+      return (
+        db
+          .prepare(
+            "UPDATE devices SET taken_back_at = ? WHERE nr = ? AND taken_back_at IS NULL"
+          )
+          .run(now, nr).changes > 0
+      );
+    },
+    /** The person was told of this device. */
+    told: (nr: number, now: number) => {
+      db.prepare("UPDATE devices SET told_at = ? WHERE nr = ?").run(now, nr);
+    },
+    /** The devices the person wasn't told of yet, also ones taken off since. */
+    untold: () => {
+      still();
+      return allDevices(
+        db.prepare(`${DEVICES} WHERE told_at IS NULL ORDER BY nr`).all()
+      );
+    },
   };
 };
 

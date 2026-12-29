@@ -85,6 +85,7 @@ test("only the decision notice may open a page", () => {
     "google-cloud",
     "gmail",
     "onepassword",
+    "capture",
   ]) {
     assert.deepEqual(prepare(producer, message, origin), {
       title: message.title,
