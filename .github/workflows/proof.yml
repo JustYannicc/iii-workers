@@ -73,6 +73,10 @@ jobs:
     steps:
       - run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 78707d49f0f6d23bce873bef38e52952dd5637f6 && git checkout -q FETCH_HEAD
+      - run: |
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-pictures.spec.ts > ade/web/e2e/zz-pictures.spec.ts
+          # As in the approved #3394, only for clean pictures.
+          sed -i "s/visible\[i\] ? 'visible' : 'hidden'/visible[i] ? '' : 'hidden'/" packages/traces-ui/src/components/timeline/RulerLabels.tsx && git diff --stat
       # Every program but the console's as run 52033723629 built it.
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "52033723629", github-token: "${{ github.token }}" }
@@ -90,7 +94,7 @@ jobs:
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false; mkdir -p $TRY_PICS
-          pnpm exec playwright test $(ls e2e/items-*.spec.ts) e2e/ui-send.spec.ts --reporter=line --workers=1
+          pnpm exec playwright test $(ls e2e/items-*.spec.ts) e2e/ui-send.spec.ts e2e/zz-pictures.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: "pics/\ntarget/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
