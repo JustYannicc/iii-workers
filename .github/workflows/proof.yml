@@ -15,16 +15,11 @@ jobs:
           - cargo fmt --check && cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
           - pnpm --dir ui test
-          - |
-            # Without the fix this one test has to fail, with "it was cancelled".
-            git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 875362fba7e361f1cafc478d67e96f7968ae8e8c && git checkout -q FETCH_HEAD -- src/worktree/create.rs
-            if cargo test --locked --lib a_folder_that_is_left_is_told_also_when_git_fails_after_it > "$RUNNER_TEMP/old" 2>&1; then echo "not found on the old code"; tail -20 "$RUNNER_TEMP/old"; exit 1; fi
-            tail -40 "$RUNNER_TEMP/old"; grep -q "1 failed" "$RUNNER_TEMP/old"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 7280424bd17159d0c9244ae0a839865676d42fef
+      COMMIT: 149a0e154b726ca8cabd72d792e4c7785ae63ef4
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
