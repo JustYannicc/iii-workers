@@ -16,9 +16,9 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { BackendFailed, NotFound, Unavailable } from "home/errors";
 import { sayOnChange, failureName } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { BackendFailed, NotFound, Unavailable } from "smart-home/errors";
 
 import { BACKEND } from "../contracts.ts";
 import { isEntityId } from "../ids.ts";

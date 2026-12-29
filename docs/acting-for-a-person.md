@@ -54,7 +54,7 @@ That last kind refuses through a local helper today in asvz, audible, gitlab, gm
 
 ## Administers
 
-`"administers"` is a write no single approval bounds (running arbitrary code with an account's rights, `aws::script::run`; replacing a whole system's setup, `home::backups::restore`; changing who else may use a system, `home::users::manage`), since one describe line cannot tell the person what they agree to: it is never reachable through an agent, and until a decider's own call can be told apart from one an agent released it always refuses (`defineFunction` throws without `refuses`; `requirePersonApproval` refuses it as `administers_not_for_agents` and spends no receipt). It keeps `NeedsPersonApproval` and a describe line, is served by `refusing` alone, and its id is in agent-guard's `DEFAULT_DENY` and denied by a `!<id>` rule before anything allows it in its worker's `iii-permissions.yaml`.
+`"administers"` is a write no single approval bounds (running arbitrary code with an account's rights, `aws::script::run`; replacing a whole system's setup, `smart-home::backups::restore`; changing who else may use a system, `smart-home::users::manage`), since one describe line cannot tell the person what they agree to: it is never reachable through an agent, and until a decider's own call can be told apart from one an agent released it always refuses (`defineFunction` throws without `refuses`; `requirePersonApproval` refuses it as `administers_not_for_agents` and spends no receipt). It keeps `NeedsPersonApproval` and a describe line, is served by `refusing` alone, and its id is in agent-guard's `DEFAULT_DENY` and denied by a `!<id>` rule before anything allows it in its worker's `iii-permissions.yaml`.
 
 ## Before the approval
 

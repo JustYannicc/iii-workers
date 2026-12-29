@@ -111,7 +111,7 @@ export interface GuardOptions {
    * The rules worker's settings entry. When the rules are away, the guard reads its
    * `runWhenRulesAway` there (the engine serves settings while the rules worker is stopped).
    * Unset, the guard finds it as the deployment names it: the name Compose gives it beside this
-   * worker's own entry (`default-rules` beside `default-home`), then `rules`.
+   * worker's own entry (`default-rules` beside `default-smart-home`), then `rules`.
    */
   readonly rulesEntry?: string;
 }

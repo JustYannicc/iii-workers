@@ -3,8 +3,8 @@
 # Every function here is a provider operation of the home layer: the layer calls them after it
 # has judged a call against its sensitive rules. An agent calling one directly would get past
 # those rules (home-assistant::home::act runs any action, a lock's included), so agents are denied
-# all of them and use home::… instead. act and reach also refuse, by themselves, every caller but
-# the home worker, and agent-guard denies home-assistant::* by default.
+# all of them and use smart-home::… instead. act and reach also refuse, by themselves, every caller but
+# the smart-home worker, and agent-guard denies home-assistant::* by default.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

@@ -1,6 +1,6 @@
 // What Home Assistant's WebSocket API answers, cut to the fields this worker reads.
 import { Effect, Schema } from "effect";
-import { Unavailable } from "home/errors";
+import { Unavailable } from "smart-home/errors";
 
 const Nullable = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(Schema.NullOr(schema));

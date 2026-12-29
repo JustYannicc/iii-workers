@@ -1,10 +1,10 @@
 // Reading the home: what the backend is connected to, areas, devices, states, actions, history
 // and pictures.
 import { Effect, Schema } from "effect";
-import { fromLayer } from "home/backend";
-import { NotFound, Refused } from "home/errors";
-import { CONTRACT } from "home/provider";
 import { EvlogLogger, implement } from "iii-effect";
+import { fromLayer } from "smart-home/backend";
+import { NotFound, Refused } from "smart-home/errors";
+import { CONTRACT } from "smart-home/provider";
 
 import {
   actions,

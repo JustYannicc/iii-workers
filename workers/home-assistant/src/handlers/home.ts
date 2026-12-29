@@ -6,8 +6,8 @@ import {
   MAY_HAVE_HAPPENED,
   NotFound,
   Refused,
-} from "home/errors";
-import type { Target } from "home/shapes";
+} from "smart-home/errors";
+import type { Target } from "smart-home/shapes";
 
 import { BACKEND } from "../contracts.ts";
 import { HomeAssistant } from "../ha/backend.ts";

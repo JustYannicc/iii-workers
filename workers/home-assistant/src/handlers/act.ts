@@ -2,8 +2,8 @@
 // before it calls act; nothing here decides whether a call may run, so both take calls from the
 // layer alone (`fromLayer`): an agent or another worker calling act directly is refused.
 import { Effect, Schema } from "effect";
-import { fromLayer } from "home/backend";
 import { EvlogLogger, implement } from "iii-effect";
+import { fromLayer } from "smart-home/backend";
 
 import { act, reach } from "../contracts.ts";
 import { domainOf, scrubJson } from "../model.ts";

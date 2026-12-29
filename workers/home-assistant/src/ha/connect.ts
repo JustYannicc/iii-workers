@@ -7,9 +7,9 @@ import { authGetToken } from "connect/contracts";
 // Neither is kept past the connection, written to a setting, logged or returned to a caller.
 import { Context, Effect, Layer, Redacted } from "effect";
 import type { Scope } from "effect";
-import { Unavailable } from "home/errors";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { Unavailable } from "smart-home/errors";
 
 import { NeedsAccount } from "./needs-account.ts";
 import { Transport } from "./wire.ts";

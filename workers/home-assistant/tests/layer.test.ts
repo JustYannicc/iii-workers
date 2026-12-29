@@ -2,9 +2,9 @@
 // real provider operations answering from the fake Home Assistant.
 import assert from "node:assert/strict";
 
-import { callAction, listStates } from "home/contracts";
-import { withHomeOver } from "home/testing";
 import { call } from "iii-effect";
+import { callAction, listStates } from "smart-home/contracts";
+import { withHomeOver } from "smart-home/testing";
 import { test } from "vitest";
 
 import { reach } from "../src/contracts.ts";
@@ -72,7 +72,7 @@ test("the layer refuses unlocking as Sensitive before anything reaches Home Assi
 test("a room or a device reaches the same as the entities it resolved to, so what a person allowed is compared alike", async () => {
   // Called as the layer, the only caller reach answers.
   const { run } = withHomeOver(backendLayer(newFake()), providers, {
-    caller: { worker: "home" },
+    caller: { worker: "smart-home" },
   });
   const cases = [
     { action: "homeassistant.turn_off", target: { areas: ["garage"] } },

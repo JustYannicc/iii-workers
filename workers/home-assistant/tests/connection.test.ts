@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 
 import { Deferred, Effect, Redacted } from "effect";
-import { CONTRACT } from "home/provider";
-import type { Change } from "home/shapes";
 import { call, waitFor } from "iii-effect";
+import { CONTRACT } from "smart-home/provider";
+import type { Change } from "smart-home/shapes";
 import { test } from "vitest";
 
 import { areas, info, states } from "../src/contracts.ts";
@@ -201,7 +201,7 @@ test("buffer overflow is counted on a wide event", async () => {
   assert.ok(JSON.stringify(events).includes("dropped_overflow"));
 });
 
-test("every state change goes to home::changes::report in the layer's shape, unfiltered", async () => {
+test("every state change goes to smart-home::changes::report in the layer's shape, unfiltered", async () => {
   const fake = newFake();
   const reported: Change[][] = [];
   const seen = () => reported.flat();

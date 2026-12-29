@@ -2,7 +2,7 @@
 // subscriptions whose events arrive under the request's number.
 import { Data, Deferred, Effect, Queue, Schema } from "effect";
 import type { Scope } from "effect";
-import { MAY_HAVE_HAPPENED, Unavailable } from "home/errors";
+import { MAY_HAVE_HAPPENED, Unavailable } from "smart-home/errors";
 
 import { scrub } from "../model.ts";
 import type { JsonValue, Message, Wire } from "./wire.ts";
