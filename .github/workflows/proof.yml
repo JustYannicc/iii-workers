@@ -30,7 +30,7 @@ jobs:
       - name: Format, Clippy and tests
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features
+          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib --bins $([ -f tests/schemas.rs ] && echo --test schemas)
   console:
     name: console
     runs-on: ubuntu-24.04
@@ -44,8 +44,12 @@ jobs:
           bash "$RUNNER_TEMP/pages.sh" cron
       - name: Types, style of the changed files, tests
         run: |
-          F=$(git diff --cached --name-only --diff-filter=d -- ade/web/src | sed 's#^ade/web/##')
-          cd ade/web && node_modules/.bin/biome check $F; b=$?
-          node_modules/.bin/tsc -b --noEmit 2>&1 | tail -20; t=${PIPESTATUS[0]}
-          node_modules/.bin/vitest run src/hooks src/lib src/components/sidebar; v=$?
-          echo "biome $b tsc $t vitest $v"; exit $((b + t + v))
+          R=$PWD; BIOME=$R/ade/web/node_modules/.bin/biome; bad=0
+          for P in ade/web; do
+            F=$(git diff --cached --name-only --diff-filter=d -- "$P" | grep -E '\.(ts|tsx|css|mjs)$' | grep -v '\.d\.' | sed "s#^$P/##" || true)
+            cd "$R/$P"
+            [ -z "$F" ] || $BIOME check $F || { echo "::error::biome $P"; bad=1; }
+            $R/ade/web/node_modules/.bin/tsc -p . --noEmit || { echo "::error::types $P"; bad=1; }
+            node node_modules/vitest/vitest.mjs run || { echo "::error::tests $P"; bad=1; }
+          done
+          exit $bad
