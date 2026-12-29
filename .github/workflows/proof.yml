@@ -36,6 +36,7 @@ jobs:
         env:
           III_ENGINE_WS_URL: ws://127.0.0.1:9
           III_URL: ws://127.0.0.1:9
+          NO_COLOR: "1"
         run: |
           cd ade/web
           ${{ matrix.run }}
