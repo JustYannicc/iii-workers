@@ -43,7 +43,7 @@ const exercise = async (
   functions = serve(addLive)
 ) => {
   const events: string[] = [];
-  const { run, sent } = withConnect(functions, answer, {
+  const { readingPosts, run, sent } = withConnect(functions, answer, {
     account: { account: "primary" },
     service: library.service,
     onEvent: (event) => {
@@ -56,8 +56,17 @@ const exercise = async (
   assert.ok(!visible.includes(token) && !visible.includes(file.base64));
   assert.doesNotMatch(visible, /private-base|private-message|private-key/u);
   assert.doesNotMatch(events.join(" "), /private-name|private-caption/u);
-  return { result, sent };
+  return { readingPosts, result, sent };
 };
+
+test("the upload of the bytes alone tells connect that it changes nothing to look for", async () => {
+  const { readingPosts, result } = await exercise(input, (request) =>
+    request.path === "/v1/uploads" ? uploaded : batch(created)
+  );
+  assert.equal(result._tag, "Success", JSON.stringify(result));
+  // Without an answer, the item batchCreate makes may be there.
+  assert.deepEqual(readingPosts, ["/v1/uploads"]);
+});
 
 test("an add sends the exact bytes then creates one item on the selected Library account", async () => {
   const { result, sent } = await exercise(

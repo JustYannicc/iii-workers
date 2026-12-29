@@ -90,6 +90,9 @@ const upload = Effect.fnUntraced(function* upload(
       },
       method: "POST",
       path: "/v1/uploads",
+      // It answers a token and adds nothing to the library, so without an answer there is nothing to look
+      // for, and a second upload does no harm: a token no item is created from runs out after a day.
+      reads: true,
     })
     .pipe(
       library.as(
