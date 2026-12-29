@@ -3,7 +3,7 @@
 name: ntfy on a simulated phone
 on:
   push:
-    branches: ["proof/notifications-phone-1"]
+    branches: ["proof/notifications-phone-2"]
 permissions:
   contents: read
 jobs:
@@ -14,10 +14,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { sparse-checkout: .github/phone, persist-credentials: false }
-      - name: Let the emulator use the machine's virtualisation
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Get the app and the server
         run: |
           curl -fsSL --retry 5 -o ntfy.apk https://github.com/binwiederhier/ntfy-android/releases/download/v1.26.0/ntfy-1.26.0-play-release.apk
@@ -25,14 +21,24 @@ jobs:
           echo "205a09057c046f8c6bc469cc41b201695827cbeea23f7b56788c05d5f036c8f5  ntfy.apk
           bd35242484a6603988a1cde2a456275b7d28dabdf1ae2d87ef95e9bdc9555879  server.tar.gz" | sed 's/^ *//' | sha256sum -c -
           mkdir server && tar xzf server.tar.gz -C server --strip-components=1 && ./server/ntfy --help | head -3
-      - uses: ReactiveCircus/android-emulator-runner@e93c997dcab69054e999e3924af3d21c4a736e13
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_7_pro
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/phone/trial.sh
+      - name: A simulated phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sleep 1 && ls -l /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-35;google_apis;x86_64"
+          "$tools/sdkmanager" emulator platform-tools "$image" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+          echo no | "$tools/avdmanager" create avd -n Phone -k "$image" -d pixel_7_pro
+          printf '%s\n' "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+      - name: Try it there
+        run: |
+          mkdir -p shots
+          emulator -avd Phone -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot > shots/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device || { tail -20 shots/emulator.log; exit 1; }
+          for i in $(seq 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { echo "::error::the simulated phone did not start"; tail -20 shots/emulator.log; exit 1; }
+          for what in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $what 0; done
+          sleep 10; adb shell input keyevent 82
+          bash .github/phone/trial.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: phone, path: shots, if-no-files-found: warn, retention-days: 7 }
