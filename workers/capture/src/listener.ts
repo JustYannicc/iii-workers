@@ -16,6 +16,9 @@ import {
 } from "./device-response.ts";
 import type { Delivery } from "./device-response.ts";
 import { downloadLimits, downloads } from "./downloads.ts";
+import { keyPlace, openList } from "./key-place.ts";
+import { isKeyRequest, makeKeys } from "./keys.ts";
+import type { Keys } from "./keys.ts";
 import { keepMarks, marksIn } from "./marks.ts";
 import { askedFor, page } from "./pages.ts";
 import type { Page } from "./pages.ts";
@@ -74,6 +77,7 @@ const SLOTS = {
   // Several apps, and a person typing into a search field.
   captures: 4,
   history: 2,
+  key: 4,
   marks: 2,
   previews: 1,
   upload: 1,
@@ -119,9 +123,19 @@ const routeItem = (
     }
   });
 
-const route = (req: IncomingMessage, res: ServerResponse, delivery: Delivery) =>
+const route = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  delivery: Delivery,
+  keys: Keys | undefined
+) =>
   Effect.gen(function* routeDevice() {
     const path = req.url ?? "";
+    if (keys !== undefined && isKeyRequest(path)) {
+      const { status, value } = yield* keys.answer(req);
+      reply(res, delivery, status, value);
+      return;
+    }
     if (req.method === "GET" && path === "/v1/recent") {
       const bucket = yield* StoreBucket;
       yield* sendOriginals(res, bucket, yield* recentRefs, delivery);
@@ -149,6 +163,9 @@ const route = (req: IncomingMessage, res: ServerResponse, delivery: Delivery) =>
   });
 
 const transferKind = (req: IncomingMessage) => {
+  if (isKeyRequest(req.url ?? "")) {
+    return "key";
+  }
   if (req.method === "PUT") {
     return req.url?.endsWith("/marks") === true ? "marks" : "upload";
   }
@@ -164,7 +181,29 @@ const transferKind = (req: IncomingMessage) => {
   return req.url?.endsWith("/audio") === true ? "audio" : "history";
 };
 
-export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
+/** Why a key keeps this request out: a status and what to say, or nothing. */
+const keptOut = (
+  keys: Keys | undefined,
+  req: IncomingMessage,
+  res: ServerResponse
+) => {
+  if (keys === undefined || isKeyRequest(req.url ?? "")) {
+    return;
+  }
+  try {
+    const code = keys.refuses(req, res);
+    return code === undefined ? undefined : { status: 401, value: { code } };
+  } catch {
+    // The list can't be read. The device keeps what it has and tries again.
+    return { status: 503, value: {} };
+  }
+};
+
+export const makeListener = (
+  login: string,
+  idleMs = DEFAULT_IDLE_MS,
+  keys?: Keys
+) =>
   Effect.gen(function* makeDeviceListener() {
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
     const track = downloads(yield* downloadLimits);
@@ -173,6 +212,7 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
       captures: 0,
       checksum: 0,
       history: 0,
+      key: 0,
       marks: 0,
       previews: 0,
       upload: 0,
@@ -199,6 +239,11 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
           reply(res, delivery, 403);
           return;
         }
+        const refusal = keptOut(keys, req, res);
+        if (refusal !== undefined) {
+          reply(res, delivery, refusal.status, refusal.value);
+          return;
+        }
         if (active[slot] >= SLOTS[slot]) {
           reply(res, delivery, 503);
           return;
@@ -210,7 +255,8 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
           route(
             req,
             res,
-            download ? { ...delivery, reserve: download.reserve } : delivery
+            download ? { ...delivery, reserve: download.reserve } : delivery,
+            keys
           ).pipe(
             Effect.match({
               onFailure: ({ reason }) => {
@@ -288,11 +334,27 @@ export const listen = (server: Server, place: Place) =>
       })
   );
 
+/** The devices with keys, from the environment; `undefined` when there are none. */
+const deviceKeys = Effect.gen(function* openDeviceKeys() {
+  const place = yield* keyPlace(process.env);
+  if (place === undefined) {
+    return;
+  }
+  const list = yield* Effect.acquireRelease(openList(place), (open) =>
+    Effect.sync(open.close)
+  );
+  return makeKeys(place, list);
+});
+
 export const deviceListener = Layer.effectDiscard(
   Effect.gen(function* bindDevices() {
     const place = yield* listenerPlace(process.env);
     if (place !== undefined) {
-      yield* listen(yield* makeListener(place.login), place);
+      const keys = yield* deviceKeys;
+      yield* listen(
+        yield* makeListener(place.login, DEFAULT_IDLE_MS, keys),
+        place
+      );
     }
   })
 );

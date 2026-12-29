@@ -3,6 +3,7 @@ import { once } from "node:events";
 
 import { ConfigProvider, Effect, Exit, Layer, Predicate, Scope } from "effect";
 
+import type { Keys } from "../src/keys.ts";
 import { makeListener } from "../src/listener.ts";
 import { admission, settings } from "../src/settings.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
@@ -11,7 +12,8 @@ export const LOGIN = "owner@example.com";
 
 export const startListener = async (
   env: Record<string, string> = {},
-  maxStoredMib: number | "unread" = 65_536
+  maxStoredMib: number | "unread" = 65_536,
+  keys?: Keys
 ) => {
   const storage = await storageServer();
   const world = storeWorld(storage.base, storage.objects);
@@ -41,7 +43,7 @@ export const startListener = async (
     )
   );
   const server = await Effect.runPromise(
-    makeListener(LOGIN).pipe(Effect.provide(live))
+    makeListener(LOGIN, undefined, keys).pipe(Effect.provide(live))
   );
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
