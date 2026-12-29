@@ -1,12 +1,32 @@
-name: The open file goes into the message
+name: A file link opens what the chat changed
 on:
   push:
-    branches: ["proof/add-to-message-2"]
+    branches: ["proof/open-diff-1"]
 permissions:
   contents: read
 env:
-  COMMIT: 12e26a8628165bcd82a7a99d6d1091904082c8c2
+  COMMIT: 6c4685efebd90810b1365ddaad0ddc53c357e768
 jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "IDE types and tests", folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
+          - { name: "types", folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "design lint", folder: ade/web, run: "pnpm lint:design" }
+          - { name: "console tests 1 of 3", folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "console tests 2 of 3", folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "console tests 3 of 3", folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ${{ matrix.folder }}
+        run: ${{ matrix.run }}
   build:
     strategy:
       fail-fast: false
