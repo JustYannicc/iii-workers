@@ -9,41 +9,6 @@ env:
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
 jobs:
-  page:
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [checks, tests-1, tests-2]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-      - name: Get the commit, with the change on it
-        run: |
-          git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git fa95935c6d1549464bcd7694a989991185b35ef6 && git checkout -q FETCH_HEAD
-          git show --stat --format=%H HEAD | head -1
-          curl -fsSL --retry 6 --retry-all-errors -o /tmp/space.patch https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/space.patch
-          curl -fsSL --retry 6 --retry-all-errors -o /tmp/zz-try.spec.ts https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/zz-try.spec.ts
-          git apply --index /tmp/space.patch && git diff --cached --stat
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - if: matrix.run == 'checks'
-        run: sudo apt-get install -y -q ripgrep > /dev/null
-      - shell: bash
-        run: |
-          red=""
-          step() { echo "::group::$1"; shift; "$@" || red="$red $1:$2:$3"; echo "::endgroup::"; }
-          N=src/components/chat/composer/next-prompt
-          case ${{ matrix.run }} in
-          checks)
-            step words scripts/check-terminology.sh
-            cd ade/web
-            step types pnpm typecheck
-            step design pnpm lint:design
-            step style pnpm exec biome check $N/NextPromptHint.tsx $N/next-prompt.test.tsx $N/use-next-prompt-keys.ts
-            step near pnpm exec vitest run $N src/lib/icon-size-conformance.test.ts ;;
-          tests-1) cd ade/web; step tests pnpm exec vitest run --shard=1/2 ;;
-          tests-2) cd ade/web; step tests pnpm exec vitest run --shard=2/2 ;;
-          esac
-          [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
   try:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -63,12 +28,15 @@ jobs:
         # The stack's other programs, built by an earlier run. The two workers with the suggestion are built below.
         with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" writing harness
-      - name: Build the harness and the writing worker
+      - name: Build the harness and the writing worker, which are another pull request's
         env: { CARGO_TARGET_DIR: /tmp/target }
         run: |
+          mkdir /tmp/other && cd /tmp/other
+          git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git 699ce0dc59a09102e5f7820e1899edfde13fce6c && git checkout -q FETCH_HEAD
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" writing harness
           rustup show active-toolchain || rustup toolchain install
-          for w in writing harness; do (cd $w && cargo build --locked --bin $w) || exit 1; cp /tmp/target/debug/$w bin/; done
+          for w in writing harness; do (cd $w && cargo build --locked --bin $w) || exit 1; cp /tmp/target/debug/$w "$GITHUB_WORKSPACE/bin/"; done
           (cd harness/tests/integration && cargo build --locked --bin harness-integration && cp /tmp/target/debug/harness-integration "$GITHUB_WORKSPACE/bin/") || echo "::warning::the stack's own program is the older one"
       - name: The browser
         timeout-minutes: 20
