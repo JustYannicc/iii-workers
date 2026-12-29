@@ -54,7 +54,9 @@ const client = { browserId: 'tab', call, on: off, observe: off, addConnectionSta
 const api = buildConsoleApi(client)
 ;(window as never as Record<string, unknown>).__III_CONSOLE__ = { React, ReactDOM, ReactDOMClient, JsxRuntime, Icons, Lucide, api }
 
-const at = '/stand-page/page.js'
+// As a blob: the dev server serves this built file, but does not let it be imported by its path.
+const built = await (await fetch('/stand-page/page.js')).text()
+const at = URL.createObjectURL(new Blob([built], { type: 'text/javascript' }))
 const { default: setup } = await import(/* @vite-ignore */ at)
 let Page: React.ComponentType<Record<string, unknown>> = () => null
 const register = () => off()
