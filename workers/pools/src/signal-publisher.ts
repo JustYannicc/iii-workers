@@ -23,6 +23,7 @@ export const signalPublisher = (
         accountsOut?: string;
         usagePages?: string;
         answers?: string;
+        ownRefusals?: string;
       }
     | undefined,
   sequence: () => number,
@@ -59,6 +60,7 @@ export const signalPublisher = (
       await put("availability", written && current.availability);
       await put("secret-store", written && current.secretStore);
       await put("missed", written && current.missed);
+      await put("own-refusals", written && current.ownRefusals);
       await put("outside", current.outside);
       await put("usage-shape", written && current.usageCheck);
       await put("renewals", written && current.renewals);

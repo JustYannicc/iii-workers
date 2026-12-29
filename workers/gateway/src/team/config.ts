@@ -5,6 +5,7 @@ import pathsNode from "node:path";
 import { Redacted, Schema } from "effect";
 import type { maxTeamRequestMs } from "ledger/request-lifetime";
 
+import { queuePlaces } from "../queue-share.ts";
 import { parseAccounts } from "./config-accounts.ts";
 import {
   managedStartupCodeOf,
@@ -240,6 +241,7 @@ const operatorCompanions = [
   ".accounts-out",
   ".usage-pages",
   ".answers",
+  ".own-refusals",
 ] as const;
 
 const healthReports = (
@@ -578,7 +580,7 @@ const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
     totalMs: amount("POOL_TOTAL_MS", lifetime, lifetime),
     // Routing accepts evidence up to and including this operator limit.
     maxAgeMs: amount("POOL_MAX_AGE_MS", 120_000),
-    maxQueue: amount("POOL_MAX_QUEUE", 128),
+    maxQueue: amount("POOL_MAX_QUEUE", queuePlaces),
     maxWaitMs: amount("POOL_MAX_WAIT_MS", 5000, lifetime),
     pinMs: amount("POOL_PIN_MS", 300_000),
     tools: env.POOL_TOOLS === "enabled",

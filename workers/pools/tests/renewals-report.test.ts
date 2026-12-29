@@ -103,6 +103,27 @@ test.each([
   }
 );
 
+test("the keys refused for too much at once are read anew with every private report", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "own-refusals-"));
+  onTestFinished(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  const file = path.join(dir, "operator.json");
+  const signals = writerSignals(file, { runSequence: 5, launchOrdinal: 2 });
+  const row = { at: 9, count: 3, credential: "of-a-person", since: 7 };
+  let rows: readonly (typeof row)[] = [];
+  signals.ownRefusals(() => rows);
+  rows = [row];
+  signals.generation(3);
+  await signals.close();
+  const written = json(await readFile(`${file}.own-refusals`, "utf-8"));
+  const writer = json(await readFile(file, "utf-8"));
+  assert.deepEqual(written.keys, [row]);
+  assert.equal(written.sequence, writer.sequence);
+  // Nobody is named in the report that other programs read too.
+  assert.doesNotMatch(await readFile(file, "utf-8"), /of-a-person/u);
+});
+
 test.for([
   ["knows of no list", undefined],
   [
