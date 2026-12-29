@@ -5,8 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Predicate } from "effect";
-import type { Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 import { call, memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
@@ -35,6 +34,10 @@ import {
 const HOUR = 3_600_000;
 const inHours = (hours: number, from = FIXTURE_NOW) =>
   new Date(from + hours * HOUR).toISOString();
+
+const decodeSlot = Schema.decodeUnknownOption(
+  Schema.Struct({ key: Schema.String, scope: Schema.String })
+);
 
 interface Told {
   readonly grants?: Schema.JsonArray;
@@ -445,4 +448,56 @@ test("each use is told of once, without the account outside iii, and the page ca
       outcome: "reset",
     },
   ]);
+});
+
+/** iii's state, in which a person presses the first account's button right before its record is read the nth time. */
+const pressedAtRead = (nth: number) => {
+  const state = memoryState();
+  let first: string | undefined;
+  let reads = 0;
+  const nosy: MemoryState = (id, payload) => {
+    const slot = decodeSlot(payload);
+    if (id === "state::get" && Option.isSome(slot)) {
+      const { key, scope } = slot.value;
+      first ??= key.startsWith("when-empty/") ? undefined : key;
+      reads += key === first ? 1 : 0;
+      if (key === first && reads === nth) {
+        // Sent and answered already: only the count of its presses tells.
+        state("state::set", { key, scope, value: { turn: 1, unanswered: [] } });
+      }
+    }
+    return state(id, payload);
+  };
+  return nosy;
+};
+
+test.each([2, 3])(
+  "a press while the accounts are read stops it, seen at read %i of the record",
+  async (nth) => {
+    const from = both(
+      {},
+      { renews: inHours(90) },
+      { state: pressedAtRead(nth) }
+    );
+    assert.equal(await nothing(from), "one_on_its_way");
+  }
+);
+
+test("a use that iii's state cannot note is not sent, and is that day's one", async () => {
+  const state = memoryState();
+  const resetDays = daysInMemory();
+  const full: MemoryState = (id, payload) => {
+    if (id === "state::compare-and-set") {
+      throw new Error("no room");
+    }
+    return state(id, payload);
+  };
+  const from = empty({}, { resetDays, state: full });
+  const refused = await look(from);
+  assert.ok(refused._tag === "Failure", JSON.stringify(refused));
+  assert.deepEqual(from.spends(), []);
+  assert.equal(
+    await nothing(empty({ now: FIXTURE_NOW + HOUR }, { resetDays, state })),
+    "used_today"
+  );
 });

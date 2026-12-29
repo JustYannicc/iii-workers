@@ -1,7 +1,8 @@
 // When gateway::resets::use-when-empty last sent a reset for an account, in a file of the gateway's own.
 // iii's state has the list everybody sees, but others can write there: a list that was deleted or put back
 // must not make room for a second use. By the vendor's account, so one behind two proxies counts once.
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { Context, Effect, Option, Schema } from "effect";
@@ -36,9 +37,17 @@ export const daysFile = (file: string): DaysFile => ({
       catch: failed,
       try: async () => {
         await mkdir(path.dirname(file), { mode: 0o700, recursive: true });
-        // Whole or not at all: a cut in between leaves the old one.
-        await writeFile(`${file}.part`, JSON.stringify(days), { mode: 0o600 });
-        await rename(`${file}.part`, file);
+        // Whole or not at all: a cut in between leaves the old one, and no other writer shares the part.
+        const part = `${file}.${randomUUID()}.part`;
+        try {
+          await writeFile(part, JSON.stringify(days), {
+            flush: true,
+            mode: 0o600,
+          });
+          await rename(part, file);
+        } finally {
+          await rm(part, { force: true });
+        }
       },
     }),
 });
