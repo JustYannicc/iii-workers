@@ -3741,6 +3741,9 @@ importers:
 
   workers/swiss-open-data:
     dependencies:
+      address-guard:
+        specifier: workspace:*
+        version: link:../../packages/address-guard
       effect:
         specifier: 4.2.1
         version: 4.2.1

@@ -1,7 +1,8 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 
+import { isPrivateAddress } from "address-guard";
 // The one way this worker reads a public service. Every request goes out through iii's own
 // web::fetch, which guards the address of every hop, redirects included; around it this module
 // adds what the public services ask of a client: a name, a few requests at a time per host, and a
@@ -360,35 +361,7 @@ const keyOf = (
     request.body?.json ?? null,
   ]);
 
-// The machine itself, private networks, carrier-grade NAT (where Tailscale addresses live), link
-// local, benchmarking, multicast, reserved and broadcast; in IPv6 the unspecified and loopback
-// addresses, IPv4-compatible and NAT64 prefixes that carry an IPv4 address, unique local
-// (Tailscale's included), link-local, site-local and multicast.
-const PRIVATE_RANGES =
-  // check-public: allow-next-line address ranges that are never fetched, not addresses
-  "0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/3 ::/128 ::1/128 ::/96 64:ff9b::/96 fc00::/7 fe80::/10 fec0::/10 ff00::/8";
-
-// Node's BlockList also matches an IPv4-mapped IPv6 address (::ffff:7f00:1) against IPv4 ranges.
-const PRIVATE = new BlockList();
-for (const range of PRIVATE_RANGES.split(" ")) {
-  const [network = "", prefix = ""] = range.split("/");
-  PRIVATE.addSubnet(
-    network,
-    Number(prefix),
-    isIP(network) === 6 ? "ipv6" : "ipv4"
-  );
-}
-
 const PRIVATE_SUFFIX = /\.(?:local|localhost|internal|lan|home|arpa|ts\.net)$/u;
-
-/**
- * Whether an IP address, v4 or v6, is the machine's own, its network's, its tailnet's, or one that
- * is no single public host. Anything that is not an IP address counts as private.
- */
-export const isPrivateAddress = (address: string): boolean => {
-  const family = isIP(address);
-  return family === 0 || PRIVATE.check(address, family === 6 ? "ipv6" : "ipv4");
-};
 
 /** A URL's host as compared: lower case, no brackets, no trailing dots (`localhost.` is localhost). */
 const hostOf = (url: URL) =>

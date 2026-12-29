@@ -9,12 +9,12 @@ import { checkAddress, isPrivateAddress } from "../src/index.ts";
 // is anyone's machine.
 const NOT_PUBLIC =
   // check-public: allow-next-line reserved ranges and documentation addresses, nobody's machine
-  "127.0.0.1 10.0.0.0 10.255.255.255 172.16.0.0 172.31.255.255 192.168.0.0 169.254.0.0 100.64.0.0 100.127.255.255 0.0.0.0 ::1 fd00::1 fe80::1 ::ffff:10.0.0.0 ::7f00:1 64:ff9b::7f00:1 2002:7f00:1::1 fec0::1 2001:db8::1";
+  "127.0.0.1 10.0.0.0 10.255.255.255 172.16.0.0 172.31.255.255 192.168.0.0 192.0.0.0 192.0.0.255 169.254.0.0 100.64.0.0 100.127.255.255 0.0.0.0 ::1 fd00::1 fe80::1 ::ffff:10.0.0.0 ::7f00:1 64:ff9b::7f00:1 2002:7f00:1::1 fec0::1 2001:db8::1";
 // The documentation ranges stand for public sites; the others are the numbers just outside a
 // reserved range, to pin where each range ends.
 const PUBLIC =
   // check-public: allow-next-line documentation addresses and the edges of reserved ranges
-  "192.0.2.1 198.51.100.1 203.0.113.7 3fff::1 100.63.255.255 100.128.0.0 172.15.255.255 172.32.0.0";
+  "192.0.1.0 192.0.2.1 198.51.100.1 203.0.113.7 3fff::1 100.63.255.255 100.128.0.0 172.15.255.255 172.32.0.0";
 
 test("addresses on this host, private networks and tailnets are private", () => {
   for (const address of NOT_PUBLIC.split(" ")) {

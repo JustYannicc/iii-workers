@@ -22,8 +22,12 @@ export class AddressRefused extends Data.TaggedError("AddressRefused")<{
 const v4 = (address: string): readonly number[] =>
   address.split(".").map(Number);
 
+/** Of the addresses that start with 192: private networks, and the block kept for protocols. */
+const private192 = (b: number, c: number | undefined): boolean =>
+  b === 168 || (b === 0 && c === 0);
+
 const privateV4 = (address: string): boolean => {
-  const [a = 0, b = 0] = v4(address);
+  const [a = 0, b = 0, ...rest] = v4(address);
   return (
     a === 0 ||
     a === 10 ||
@@ -31,7 +35,7 @@ const privateV4 = (address: string): boolean => {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
+    (a === 192 && private192(b, rest[0])) ||
     (a === 198 && (b === 18 || b === 19)) ||
     a >= 224
   );
