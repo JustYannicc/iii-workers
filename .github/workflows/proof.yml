@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/n57-export"]
+    branches: ["proof/n57-import"]
 permissions:
   contents: read
 env:
@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Get the commit
         working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 89bf74d1f076616782421df0d6d1d449ba821108 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8e2e6adc1689f3d81183f4173ac873ff777936ad && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Does it compile
         run: |
           rustup show active-toolchain || rustup toolchain install
