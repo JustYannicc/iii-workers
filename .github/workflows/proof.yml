@@ -6,16 +6,21 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  SHORTCUTS: 00a54d50dbfea237baaebafbe91ddbb05ac1f20c
   III_TELEMETRY_ENABLED: "false"
 jobs:
   open:
-    name: The built console, opened by a shortcut
+    name: The built console, opened by a shortcut (${{ matrix.what }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: without the change, commit: 391f9253558fd861d3af67ac658f1d90127f69c9, base: "1" }
+          - { what: with it, commit: 00a54d50dbfea237baaebafbe91ddbb05ac1f20c, base: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$SHORTCUTS" && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade session-manager
@@ -29,6 +34,7 @@ jobs:
         name: Get the scripts
         run: mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
       - name: Open it
+        env: { BASE: "${{ matrix.base }}" }
         run: |
           bin() { ls "$PWD/$1/target/debug/$1" "$PWD/target/debug/$1" 2>/dev/null | head -1; }
           export CONTEXT_ENGINE_BIN="$III_ENGINE_BIN" CONTEXT_SESSION_BIN="$(bin session-manager)" CONTEXT_CONSOLE_BIN="$(bin ade)"
@@ -38,4 +44,4 @@ jobs:
           cd ade/web && pnpm exec playwright test zz-shortcuts --reporter=list
       - if: "!cancelled()"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: look-shortcuts, path: "${{ runner.temp }}/look\n${{ github.workspace }}/target/console-e2e/playwright-output", retention-days: 5 }
+        with: { name: "look-shortcuts${{ matrix.base }}", path: "${{ runner.temp }}/look\n${{ github.workspace }}/target/console-e2e/playwright-output", retention-days: 5 }

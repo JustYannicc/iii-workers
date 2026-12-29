@@ -30,12 +30,20 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await page.setViewportSize(sizes.computer)
       await page.goto(stack.base)
       await page.getByRole('button', { name: 'open Tidy the photo folder', exact: true }).getByText('Tidy the photo folder', { exact: true }).click({ position: { x: 4, y: 4 } })
+      await expect(page.getByText('Track this release.').last(), 'the old chat is open').toBeVisible({ timeout: 15_000 })
       await page.waitForTimeout(1500)
       await page.setViewportSize(viewport)
     }
     await toTheOldChat()
+    expect.soft((await look('the old chat open', 500)).panes, 'and the pane keeps it').toContain(old)
+    await page.reload()
+    const reloaded = await look('reloaded')
+    console.log(`${size}: after a reload the old chat is ${reloaded.panes.includes(old) ? 'BACK' : 'NOT BACK'}`)
+    await toTheOldChat()
     await page.goto(stack.base)
     const plain = await look('opened plainly')
+    console.log(`${size}: opened plainly the old chat is ${plain.panes.includes(old) ? 'BACK' : 'NOT BACK'}`)
+    if (process.env.BASE) return
     expect.soft(plain.panes, 'without a shortcut the old chat is there').toContain(old)
 
     // Again and again: whether the list or the layout is first differs.
