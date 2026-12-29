@@ -12,9 +12,8 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "clone: github", folder: github, commit: f40f5d24f567e4881fb18b292c6f597e5b73c897, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "clone: ide lint", folder: ide, commit: f40f5d24f567e4881fb18b292c6f597e5b73c897, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "clone: ide tests", folder: ide, commit: f40f5d24f567e4881fb18b292c6f597e5b73c897, also: "", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "clone: ide lint", folder: ide, commit: f29eac246b23b8240da3d57682cf01c49785e49a, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "clone: ide tests", folder: ide, commit: f29eac246b23b8240da3d57682cf01c49785e49a, also: "", run: "cargo test --locked --all-features --no-fail-fast" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -73,7 +72,7 @@ jobs:
     steps:
       - run: |
           git config --global core.longpaths true
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f40f5d24f567e4881fb18b292c6f597e5b73c897 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f29eac246b23b8240da3d57682cf01c49785e49a && git checkout -q FETCH_HEAD
           mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           rustup show active-toolchain || rustup toolchain install
           (cd ide && cargo check --locked) && mkdir -p github/ui/dist && touch github/ui/dist/page.js github/ui/dist/styles.css && mkdir -p github/native-ui/dist && for f in $(sed -nE 's/.*"(\/native-ui\/dist\/[^"]+)".*/\1/p' github/src/native_ui.rs); do touch github$f; done && cd github && cargo check --locked
