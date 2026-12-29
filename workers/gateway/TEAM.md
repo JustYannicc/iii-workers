@@ -295,6 +295,8 @@ Such a refusal is no usage. It is in no report, no error rate and no alarm, only
 
 ### Which refusals count as blocked demand
 
+Refused requests are written to the usage records together, up to 64 at once, about a second later. They count in the quarter in which they happened, and its seal waits for them. A refusal can never end the writer, whatever happens to its record. See [the outbox](src/team/outbox.md).
+
 Ledger counts only the final attempt of a request. If another account serves it, the earlier refusal contributes no blocked demand. A provider throttle still counts as a throttle on that attempt.
 
 | How the request ends | Recorded outcome | Blocked demand |
