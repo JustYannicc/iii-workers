@@ -1,0 +1,51 @@
+name: acp-client with fx and the made-up agent
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  CANDIDATE: e9bf9801cb3af41caee5d673428f10512dbbb8ec
+jobs:
+  test:
+    name: acp-client, ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [rust, fx]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q worker
+          cd worker
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$CANDIDATE"
+          git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Format, lint, test
+        if: matrix.check == 'rust'
+        working-directory: worker/acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+      - name: Stop a real fx sub-agent and continue its parent session
+        if: matrix.check == 'fx'
+        run: bash real.sh
