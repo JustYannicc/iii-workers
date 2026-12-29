@@ -1,30 +1,89 @@
-name: The project's icon on a chat's row
+name: Pinned chats stay open, and who set the rule
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pr: settle-own, at: 9bdd6baad3ea8ce3ad8bdfd98afbc12d528c02c4, crate: harness, what: clippy }
+          - { pr: settle-own, at: 9bdd6baad3ea8ce3ad8bdfd98afbc12d528c02c4, crate: harness, what: tests }
+    name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - name: Get the commit, and an engine some tests start
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+          c=${{ matrix.crate }}; for ui in $(printf '%s\n' harness/ui state/ui ${c%%/*}/ui | sort -u); do if [ -d $ui ]; then pnpm --dir $ui build | tail -3; fi; done
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ matrix.crate }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          # As in iii's own job: without an engine its live tests skip.
+          if [ "${{ matrix.crate }}" = approval-gate ]; then unset III_ENGINE_BIN; export PATH=$(printf %s "$PATH" | tr : "\n" | grep -v "$RUNNER_TEMP/engine" | paste -sd:); fi
+          if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
+  scenario:
+    name: "settle-own: an observer settles, three times, and snoozed-wakes"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", INTEGRATION_PROFILE: debug }
+    steps:
+      - name: Get the commit and the engine
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9bdd6baad3ea8ce3ad8bdfd98afbc12d528c02c4 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+          for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Format, lints and the runner's own tests
+        working-directory: harness/tests/integration
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build the workers
+        run: make -C harness integration-build
+      - name: An observer settles, a question wakes
+        run: |
+          for i in $(seq 3); do make -C harness integration-run INTEGRATION_SCENARIO=observer-settles INTEGRATION_ARTIFACTS=$RUNNER_TEMP/settles-$i; done
+          for i in 1; do make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/run-$i; done
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: evidence, path: "${{ runner.temp }}/*/ir*", if-no-files-found: ignore }
   web:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { pr: tile, at: 177dfc8afe370a6374704b80597ac546c2a6da28, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: tile, at: 177dfc8afe370a6374704b80597ac546c2a6da28, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: tile, at: 177dfc8afe370a6374704b80597ac546c2a6da28, what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec vite build" }
-          - { pr: tile, at: 177dfc8afe370a6374704b80597ac546c2a6da28, what: "style", run: "pnpm exec biome check src/components/sidebar/ConversationSidebar.rows.test.tsx src/components/sidebar/conversation-thread.ts src/components/sidebar/ConversationRow.tsx src/components/sidebar/thread-row/SidebarProjectMark.tsx src/components/sidebar/thread-row/SidebarDraftRow.tsx src/components/sidebar/thread-row/SidebarRowItem.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx src/components/sidebar/thread-row/SidebarThreadTooltip.tsx src/components/sidebar/thread-row/types.ts" }
-          - { pr: console of 12 January, at: 79a5cbe2286860a9d95a7bcad074fa16f36da29d, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: console of 12 January, at: 79a5cbe2286860a9d95a7bcad074fa16f36da29d, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: console of 12 January, at: 79a5cbe2286860a9d95a7bcad074fa16f36da29d, what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec vite build" }
-          - { pr: console of 12 January, at: 79a5cbe2286860a9d95a7bcad074fa16f36da29d, what: "style", run: "pnpm exec biome check src/components/chat/AutocompactDialog.test.tsx src/components/chat/AutocompactDialog.tsx src/components/chat/ChatView.permission-note.test.tsx src/components/chat/ChatView.tsx src/components/chat/ClaudeAccountsDialog.tsx src/components/chat/ConversationDetailsDialog.tsx src/components/chat/use-file-drop.ts src/components/projects/ProjectDialog.file.test.tsx src/components/projects/ProjectDialog.icon.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectFileNote.tsx src/components/projects/ProjectIcon.test.tsx src/components/projects/ProjectIcon.tsx src/components/projects/ProjectIconPickerDialog.tsx src/components/projects/ProjectIconSection.tsx src/components/projects/ProjectLettersPane.tsx src/components/projects/ProjectMonogram.tsx src/components/projects/ProjectPicturePane.test.tsx src/components/projects/ProjectPicturePane.tsx src/components/projects/use-project-file.ts src/components/sidebar/ConversationGroupHeader.tsx src/components/sidebar/ConversationRow.stories.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ConversationSidebar.folded-status.test.tsx src/components/sidebar/ConversationSidebar.rows.test.tsx src/components/sidebar/conversation-thread.test.ts src/components/sidebar/conversation-thread.ts src/components/sidebar/row-layout/SidebarRowLayoutRow.test.tsx src/components/sidebar/row-layout/preview-conversations.ts src/components/sidebar/thread-row/SidebarDraftRow.tsx src/components/sidebar/thread-row/SidebarProjectMark.tsx src/components/sidebar/thread-row/SidebarRowItem.tsx src/components/sidebar/thread-row/SidebarThreadRow.test.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx src/components/sidebar/thread-row/SidebarThreadTooltip.tsx src/components/sidebar/thread-row/ThreadTopStatus.tsx src/components/sidebar/thread-row/thread-row.css src/components/sidebar/thread-row/types.ts src/hooks/use-chat-projects.ts src/hooks/use-lazy-attachment.ts src/index.css src/lib/backend/ask-again.ts src/lib/backend/project-file.test.ts src/lib/backend/project-file.ts src/lib/backend/project-found-icon.test.ts src/lib/backend/project-found-icon.ts src/lib/backend/project-icon.test.ts src/lib/backend/project-icon.ts src/lib/backend/projects.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/logos/logo-conformance.test.tsx src/lib/picture-ground.test.ts src/lib/picture-ground.ts src/lib/project-icon-color-scheme.test.ts src/lib/project-icon-color-scheme.ts src/lib/project-icon-options.test.ts src/lib/project-icon-options.ts src/lib/project-icon-picture.test.ts src/lib/project-icon-picture.ts src/lib/project-monogram.test.ts src/lib/project-monogram.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
-    name: "${{ matrix.pr }}: ${{ matrix.what }}"
+          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { what: "style", run: "pnpm exec biome check src/components/chat/SettlesWhen.tsx src/components/chat/SettlesWhen.test.tsx src/lib/backend/observers.ts src/lib/backend/observers.test.ts" }
+    name: "settles-when: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0e9682a034bb3ddb377e8d1254f4ee582fc772a7 && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - name: Run it
         working-directory: ade/web
