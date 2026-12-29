@@ -3,12 +3,12 @@
 name: ntfy on a simulated phone
 on:
   push:
-    branches: ["proof/notifications-phone-3"]
+    branches: ["proof/notifications-phone-4"]
 permissions:
   contents: read
 jobs:
   phone:
-    name: "Subscribe by a link, ring, tap, take back"
+    name: "The link, the asking, ringing, a chat by its address, taking back"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
