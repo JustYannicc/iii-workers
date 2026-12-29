@@ -10,39 +10,15 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  tmux:
-    name: tmux live_feed 40 times, ${{ matrix.of.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        of:
-          - {name: main, commit: e46818dde338548e075036470f7d433d3a71bccd}
-          - {name: ours, commit: 4a431eb0a83fcf6d213ee08aefdfde8521f0b7ac}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
-          git log --oneline -1
-          curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- tmux
-      - name: 40 times
-        working-directory: tmux
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo test --locked --all-features --test live_feed --no-run
-          bad=0; for i in $(seq 40); do cargo test --locked --all-features --test live_feed > out 2>&1 || { bad=$((bad+1)); [ $bad -gt 1 ] || cat out; }; done; echo "RED $bad of 40"
-
   rust:
     name: ${{ matrix.of.name }}
     strategy:
       fail-fast: false
       matrix:
         of:
-          - {name: acp-client, dir: acp-client, commit: e500c7b50f94ae978fa0b9b966a8d469da72760c, only: ""}
-          - {name: harness list, dir: harness, commit: 2fb47ae9f83fca557ae597687176385d62a3eefe, only: "--lib harnesses"}
+          - {name: models, dir: acp-client, commit: 498eb1985a1aed3c553ce6ad735fdaeb48a13ead, only: ""}
+          - {name: offered, dir: acp-client, commit: 0a56bc748d881d843604bae08d370a56eae3571c, only: ""}
+          - {name: harness list, dir: harness, commit: 0a56bc748d881d843604bae08d370a56eae3571c, only: "--lib harnesses"}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
