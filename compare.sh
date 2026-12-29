@@ -17,6 +17,6 @@ one() { f=$1; n=$(echo "$f" | tr '/ ' '__')
   if [ "$a" = "$b" ] && cmp -s "old/$n.out" "new/$n.out"; then echo "same ($a) $f"
   elif [ "$a" = "exit 0" ] && [ "$b" != "exit 0" ]; then echo "REFUSED NOW $f: $(head -c 300 "new/$n.err" | tr '\n' ' ')"
   elif [ "$a" != "exit 0" ] && [ "$b" = "exit 0" ]; then echo "READ NOW $f (before: $(head -c 200 "old/$n.err" | tr '\n' ' '))"
-  else echo "OTHER TEXT $f ($a, $b)"; diff "old/$n.out" "new/$n.out" | head -12; diff "old/$n.err" "new/$n.err" | head -4; fi; }
+  else echo "OTHER TEXT $f ($a, $b)"; diff "old/$n.out" "new/$n.out" | head -12; [ "$a" = "$b" ] || { echo "before:"; head -c 300 "old/$n.err"; echo "now:"; head -c 300 "new/$n.err"; }; fi; }
 while read -r f; do one "$f"; done < list > result.txt
 echo "$(wc -l < list) files"; grep -oE '^(same \([^)]*\)|REFUSED NOW|READ NOW|OTHER TEXT)' result.txt | sort | uniq -c; grep -v '^same' result.txt

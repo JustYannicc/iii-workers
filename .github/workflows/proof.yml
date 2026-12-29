@@ -6,11 +6,37 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: eda107855f20dd11cfa1be2141d798a5d07b4a14
+  COMMIT: aa788aecb26260081aa24a029ede5029acc3179a
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: taiki-e/install-action@82cd3e7658a6f96c86c0234aeeda1748937cb0a1 # v2.85.13
+        with: { tool: cargo-audit@0.22.2, fallback: none }
+      - name: Before, the audit names calamine. Now nothing
+        run: |
+          cd code; git show HEAD^:document/Cargo.lock > /tmp/Cargo.lock; cargo audit --file /tmp/Cargo.lock > /tmp/before.txt 2>&1 || true
+          grep 'RUSTSEC-2026-0628$' /tmp/before.txt && cargo audit --file document/Cargo.lock
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Its page, if it has one
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" document
+      - name: The worker's tests
+        run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1 && cd code/document && cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        run: cd code/document && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The converter's own tests of spreadsheets
+        if: always()
+        run: cp -r code/document/vendor/anydoc /tmp/anydoc && cp code/document/Cargo.lock /tmp/anydoc/ && cd /tmp/anydoc && cargo test --lib sheet
   compare:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -22,5 +48,5 @@ jobs:
           git init -q code && cd code
           git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
-      - name: 221 spreadsheets with the old and the new version
+      - name: 239 spreadsheets with the old and the new version
         run: bash compare.sh "$PWD/code"
