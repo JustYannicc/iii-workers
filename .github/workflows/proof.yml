@@ -4,31 +4,24 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env:
-  III_TELEMETRY_ENABLED: "false"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  rust:
-    name: provider-claude-code with a fresh start and iii's main, tests, Clippy and formatting
+  web:
+    name: Escape closes the usage limits first, tests of the chat and types
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 48f8d1abf50f00fa1bf707675533c646330023f3 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a2491be35b7c464cfdcc8a874adb3cf548b57261 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" provider-claude-code
-      - working-directory: provider-claude-code
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
         shell: bash {0}
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
-          for t in what_came_before_goes_with_the_message_after_a_stopped_one what_came_before_goes_with_the_message_after_an_escape_in_the_terminal a_message_sent_into_the_turn_does_not_stand_for_what_came_before what_the_person_sends_instead_brings_it_or_not a_fresh_session_knows_no_message_that_may_be_put_back; do grep -q "$t ... ok" "$RUNNER_TEMP/tests.log" || { echo "$t did not pass"; b=1; }; done
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          echo "== without the fix, the test has to fail"
-          sed -i 's/s.typed.is_none() && s.earlier/s.earlier/' src/cli/earlier.rs && ! git diff --quiet -- src/cli/earlier.rs || exit 1
-          cargo test --locked --all-features --lib what_came_before_goes_with > "$RUNNER_TEMP/without.log" 2>&1; d=0
-          grep -q "what_came_before_goes_with_the_message_after_a_stopped_one ... FAILED" "$RUNNER_TEMP/without.log" || { tail -30 "$RUNNER_TEMP/without.log"; d=1; }
-          echo "formatting $a, tests $b, Clippy $c, counter-check $d"
-          exit $((a + b + c + d))
+          pnpm exec tsc -p tsconfig.app.json --noEmit; t=$?
+          pnpm exec vitest run src/components/chat src/hooks 2>&1 | tee "$RUNNER_TEMP/tests.log" | tail -60; a=${PIPESTATUS[0]}
+          pnpm exec biome check src/components/chat/ChatView.tsx src/components/chat/ChatView.usage-escape.test.tsx src/hooks/use-usage-limits.ts; b=$?
+          echo "== without the change, the test has to fail"
+          sed -i 's/enabled: () => usageShown,/enabled: () => false,/' src/components/chat/ChatView.tsx && ! git diff --quiet || exit 1
+          pnpm exec vitest run --reporter=json --outputFile="$RUNNER_TEMP/without.json" src/components/chat/ChatView.usage-escape; node -e "const r=require(process.argv[1]);process.exit(r.numFailedTests===1&&r.numTotalTests===1?0:1)" "$RUNNER_TEMP/without.json"; c=$?
+          echo "types $t, tests $a, style $b, counter-check $c"
+          exit $((t + a + b + c))
