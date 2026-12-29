@@ -69,6 +69,20 @@ export const holding = (root: string, word: string) => {
 /** The on-head hints the stand-in devices received, in the current run. */
 export const hinted: { device: string; head: string }[] = [];
 
+/** The settings of a vault at `root`. */
+export const valuesFor = (root: string, agentsFolder = "") => ({
+  agentName: "Agent",
+  agentsFolder,
+  binDays: 30,
+  dailyFolder: "",
+  dailyFormat: "YYYY-MM-DD",
+  excluded: [],
+  folder: root,
+  maxFileBytes: 64,
+  searchLimit: 20,
+  timeZone: "UTC",
+});
+
 /** Serves every function, plus stand-ins for devices' on-head hints that record each call. */
 export const run = async <A, E>(
   root: string,
@@ -94,20 +108,7 @@ export const run = async <A, E>(
     stand("phone"),
     ...(gate === undefined ? [] : [gate.consume])
   ).pipe(
-    Layer.provide(
-      settings.of({
-        agentName: "Agent",
-        agentsFolder,
-        binDays: 30,
-        dailyFolder: "",
-        dailyFormat: "YYYY-MM-DD",
-        excluded: [],
-        folder: root,
-        maxFileBytes: 64,
-        searchLimit: 20,
-        timeZone: "UTC",
-      })
-    ),
+    Layer.provide(settings.of(valuesFor(root, agentsFolder))),
     Layer.provideMerge(
       testLayer({
         ...caller,

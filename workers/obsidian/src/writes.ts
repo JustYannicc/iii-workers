@@ -29,7 +29,7 @@ import { absorbFolder, land } from "./folder.ts";
 import { gitText } from "./git.ts";
 import { indexNotes } from "./links.ts";
 import { commitEdits, exclusively, fileAt, isAncestor } from "./repository.ts";
-import type { Edit } from "./repository.ts";
+import type { Author, Edit } from "./repository.ts";
 import { allNotes, notePath, staysInside } from "./vault.ts";
 import type { Folder } from "./vault.ts";
 
@@ -62,14 +62,16 @@ const textAt = (dir: string, head: string | undefined, path: string) =>
 const separated = (text: string) => (text.endsWith("\n") ? text : `${text}\n`);
 
 /** Plans and lands one write on the current revision, then tells the devices. */
-const write = <E>(
+export const write = <E>(
   label: string,
-  plan: (context: Context) => Effect.Effect<Planned, E>
+  plan: (context: Context) => Effect.Effect<Planned, E>,
+  /** An agent's, unless it says otherwise. */
+  by?: Author
 ) =>
   Effect.gen(function* writeEffect() {
     const log = yield* EvlogLogger;
     const context = yield* current;
-    const author = agent(context.values.agentName);
+    const author = by ?? agent(context.values.agentName);
     const { landing, planned } = yield* vaultIo(
       exclusively(
         Effect.gen(function* landWrite() {
