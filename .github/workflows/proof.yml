@@ -18,6 +18,7 @@ jobs:
       matrix:
         include:
           - { what: "old sessions without the adapter", worker: acp-client, commit: 4bebc47d22d51d7af1a00be680e123d1fe09d143 }
+          - { what: "check and sign-in without the adapter", worker: acp-client, commit: 2711954a594ea0f434c163c046b975f4376662c0 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -43,6 +44,7 @@ jobs:
       matrix:
         include:
           - { what: "old sessions without the adapter", commit: 4bebc47d22d51d7af1a00be680e123d1fe09d143 }
+          - { what: "check and sign-in without the adapter", commit: 2711954a594ea0f434c163c046b975f4376662c0 }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
