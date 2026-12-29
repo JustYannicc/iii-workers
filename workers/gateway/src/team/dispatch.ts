@@ -310,6 +310,7 @@ const dispatch = (
       let ticket = yield* router
         .admit(request, begin(admission), persistence(admission))
         .pipe(
+          Effect.ensuring(Effect.sync(() => output.decided?.())),
           close(fault, admission, "admission_unknown", () => admission.writing),
           Effect.mapError((error) =>
             error.inventory && (admission.writing || services.stopped())
@@ -554,6 +555,7 @@ export const authorization =
       checkFresh(services);
     };
     return {
+      holder: { caller: principal.caller, credential: principal.credential },
       fresh: services.fresh,
       waitForConfirmation: services.waitForConfirmation,
       waitForNextConfirmation: services.waitForNextConfirmation,
