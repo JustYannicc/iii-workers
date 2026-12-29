@@ -387,6 +387,11 @@ test("without its seal a quarter beside no gap stays missing", () => {
   });
 });
 
+test("a quarter without its seal beside a lost minute counts by the same evidence", () => {
+  const twin = evidenceOf(pools.Claude);
+  same(lose(twin, { from: noon, minutes: 2 }), twin);
+});
+
 const at = (i: number) => start + i * quarter;
 test("only the quarters in a row with the gap count, and four at most", () => {
   const sealed = new Set([0, 1, 3, 6, 8, 9, 10, 11].map(at));
@@ -441,6 +446,15 @@ const askMinutes = (...rows: readonly (readonly string[])[]) =>
 test("two accounts that ran empty at once can have refused somebody", () => {
   assert.equal(askMinutes([], ["a"], ["a", "b"]), true);
   assert.equal(askMinutes([], ["a", "b"]), false);
+});
+
+// One of them is empty after it, then two. The other two have room all along.
+const across = (empty: readonly string[]) =>
+  [0, 1, 21, 22].map((i) => minuteWith(i, i > 1 ? empty : []));
+test("two accounts that ran empty exactly across the gap keep the bound", () => {
+  const quarters = [start, start + quarter];
+  assert.equal(hadRoom("claude", quarters, across(["a"])), true);
+  assert.equal(hadRoom("claude", quarters, across(["a", "b"])), false);
 });
 
 const minuteAt = (when: number, used: number) => ({
