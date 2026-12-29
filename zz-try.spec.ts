@@ -740,6 +740,7 @@ test('stays: a page closed beside a chat stays closed, its sub-agent keeps it', 
   const close = () => idePane.getByRole('button', { name: /^close/i }).first().click()
   await openSession(page, stack)
   await expect(async () => void (await stack.invoke('shell::pty::sessions', {}))).toPass({ timeout: 90_000, intervals: [1_000] })
+  const focused = () => page.evaluate(() => document.activeElement?.closest('[data-workspace-pane-id]')?.textContent?.includes('What are we working on?') ?? false)
   await step('1 the sub-agent has a page beside the chat, closing it leaves it there', async () => {
     await open(sub)
     await expect(idePane).toHaveCount(1, { timeout: 30_000 })
@@ -758,7 +759,6 @@ test('stays: a page closed beside a chat stays closed, its sub-agent keeps it', 
     await line.click()
     await expect(idePane).toHaveCount(1, { timeout: 15_000 })
     await expect(line).toHaveCount(0)
-    const focused = () => page.evaluate(() => document.activeElement?.closest('[data-workspace-pane-id]')?.textContent?.includes('What are we working on?') ?? false)
     await expect.poll(focused).toBe(true)
     await shot('2-back')
   })
@@ -782,6 +782,7 @@ test('stays: a page closed beside a chat stays closed, its sub-agent keeps it', 
     await shot('4-phone')
     await line.click()
     await expect(idePane.filter({ visible: true })).toHaveCount(1, { timeout: 15_000 })
+    await expect.poll(focused).toBe(true)
     await shot('5-phone-back')
   })
   ide.kill('SIGTERM')
