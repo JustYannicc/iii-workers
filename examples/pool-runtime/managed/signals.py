@@ -393,6 +393,35 @@ def _missed_inventory(directory, uid, snapshot, report):
     return _dated_word(directory, uid, snapshot, report, "missed", "reason", MISSED_REASONS, "at")
 
 
+def _own_refusals(directory, uid, snapshot, report):
+    """Keys refused in the last hour because their owner asked for too much at once, or None while nobody can say.
+
+    This names people by the UUID that lists and revokes their key. It never leaves the private report."""
+    if report["status"] != "fresh_snapshot":
+        return None
+    try:
+        data = _read_private(directory, "operator.json.own-refusals", uid)
+        item = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object,
+                          parse_constant=_reject_constant)
+    except (OSError, ValueError, RecursionError):
+        return None
+    binding = ("version", "runSequence", "launchOrdinal", "generation",
+               "startedAt", "sequence", "checkedAt")
+    # A reader between renames must never join different publications.
+    if (type(item) is not dict or item.keys() != {*binding, "keys"}
+            or any(type(item[k]) is not type(snapshot[k]) or item[k] != snapshot[k] for k in binding)
+            or type(item["keys"]) is not list or len(item["keys"]) > 64):
+        return None
+    for row in item["keys"]:
+        if (type(row) is not dict or row.keys() != {"credential", "count", "since", "at"}
+                or type(row["credential"]) is not str
+                or not re.fullmatch("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", row["credential"])
+                or not all(_safe_integer(row[key]) for key in ("count", "since", "at"))
+                or not row["since"] <= row["at"] <= snapshot["checkedAt"]):
+            return None
+    return item["keys"]
+
+
 RENEWAL_REASONS = frozenset(
     "route_closed provider_busy provider_blocks client_refused account_busy secret_store waits_for_others lost unconfirmed".split())
 
@@ -597,6 +626,7 @@ def check_writer(
     result["usageShape"] = _usage_shape(health_directory, expected_uid, snapshot, result, now_ms)
     result["secretStore"] = _secret_store(health_directory, expected_uid, snapshot, result)
     result["missedInventory"] = _missed_inventory(health_directory, expected_uid, snapshot, result)
+    result["ownRefusals"] = _own_refusals(health_directory, expected_uid, snapshot, result)
     result["renewals"] = _renewals(health_directory, expected_uid, snapshot, result, now_ms)
     result["leftOut"] = _left_out(health_directory, expected_uid, snapshot, result, now_ms)
     result["accountsOut"] = _accounts_out(health_directory, expected_uid, snapshot, result, now_ms)

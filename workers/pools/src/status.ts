@@ -16,12 +16,14 @@ export const statusLive = (team: Pick<ManagedTeam, "status"> | undefined) =>
           : yield* Effect.promise(async () => await readStatus(team.status));
       const restartTracking = team?.status.restartTracking;
       const fieldRefusals = team?.status.fieldRefusals?.snapshot();
+      const ownRefusals = team?.status.ownRefusals?.total() ?? 0;
       log.set({
         pools: {
           ready: read.ready,
           reason: read.reason ?? null,
           ...(restartTracking !== undefined && { restartTracking }),
           ...(fieldRefusals && { fieldRefusals }),
+          ...(ownRefusals > 0 && { ownRefusals }),
           ...(team?.status.claudeFallbackObserved && {
             claudeFallbackObserved: true,
           }),
