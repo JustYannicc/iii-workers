@@ -10,7 +10,12 @@ import { signInFailed } from "./failures.ts";
 import { portalOf } from "./identity-center-portal.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
-import { hasHostLabels, insideHost, isLabel } from "./site-rules.ts";
+import {
+  hasHostLabels,
+  insideHost,
+  isLabel,
+  typedAddress,
+} from "./site-rules.ts";
 
 const PLACE = "{site}";
 const REGION_PLACE = "{region}";
@@ -395,6 +400,23 @@ const ask = (reason: Said) => Effect.fail(signInFailed("site", reason));
 export const siteSaid = (site: string | undefined): Said =>
   say(site === undefined ? "sites.another-address" : "sites.another-site");
 
+/**
+ * The label in a whole address of the service, as a browser shows it: `acme` for
+ * https://acme.zendesk.com/agent where the service answers at https://{site}.zendesk.com. Any other
+ * text, another service's address included, is left as it was given, for isSite to judge.
+ */
+const labelIn = (service: Service, typed: string): string => {
+  const hostname = typedAddress(typed)?.hostname;
+  if (service.site?.kind !== "label" || hostname === undefined) {
+    return typed;
+  }
+  const [label = ""] = hostname.split(".");
+  const own = atSite(service, label).api.base_url;
+  return URL.canParse(own) && new URL(own).hostname === hostname
+    ? label
+    : typed;
+};
+
 export const siteOf = (
   service: Service,
   account: string,
@@ -407,7 +429,8 @@ export const siteOf = (
     return Effect.succeed(undefined);
   }
   // An access portal may be pasted as its start URL: it is kept by its host.
-  const typed = given?.trim().toLowerCase();
+  const written = given?.trim().toLowerCase();
+  const typed = written === undefined ? undefined : labelIn(service, written);
   const site =
     service.auth.type === "aws_identity_center" && typed !== undefined
       ? (portalOf(typed)?.host ?? typed)

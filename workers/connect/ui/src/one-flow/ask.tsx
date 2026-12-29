@@ -9,7 +9,7 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { saysAppLacksRights, saysRanOut } from "../failure-words.ts";
-import { keyPageAt } from "../site.ts";
+import { keyPageAt, whyNotBesideKey } from "../site.ts";
 import type { Mutable } from "../suites.ts";
 import { CheckTheApp, GetIt, Said, WhereTheApp } from "./app-form.tsx";
 import { usedBy } from "./apps-list.tsx";
@@ -254,6 +254,21 @@ const AtTheApp = ({
   ) : null;
 };
 
+/** What of what stands beside a key cannot be right: left blank, or no address. */
+const whyNotBeside = (
+  asks: readonly Asked[],
+  given: Given["asked"]
+): string | undefined => {
+  const blank = asks.find(
+    ({ name, optional }) => optional !== true && given[name] === ""
+  );
+  if (blank !== undefined) {
+    return `Fill in ${blank.label}.`;
+  }
+  const site = asks.find(({ name }) => name === "site");
+  return site && whyNotBesideKey(site, given.site ?? "");
+};
+
 const nothing = () => {
   // No sign-in can start, so no app is chosen, added or edited for one.
 };
@@ -343,6 +358,12 @@ export const Ask = ({
           return;
         }
         if (service.kind === "key") {
+          // Before the key leaves its field, which it does once: a slip beside it costs no new paste.
+          const wrong = whyNotBeside(asks, given.asked);
+          if (wrong !== undefined) {
+            setProblem(wrong);
+            return;
+          }
           const key = take();
           if (key === "" && (wasCleared() || service.keySaved !== true)) {
             setProblem(wasCleared() ? CLEARED : `Paste the ${keyName}.`);
