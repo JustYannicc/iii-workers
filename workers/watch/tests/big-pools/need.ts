@@ -39,6 +39,8 @@ const trialOf = (
       end[i * n + k] = (own ?? like)?.end ?? -1;
     }
   }
+  // When the last period of each limit ended: the next one begins no earlier.
+  const before = new Float64Array(count * n);
   const cost = new Float64Array(n);
   const wants = specs.map(() => true);
   const renew = (at: number) => {
@@ -46,6 +48,7 @@ const trialOf = (
       const own = numberAt(end, j);
       if (own >= 0 && at >= own) {
         left[j] = room;
+        before[j] = own;
         end[j] =
           item(specs, j % n).length === WEEK
             ? own + WEEK * (1 + Math.floor((at - own) / WEEK))
@@ -117,7 +120,8 @@ const trialOf = (
         const own = numberAt(cost, k);
         left[j] = numberAt(left, j) - own;
         if (length === FIVE && numberAt(end, j) < 0 && own > 0) {
-          end[j] = Math.floor(r.from / TEN) * TEN + FIVE;
+          const mark = Math.floor(r.from / TEN) * TEN;
+          end[j] = Math.max(mark, numberAt(before, j)) + FIVE;
         }
       }
       return true;

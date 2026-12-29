@@ -81,6 +81,9 @@ export class Limit {
   readonly mark: number;
   end: number | undefined;
   used = 0;
+  // When the period before ended. The next one never begins earlier, even with
+  // a request that was sent before that.
+  private before = 0;
 
   constructor(spec: Spec, mark: number, end?: number) {
     this.spec = spec;
@@ -93,6 +96,7 @@ export class Limit {
       return;
     }
     this.used = 0;
+    this.before = this.end;
     this.end =
       this.spec.length === FIVE
         ? undefined
@@ -101,7 +105,8 @@ export class Limit {
 
   /** The first use begins the period, at the last mark before it. */
   begin(from: number) {
-    this.end ??= Math.floor(from / this.mark) * this.mark + this.spec.length;
+    const mark = Math.floor(from / this.mark) * this.mark;
+    this.end ??= Math.max(mark, this.before) + this.spec.length;
   }
 
   spend(at: number, cost: number, from = at) {
@@ -115,6 +120,7 @@ export class Limit {
   copy() {
     const own = new Limit(this.spec, this.mark, this.end);
     own.used = this.used;
+    own.before = this.before;
     return own;
   }
 }
