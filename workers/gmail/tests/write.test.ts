@@ -515,6 +515,29 @@ test("a failed send says that nothing was sent, or that it may have gone out, ne
   }
 });
 
+test("connect not knowing Gmail yet took nothing, so the draft is looked at again and then sent once", async () => {
+  for (const [unknownAt, expected] of [
+    [[1], ["GET", "GET", "POST"]],
+    [[2], ["GET", "POST", "GET", "POST"]],
+  ] as const) {
+    const steps: string[] = [];
+    const { run, sent } = gmail(
+      ({ method }) => (method === "GET" ? DRAFT : SENT),
+      {
+        knowsNoGmail: ({ method }) => {
+          steps.push(method);
+          return unknownAt.some((each) => each === steps.length);
+        },
+      }
+    );
+    // oxlint-disable-next-line no-await-in-loop -- each spends an approval of the one gate.
+    const result = await run(once(sendDraft, { ...SENDABLE, id: "r1" }));
+    assert.ok(result._tag === "Success", String(result));
+    assert.deepEqual(steps, expected);
+    assert.equal(sent.filter(({ method }) => method !== "GET").length, 1);
+  }
+});
+
 test("a send for which connect found nobody at Gmail did not go out, and is not made again by itself", async () => {
   let tries = 0;
   const { run, sent } = gmail(() => DRAFT, {

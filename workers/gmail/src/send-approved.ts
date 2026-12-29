@@ -20,6 +20,7 @@ import { mayHaveChanged } from "./outcomes.ts";
 import type { Approved } from "./sendable-now.ts";
 import { isStill } from "./sendable-now.ts";
 import { service } from "./service.ts";
+import { onceKnown } from "./whose.ts";
 
 type Failure =
   | (typeof service.Failure)["Type"]
@@ -175,11 +176,19 @@ export const sendApproved = <
       look === undefined
         ? isStill(account, id, approved).pipe(Effect.mapError(gone(id)))
         : look({ account, id }, approved);
-    yield* looking;
+    yield* looking.pipe(onceKnown);
     yield* justBefore;
-    const answer = yield* way === undefined
-      ? byGmail({ account, id })
-      : way({ account, id });
+    const sending: Effect.Effect<
+      SendResult,
+      never,
+      W | Effect.Services<ReturnType<typeof byGmail>>
+    > = way === undefined ? byGmail({ account, id }) : way({ account, id });
+    const answer = yield* sending.pipe(
+      onceKnown,
+      Effect.catch((error) =>
+        Effect.succeed<SendResult>({ result: "not_sent", why: error })
+      )
+    );
     const log = yield* EvlogLogger;
     log.set({
       gmail: {

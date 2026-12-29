@@ -107,6 +107,14 @@ export const maybeMade = (service: string, reason: Said) => {
 export const isMaybeMade = (failure: ServiceUnavailable) => open.has(failure);
 
 /**
+ * The kit's own word that connect certainly never took a request, for a worker that has it from elsewhere:
+ * connect not knowing the worker's service, as right after a restart, is a defect of the kit's `send`, and
+ * comes before anything is sent. `wasNotAsked` is true of it.
+ */
+export const notAsked = (service: string) =>
+  unavailable(service, say("kit.connect-not-asked"));
+
+/**
  * Whether connect certainly never took this one request of the worker's own, so that it was not sent
  * and may be made again. Only the kit's own word counts: any other failure without an answer may have
  * come after it was sent. It says nothing of a request made before it, nor of what another worker did

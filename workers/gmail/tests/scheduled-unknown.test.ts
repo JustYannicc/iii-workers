@@ -156,6 +156,78 @@ test("a scheduled mail whose send never started is looked at again and goes out 
   assert.deepEqual({ sends, told, tries }, { sends: 1, told: [], tries: 3 });
 });
 
+/** One scheduled mail while connect, just restarted, does not know Gmail at each of these steps. */
+const whileUnknown = async (
+  unknownAt: readonly number[],
+  until: (row: Scheduled) => boolean,
+  answer: (request: Sent) => Answer = (request) =>
+    isSend(request) ? ok({ id: "m10", threadId: "t9" }) : DRAFT
+) => {
+  const steps: string[] = [];
+  const ended = await scheduled(answer, until, {
+    knowsNoGmail: (request) => {
+      if (!isSend(request) && !isLook(request)) {
+        return false;
+      }
+      steps.push(isSend(request) ? "send" : "look");
+      return unknownAt.includes(steps.length);
+    },
+  });
+  return { ...ended, steps };
+};
+
+test.each([
+  ["the look at the draft", [1], ["look", "look", "send"]],
+  ["the send", [2], ["look", "send", "look", "send"]],
+  [
+    "both, one after the other",
+    [1, 3],
+    ["look", "look", "send", "look", "send"],
+  ],
+] as const)(
+  "a scheduled mail for which connect did not know Gmail yet at %s is looked at again and goes out once",
+  async (_, unknownAt, expected) => {
+    const { row, sends, steps, told } = await whileUnknown(
+      unknownAt,
+      ({ status }) => status === "sent"
+    );
+    assert.deepEqual(steps, expected);
+    assert.equal(row.may_have_gone_out, false);
+    assert.deepEqual({ sends, told }, { sends: 1, told: [] });
+  }
+);
+
+test("one for which connect never knows Gmail did not go out, and the person is told so", async () => {
+  const { row, sends, told } = await whileUnknown(
+    Array.from({ length: 20 }, (_, at) => at + 1),
+    isTold
+  );
+  assert.equal(row.status, "failed");
+  assert.equal(row.failure, "ServiceUnavailable");
+  assert.equal(row.may_have_gone_out, false);
+  assert.equal(sends, 0);
+  assert.equal(told[0]?.title, "A scheduled mail was not sent");
+});
+
+test("a send that lost its answer is not made again though connect does not know Gmail at the look after it", async () => {
+  // The look, the send, and the first look after it.
+  let isAsked = false;
+  const { row, sends, steps } = await whileUnknown(
+    [3],
+    ({ status }) => status === "sent",
+    (request) => {
+      if (isSend(request)) {
+        isAsked = true;
+        return BUSY;
+      }
+      return isAsked ? GONE : DRAFT;
+    }
+  );
+  assert.deepEqual(steps, ["look", "send", "look", "look"]);
+  assert.equal(row.may_have_gone_out, false);
+  assert.equal(sends, 1);
+});
+
 test("a draft changed before the next try of a scheduled mail does not go out", async () => {
   const { row, sends, told, tries } = await meeting(
     ["never"],
