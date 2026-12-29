@@ -563,7 +563,6 @@ const BYTES = {
 } satisfies Record<string, Buffer>;
 const converting = async (root: string) => {
   await writeFile(at(root, ".gitattributes"), ATTRIBUTES);
-  gitIn(root, "config", "filter.shout.clean", "tr a-z A-Z");
 };
 /** A file's bytes at a revision, as a device reads them. */
 const heldAt = (revision: string, path: string) =>

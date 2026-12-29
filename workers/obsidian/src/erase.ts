@@ -5,7 +5,7 @@
 // finished at the next start, a device that was away cannot send one again, and an older copy of
 // the vault put back has them taken out again as long as that list is put beside it.
 import { existsSync } from "node:fs";
-import { appendFile, readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
@@ -16,6 +16,7 @@ import { EMPTY } from "./lineage.ts";
 import type { Note } from "./lineage.ts";
 import { headOf } from "./repository.ts";
 import { takingOf, weighed } from "./taking.ts";
+import { ownText, replaceFile } from "./whole-file.ts";
 
 const packFolder = (dir: string) =>
   nodePath.join(dir, ".git", "objects", "pack");
@@ -130,13 +131,13 @@ export const eraseTexts = (dir: string, wanted: ReadonlySet<string>) =>
       const fresh = [...blobs].filter((blob) => !known.has(blob));
       if (fresh.length > 0) {
         const time = new Date().toISOString();
-        yield* Effect.promise(async () => {
-          await appendFile(
-            listAt(dir),
-            fresh.map((blob) => `${blob} ${time}\n`).join(""),
-            { mode: 0o600 }
-          );
-        });
+        const before = yield* Effect.promise(
+          async () => await ownText(listAt(dir))
+        );
+        yield* replaceFile(
+          listAt(dir),
+          `${before}${fresh.map((blob) => `${blob} ${time}\n`).join("")}`
+        );
       }
       const stored: string[] = [];
       for (const blob of blobs) {

@@ -24,10 +24,17 @@ export class FolderUnavailable extends Schema.TaggedError<FolderUnavailable>()(
     path: Schema.optionalKey(
       Schema.String.annotate({ description: "The file in the way, if one is." })
     ),
+    setting: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "What in the vault's .git is not the worker's own (code git-settings): git here takes only the worker's own settings, so nothing works until the person removes it.",
+      })
+    ),
   }
 ) {
   override get message() {
-    const why = `${this.code}${this.path === undefined ? "" : `, ${JSON.stringify(this.path)}`}`;
+    const what = this.setting ?? this.path;
+    const why = `${this.code}${what === undefined ? "" : `, ${JSON.stringify(what)}`}`;
     return this.landed === undefined
       ? `The vault could not be read or written (${why})`
       : `The change is made (revision ${this.landed}), but the folder on disk could not follow yet (${why}): do not send it again, the next call brings the folder along`;
