@@ -1,4 +1,4 @@
-name: Drawing on a picture, in both message boxes: the console's tests again
+name: "Drawing on a picture, in both message boxes, the console's tests again"
 on:
   push:
     branches: ["proof/**"]
