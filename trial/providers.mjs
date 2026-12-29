@@ -2,6 +2,9 @@
 // Every password and key is new on each run.
 import { randomBytes } from 'node:crypto'
 
+// This one's own, from before the SDK is loaded: these requests are a person's browser, not a worker's.
+const { fetch } = globalThis
+
 export const CLIENT = 'iii-team'
 /** How long the provider's ID tokens last, in seconds. `oauth` renews one two minutes before its end. */
 const LASTS = 130
@@ -71,7 +74,7 @@ export function browser() {
 const plain = (text) => text.replaceAll('&amp;', '&').replaceAll('&#x3D;', '=').replaceAll('&#39;', "'").replaceAll('&quot;', '"')
 
 async function keycloak({ redirects }) {
-  const at = 'http://127.0.0.1:8080'
+  const at = process.env.PROVIDER_AT ?? 'http://127.0.0.1:8080'
   const admin = () => ask('POST', `${at}/realms/master/protocol/openid-connect/token`, { form: { grant_type: 'password', client_id: 'admin-cli', username: 'admin', password: process.env.ADMIN_PASSWORD } }).then((r) => r.access_token)
   await until('Keycloak', admin, 150)
   const groups = { name: 'groups', protocol: 'openid-connect', protocolMapper: 'oidc-group-membership-mapper', config: { 'claim.name': 'groups', 'full.path': 'false', 'id.token.claim': 'true', 'access.token.claim': 'true' } }
@@ -101,6 +104,11 @@ async function keycloak({ redirects }) {
       const page = await browser.follow(`${at}/realms/work/protocol/openid-connect/logout?${new URLSearchParams({ id_token_hint: idToken })}`)
       const [user] = await api('GET', `/users?username=${person}&exact=true`)
       return `${page.status}, sessions left: ${(await api('GET', `/users/${user.id}/sessions`)).length}`
+    },
+    /** Users → Consents → Revoke. */
+    async revoke(person) {
+      const [user] = await api('GET', `/users?username=${person}&exact=true`)
+      await api('DELETE', `/users/${user.id}/consents/${CLIENT}`)
     },
     async turnOff(person) {
       const [user] = await api('GET', `/users?username=${person}&exact=true`)

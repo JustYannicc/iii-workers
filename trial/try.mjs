@@ -10,6 +10,7 @@ import { CLIENT, PEOPLE, browser, providers, secrets } from './providers.mjs'
 
 const { ENGINE_BIN, WORKERS, SDK_DIR, PROVIDER } = process.env
 const { registerWorker } = await import(pathToFileURL(join(SDK_DIR, 'dist/index.mjs')).href)
+const PORTS = Number(process.env.PORTS ?? 29860) // the first of fifty
 const root = mkdtempSync(join(tmpdir(), 'identity-oidc-try-'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let bad = 0
@@ -70,8 +71,9 @@ class Machine {
   }
   /** What a worker here gets to show a team's server. */
   token = async (team) => (await this.call('identity::token', { server: team.host }, this.kanban))
-  written(folder = this.folder) {
-    return readdirSync(folder, { withFileTypes: true }).map((entry) => { const path = join(folder, entry.name); return entry.isDirectory() ? this.written(path) : entry.isFile() ? readFileSync(path, 'latin1') : '' }).join('\n')
+  /** Every file of this machine: `[path, text]`. */
+  files(folder = this.folder) {
+    return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => { const path = join(folder, entry.name); return entry.isDirectory() ? this.files(path) : entry.isFile() ? [[path.slice(root.length), readFileSync(path, 'latin1')]] : [] })
   }
   async stop() {
     for (const child of this.running.reverse()) { child.kill('SIGTERM'); for (let i = 0; i < 20 && child.exitCode === null && child.signalCode === null; i++) await sleep(100); child.kill('SIGKILL') }
@@ -80,8 +82,8 @@ class Machine {
 
 try {
   console.log(`provider: ${PROVIDER}`)
-  const team = new Machine('team', 49860)
-  const people = Object.fromEntries(PEOPLE.map(([name], i) => [name, new Machine(name, 49870 + i * 10)]))
+  const team = new Machine('team', PORTS)
+  const people = Object.fromEntries(PEOPLE.map(([name], i) => [name, new Machine(name, PORTS + 10 + i * 10)]))
   const members = Object.values(people)
   const redirects = members.map((m) => `http://127.0.0.1:${m.web}/oauth/callback/team`)
   const [provider] = await Promise.all([providers[PROVIDER]({ redirects }), team.boot(false), ...members.map((m) => m.boot(true))])
@@ -124,7 +126,7 @@ try {
   check('Bo is too', r.ok?.name === 'bo', r)
   r = await join_(people.gil)
   check('Gil, of another group, stays out', !('ok' in r), r)
-  check('and the log says why', team.written().includes('allowed_groups'), 'not in the log')
+  check('and the log says why', team.files().some(([path, text]) => path.endsWith('.log') && text.includes('allowed_groups')), 'not in the log')
 
   const verify = async (m) => { const shown = await m.token(team); return shown.ok ? { shown: shown.ok.token, ...(await team.call('identity::verify', { token: shown.ok.token })) } : shown }
   const before = await verify(people.ada)
@@ -144,12 +146,6 @@ try {
   check('the first ID token stays beside it', parts(renewed.shown)[0] === parts(before.shown)[0], 'another one')
   check('the renewed one has no nonce, or the same', newest.nonce === undefined || newest.nonce === signedIn.nonce, 'another one')
 
-  // Bo signs out at the provider. How long this lasts is the provider's to say, so it is measured while the rest goes on.
-  const bos = await verify(people.bo)
-  console.log(`     Bo signs out at the provider (${await provider.signOut(windows.bo, 'bo', parts(bos.shown)[0])})`)
-  const signedOut = Date.now()
-  const bosEnd = until('Bo stays out', async () => { const value = await verify(people.bo); return { good: !value.ok, value } }, 330, 3000).then((value) => `out after ${Math.round((Date.now() - signedOut) / 1000)} s (${value.code})`, () => 'still let in after 330 s, with renewed tokens')
-
   // The provider signs with a new key, of another kind, and doesn't list the old one any more. Dan signed in with the
   // old one, and was never on the team.
   await provider.rotate()
@@ -167,12 +163,19 @@ try {
   const dan = await until('Dan joins', async () => { const value = await join_(people.dan); return { good: value.ok, value } }, 45, 1000).catch((error) => ({ message: error.message }))
   check('and gets in after signing in again', dan.ok?.name === 'dan', dan)
 
+  // Bo signs out at the provider. How long this lasts is the provider's to say, so it is measured while the rest goes on.
+  const bos = await until('Bo is on the team', async () => { const value = await verify(people.bo); return { good: value.ok, value } }, 45, 1000)
+  console.log(`     Bo signs out at the provider (${await provider.signOut(windows.bo, 'bo', parts(bos.shown)[1])})`)
+  const signedOut = Date.now()
+  let since
+  const bosEnd = until('Bo stays out', async () => { const value = await verify(people.bo); if (value.ok) since = undefined; else since ??= Date.now(); return { good: since && Date.now() - since > 40_000, value } }, 170, 2000).then((value) => `out after ${Math.round((since - signedOut) / 1000)} s (${value.code})`, () => 'still let in after 170 s, with renewed tokens')
+
   // Out of the group, out of the team as soon as the token is renewed.
   await provider.leave('ada', 'ops')
   const left = Date.now()
   let last
   const out = await until('Ada stays out', async () => { const value = await verify(people.ada); if (value.shown) last = value.shown; return { good: value.code === 'NOT_A_MEMBER', value } }, 240, 1000).catch((error) => ({ message: error.message }))
-  check(`out of the group, Ada is off the team (after ${Math.round((Date.now() - left) / 1000)} s)`, out.code === 'NOT_A_MEMBER', out)
+  check(`out of the group, Ada is off the team (after ${Math.round((Date.now() - left) / 1000)} s, ${out.code})`, out.code === 'NOT_A_MEMBER', out)
   check('for the renewed token doesn\'t name the group any more', last && !(claims(parts(last)[1]).groups ?? []).includes('ops'), last && claims(parts(last)[1]).groups)
   r = await verify(people.dan)
   check('Dan is still on it', r.ok?.name === 'dan', r)
@@ -181,14 +184,24 @@ try {
   await provider.turnOff('dan')
   const offAt = Date.now()
   const off = await until('Dan stays out', async () => { const value = await verify(people.dan); return { good: !value.ok, value } }, 240, 1000).catch((error) => ({ message: error.message, ok: true }))
-  check(`with the account turned off, Dan is off the team (after ${Math.round((Date.now() - offAt) / 1000)} s)`, !off.ok, off)
+  check(`with the account turned off, Dan is off the team (after ${Math.round((Date.now() - offAt) / 1000)} s, ${off.code})`, !off.ok, off)
   console.log(`     after signing out at the provider, Bo: ${await bosEnd}`)
+  if (provider.revoke) {
+    r = await verify(people.bo)
+    check('Bo is still on it before their access is revoked', r.ok?.name === 'bo', r)
+    await provider.revoke('bo')
+    const revokedAt = Date.now()
+    const gone = await until('Bo stays out', async () => { const value = await verify(people.bo); return { good: !value.ok, value } }, 170, 1000).catch((error) => ({ message: error.message, ok: true }))
+    check(`with the access revoked, Bo is off the team (after ${Math.round((Date.now() - revokedAt) / 1000)} s, ${gone.code})`, !gone.ok, gone)
+  }
 
   // What nobody may find in a file or a log.
-  const seen = [before, bos, renewed, other, r].filter((v) => v.shown).flatMap((v) => parts(v.shown).slice(0, 2)).map((token) => token.split('.')[2])
+  const seen = Object.entries({ before, bos, renewed, other, r }).filter(([, v]) => v.shown).flatMap(([when, v]) => parts(v.shown).map((token, i) => [`${when} ${i ? 'newest' : 'first'}`, token.split('.')[2]]))
+  secrets.forEach((value, i) => seen.push([`password ${i}`, value]))
+  check('there is something to look for', seen.length > 8 && seen.every(([, value]) => value?.length > 30), seen.map(([what, value]) => [what, value?.length]))
   for (const m of machines) {
-    const all = m.written()
-    check(`no token and no password in the files and logs of ${m.name}`, ![...seen, ...secrets].some((value) => all.includes(value)), 'found one')
+    const found = m.files().flatMap(([path, text]) => seen.filter(([, value]) => text.includes(value)).map(([what]) => `${what} in ${path}`))
+    check(`no token and no password in the files and logs of ${m.name}`, !found.length, found)
   }
 } catch (error) {
   bad++
@@ -200,7 +213,8 @@ try {
     if (log) console.log(`-- ${name} of ${m.name}\n${log.slice(-1800)}`)
   }
   await Promise.all(machines.map((m) => m.stop()))
-  rmSync(root, { recursive: true, force: true })
+  if (process.env.KEEP) console.log(`kept: ${root}`)
+  else rmSync(root, { recursive: true, force: true })
 }
 console.log(bad ? `${bad} BAD` : 'ALL OK')
 process.exit(bad ? 1 : 0)
