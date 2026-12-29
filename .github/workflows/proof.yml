@@ -1,0 +1,34 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  panel:
+    name: a long question leaves its answers in sight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q code && cd code && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 8ca7e0ee7aea1cd3e5de959c38d698c2ab727f85 && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
+      - name: Types and the tests around it
+        working-directory: code/ade/web
+        run: pnpm typecheck && pnpm exec vitest run src/components/chat/questions src/components/ui
+      - name: In a browser
+        working-directory: code/ade/web
+        run: pnpm exec playwright test e2e/question-panel.spec.ts --workers=1
+      - name: The same with the old panel has to fail
+        working-directory: code/ade/web
+        run: |
+          git checkout -q HEAD~1 -- src/components/chat/questions/ComposerPendingUserInputPanel.tsx src/components/ui/ComposerBanner.tsx
+          if pnpm exec playwright test e2e/question-panel.spec.ts --workers=1 -g "leaves the answers in sight"; then echo "the test does not see the fault"; exit 1; fi
+          echo "the old panel fails it, as it should"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: code/target/console-e2e/playwright-output/**/*.png, if-no-files-found: ignore }
