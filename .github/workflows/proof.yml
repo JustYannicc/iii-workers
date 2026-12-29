@@ -1,7 +1,7 @@
 name: Signed requests start a saved schedule
 on:
   push:
-    branches: ["proof/cron-signed-1"]
+    branches: ["proof/cron-signed-2"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }

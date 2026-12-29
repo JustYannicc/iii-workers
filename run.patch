@@ -858,7 +858,7 @@ index 579c7f701f..6240806fc5 100644
 +    (function, iii.observe_with(route, RECEIVE, options))
 +}
 diff --git a/cron/src/definition.rs b/cron/src/definition.rs
-index 3456df4b3a..efc3a01e2c 100644
+index 3456df4b3a..b4670ded2a 100644
 --- a/cron/src/definition.rs
 +++ b/cron/src/definition.rs
 @@ -9,6 +9,7 @@ use serde_json::{Value, json};
@@ -921,16 +921,16 @@ index 3456df4b3a..efc3a01e2c 100644
              ..self.clone()
          };
 +        if let Some(settings) = wanted.webhook {
-+            next.webhook = settings.map(|settings| match &self.webhook {
-+                Some(old) => Webhook {
-+                    settings: Settings {
-+                        generation: settings
-+                            .generation
-+                            .or_else(|| old.settings.generation.clone()),
-+                        ..settings
-+                    },
-+                    endpoint: old.endpoint.clone(),
-+                },
++            next.webhook = settings.map(|mut settings| match &self.webhook {
++                Some(old) => {
++                    if settings.generation.is_none() {
++                        settings.generation = old.settings.generation.clone();
++                    }
++                    Webhook {
++                        settings,
++                        endpoint: old.endpoint.clone(),
++                    }
++                }
 +                None => Webhook::new(settings),
 +            });
 +        }
@@ -2882,7 +2882,7 @@ index 8195583eb0..fb9142236b 100644
          expression: expression ?? '',
          timezone: asText(row.timezone) ?? 'UTC',
 diff --git a/cron/ui/src/saved/index.tsx b/cron/ui/src/saved/index.tsx
-index b78422caea..c753b68277 100644
+index b78422caea..edb87c84e6 100644
 --- a/cron/ui/src/saved/index.tsx
 +++ b/cron/ui/src/saved/index.tsx
 @@ -29,6 +29,7 @@ import { useCallback, useEffect, useState } from 'react'
@@ -2927,16 +2927,25 @@ index b78422caea..c753b68277 100644
                <ShadcnDropdownMenuItem disabled={working} onClick={() => void ask('cron::schedules::run')}>
                  <Play aria-hidden />
                  {runLabel(schedule)}
-@@ -287,6 +294,7 @@ function SavedRow({
+@@ -287,6 +294,16 @@ function SavedRow({
            </ShadcnDropdownMenuItem>
          </ShadcnDropdownMenuContent>
        </ShadcnDropdownMenu>
-+      {webhook ? <WebhookDialog host={host} schedule={schedule} onClose={() => { setWebhook(false); onChanged() }} /> : null}
++      {webhook ? (
++        <WebhookDialog
++          host={host}
++          schedule={schedule}
++          onClose={() => {
++            setWebhook(false)
++            onChanged()
++          }}
++        />
++      ) : null}
        <ConfirmDialog
          open={deleting}
          onOpenChange={setDeleting}
 diff --git a/cron/ui/src/saved/saved.test.tsx b/cron/ui/src/saved/saved.test.tsx
-index bb2efc66b8..5cc518f572 100644
+index bb2efc66b8..6485cda247 100644
 --- a/cron/ui/src/saved/saved.test.tsx
 +++ b/cron/ui/src/saved/saved.test.tsx
 @@ -97,6 +97,12 @@ let refuse: Record<string, { code?: string; message: string }>
@@ -2952,7 +2961,7 @@ index bb2efc66b8..5cc518f572 100644
    if (fn === 'cron::schedules::list') return Promise.resolve({ store, schedules })
    if (fn === 'cron::schedules::agents')
      return Promise.resolve({
-@@ -686,3 +692,84 @@ describe('the editor', () => {
+@@ -686,3 +692,88 @@ describe('the editor', () => {
      expect(field('Name').value).toBe('Schedule a')
    })
  })
@@ -2971,9 +2980,13 @@ index bb2efc66b8..5cc518f572 100644
 +    const generation = String(write?.name).slice('CRON_WEBHOOK_a_'.length)
 +    expect(generation).toMatch(/^[a-f0-9]{64}$/)
 +    expect(generation).not.toBe(webhook.endpoint)
-+    expect(sent('cron::schedules::update')).toEqual([{
-+      id: 'a', revision: 7, webhook: { signature, generation, filters: [{ path: 'body.action', op: 'equals', values: ['opened'] }] },
-+    }])
++    expect(sent('cron::schedules::update')).toEqual([
++      {
++        id: 'a',
++        revision: 7,
++        webhook: { signature, generation, filters: [{ path: 'body.action', op: 'equals', values: ['opened'] }] },
++      },
++    ])
 +    expect(write?.consumers).toEqual(['cron'])
 +    expect(write?.value).toMatch(/^cron:v1:[a-f0-9]{64}:end$/)
 +    const key = String(write?.value).slice(8, -4)
@@ -3039,10 +3052,10 @@ index bb2efc66b8..5cc518f572 100644
 +})
 diff --git a/cron/ui/src/saved/webhook.tsx b/cron/ui/src/saved/webhook.tsx
 new file mode 100644
-index 0000000000..11afe6c567
+index 0000000000..e96488ae11
 --- /dev/null
 +++ b/cron/ui/src/saved/webhook.tsx
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,320 @@
 +import {
 +  Button,
 +  type Host,
@@ -3062,7 +3075,8 @@ index 0000000000..11afe6c567
 +import type { Filter, Schedule, Webhook } from '../lib/schedules'
 +
 +const name = (id: string, generation: string) => `CRON_WEBHOOK_${id}_${generation}`
-+const token = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')
++const token = () =>
++  Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')
 +
 +export function WebhookStatus({ host, schedule }: { host: Host; schedule: Schedule }) {
 +  const [status, setStatus] = useState('Checking webhook key…')
@@ -3074,12 +3088,22 @@ index 0000000000..11afe6c567
 +    }
 +    let current = true
 +    type Meta = { consumers: string[]; created_by?: string }
-+    void host.iii.call<Meta | null>('secrets::get', { name: name(schedule.id, generation) }).then((meta) => {
-+      if (current) setStatus(meta && !meta.created_by && meta.consumers.join() === 'cron' ? 'Webhook key listed' : 'Webhook needs a signing key')
-+    }).catch(() => {
-+      if (current) setStatus('Cannot check webhook key')
-+    })
-+    return () => { current = false }
++    void host.iii
++      .call<Meta | null>('secrets::get', { name: name(schedule.id, generation) })
++      .then((meta) => {
++        if (current)
++          setStatus(
++            meta && !meta.created_by && meta.consumers.join() === 'cron'
++              ? 'Webhook key listed'
++              : 'Webhook needs a signing key',
++          )
++      })
++      .catch(() => {
++        if (current) setStatus('Cannot check webhook key')
++      })
++    return () => {
++      current = false
++    }
 +  }, [host, schedule])
 +  return <> · {status}</>
 +}
@@ -3097,7 +3121,7 @@ index 0000000000..11afe6c567
 +function example(address: string, settings: Webhook['signature']) {
 +  const header = settings === 'plain' ? 'X-Signature-256' : 'X-Hub-Signature-256'
 +  const prefix = settings === 'plain' ? '' : 'sha256='
-+  if (!/^https:\/\/[a-zA-Z0-9.:\[\]-]+\/webhooks\/cron\/[a-f0-9]{64}$/.test(address)) return ''
++  if (!/^https:\/\/[a-zA-Z0-9.:[\]-]+\/webhooks\/cron\/[a-f0-9]{64}$/.test(address)) return ''
 +  const sign = `sig=$(python3 -c 'import getpass, hashlib, hmac, sys; print(hmac.new(getpass.getpass("Signing key: ").encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest())' "$body") && `
 +  const signature = ` -H "${header}: ${prefix}$sig"`
 +  return `body='{"action":"opened","pull_request":{"title":"Webhook test"}}'; ${sign}curl -i -H 'Content-Type: application/json' -H 'X-GitHub-Event: pull_request'${signature} --data-binary "$body" '${address}'`
@@ -3109,14 +3133,22 @@ index 0000000000..11afe6c567
 +    <Field label={label}>
 +      <div className="cron-webhook-copy">
 +        <code>{value}</code>
-+        <Button type="button" size="sm" variant="secondary" aria-label={`Copy ${label}`} onClick={async () => {
-+          try {
-+            await navigator.clipboard.writeText(value)
-+            setMessage('Copied')
-+          } catch {
-+            setMessage('Select and copy manually')
-+          }
-+        }}>Copy</Button>
++        <Button
++          type="button"
++          size="sm"
++          variant="secondary"
++          aria-label={`Copy ${label}`}
++          onClick={async () => {
++            try {
++              await navigator.clipboard.writeText(value)
++              setMessage('Copied')
++            } catch {
++              setMessage('Select and copy manually')
++            }
++          }}
++        >
++          Copy
++        </Button>
 +      </div>
 +      <span role="status">{message}</span>
 +    </Field>
@@ -3125,23 +3157,48 @@ index 0000000000..11afe6c567
 +
 +function Filters({ rows, onChange }: { rows: Filter[]; onChange: (rows: Filter[]) => void }) {
 +  const change = (index: number, fields: Partial<Filter>) =>
-+    onChange(rows.map((row, i) => i === index ? { ...row, ...fields } : row))
++    onChange(rows.map((row, i) => (i === index ? { ...row, ...fields } : row)))
 +  return (
 +    <Field label="Only when all filters match" hint="Use a dot path such as body.action. Missing fields never match.">
 +      {rows.map((row, index) => (
 +        <div key={index} className="cron-webhook-filter">
 +          <Input aria-label={`Field ${index + 1}`} value={row.path} onChange={(path) => change(index, { path })} />
-+          <Selector aria-label={`Comparison ${index + 1}`} value={row.op} options={[
-+            { value: 'equals', label: 'Equals' }, { value: 'not_equals', label: 'Not equal to' }, { value: 'one_of', label: 'One of' },
-+          ]} onChange={(op) => change(index, { op: op as Filter['op'], values: [row.values[0]] })} />
-+          <Input aria-label={`Value ${index + 1}`} placeholder={row.op === 'one_of' ? 'Comma separated' : 'Value'}
-+            value={row.values.join(',')} onChange={(text) => change(index, { values: row.op === 'one_of' ? text.split(',') : [text] })} />
-+          <Button type="button" size="sm" variant="secondary" aria-label={`Remove filter ${index + 1}`}
-+            onClick={() => onChange(rows.filter((_, i) => i !== index))}>Remove</Button>
++          <Selector
++            aria-label={`Comparison ${index + 1}`}
++            value={row.op}
++            options={[
++              { value: 'equals', label: 'Equals' },
++              { value: 'not_equals', label: 'Not equal to' },
++              { value: 'one_of', label: 'One of' },
++            ]}
++            onChange={(op) => change(index, { op: op as Filter['op'], values: [row.values[0]] })}
++          />
++          <Input
++            aria-label={`Value ${index + 1}`}
++            placeholder={row.op === 'one_of' ? 'Comma separated' : 'Value'}
++            value={row.values.join(',')}
++            onChange={(text) => change(index, { values: row.op === 'one_of' ? text.split(',') : [text] })}
++          />
++          <Button
++            type="button"
++            size="sm"
++            variant="secondary"
++            aria-label={`Remove filter ${index + 1}`}
++            onClick={() => onChange(rows.filter((_, i) => i !== index))}
++          >
++            Remove
++          </Button>
 +        </div>
 +      ))}
-+      <Button type="button" variant="secondary" size="sm" disabled={rows.length >= 16}
-+        onClick={() => onChange([...rows, { path: 'body.action', op: 'equals', values: ['opened'] }])}>Add filter</Button>
++      <Button
++        type="button"
++        variant="secondary"
++        size="sm"
++        disabled={rows.length >= 16}
++        onClick={() => onChange([...rows, { path: 'body.action', op: 'equals', values: ['opened'] }])}
++      >
++        Add filter
++      </Button>
 +    </Field>
 +  )
 +}
@@ -3190,8 +3247,12 @@ index 0000000000..11afe6c567
 +        webhook: enabled ? { signature, filters, generation } : null,
 +      })
 +      const next = answer.schedule.webhook
-+      if (answer.schedule.id !== original.id || !!next !== enabled ||
-+          (next && (!/^[a-f0-9]{64}$/.test(next.endpoint) || next.generation !== generation))) throw new Error()
++      if (
++        answer.schedule.id !== original.id ||
++        !!next !== enabled ||
++        (next && (!/^[a-f0-9]{64}$/.test(next.endpoint) || next.generation !== generation))
++      )
++        throw new Error()
 +      setHook(next)
 +      setShown(secret)
 +      setSaved(true)
@@ -3207,9 +3268,12 @@ index 0000000000..11afe6c567
 +  }
 +
 +  return (
-+    <ShadcnDialog open onOpenChange={(open: boolean, details?: { reason?: string }) => {
-+      if (!open && !busy && details?.reason !== 'outside-press') onClose()
-+    }}>
++    <ShadcnDialog
++      open
++      onOpenChange={(open: boolean, details?: { reason?: string }) => {
++        if (!open && !busy && details?.reason !== 'outside-press') onClose()
++      }}
++    >
 +      <ShadcnDialogContent className="cron-edit">
 +        <ShadcnDialogTitle>Webhook for {schedule.name}</ShadcnDialogTitle>
 +        <ShadcnDialogDescription>
@@ -3220,39 +3284,93 @@ index 0000000000..11afe6c567
 +          {!schedule.enabled ? <p className="cron-saved-none">Resume the schedule to accept deliveries.</p> : null}
 +          {saved ? <p role="status">{hook ? 'Webhook saved.' : 'Webhook switched off.'}</p> : null}
 +          {shown ? <Copy label="Signing key · shown once" value={shown} /> : null}
-+          {path && hook ? <>
-+            <Field label="Public webhook origin" htmlFor={`${id}-origin`} hint="Use your HTTPS webhook listener, never the Console address.">
-+              <Input id={`${id}-origin`} value={origin} placeholder="https://hooks.example.org" onChange={setOrigin} />
-+            </Field>
-+            {origin && !address ? <span role="alert">Enter an HTTPS origin without a path.</span> : null}
-+            <Copy label={address ? 'Address' : 'Webhook path'} value={address ?? path} />
-+            {address ? <Copy label="Try with curl" value={example(address, hook.signature)} /> : null}
-+            <p className="cron-saved-none">Enter the origin to get a curl example. It sends a real request. Adjust it to match your filters. Identical bodies are ignored for one hour.</p>
-+          </> : null}
-+          {!saved ? <>
-+            <Field label="Enable webhook" htmlFor={`${id}-enabled`}>
-+              <Switch id={`${id}-enabled`} checked={enabled} disabled={busy} onChange={(event) => setEnabled(event.target.checked)} />
-+            </Field>
-+            {enabled ? <>
-+              <Field label="Signature" htmlFor={`${id}-preset`}>
-+                <Selector id={`${id}-preset`} aria-label="Signature" value={signature} options={[
-+                  { value: 'github', label: 'GitHub · HMAC-SHA256' }, { value: 'plain', label: 'Plain · HMAC-SHA256' },
-+                ]} onChange={(value) => setSignature(value === 'plain' ? 'plain' : 'github')} />
++          {path && hook ? (
++            <>
++              <Field
++                label="Public webhook origin"
++                htmlFor={`${id}-origin`}
++                hint="Use your HTTPS webhook listener, never the Console address."
++              >
++                <Input
++                  id={`${id}-origin`}
++                  value={origin}
++                  placeholder="https://hooks.example.org"
++                  onChange={setOrigin}
++                />
 +              </Field>
-+              {rotate ? <Field label="Signing key" htmlFor={`${id}-key`} hint="Leave blank to generate one or enter at least 16 bytes.">
-+                <Input id={`${id}-key`} type="password" autoComplete="new-password" value={key} onChange={setKey} />
-+              </Field> : <Button variant="secondary" onClick={() => setRotate(true)}>New key</Button>}
-+              {rotate && previous ? <p role="alert">Saving replaces the old signing key.</p> : null}
-+              <p className="cron-saved-none">{'Use {{body.pull_request.title}} or {{event}} in the saved prompt. Outside values are untrusted data.'}</p>
-+              <Filters rows={filters} onChange={setFilters} />
-+            </> : null}
-+          </> : null}
++              {origin && !address ? <span role="alert">Enter an HTTPS origin without a path.</span> : null}
++              <Copy label={address ? 'Address' : 'Webhook path'} value={address ?? path} />
++              {address ? <Copy label="Try with curl" value={example(address, hook.signature)} /> : null}
++              <p className="cron-saved-none">
++                Enter the origin to get a curl example. It sends a real request. Adjust it to match your filters.
++                Identical bodies are ignored for one hour.
++              </p>
++            </>
++          ) : null}
++          {!saved ? (
++            <>
++              <Field label="Enable webhook" htmlFor={`${id}-enabled`}>
++                <Switch
++                  id={`${id}-enabled`}
++                  checked={enabled}
++                  disabled={busy}
++                  onChange={(event) => setEnabled(event.target.checked)}
++                />
++              </Field>
++              {enabled ? (
++                <>
++                  <Field label="Signature" htmlFor={`${id}-preset`}>
++                    <Selector
++                      id={`${id}-preset`}
++                      aria-label="Signature"
++                      value={signature}
++                      options={[
++                        { value: 'github', label: 'GitHub · HMAC-SHA256' },
++                        { value: 'plain', label: 'Plain · HMAC-SHA256' },
++                      ]}
++                      onChange={(value) => setSignature(value === 'plain' ? 'plain' : 'github')}
++                    />
++                  </Field>
++                  {rotate ? (
++                    <Field
++                      label="Signing key"
++                      htmlFor={`${id}-key`}
++                      hint="Leave blank to generate one or enter at least 16 bytes."
++                    >
++                      <Input
++                        id={`${id}-key`}
++                        type="password"
++                        autoComplete="new-password"
++                        value={key}
++                        onChange={setKey}
++                      />
++                    </Field>
++                  ) : (
++                    <Button variant="secondary" onClick={() => setRotate(true)}>
++                      New key
++                    </Button>
++                  )}
++                  {rotate && previous ? <p role="alert">Saving replaces the old signing key.</p> : null}
++                  <p className="cron-saved-none">
++                    {
++                      'Use {{body.pull_request.title}} or {{event}} in the saved prompt. Outside values are untrusted data.'
++                    }
++                  </p>
++                  <Filters rows={filters} onChange={setFilters} />
++                </>
++              ) : null}
++            </>
++          ) : null}
 +        </div>
 +        <ShadcnDialogFooter>
-+          <Button variant="secondary" disabled={busy} onClick={onClose}>{saved ? 'Done' : 'Cancel'}</Button>
-+          {!saved ? <Button variant="primary" disabled={busy || (!enabled && !previous)} onClick={() => void save()}>
-+            {busy ? 'Saving…' : enabled ? 'Save webhook' : 'Switch off webhook'}
-+          </Button> : null}
++          <Button variant="secondary" disabled={busy} onClick={onClose}>
++            {saved ? 'Done' : 'Cancel'}
++          </Button>
++          {!saved ? (
++            <Button variant="primary" disabled={busy || (!enabled && !previous)} onClick={() => void save()}>
++              {busy ? 'Saving…' : enabled ? 'Save webhook' : 'Switch off webhook'}
++            </Button>
++          ) : null}
 +        </ShadcnDialogFooter>
 +      </ShadcnDialogContent>
 +    </ShadcnDialog>
