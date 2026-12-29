@@ -3,7 +3,7 @@
 name: ntfy on a simulated phone
 on:
   push:
-    branches: ["proof/notifications-phone-2"]
+    branches: ["proof/notifications-phone-3"]
 permissions:
   contents: read
 jobs:
@@ -27,12 +27,16 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sleep 1 && ls -l /dev/kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-35;google_apis;x86_64"
           "$tools/sdkmanager" emulator platform-tools "$image" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+          # avdmanager and the emulator look in different places unless they are told.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"; echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo no | "$tools/avdmanager" create avd -n Phone -k "$image" -d pixel_7_pro
           printf '%s\n' "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x Phone
       - name: Try it there
         run: |
           mkdir -p shots
           emulator -avd Phone -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot > shots/emulator.log 2>&1 &
+          sleep 10; kill -0 $! || { cat shots/emulator.log; exit 1; }
           timeout 300 adb wait-for-device || { tail -20 shots/emulator.log; exit 1; }
           for i in $(seq 150); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
           [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { echo "::error::the simulated phone did not start"; tail -20 shots/emulator.log; exit 1; }
