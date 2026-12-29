@@ -1,0 +1,22 @@
+name: The ide program of the full-list change, for a picture
+on:
+  push:
+    branches: ["proof/n37-full-list-program"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3bf39b8333b374b3b2abe2354aea730fe1d990bb && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd ide && cargo build --locked --release && sha256sum target/release/ide
+      - uses: actions/upload-artifact@v4
+        with: { name: ide, path: ide/target/release/ide, retention-days: 3 }
