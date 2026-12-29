@@ -1,7 +1,7 @@
 name: A new chat's row, on everything together
 on:
   push:
-    branches: ["proof/quiet-row-joined-2"]
+    branches: ["proof/quiet-row-joined-3"]
 permissions:
   contents: read
 env:
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6beac97d51cde9e16dc4e12eced757a29c6749a7 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e112706c476a744c559e973da31f81204fa2d992 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Tests
         working-directory: ade/web
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6beac97d51cde9e16dc4e12eced757a29c6749a7 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e112706c476a744c559e973da31f81204fa2d992 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
