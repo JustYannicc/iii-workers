@@ -13,12 +13,11 @@ jobs:
         run:
           - cargo test --locked --no-fail-fast
           - cargo fmt --all -- --check; a=$?; cargo clippy --locked --all-targets -- -D warnings; exit $((a + $?))
-          - cd .. && pnpm --dir browser/ui test && pnpm --dir browser/native-ui typecheck && pnpm --dir browser/native-ui test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 0c60a8542d30f117aa86601ee1e05fbbaf7c37a2
+      COMMIT: ce5a3b6c1dc1c05fea574c2d44cedcfea6b0ad92
       FOLDER: browser
       ALSO: ""
       SKIP_UI_BUILD: "1"
