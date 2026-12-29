@@ -1,0 +1,25 @@
+name: Voice, the microphone's volume
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  pages:
+    name: ${{ matrix.name }} page tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: microphone volume, commit: 9a1d12e75aa249542d8d5ed5b4557b06a7226036 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - if: always()
+        run: pnpm --dir voice/ui test
+      - if: always()
+        run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh
