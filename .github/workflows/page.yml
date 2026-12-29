@@ -1,0 +1,23 @@
+name: Voice, the end of a dictation on a busy page
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3b52c4f89212360d132da2be2a5da7d3883cabf5 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - run: pnpm --dir voice/ui test
+      - name: Without the fix the new test fails
+        run: |
+          sed -i 's/^const FLUSH_TURNS = 3$/const FLUSH_TURNS = 1/; s/^const FLUSH_TURN_MS = 100$/const FLUSH_TURN_MS = 300/' voice/ui/src/lib/capture.ts
+          grep -c 'FLUSH_TURNS = 1$\|FLUSH_TURN_MS = 300$' voice/ui/src/lib/capture.ts | grep -qx 2
+          pnpm --dir voice/ui exec vitest run src/lib/capture-flush.test.ts --testTimeout 5000 2>&1 | tee out.txt || true
+          grep -q '1 failed | 1 passed' out.txt && echo "red without it, as it should be"
