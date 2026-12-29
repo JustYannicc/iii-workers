@@ -1,4 +1,4 @@
-name: Schedules: the worker after iii's check
+name: "The schedules worker after iii's check"
 on:
   push:
     branches: ["proof/schedules-47"]
