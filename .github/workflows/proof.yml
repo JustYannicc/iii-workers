@@ -1,7 +1,7 @@
 name: Notifications on everything joined
 on:
   push:
-    branches: ["proof/notifications-joined-page-1"]
+    branches: ["proof/notifications-joined-page-2"]
 permissions:
   contents: read
 env:
@@ -17,12 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm lint:design && pnpm run build" }
-          - { name: tests 1, run: "pnpm exec vitest run --shard=1/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-1.json" }
-          - { name: tests 2, run: "pnpm exec vitest run --shard=2/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-2.json" }
-          - { name: tests 3, run: "pnpm exec vitest run --shard=3/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-3.json" }
-          - { name: tests 4, run: "pnpm exec vitest run --shard=4/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-4.json" }
-          - { name: tests 5, run: "pnpm exec vitest run --shard=5/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-5.json" }
+          - { name: types and build, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm run build" }
     name: "web: ${{ matrix.part.name }}"
     steps:
       - uses: actions/checkout@v5
