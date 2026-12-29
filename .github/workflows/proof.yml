@@ -45,9 +45,16 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV" && dirname "$bin" >> "$GITHUB_PATH"
-      - name: Redis
+      - name: An engine and a Redis server for the state worker's tests
         if: matrix.dir == 'state' && matrix.what == 'tests'
-        run: sudo apt-get update -q > /dev/null && sudo apt-get install -y -q redis-server > /dev/null && redis-server --version
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
+          printf 'namespace: default\nengine:\n  url: ws://127.0.0.1:29370\ncontainers: {}\n' > worker-compose.yaml
+          nohup "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > engine.log 2>&1 < /dev/null &
+          docker run -d --name redis -p 6379:6379 valkey/valkey:8.1.10-alpine
+          for _ in $(seq 60); do docker exec redis valkey-cli ping 2>/dev/null | grep -q PONG && [ -n "$(ss -ltnH 'sport = :29370')" ] && ready=1 && break; sleep 1; done
+          cat "$RUNNER_TEMP/stack/engine.log"; [ "${ready:-}" = 1 ]
+          { echo "III_ENGINE_WS_URL=ws://127.0.0.1:29370"; echo "III_REDIS_URL=redis://localhost:6379"; echo "III_REDIS_REQUIRE=1"; } >> "$GITHUB_ENV"
       - name: Rust
         if: matrix.what != 'page'
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
