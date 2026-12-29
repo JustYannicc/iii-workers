@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 72e4b60a8aa5a883aabac63da48672e25007549c
+  COMMIT: 46e5fdc30d44bd5fc5b0b39ed603f99d4d0da162
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        folder: [harness, session-manager, provider-claude-code, provider-antigravity]
+        folder: [harness, session-manager, provider-claude-code, provider-antigravity, ide, eval]
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
@@ -89,6 +89,17 @@ jobs:
       - if: matrix.folder == 'harness'
         working-directory: harness
         run: cargo check --locked -p harness-integration --all-targets && cargo test --locked -p harness-integration --no-fail-fast
+  policy:
+    name: the tests that read iii-permissions.yaml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 && rustup default 1.97.1
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
   pages:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -109,7 +120,7 @@ jobs:
       fail-fast: false
       matrix:
         console:
-          - { name: new, commit: 72e4b60a8aa5a883aabac63da48672e25007549c }
+          - { name: new, commit: 46e5fdc30d44bd5fc5b0b39ed603f99d4d0da162 }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.console.commit }} && git checkout -q FETCH_HEAD
       - run: |
