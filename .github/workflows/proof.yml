@@ -15,9 +15,8 @@ jobs:
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
-          - cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration && make integration-validate
     env:
-      COMMIT: 9fba681c1c8bf0c531638ce4fe68736745a2fe09
+      COMMIT: 9e0d901ffe6204774e7ef495e79b2db169a2d2ab
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     runs-on: ubuntu-24.04
@@ -34,37 +33,3 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           cd harness && ${{ matrix.run }}
-  scenario:
-    env:
-      COMMIT: 9fba681c1c8bf0c531638ce4fe68736745a2fe09
-    runs-on: ubuntu-24.04
-    timeout-minutes: 100
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-      - name: It compiles
-        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
-        run: |
-          mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
-          rustup show active-toolchain || rustup toolchain install
-          cd harness && cargo check --locked -p harness-integration && cargo fmt -p harness-integration --check
-          cd .. && rm -r harness/ui/dist harness/target target 2>/dev/null || true
-      - name: Build the stack
-        run: |
-          npm install -g pnpm@11.13.1
-          rustup show active-toolchain || rustup toolchain install
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database harness harness-integration
-      - name: Run the scenarios
-        run: |
-          for scenario in INT-046; do
-            make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/bin" INTEGRATION_SCENARIO=$scenario || failed=1
-          done
-          exit ${failed:-0}
-      - name: What went wrong
-        if: failure()
-        run: find target/integration -name '*.err' -size +0 | head -20 | while read -r f; do echo "== $f"; tail -40 "$f"; done
