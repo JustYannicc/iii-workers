@@ -8,7 +8,7 @@ env:
   III_URL: ws://127.0.0.1:9
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_ENGINE_URL: ws://127.0.0.1:9
-  COMMIT: b53e22f1133b2f99848700e3b01ca6e336cb9743
+  COMMIT: 8f880b5a2b593957399e283530fbe4cff43901b6
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -37,7 +37,7 @@ jobs:
           rustup component add clippy rustfmt
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo test --locked --all-features
+          cargo test --locked --all-features --no-fail-fast
   pi:
     name: pi 1.12.0 and latest with a local model
     runs-on: ubuntu-24.04
