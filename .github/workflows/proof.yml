@@ -1,7 +1,7 @@
 name: Tables, media, text, notebooks and documents after the review
 on:
   push:
-    branches: ["proof/office-fixes-1"]
+    branches: ["proof/office-fixes-2"]
 permissions:
   contents: read
 env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
@@ -11,11 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: "2734", commit: faf4bc53a46241b67132dd9209e8836382230b0f }
-          - { pr: "2810", commit: 8860f84f32493967c81e5116e26969cb82878923 }
-          - { pr: "2812", commit: 6ab9298325d807e3b9011a14e28fe60f0f7540e6 }
-          - { pr: "2815", commit: 5f4317679403d02495409357f529904f7f64ba63 }
-          - { pr: "2828", commit: 6fca6b8f01383541159122aaae8127f097576d53 }
+          - { pr: "2815", commit: dd93d19b18c1ca427744dfa207d91230b5046208 }
+          - { pr: "2828", commit: b2439a53533709dddf2ff7a42418428c1052b501 }
     name: "#${{ matrix.pr }}: types and tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -34,7 +31,7 @@ jobs:
     timeout-minutes: 50
     env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6fca6b8f01383541159122aaae8127f097576d53 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b2439a53533709dddf2ff7a42418428c1052b501 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Engine
         run: |
