@@ -4,24 +4,43 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  web:
-    name: Escape closes the usage limits first, tests of the chat and types
+  rust:
+    name: iii-directory reads the skills of Claude Code too, tests, scenarios, Clippy, page
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 438b28148043b3e0c4fc2184eb2162c0159e16e7 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 955f502f26f843478cd88ddcd723d0572c9ec78e && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" iii-directory
+      - name: An engine beside the tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin"
+          printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 49234 }\n' > config.yaml
+          nohup "$bin" --no-update-check --config config.yaml > engine.log 2>&1 &
+          for i in $(seq 40); do (echo > /dev/tcp/127.0.0.1/49234) 2>/dev/null && break; sleep 0.5; done
+          (echo > /dev/tcp/127.0.0.1/49234) || { cat engine.log; exit 1; }
+          echo "III_ENGINE_WS_URL=ws://127.0.0.1:49234" >> "$GITHUB_ENV"
+      - working-directory: iii-directory
         shell: bash {0}
         run: |
-          pnpm typecheck; t=$?
-          pnpm exec vitest run src/components/chat src/hooks 2>&1 | tee "$RUNNER_TEMP/tests.log" | tail -60; a=${PIPESTATUS[0]}
-          pnpm exec biome check src/components/chat/ChatView.tsx src/components/chat/ChatView.usage-escape.test.tsx src/hooks/use-usage-limits.ts; b=$?
-          echo "== without the change, the test has to fail"
-          sed -i 's/enabled: () => usageShown,/enabled: () => false,/' src/components/chat/ChatView.tsx && ! git diff --quiet || exit 1
-          pnpm exec vitest run --reporter=json --outputFile="$RUNNER_TEMP/without.json" src/components/chat/ChatView.usage-escape; node -e "const r=require(process.argv[1]);process.exit(r.numFailedTests===1&&r.numTotalTests===1?0:1)" "$RUNNER_TEMP/without.json"; c=$?
-          echo "types $t, tests $a, style $b, counter-check $c"
-          exit $((t + a + b + c))
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          grep -q 'engine not reachable' "$RUNNER_TEMP/tests.log" && { echo "the scenarios ran without an engine"; b=1; }
+          grep -q 'a_skill_kept_for_two_agents_is_served_once ... ok' "$RUNNER_TEMP/tests.log" || { echo "the new test did not run"; b=1; }
+          (cd ui && pnpm exec tsc --noEmit); d=$?
+          (cd ui && pnpm exec biome check src/configuration/index.tsx); e=$?
+          echo "formatting $a, tests $b, Clippy $c, page's types $d, page's style $e"
+          exit $((a + b + c + d + e))
