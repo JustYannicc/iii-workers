@@ -1,59 +1,36 @@
-name: Proof of public commits
+name: Changes during a read become one read (#3278)
 on:
   push:
-    branches: ["proof/**"]
+    branches: ["proof/newest-list-2"]
 permissions:
   contents: read
-env:
-  REPOSITORY: JustYannicc/workers
-  III_TELEMETRY_ENABLED: "false"
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never }
 jobs:
-  rust:
-    name: "${{ matrix.pr }} ${{ matrix.folder }} ${{ matrix.what }}"
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        include:
-          - pr: 'tokens'
-            commit: 442791476111344b031e3daadfd4185d9f72af6b
-            folder: provider-claude-code
-            what: 'tests'
-            run: |
-              cargo test --locked --all-features --no-fail-fast
-          - pr: 'tokens'
-            commit: 442791476111344b031e3daadfd4185d9f72af6b
-            folder: provider-claude-code
-            what: 'lint'
-            run: |
-              cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+  harness:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      COMMIT: ${{ matrix.commit }}
-      SKIP_UI_BUILD: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - name: Get the commit
+      - name: The pull request with the repair
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Install packages, and build the pages the crate embeds
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a63d823b2ef3074af468a81b5c2543031dce5694 && git checkout -q FETCH_HEAD
+          for n in 3270; do curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/$n.diff" https://github.com/iii-hq/workers/pull/$n.diff && { git apply --exclude='*CHANGELOG.md' "$RUNNER_TEMP/$n.diff" || echo "::notice::$n does not apply, left out"; }; done
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
         run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in harness/ui harness/native-ui ${{ matrix.folder }}/ui ${{ matrix.folder }}/native-ui; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done
-      - name: Install the engine, as the project's own checks do
-        if: matrix.what == 'test'
-        env:
-          III_RELEASE_TAG: iii/v0.28.1
-          GITHUB_TOKEN: ${{ github.token }}
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness
+      - name: An engine for the harness's tests
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
-      - name: Run it
-        working-directory: ${{ matrix.folder }}
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Format and Clippy
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The new tests, ten times
+        run: cd harness && for i in $(seq 10); do cargo test --locked --all-features --lib -- discovery:: | grep -E "FAILED|panicked|test result" ; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; done
+      - name: All tests
+        if: ${{ !cancelled() }}
+        run: cd harness && cargo test --locked --all-features --no-fail-fast
