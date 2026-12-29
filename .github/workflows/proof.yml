@@ -1,0 +1,116 @@
+name: Pins on every device
+on:
+  push:
+    branches: ["proof/pins-1229"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  worker:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { folder: session-manager, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings }
+          - { folder: session-manager, run: cargo test --locked --all-features --no-fail-fast }
+          - folder: session-manager
+            run: >-
+              mkdir -p "$RUNNER_TEMP/bare" && (cd "$RUNNER_TEMP/bare" && nohup iii --no-update-check > engine.log 2>&1 < /dev/null &);
+              for n in $(seq 60); do (echo > /dev/tcp/127.0.0.1/49134) 2>/dev/null && break; sleep 1; done;
+              III_ENGINE_WS_URL=ws://127.0.0.1:49134 cargo test --locked --test bdd -- --tags @engine 2>&1 | tee "$RUNNER_TEMP/bdd.log";
+              ! grep -q "\[skip\]" "$RUNNER_TEMP/bdd.log" && grep -qE "[1-9][0-9]* scenarios? \([0-9]+ passed\)" "$RUNNER_TEMP/bdd.log"
+          - { folder: home, run: cargo test --locked every_function_of_the_repository 2>&1 | tee "$RUNNER_TEMP/home.log" && grep -q "1 passed" "$RUNNER_TEMP/home.log" }
+          - { folder: harness, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings }
+          - { folder: harness, run: cargo test --locked --lib --no-fail-fast && cargo test --locked --test schemas }
+          - { folder: code-runner, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --test agent_dispatch }
+          - { folder: approval-gate, run: cargo fmt --all -- --check && cd .. && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: ef135d5142a33fa6998fde4a5a1bfbe9ec097883
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages of everything that is compiled
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }}
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [types, "lint:design", format, tests-1, tests-2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b2faaa61146f7fdbf7e9c93cb93f088c7d4ea8ed && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          case ${{ matrix.run }} in
+          types) pnpm typecheck && pnpm typecheck:e2e ;;
+          lint:design) pnpm lint:design ;;
+          format) pnpm exec biome check src/components/chat/ChatPanel.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/use-undoable-list.test.tsx src/components/sidebar/use-undoable-list.ts src/hooks/use-chat-pinning.ts src/hooks/use-chat-placement.ts src/hooks/use-conversations.pins.test.tsx src/hooks/use-conversations.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/chat-pins.test.ts src/lib/chat-pins.ts src/lib/pinned-conversations.ts src/lib/session-marks.ts src/lib/sessions/api.ts ;;
+          tests-1) pnpm exec vitest run --shard=1/2 ;;
+          tests-2) pnpm exec vitest run --shard=2/2 ;;
+          *) exit 1 ;;
+          esac
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commits and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b2faaa61146f7fdbf7e9c93cb93f088c7d4ea8ed && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+          mkdir ../sm && cd ../sm && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ef135d5142a33fa6998fde4a5a1bfbe9ec097883 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
+      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
+      - name: This session-manager in place of that one
+        run: |
+          cd ../sm/session-manager && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin session-manager
+          cp "$(find .. -path '*/debug/session-manager' -type f | head -1)" "$GITHUB_WORKSPACE/bin/session-manager"
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: The console's pages
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics
+          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics-pins, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
