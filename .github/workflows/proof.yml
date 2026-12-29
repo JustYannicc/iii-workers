@@ -12,10 +12,10 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "ff0bb37cf02315300023627f7ade39d797b60573", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925, through a real engine", os: ubuntu-24.04, commit: "ff0bb37cf02315300023627f7ade39d797b60573", folder: ide, run: "e2e worktree_create repository_clone" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "ffef2092cc67dfffa231fed6d15a35276cfc73a2", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "ffef2092cc67dfffa231fed6d15a35276cfc73a2", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "651a24d12f78eebf9235daffc4776762795a547b", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925, through a real engine", os: ubuntu-24.04, commit: "651a24d12f78eebf9235daffc4776762795a547b", folder: ide, run: "e2e worktree_create repository_clone" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "c52b8796dcd64765b27e33d99bff6a7d0a115ca8", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "c52b8796dcd64765b27e33d99bff6a7d0a115ca8", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -171,8 +171,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: "#2925", commit: "ff0bb37cf02315300023627f7ade39d797b60573" }
-          - { n: "#2936", commit: "ffef2092cc67dfffa231fed6d15a35276cfc73a2" }
+          - { n: "#2925", commit: "651a24d12f78eebf9235daffc4776762795a547b" }
+          - { n: "#2936", commit: "c52b8796dcd64765b27e33d99bff6a7d0a115ca8" }
     runs-on: windows-latest
     timeout-minutes: 75
     defaults: { run: { shell: bash } }
