@@ -9,6 +9,7 @@ import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { SilentPage } from "../proxy/usage-pages.ts";
 import type { UsageCheck } from "../proxy/usage-shape.ts";
 import type { StoreState } from "../proxy/vault-marks.ts";
+import type { OwnRefusal } from "./own-refusals.ts";
 import type { UsageTrouble } from "./usage-trouble.ts";
 
 export const writerFaults = [
@@ -140,6 +141,9 @@ export interface WriterRecorder {
   /** Claude accounts whose usage page gives no complete answer, by the last
    * inventory. Undefined if the proxy named no list. */
   readonly usagePages?: (pages: readonly SilentPage[] | undefined) => void;
+  /** Which keys were refused for asking too much at once, read whenever the
+   * private report is written. */
+  readonly ownRefusals?: (rows: () => readonly OwnRefusal[]) => void;
   /** What the pool has to wait for by the last readiness check, if anything. */
   readonly outside?: (what: OutsideWord | undefined) => void;
 }
