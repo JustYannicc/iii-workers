@@ -28,10 +28,15 @@ import { WeeklyGauges } from "./weekly-gauges.tsx";
 const availableSummary = (summary: SummaryState["summary"] | undefined) =>
   summary?.ok === true ? summary.value : undefined;
 
+/** Until when the history was fetched, when nothing newer is. */
+const endOf = (state: SummaryState | undefined) =>
+  state?.status.ok === true ? state.status.value.endedAt : undefined;
+
 /** The range and metric choices, and what is wrong with the recorded requests right now. */
 const UsageHead = ({
   bounds,
   controls,
+  endedAt,
   noHistory,
   now,
   onHistory,
@@ -42,6 +47,7 @@ const UsageHead = ({
 }: {
   bounds: SummaryState["bounds"] | undefined;
   controls: SummaryControls;
+  endedAt: string | undefined;
   noHistory: boolean;
   now: number;
   onHistory: () => void;
@@ -61,6 +67,7 @@ const UsageHead = ({
           : sinceOption(summary.retainedFirstAt, now, summary.timezone)
       }
       bounds={bounds}
+      endedAt={endedAt}
       now={now}
     />
     {summary !== undefined && (
@@ -147,6 +154,7 @@ export const SummaryOverview = function SummaryOverview({
         <UsageHead
           bounds={state?.bounds}
           controls={controls}
+          endedAt={endOf(state)}
           noHistory={noHistory}
           now={now}
           onHistory={onHistory}

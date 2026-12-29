@@ -252,6 +252,12 @@ const Status = Schema.Struct({
   lastImportAt: Timestamp,
   sources: Schema.Array(Source),
   configured: Schema.optionalKey(Schema.Boolean),
+  endedAt: Schema.optionalKey(
+    Instant.annotate({
+      description:
+        "Set when the source has no key: the history is complete up to then, and nothing newer is fetched.",
+    })
+  ),
   lastError: Schema.optionalKey(Schema.NullOr(Schema.String)),
   rowsByMonth: Schema.optionalKey(
     Schema.Array(Schema.Struct({ month: Schema.String, rows: Count }))

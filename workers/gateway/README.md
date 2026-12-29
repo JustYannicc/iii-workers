@@ -133,6 +133,28 @@ A stock `database` connection has no per-worker access control, so the history i
 
 Manager Plus records each proxy attempt, including front-door traffic. The importer counts those attempts once. The gateway keeps balance emails in memory from the latest account read.
 
+### Fetching it once
+
+Manager Plus has one key, its admin key, which can also change the proxy's settings and accounts. To show earlier usage without keeping that key on the gateway's machine, leave `history.adminKey` out: the gateway then serves what is in its history file, keeps the file in order and fetches nothing. A command fills the file, run on the gateway's machine and as its user, with the worker's `III_URL` and `GATEWAY_*` environment:
+
+```sh
+node dist/index.js history fetch < request.json
+```
+
+| Field on stdin | Meaning |
+| --- | --- |
+| `adminKey` | The Manager Plus admin key. It is held in memory only. |
+| `instance`, `url` | The instance's name and its `history.url`, as in the settings. The key goes to this address alone, and only if `GATEWAY_INSTANCES` has it as the instance's `history` origin. |
+| `timeZone`, `requestSeconds` | As in the settings. |
+| `historyRetentionDays`, `historyMaxFileBytes` and the other `history…` settings | Optional, with the settings' defaults. Pass the same values the gateway has. |
+
+- **It is a process of its own,** so its memory is not the gateway's, and the gateway can run or restart meanwhile.
+- **It goes on where an earlier one stopped.** When Manager Plus is away it asks again every 30 seconds, 40 times at most. A refused key is sent once.
+- **A later fetch** takes the last covered day again and everything since. It has to use the same key for the ids. With `GATEWAY_HISTORY_ID_SECRET`, list `gateway-history` beside `gateway` among that secret's consumers: the command joins the engine under this name to read it, and for nothing else.
+- **It prints** the number of requests in the file and their span, or one line that says why it stopped, with exit code 1.
+
+`gateway::history::status` then has `endedAt`, up to when the history is complete. The Models page shows its ranges up to that day and says so.
+
 ## Team usage certificates
 
 A team writer restart leaves a gap in daily usage even on a clean drain. See [restarts and daily usage](TEAM.md#restarts-and-daily-usage) for the warning and the effect on comparisons.

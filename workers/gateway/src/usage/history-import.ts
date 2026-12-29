@@ -1,7 +1,6 @@
 import { Clock, Effect, Redacted } from "effect";
-import { resolveSecret } from "iii-effect-adapters/secrets";
 
-import type { Instance } from "../settings.ts";
+import type { HistoryReadFailure } from "../history-contract.ts";
 import { checkpointOf } from "./history-db.ts";
 import type { ImportCheckpoint } from "./history-db.ts";
 import type { HistoryKey } from "./history-ids.ts";
@@ -131,15 +130,22 @@ const retainCheckpoint = (
   return { ...checkpoint, from: Math.max(checkpoint.from, cutoff) };
 };
 
+/** Where one import's admin key comes from. A refused one is remembered by its label and value. */
+export interface AdminKey<R> {
+  readonly label: string;
+  readonly read: Effect.Effect<Redacted.Redacted, HistoryReadFailure, R>;
+}
+
 /** Imports and reconciles the usage events retained by Manager Plus. */
-export const importFromManager = (input: {
+export const importFromManager = <R>(input: {
   readonly store: HistoryStoreExecute;
   readonly cutoff: number;
   readonly pagePauseMs: number;
   readonly source: string;
   readonly idKey: HistoryKey;
   readonly refusedKeys: Map<string, string>;
-  readonly config: NonNullable<Instance["history"]>;
+  readonly url: string;
+  readonly adminKey: AdminKey<R>;
   readonly maxPageBytes: number;
   readonly maxPagesPerSync: number;
   readonly maxFileBytes: number;
@@ -154,7 +160,8 @@ export const importFromManager = (input: {
     const {
       store,
       source,
-      config,
+      url,
+      adminKey,
       timeout,
       now,
       idKey,
@@ -175,24 +182,14 @@ export const importFromManager = (input: {
         budget: managerRequestBudget(maxPagesPerSync),
         timeout,
       };
-      const key = yield* resolveSecret(config.adminKey).pipe(
-        Effect.mapError(() =>
-          historyFailure(
-            "The CPA Manager Plus admin secret could not be resolved."
-          )
-        )
-      );
+      const key = yield* adminKey.read;
       if (Redacted.value(key).trim() === "") {
         return yield* historyFailure(
           "The CPA Manager Plus admin secret is empty."
         );
       }
-      const base = managerBase(config.url);
-      const fingerprint = digest(
-        config.url,
-        config.adminKey,
-        Redacted.value(key)
-      );
+      const base = managerBase(url);
+      const fingerprint = digest(url, adminKey.label, Redacted.value(key));
       if (refusedKeys.get(source) === fingerprint) {
         return yield* historyFailure(refusal);
       }

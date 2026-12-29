@@ -29,6 +29,8 @@ const emptyStatus = (timeZone: string, configured: boolean): HistoryStatus => ({
 });
 
 interface ReadSource {
+  /** Nothing newer is fetched: the source has no key. */
+  readonly isEnded?: boolean;
   readonly source: string;
   readonly timeZone: string;
   readonly pricesUrl: string;
@@ -74,7 +76,7 @@ const readSource = (db: DatabaseSync | null, input: ReadSource) => {
   return {
     db,
     source,
-    status: readStatus(db, source, zone),
+    status: readStatus(db, source, zone, input.isEnded),
     coverage: readCoverage(db, source),
     prices: readPrices(db, pricesUrl),
     watermark: progressOf(db, source)?.covered_to ?? null,

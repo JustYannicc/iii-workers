@@ -97,7 +97,10 @@ export const readUsage = ({
       const status = yield* ask(historyStatus, {});
       const bounds = summaryRange(
         choice,
-        now(),
+        // A history that is no longer fetched is read up to its end, or its last days would look empty.
+        status.ok && status.value.endedAt !== undefined
+          ? Math.min(now(), Date.parse(status.value.endedAt))
+          : now(),
         status.ok ? status.value.timezone : "UTC"
       );
       const window = { from: bounds.from, to: bounds.to };

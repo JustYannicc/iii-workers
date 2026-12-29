@@ -42,19 +42,25 @@ const selectedHistory = (name: string | undefined) =>
       log.set({ history: { configured: false } });
       return { instance, input };
     }
-    yield* requireKeyDestination(
-      instance.name,
-      "history",
-      history.url,
-      history.adminKey
-    );
+    if (history.adminKey !== undefined) {
+      yield* requireKeyDestination(
+        instance.name,
+        "history",
+        history.url,
+        history.adminKey
+      );
+    }
     log.set({
       gateway: { instance: instance.name },
       history: { configured: true },
     });
     return {
       instance,
-      input: { ...input, source: historySource(instance.name, history.url) },
+      input: {
+        ...input,
+        isEnded: history.adminKey === undefined,
+        source: historySource(instance.name, history.url),
+      },
     };
   });
 

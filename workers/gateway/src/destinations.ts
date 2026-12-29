@@ -106,6 +106,18 @@ export const checkTrafficOrigin = (
   return url;
 };
 
+/** The history's address alone, for a key that no secret holds. */
+export const requireHistoryOrigin = (instance: string, url: string) =>
+  Effect.gen(function* checkOrigin() {
+    const allowed = (yield* AllowedDestinations).get(instance)?.history;
+    if (!matchesOrigin(url, allowed?.origin)) {
+      return yield* new DestinationNotAllowed({
+        instance,
+        field: "history.url",
+      });
+    }
+  });
+
 export const requireKeyDestination = (
   instance: string,
   kind: "management" | "history",
