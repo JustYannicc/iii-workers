@@ -54,6 +54,11 @@ jobs:
           printf '#!/usr/bin/env bash\nexec node "%s"\n' "$RUNNER_TEMP/record/send.mjs" > "$RUNNER_TEMP/send.sh"; chmod +x "$RUNNER_TEMP/send.sh"
           export HARNESS_E2E_BIN=$RUNNER_TEMP/send.sh HARNESS_E2E_ARTIFACTS_DIR=$RUNNER_TEMP/stack RECORD_DIR=$RUNNER_TEMP/bodies REQUESTS_DIR=$PWD/requests
           node "$RUNNER_TEMP/record/model.mjs" & sleep 1
+          # The engine provides iii-observability itself and refuses a config that lists it.
+          grep -v 'name: iii-observability' harness/tests/e2e/stack-config/engine.yaml > "$RUNNER_TEMP/engine.yaml"
+          export HARNESS_E2E_ENGINE_CONFIG=$RUNNER_TEMP/engine.yaml
+          # An engine that does not start is over in 30 seconds, not after every retry.
+          ( sleep 30; timeout 20 "$III_BIN" call engine::workers::list --port 29134 --json '{}' > /dev/null 2>&1 || { echo "the engine does not answer"; touch "$RUNNER_TEMP/dead"; pkill -f harness/tests/e2e/run-ci.sh; } ) &
           bash harness/tests/e2e/run-ci.sh
       - name: What the workers said
         if: always()
