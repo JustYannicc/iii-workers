@@ -10,12 +10,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: the wait tests, commit: ce8f116234e7071e65d4678ff3c9f7175f321836, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: the wait lint, commit: ce8f116234e7071e65d4678ff3c9f7175f321836, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: one function tests, commit: 4b867b2e440e9e5d6324a1308fe1f1655eacd042, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: one function lint, commit: 4b867b2e440e9e5d6324a1308fe1f1655eacd042, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: provider away tests, commit: 6e6dee7c83033a3045134e3315c7cb246ee3f696, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: provider away lint, commit: 6e6dee7c83033a3045134e3315c7cb246ee3f696, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: the wait tests, commit: ba550954eeccc66d8fe69ebbcf088efc6afb9648, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: the wait lint, commit: ba550954eeccc66d8fe69ebbcf088efc6afb9648, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: one function tests, commit: 0455adecdea53ecc1bf423c2099e0978f8620b0b, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: one function lint, commit: 0455adecdea53ecc1bf423c2099e0978f8620b0b, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: provider away tests, commit: 9423720ae34d96d0b6481bbad222bf1129548634, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: provider away lint, commit: 9423720ae34d96d0b6481bbad222bf1129548634, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
