@@ -11,7 +11,7 @@ import type { WebSocket } from "ws";
 
 import { inferenceKey } from "../inference-key.ts";
 import { DOOR_LIMITS, refuseSocket } from "../model-routes.ts";
-import { refusedBefore, tooMany } from "../queue-share.ts";
+import { ownLimitHeader, refusedBefore, tooMany } from "../queue-share.ts";
 import type { QueueShare, Visit } from "../queue-share.ts";
 import { isWebSocketHandshake } from "../relay-upgrade.ts";
 import { takeIn } from "../take-in.ts";
@@ -59,7 +59,8 @@ export type Output = {
   readonly waitForOutput?: (signal: AbortSignal) => Promise<void>;
   /** Settles once the caller has the turn's ending. A gone caller aborts. */
   readonly delivered?: Promise<unknown>;
-  /** Called once this request no longer waits for its turn, however it went. */
+  /** Called once this request got its turn and an account. A refused one ends
+   * anyway. */
   readonly decided?: (() => void) | undefined;
 } & (
   | {
@@ -193,6 +194,10 @@ const reject = (
     failure.retryAfterSeconds !== undefined
   ) {
     res.setHeader("retry-after", failure.retryAfterSeconds);
+    // Only this one is about the person, so the Gateway can say it by itself.
+    if (failure.code === tooMany.code) {
+      res.setHeader(ownLimitHeader, failure.retryAfterSeconds);
+    }
   }
   res.writeHead(failure.status, {
     connection: "close",
@@ -425,8 +430,8 @@ const inference = async (
         ...httpOutput(res, signal, watcher),
         decided: () => {
           visit?.leave();
-          // The provider's first word can take long. The Gateway's place is free,
-          // and hearing that once is enough.
+          // The provider's first word can take long. The Gateway's place in the queue
+          // is free, and hearing that once is enough.
           if (options.handedOver === true && !told && !res.headersSent) {
             told = true;
             res.writeProcessing();
