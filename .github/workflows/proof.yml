@@ -1,73 +1,21 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/mac-memory-3"]
+    branches: ["proof/mac-memory-4"]
 permissions:
   contents: read
 env:
-  COMMIT: a1867eb9c7999a436f47f2292099d74d3113c2b5
-  SKIP_UI_BUILD: "1"
-  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 0343043c7c4505ff49aba79f9fad9504aead297a
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  worker:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+  phone-page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - name: getmntinfo from two threads at once
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/m.c" "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/mounts.c"
-          cc -O1 -o "$RUNNER_TEMP/m" "$RUNNER_TEMP/m.c"; "$RUNNER_TEMP/m" || echo "it crashed: exit $?"
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: The worker's pages
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" system
-      - name: The phone page's tests, types and format
-        if: runner.os == 'Linux'
-        run: |
-          (cd system/native-ui && pnpm test && pnpm typecheck) && npx --yes @biomejs/biome@2.4.10 ci system/native-ui
-      - run: rustup show active-toolchain || rustup toolchain install
-        working-directory: system
-      - name: Format and clippy
-        working-directory: system
-        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Unit tests
-        working-directory: system
-        run: cargo test --locked --all-features --lib --bins
-      - name: The new test twenty times, beside the others
-        if: runner.os == 'macOS'
-        working-directory: system
-        run: |
-          for n in $(seq 20); do cargo test -q --locked --all-features --lib macos:: > "$RUNNER_TEMP/t" 2>&1 || { echo "red in round $n"; cat "$RUNNER_TEMP/t"; exit 1; }; done
-          tail -3 "$RUNNER_TEMP/t"; echo "20 of 20 green"
-      - name: The figure beside macOS's own
-        if: runner.os == 'macOS' && !cancelled()
-        working-directory: system
-        run: |
-          cargo build -q --locked; target/debug/system --sample > "$RUNNER_TEMP/s.json"; vm_stat > "$RUNNER_TEMP/vm"; cat "$RUNNER_TEMP/vm"
-          python3 - "$RUNNER_TEMP/s.json" "$RUNNER_TEMP/vm" <<'PY'
-          import json, re, sys
-          m = json.load(open(sys.argv[1]))["memory"]; t = open(sys.argv[2]).read()
-          page = int(re.search(r"page size of (\d+)", t)[1])
-          g = lambda n: int(re.search(rf"^{n}:\s+(\d+)", t, re.M)[1]) * page
-          used = g("Anonymous pages") - g("Pages purgeable") + g("Pages wired down") + g("Pages occupied by compressor")
-          old = m["total"] - g("Pages active") - g("Pages inactive") - g("Pages free") - g("Pages speculative")
-          gb = lambda n: f"{n / 1e9:.2f} GB"
-          print("total", gb(m["total"]), "| the worker says used", gb(m["used"]), "| vm_stat's used", gb(used), "| before this change", gb(old))
-          assert abs(m["used"] - used) < m["total"] * 0.05
-          PY
-      - name: Without the fix the new test is red
-        if: runner.os == 'macOS' && !cancelled()
-        working-directory: system
-        run: |
-          sed -i '' 's/total.saturating_sub(self.sys.used_memory())/self.sys.available_memory()/' src/macos/mod.rs; git diff --stat
-          if cargo test -q --locked --all-features --lib memory_in_use_is_not_available > "$RUNNER_TEMP/t" 2>&1; then echo "green without the fix: the test proves nothing"; exit 1; fi
-          grep 'more in use' "$RUNNER_TEMP/t"
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd system/native-ui && pnpm test && pnpm typecheck && pnpm build
+      - run: npx --yes @biomejs/biome@2.4.10 ci system/native-ui
