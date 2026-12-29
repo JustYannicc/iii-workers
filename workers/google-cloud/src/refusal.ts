@@ -26,8 +26,13 @@ const SPENT = new Set([
 ]);
 
 const kindOf = (status: number, code: string | undefined): Refusal["kind"] => {
+  // A redirect refuses nothing: nobody can tell what became of a change it answers.
   const passes =
-    status === 408 || status === 409 || status === 429 || status >= 500;
+    status < 400 ||
+    status === 408 ||
+    status === 409 ||
+    status === 429 ||
+    status >= 500;
   if (passes || (code !== undefined && SPENT.has(code))) {
     return "failed";
   }
