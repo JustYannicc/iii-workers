@@ -50,8 +50,9 @@ const read = (id: string) =>
     readOnly: true,
   });
 
+/** What the list says once the workers have answered. */
 const listedBy = (worker: string) =>
-  listServicesLive.handler({}).pipe(
+  listServicesLive.handler({ fresh: true }).pipe(
     caller(listServices.id, worker),
     Effect.map((answer) => {
       const listed = Schema.decodeUnknownSync(listServices.output)(answer);

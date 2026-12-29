@@ -123,15 +123,23 @@ export const ownerOf = Effect.fn("connect.ownerOf")(function* ownerOf(
     : Option.some(pinned);
 });
 
-/** Resolve a whole snapshot with the same precedence as ownerOf and one read of stored owners. */
-export const serviceOwners = Effect.gen(function* serviceOwners() {
+/** The same of many ids at once, those nobody owns left out: what is stored is read once for them all. */
+export const ownersOf = Effect.fn("connect.ownersOf")(function* ownersOf(
+  ids: readonly string[]
+) {
+  const pinned = yield* PinnedOwners;
   const stored = new Map(
     (yield* owners.list).map(({ service, worker }) => [service, worker])
   );
-  const pinned = yield* PinnedOwners;
-  return Effect.fnUntraced(function* owner(id: string) {
-    return (yield* declaredFor(id))?.owner ?? pinned[id] ?? stored.get(id);
-  });
+  const found = new Map<string, string>();
+  for (const id of ids) {
+    const owner =
+      (yield* declaredFor(id))?.owner ?? pinned[id] ?? stored.get(id);
+    if (owner !== undefined) {
+      found.set(id, owner);
+    }
+  }
+  return found;
 });
 
 /** The worker stored as an id's owner, a pin aside: none for an id only pinned, or owned by nobody. */

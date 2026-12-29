@@ -47,6 +47,7 @@ import {
   linkNewKey,
   addClient,
   clientsChanged,
+  connectionsChanged,
   listClients,
   listConnections,
   limitsChanged,
@@ -252,8 +253,9 @@ export const CHANGES = [
   inputChanged,
 ] as const;
 
-// The list reads ask the engine which workers run and read state. The accounts also wait up to four
-// seconds for a declared service's worker, which may ask its service who it acts as.
+// The list reads ask the engine which workers run and read state. Some wait a few seconds for a worker:
+// for its steps, its command-line tools or what it declares. Whether an account is used, a worker's key
+// works or a service works without an account, no list waits for.
 const READ_TIMEOUT = "20 seconds";
 
 const READ: CallOptions = { timeout: READ_TIMEOUT };
@@ -334,7 +336,7 @@ export const vaultAccounts = live(
 
 export const installed = live(
   () => inWords(call(listConnections, {}, READ)),
-  [keeperSettingsChanged, stepsWorkersChanged],
+  [connectionsChanged, keeperSettingsChanged, stepsWorkersChanged],
   { remember: "apps", unavailable: leavesLast }
 );
 
@@ -358,11 +360,19 @@ export const checkInstalledVault = consoleRuntime.fn<"settings" | undefined>()(
     })
 );
 
-/** Reads a list again, for what a worker of its own says how it is. Whether it answered. */
-const readingAgain = <A, E>(list: Atom.Atom<AsyncResult.AsyncResult<A, E>>) =>
+/**
+ * Waits until the workers a list tells of have answered anew (`asked`), and reads the list again.
+ * Whether it answered.
+ */
+const readingAgain = <A, E, B, F>(
+  asked: Effect.Effect<B, F, IIIWorker>,
+  list: Atom.Atom<AsyncResult.AsyncResult<A, E>>
+) =>
   consoleRuntime.fn<undefined>()(() =>
     Effect.gen(function* readAgain() {
       const registry = yield* AtomRegistry;
+      // Swallowed on purpose: the list's own read says what fails.
+      yield* Effect.ignore(asked);
       registry.refresh(list);
       const answer = yield* getResult(registry, list, {
         suspendOnWaiting: true,
@@ -372,10 +382,16 @@ const readingAgain = <A, E>(list: Atom.Atom<AsyncResult.AsyncResult<A, E>>) =>
   );
 
 /** For an app with a key of its own. */
-export const checkInstalled = readingAgain(installed);
+export const checkInstalled = readingAgain(
+  call(listConnections, { fresh: true }, READ),
+  installed
+);
 
 /** For what of a service works without an account. */
-export const checkWithout = readingAgain(snapshot);
+export const checkWithout = readingAgain(
+  call(servicesForPage, { delivery: false, fresh: true }, READ),
+  snapshot
+);
 
 // The listing reads a cached status (a vault is remembered for minutes). A
 // fresh answer that disagrees replaces its state until anything changes again; the
@@ -3155,7 +3171,8 @@ const isUsedNow = (suite: SuiteRow, account: string) =>
     return (
       row !== undefined &&
       row.not_used_by === undefined &&
-      row.use_checking === undefined
+      row.use_checking === undefined &&
+      row.use_missing === undefined
     );
   });
 

@@ -12,7 +12,7 @@ import { mcpAccountRows } from "../state.ts";
 import type { Waiting } from "../waiting.ts";
 import { Said } from "./app-form.tsx";
 import { FlowRow, WaitingBeside } from "./flow-row.tsx";
-import { mcpAccountsFrom, mcpServiceFrom } from "./from-mcp.ts";
+import { mcpAccountsFrom, mcpServiceFrom, unreadMcp } from "./from-mcp.ts";
 import { McpMenu } from "./mcp-menu.tsx";
 import { useCalls, useMcpDialog } from "./mcp-sign-in.ts";
 import type { OnStart } from "./mcp-sign-in.ts";
@@ -53,6 +53,8 @@ export interface McpFlowProps {
   /** Whether the list its service comes from is not this visit's yet. */
   readonly locked?: boolean;
   readonly logo: ReactNode;
+  /** Whether no read of the list ended yet, one that failed included. */
+  readonly neverRead?: boolean;
   readonly now: number;
   readonly onStart?: OnStart;
   readonly openTab: OpenTab;
@@ -74,6 +76,7 @@ const stillWaits = ({ row }: McpServiceShown, wait: Waiting | undefined) =>
 export const McpFlow = ({
   locked = false,
   logo,
+  neverRead,
   now,
   onStart,
   openTab,
@@ -89,7 +92,7 @@ export const McpFlow = ({
   const calls = useCalls(id, reading);
   const settling = useSettling(wait, reading);
   const waitsFor = stillWaits(shown, wait);
-  const service = mcpServiceFrom(shown, reading);
+  const service = mcpServiceFrom(shown, reading, neverRead);
   const accounts = mcpAccountsFrom(shown, {
     busy: calls.busy,
     live: useBroadcasting(),
@@ -114,7 +117,7 @@ export const McpFlow = ({
   return (
     <>
       <FlowRow
-        accounts={accounts}
+        accounts={[...unreadMcp(shown, neverRead), ...accounts]}
         busy={calls.pending || settles || (row === undefined && reading)}
         dialog={{
           ...props,

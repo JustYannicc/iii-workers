@@ -3,11 +3,19 @@
 import { Effect } from "effect";
 import { raise } from "iii-effect";
 
-import { checksFinished } from "./contracts.ts";
+import { checksFinished, connectionsChanged } from "./contracts.ts";
 
 export const rereadPages = raise(checksFinished, {}).pipe(
   Effect.tapError(({ code }) =>
     Effect.logWarning("no open page was told of the checks", { code })
+  ),
+  Effect.ignore
+);
+
+/** The same for what the installed workers say of their own keys, a list the page reads by itself. */
+export const rereadConnections = raise(connectionsChanged, {}).pipe(
+  Effect.tapError(({ code }) =>
+    Effect.logWarning("no open page was told of the connections", { code })
   ),
   Effect.ignore
 );

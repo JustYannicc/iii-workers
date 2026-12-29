@@ -70,7 +70,7 @@ export const ServiceRow = ({
 }) => {
   const called = heading ?? service.name;
   // One signed in through another service's app is added there, in the same press.
-  const adds = service.appElsewhere !== true;
+  const adds = service.appElsewhere !== true && service.unread !== true;
   const offersFirst = adds && without !== undefined && accounts.length === 0;
   const add = {
     label: `Add account for ${called}`,

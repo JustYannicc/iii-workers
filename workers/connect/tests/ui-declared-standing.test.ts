@@ -200,6 +200,16 @@ const TABS_OF: Readonly<
   unchecked: [],
 };
 
+test("a copy for the default account alone is not done while that account is still asked about, whatever another one is", () => {
+  const checked = { ...ACCOUNT, useChecking: true } as const;
+  const other = { ...ACCOUNT, account: "example-org", isDefault: false };
+  const one = { ...KEY, oneCopy: true } as const;
+  assert.equal(declaredStanding(row(one, [checked, other])), undefined);
+  assert.equal(declaredStanding(row(one, [ACCOUNT, other])), "done");
+  // Where each account has a copy of its own, the other one is known to be used.
+  assert.equal(declaredStanding(row(KEY, [checked, other])), "done");
+});
+
 test("a pending switch that needs sign-in asks the person to sign in again", () => {
   const pending = {
     ...ACCOUNT,

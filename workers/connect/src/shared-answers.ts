@@ -18,7 +18,7 @@ import { workerTools } from "./worker-tools.ts";
 /** How long the page's list waits for a worker to say whether a sign-in can start. */
 const AVAILABLE_TIMEOUT = "3 seconds";
 /** A yes: starting a sign-in asks the worker itself again, so an old yes starts nothing. */
-const YES_HOLDS = "1 minute";
+export const YES_HOLDS_MS = 60_000;
 /** A no, or no answer: what is missing may be back any moment. */
 const NO_HOLDS = "3 seconds";
 /** How long one worker has to say what it needs. */
@@ -62,7 +62,7 @@ export type Worked =
 export type ActsAs = NonNullable<DeclaredEntry["acts_as"]>;
 
 /** The ids a worker acts as, and when it was asked (epoch ms). */
-interface Acting {
+export interface Acting {
   readonly asked_at: number;
   readonly ids: ReadonlySet<string>;
 }
@@ -100,10 +100,14 @@ interface Answers {
   readonly declared: (
     worker: Connected
   ) => Effect.Effect<Option.Option<Declaration>, never, IIIWorker>;
-  /** Whether a worker's own read succeeds; none, and nothing asked, for a read of another's. */
+  /**
+   * Whether a worker's own read succeeds, from an answer to a question asked later than `after` (epoch
+   * ms) where one is given; none, and nothing asked, for a read of another's.
+   */
   readonly works: (
     worker: string,
-    read: string
+    read: string,
+    after?: number
   ) => Effect.Effect<Option.Option<Worked>, never, IIIWorker>;
   /**
    * The ids a worker acts as, from an answer to a question asked later than `after` (epoch ms) where
@@ -113,9 +117,7 @@ interface Answers {
     worker: string,
     actsAs: ActsAs,
     after?: number
-  ) => Effect.Effect<Option.Option<ReadonlySet<string>>, never, IIIWorker>;
-  /** The person asked for a check: who the worker acts as is asked again. */
-  readonly forgetActing: (actsAs: ActsAs) => Effect.Effect<void>;
+  ) => Effect.Effect<Option.Option<Acting>, never, IIIWorker>;
   /** The command-line tools a running worker says use an account; none when it did not say. */
   readonly tools: (
     worker: string
@@ -214,9 +216,20 @@ const kept = <A>(
 ) =>
   Effect.gen(function* keeping() {
     const refused = new Set<string>();
+    /** When each was last asked (epoch ms). */
+    const askedAt = new Map<string, number>();
     const cache = yield* Cache.makeWith(
       (about: string) =>
-        ask(about).pipe(
+        Clock.currentTimeMillis.pipe(
+          Effect.tap((now) =>
+            Effect.sync(() => {
+              if (askedAt.size >= CAPACITY) {
+                askedAt.clear();
+              }
+              askedAt.set(about, now);
+            })
+          ),
+          Effect.andThen(ask(about)),
           Effect.tap((answer) =>
             Effect.sync(() => {
               if (isNo(answer)) {
@@ -229,14 +242,11 @@ const kept = <A>(
         capacity: CAPACITY,
         requireServicesAt: "lookup",
         timeToLive: (exit) =>
-          Exit.isSuccess(exit) && !isNo(exit.value) ? YES_HOLDS : NO_HOLDS,
+          Exit.isSuccess(exit) && !isNo(exit.value) ? YES_HOLDS_MS : NO_HOLDS,
       }
     );
     return {
       forget: (about: string) => Cache.invalidate(cache, about),
-      /** Only the very answer somebody saw: one asked for since stays, and is waited for. */
-      forgetThis: (about: string, seen: Option.Option<A>) =>
-        Cache.invalidateWhen(cache, about, (answer) => answer === seen),
       forgetRefusals: Effect.suspend(() => {
         const asked = [...refused];
         refused.clear();
@@ -245,7 +255,13 @@ const kept = <A>(
           { discard: true }
         );
       }),
-      of: (about: string) => Cache.get(cache, about),
+      /** An answer asked for later than `after`: one still on its way from before is not waited for. */
+      of: (about: string, after = -Infinity) =>
+        Effect.suspend(() =>
+          (askedAt.get(about) ?? -Infinity) <= after
+            ? Cache.invalidate(cache, about)
+            : Effect.void
+        ).pipe(Effect.andThen(Cache.get(cache, about))),
     };
   });
 
@@ -289,22 +305,9 @@ export const sharedAnswersLayer = Layer.effect(
     >();
     return SharedAnswers.of({
       acting: (worker, actsAs, after) =>
-        Effect.gen(function* actingNow() {
-          if (!isOwnFunction(worker, actsAs.read)) {
-            return Option.none();
-          }
-          const key = actingKey(actsAs);
-          let answer = yield* acting.of(key);
-          if (
-            after !== undefined &&
-            Option.isSome(answer) &&
-            answer.value.asked_at <= after
-          ) {
-            yield* acting.forgetThis(key, answer);
-            answer = yield* acting.of(key);
-          }
-          return answer.pipe(Option.map(({ ids }) => ids));
-        }),
+        isOwnFunction(worker, actsAs.read)
+          ? acting.of(actingKey(actsAs), after)
+          : Effect.succeed(Option.none()),
       available: (worker, service) => rows.of(rowKey(worker, service)),
       declared: ({ connected_at_ms: since, id, name }) =>
         Effect.gen(function* declared() {
@@ -336,7 +339,6 @@ export const sharedAnswersLayer = Layer.effect(
           }
           return answer.given;
         }),
-      forgetActing: (actsAs) => acting.forget(actingKey(actsAs)),
       forgetAvailable: (worker, service) =>
         rows.forget(rowKey(worker, service)),
       forgetRefusals: Effect.all(
@@ -349,12 +351,12 @@ export const sharedAnswersLayer = Layer.effect(
         ],
         { discard: true }
       ),
-      listing: listings.of,
-      site: sites.of,
-      tools: tools.of,
-      works: (worker, read) =>
+      listing: (site) => listings.of(site),
+      site: (site) => sites.of(site),
+      tools: (worker) => tools.of(worker),
+      works: (worker, read, after) =>
         read.startsWith(`${worker}::`)
-          ? reads.of(read)
+          ? reads.of(read, after)
           : Effect.succeed(Option.none()),
     });
   })

@@ -3,14 +3,14 @@
 // page ticks by itself only what comes from a worker that belongs to the suite, and says of any
 // other whose it is and what it could use. An import and a site's sign-in turn on by themselves
 // only what belongs, too.
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import type { Types } from "effect";
 
 import { suiteOf } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { closedToWorkers } from "./declared-entries.ts";
 import { isOwnId } from "./own-services.ts";
-import { namedFor, ownerOf, PinnedOwners } from "./service-owners.ts";
+import { namedFor, ownersOf, PinnedOwners } from "./service-owners.ts";
 import { atSite } from "./sites.ts";
 
 /**
@@ -62,13 +62,9 @@ export const knownAmong = Effect.fn("connect.knownAmong")(function* knownAmong(
   services: readonly Service[]
 ) {
   const pinned = yield* PinnedOwners;
-  const owners = new Map<string, string>();
+  const owners = yield* ownersOf(services.map(({ id }) => id));
   const vouched = new Set<string>();
   for (const { id } of services) {
-    const owner = yield* ownerOf(id);
-    if (Option.isSome(owner)) {
-      owners.set(id, owner.value);
-    }
     if (
       Object.hasOwn(pinned, id) ||
       // Connect's own service has no worker, and nobody else can describe it (own-services.ts).

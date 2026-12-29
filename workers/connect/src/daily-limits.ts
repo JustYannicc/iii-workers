@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { call, failureName } from "iii-effect";
 
 import type { Service } from "./contracts.ts";
-import { serviceOwners } from "./service-owners.ts";
+import { ownersOf } from "./service-owners.ts";
 
 const DAILY_TIMEOUT = "2 seconds";
 
@@ -16,15 +16,12 @@ export const dailyForServices = (known: readonly Service[]) =>
       {},
       { timeout: DAILY_TIMEOUT }
     );
-    const owner = yield* serviceOwners;
+    const owners = yield* ownersOf(known.map(({ id }) => id));
     const byWorker = new Map<string, string[]>();
-    for (const { id } of known) {
-      const worker = yield* owner(id);
-      if (worker !== undefined) {
-        const ids = byWorker.get(worker) ?? [];
-        ids.push(id);
-        byWorker.set(worker, ids);
-      }
+    for (const [id, worker] of owners) {
+      const ids = byWorker.get(worker) ?? [];
+      ids.push(id);
+      byWorker.set(worker, ids);
     }
     return {
       configuration_id,

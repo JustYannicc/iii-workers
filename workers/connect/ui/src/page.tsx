@@ -74,6 +74,7 @@ import { PaneContext, usePane } from "./pane-visible.ts";
 import { useRowDialogs } from "./row-dialogs.ts";
 import { RowPresses } from "./row-presses.tsx";
 import { catalogue } from "./service-list.ts";
+import { keptSort } from "./service-sort.ts";
 import { Services } from "./services.tsx";
 import { BROWSER_PAGE, openedAhead } from "./sign-in-tab.ts";
 import type { Panels } from "./sign-in-tab.ts";
@@ -240,17 +241,20 @@ const LoadingAccounts = () => (
 );
 
 /**
- * Whether every list the rows come from has answered once, or failed to. A page that opened with the
- * last visit's rows doesn't wait for the MCP accounts, which are never kept: its rows have their
- * places and keep them, and those accounts come into theirs, as on a first visit.
+ * Whether every list the rows get their places from has answered once, or failed to. Sorted by name,
+ * no row's place depends on the MCP accounts, which come from a list of their own: their rows say
+ * Checking until then. Nor does a page wait for them that opened with the last visit's rows: they are
+ * never kept, and come into the places those rows have.
  */
 const useSettled = () => {
   const [settled, setSettled] = useState(false);
+  // As the page was opened: another order chosen later places the rows anew.
+  const isByName = useMemo(() => keptSort() === "name", []);
   const cameBack = useAtomValue(listsAreOld);
   const apps = AsyncResult.isInitial(useAtomValue(installed));
   const mcp = AsyncResult.isInitial(useAtomValue(mcpAccountRows));
   const steps = AsyncResult.isInitial(useAtomValue(stepRows));
-  const now = settled || !(apps || steps || (mcp && !cameBack));
+  const now = settled || !(apps || steps || (mcp && !cameBack && !isByName));
   // Once is enough: this visit's lists arriving before the MCP accounts change nothing of it.
   if (now !== settled) {
     setSettled(now);
@@ -364,6 +368,7 @@ const useMcpInventory = () => {
     manual,
     mcpFailed,
     mcpProblems,
+    neverRead: AsyncResult.isInitial(mcp),
     refreshMcp,
     services,
   };
@@ -421,6 +426,7 @@ const Body = ({
     mcpFailed,
     mcpProblems,
     refreshMcp,
+    neverRead,
     services: mcpServices,
   } = useMcpInventory();
   const { apps, failed, keeper, tools } = useInstallations();
@@ -655,6 +661,7 @@ const Body = ({
                     logo={
                       <RowLogo declared={service.logo} service={service.id} />
                     }
+                    neverRead={neverRead}
                     now={now}
                     onStart={onMcpStart}
                     openTab={openTab}

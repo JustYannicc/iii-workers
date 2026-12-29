@@ -35,9 +35,13 @@ import {
   checksFinishedLive,
   retryMissedChecks,
 } from "./check-recovery.ts";
+import { ROUND_MINUTES } from "./check-retry.ts";
 import { recover, recoverKeys } from "./check.ts";
 import { codeSignInLive } from "./code-sign-in.ts";
-import { listConnectionsLive } from "./connections-list.ts";
+import {
+  connectionsChangedLive,
+  listConnectionsLive,
+} from "./connections-list.ts";
 import { consolesChecked } from "./consoles.ts";
 import {
   accountChanged,
@@ -53,7 +57,7 @@ import { credentialsLive } from "./credentials.ts";
 import { declaredAttemptsLive } from "./declared-attempts.ts";
 import { declaredChanged } from "./declared-copies.ts";
 import { Declared, loadDeclarations } from "./declared-entries.ts";
-import { inUseLayer } from "./declared-use-look.ts";
+import { inUseLayer } from "./declared-use.ts";
 import {
   declaredStatusLive,
   registerDeclared,
@@ -111,6 +115,7 @@ import {
 } from "./keeper.ts";
 import { settleRenewals } from "./key-renewal.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
+import { lastAnswersLayer } from "./last-answers.ts";
 import { leaveOutServicesLive } from "./leave-out.ts";
 import {
   forgetKeyLimits,
@@ -311,6 +316,7 @@ const functions = serve(
   removeServiceLive,
   listServicesLive,
   listConnectionsLive,
+  connectionsChangedLive,
   listLimitsLive,
   limitsChangedLive,
   accountsFromVaultLive,
@@ -549,7 +555,10 @@ const observers = Layer.effectDiscard(
     );
     // Every ten minutes; which accounts are due is the check_every_hours setting.
     yield* observe(
-      { args: { expression: "0 */10 * * * *" }, function_id: "cron::on-tick" },
+      {
+        args: { expression: `0 */${ROUND_MINUTES} * * * *` },
+        function_id: "cron::on-tick",
+      },
       checkAccounts,
       { max_in_flight: 1 }
     );
@@ -613,7 +622,6 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
       callingWorkerLayer,
       stepSignInsLayer,
       sharedAnswersLayer,
-      inUseLayer,
       workerChangesLayer,
       stockConnectionsLayer,
       tailscaleConfigurationLayer,
@@ -625,7 +633,9 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
       Layer.succeed(Declared, loadDeclarations(process.env))
     )
   ),
-  Layer.provideMerge(accountNewsLayer),
+  Layer.provideMerge(
+    Layer.mergeAll(accountNewsLayer, inUseLayer, lastAnswersLayer)
+  ),
   Layer.provideMerge(settings.layer),
   Layer.provideMerge(FetchHttpClient.layer)
 );

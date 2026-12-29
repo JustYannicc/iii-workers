@@ -26,7 +26,7 @@ import type { AccountRecord } from "./accounts.ts";
 import { notifyPerson } from "./callees.ts";
 import { connectionsAt, consolesFrom } from "./consoles.ts";
 import type { Ends } from "./contracts.ts";
-import { usesOf } from "./declared-in-use.ts";
+import { usesNow } from "./declared-in-use.ts";
 import type { UseSaid } from "./declared-in-use.ts";
 import { dayNamed } from "./ends.ts";
 import { noticesOver } from "./notices-over.ts";
@@ -145,7 +145,7 @@ export interface Watched {
   /** The same: since when its checks could not finish. */
   readonly unchecked_since?: string | undefined;
   /** Whether the worker its copy is for uses it; none for an account no worker is asked about. */
-  readonly use?: Pick<UseSaid, "isConfirmed" | "use"> | undefined;
+  readonly use?: Pick<UseSaid, "isConfirmed" | "state"> | undefined;
 }
 
 /** Whether a sign-in that stopped is news to its person, and one they can mend by signing in. */
@@ -236,7 +236,7 @@ export const unusedNow = (
   before: UnusedTold | undefined,
   now: number
 ): UnusedTold | undefined => {
-  if (use === undefined || use.use === "used" || status !== "connected") {
+  if (use === undefined || use.state === "used" || status !== "connected") {
     return undefined;
   }
   if (use.isConfirmed) {
@@ -639,7 +639,7 @@ export const tellPerson = Effect.fnUntraced(
     const due: Due[] = [];
     const taken = yield* over.ids;
     const rows = yield* watched;
-    const uses = yield* usesOf(yield* accountsIncludingSteps());
+    const uses = yield* usesNow(yield* accountsIncludingSteps());
     for (const { key, row: listed } of rows) {
       const row = { ...listed, use: uses.get(key) };
       const stored = Option.getOrElse(yield* told.get(key), () => NOTHING);

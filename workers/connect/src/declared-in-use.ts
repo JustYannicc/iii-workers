@@ -10,43 +10,49 @@ import { isServiceAccount } from "./contracts.ts";
 import type { ListedAccount, ServiceAccountRow } from "./contracts.ts";
 import { accountsFor } from "./declared-copies.ts";
 import { acceptedEntries } from "./declared-entries.ts";
+import { askedAgain, copyOf, isDue, lacking } from "./declared-use-look.ts";
+import type { Asked } from "./declared-use-look.ts";
 import {
-  askedAgain,
-  copyOf,
+  areUsed,
+  expectedFor,
   InUse,
-  isDue,
-  lacking,
-  letGo,
-} from "./declared-use-look.ts";
-import type { AccountUse, Asked, Expected } from "./declared-use-look.ts";
+  isLookedAt,
+  note,
+  noteSilence,
+  voidUses,
+} from "./declared-use.ts";
+import type { AccountUse, Expected } from "./declared-use.ts";
+import { LastAnswers } from "./last-answers.ts";
+import { rereadPages } from "./pages-reread.ts";
 import { SharedAnswers } from "./shared-answers.ts";
 import { accountsIncludingSteps } from "./steps-accounts.ts";
 
-/** The most a list of accounts waits for all of this. */
+/** The most a question waits for a second look to hand the copies over and ask again. */
 const WITHIN = "4 seconds";
 
-/** Unknown while the worker, or connect, cannot tell: what was said before stands. */
-export type Use = "unknown" | "unused" | "used";
+/**
+ * What there is to say of an account's use, the least first. Checking: the worker did not answer yet,
+ * or its answer lacked the account and a second look goes on. Missing: it lacked it, and the look came
+ * to nothing. Unknown: the worker did not say, or the account is not one it is asked about now.
+ */
+const STATES = ["used", "unknown", "missing", "checking", "unused"] as const;
+export type UseState = (typeof STATES)[number];
 
-/** What there is to say of an account's use, and by which worker. */
+/** The same with the worker it is about. */
 export interface UseSaid {
   readonly by: string;
-  /** The worker's last answer lacked it, and nothing was found of that so far. */
-  readonly isChecking: boolean;
   /** An unused one: the worker said so again now, while its service takes the sign-in. */
   readonly isConfirmed: boolean;
   /** The service whose copy that worker reads. */
   readonly service: string;
-  readonly use: Use;
+  readonly state: UseState;
 }
 
 type Listed = typeof ListedAccount.Type;
 
-/** An expected account by its row, with what this look has of it so far. */
+/** An expected account by its row. */
 interface Row extends Expected {
-  isConfirmed: boolean;
   readonly row: ServiceAccountRow;
-  said: Use;
 }
 
 const askedEntries = Effect.map(acceptedEntries(), (entries) =>
@@ -58,38 +64,14 @@ const askedEntries = Effect.map(acceptedEntries(), (entries) =>
   })
 );
 
-/**
- * The accounts an entry's copies are for, each with what is known of its use. What was known of any
- * other, such as the default before, is forgotten: it says nothing of the copy it may have later.
- */
+/** The accounts an entry's copies are for, each with what is known of its use. */
 const expectedOf = Effect.fnUntraced(function* expectedOf({
   handover,
   taken,
 }: Asked) {
-  const { accounts } = yield* InUse;
   const { description: service } = taken.entry;
-  const expected = new Map<string, Expected>();
-  for (const record of yield* accountsFor(service, handover)) {
-    // Tells it from any other account, one that had its name before included.
-    const key = `${service.id} ${record.account_id ?? keyOf(record.service, record.account)}`;
-    const use: AccountUse = accounts.get(key) ?? {
-      asks: 0,
-      found: false,
-      handedAt: -Infinity,
-      hasGone: false,
-      isMissing: false,
-      lookedAt: -Infinity,
-      usedAt: -Infinity,
-    };
-    accounts.set(key, use);
-    expected.set(key, { record, use });
-  }
-  for (const key of accounts.keys()) {
-    if (key.startsWith(`${service.id} `) && !expected.has(key)) {
-      accounts.delete(key);
-    }
-  }
-  return [...expected.values()];
+  const records = yield* accountsFor(service, handover);
+  return yield* expectedFor(service.id, taken.owner, records);
 });
 
 /**
@@ -102,174 +84,227 @@ const isLookedFor = ({ row, use }: Row): boolean =>
   row.site_blocked !== true &&
   row.identity_unknown !== true;
 
-/** Notes what an answer says of each account: of one it lacks, only what was found of it. */
-const note = (
-  rows: readonly Row[],
-  ids: ReadonlySet<string>,
-  now: number
-): void => {
-  for (const each of rows) {
-    const { record, row, use } = each;
-    use.isMissing = !ids.has(record.identity.id);
-    if (use.isMissing) {
-      each.said = use.found ? "unused" : "unknown";
-      each.isConfirmed = use.found && row.proof === "proved";
-    } else {
-      use.asks = 0;
-      letGo(use);
-      use.usedAt = now;
-      each.said = "used";
-      each.isConfirmed = false;
-    }
-  }
+/** The listed accounts of an entry's copies that its worker is asked about. */
+const rowsOf = (
+  { taken }: Asked,
+  expected: readonly Expected[],
+  listed: readonly Listed[]
+): readonly Row[] => {
+  const { description: service } = taken.entry;
+  const byName = new Map(expected.map((each) => [each.record.account, each]));
+  return listed.flatMap((row): readonly Row[] => {
+    const each = byName.get(row.account);
+    return isServiceAccount(row) &&
+      row.service === suiteOf(service) &&
+      each !== undefined &&
+      row.services.includes(service.id)
+      ? [{ ...each, row }]
+      : [];
+  });
 };
 
 /**
- * Asks who the worker acts as. What the first answer says is noted at once, for a list that does not
- * wait for what a second look asks.
+ * Asks who the worker acts as, later than `after`, with a second look at whom its answer lacks. Whether
+ * it said.
  */
 const lookAt = Effect.fnUntraced(function* lookAt(
   asked: Asked,
-  rows: readonly Row[]
+  rows: readonly Row[],
+  after: number
 ) {
   const answers = yield* SharedAnswers;
-  const first = yield* answers.acting(asked.taken.owner, asked.actsAs);
+  const began = yield* Clock.currentTimeMillis;
+  const first = yield* answers.acting(asked.taken.owner, asked.actsAs, after);
   if (Option.isNone(first)) {
-    return;
+    noteSilence(rows, began);
+    return false;
   }
-  note(rows, first.value, yield* Clock.currentTimeMillis);
+  note(rows, first.value);
   const missing = lacking(rows, first.value);
-  if (missing.length === 0) {
-    return;
-  }
-  // Also without another answer: the look may have let go of what was found.
-  const again = yield* askedAgain(asked, missing);
-  note(
-    rows,
-    Option.getOrElse(again, () => first.value),
-    yield* Clock.currentTimeMillis
-  );
-});
-
-/** The listed accounts of an entry's copies, with what their worker says of each. */
-const useOf = Effect.fnUntraced(function* useOf(
-  asked: Asked,
-  listed: readonly Listed[]
-) {
-  const { description: service, owner } = asked.taken.entry;
-  const suite = suiteOf(service);
-  const expected = new Map(
-    (yield* expectedOf(asked)).map((each) => [each.record.account, each])
-  );
-  const rows = listed.flatMap((row): readonly Row[] => {
-    const each = expected.get(row.account);
-    return isServiceAccount(row) &&
-      row.service === suite &&
-      each !== undefined &&
-      row.services.includes(service.id)
-      ? [{ ...each, isConfirmed: false, row, said: "unknown" }]
-      : [];
-  });
-  const wanted = rows.filter(isLookedFor);
-  for (const each of wanted) {
-    // What was found stands while the worker says nothing.
-    each.said = each.use.found ? "unused" : "unknown";
-  }
-  if (wanted.length > 0) {
-    yield* lookAt(asked, wanted).pipe(
+  if (missing.length > 0) {
+    const again = yield* askedAgain(asked, missing).pipe(
       Effect.timeoutOption(WITHIN),
-      Effect.catchCause((cause) =>
-        Effect.logWarning(
-          `connect could not look whether ${service.id}'s accounts are in use`,
-          cause
-        )
-      )
+      Effect.map(Option.flatten)
     );
+    if (Option.isSome(again)) {
+      note(rows, again.value);
+    }
   }
-  return rows.map(({ isConfirmed, row, said, use }) => ({
-    key: keyOf(row.service, row.account),
-    said: {
-      by: owner,
-      isChecking:
-        row.status === "connected" && said === "unknown" && use.isMissing,
-      isConfirmed,
-      service: service.id,
-      use: said,
-    } satisfies UseSaid,
-  }));
+  return true;
 });
-
-const WORST: readonly Use[] = ["used", "unknown", "unused"];
-/** How much there is to say: of two alike, the one connect knows more of. */
-const weightOf = ({ isChecking, isConfirmed, use }: UseSaid): number =>
-  WORST.indexOf(use) * 2 + (isChecking || isConfirmed ? 1 : 0);
 
 /**
- * Of each listed account that a worker should act as, by keyOf: whether it does, and which worker.
- * An account no entry's acts_as is for is not among them. It takes at most four seconds.
+ * The question to an entry's worker about the accounts looked for. Its answer rests on just these:
+ * another one, or one whose sign-in is another, is a question of its own.
  */
-export const usesOf = Effect.fn("connect.usesOf")(function* usesOf(
-  rows: readonly Listed[]
+const questionOf = Effect.fnUntraced(function* questionOf(
+  asked: Asked,
+  rows: readonly Row[]
+) {
+  const { accounts, looks } = yield* InUse;
+  const { owner, id } = asked.taken;
+  const stateOf = (use: AccountUse): UseState => {
+    if (use.found) {
+      return "unused";
+    }
+    const { lookedAt, said = "checking" } = use;
+    // Only a second look that is over says that nothing was found.
+    const isOpen = lookedAt === -Infinity || isLookedAt(looks, use);
+    return said === "missing" && isOpen ? "checking" : said;
+  };
+  /** Rows look the same but for these. */
+  const drawn = new Set<UseState>(["checking", "unused"]);
+  const question = {
+    ask: (after: number) =>
+      lookAt(asked, rows, after).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            `connect could not look whether ${id}'s accounts are in use`,
+            cause
+          ).pipe(Effect.as(false))
+        )
+      ),
+    basis: rows.map(({ use }) => use.id).join(" "),
+    key: id,
+    tell: rereadPages,
+    words: () =>
+      JSON.stringify(
+        rows.map(({ key, use }) => {
+          // Of what is known now: another may be in its place since the list was read.
+          const state = stateOf(accounts.get(key) ?? use);
+          return drawn.has(state) ? state : "";
+        })
+      ),
+    worker: owner,
+  };
+  return { question, stateOf };
+});
+
+/** The listed accounts of an entry's copies, with what there is to say of each. */
+const useOf = Effect.fnUntraced(function* useOf(
+  asked: Asked,
+  listed: readonly Listed[],
+  waits: boolean
+) {
+  const { uses } = yield* LastAnswers;
+  const rows = rowsOf(asked, yield* expectedOf(asked), listed);
+  const lookedFor = rows.filter(isLookedFor);
+  const { question, stateOf } = yield* questionOf(asked, lookedFor);
+  let hasSaid = false;
+  if (lookedFor.length > 0) {
+    hasSaid = waits
+      ? yield* uses.wait(question)
+      : Option.contains(yield* uses.last(question), true);
+  }
+  return rows.map((each) => {
+    const { row, use } = each;
+    const state = isLookedFor(each) ? stateOf(use) : "unknown";
+    return {
+      key: keyOf(row.service, row.account),
+      said: {
+        by: asked.taken.owner,
+        isConfirmed:
+          state === "unused" &&
+          use.said === "missing" &&
+          row.proof === "proved" &&
+          hasSaid,
+        service: asked.taken.id,
+        state,
+      } satisfies UseSaid,
+    };
+  });
+});
+
+const saidOf = Effect.fnUntraced(function* saidOf(
+  rows: readonly Listed[],
+  waits: boolean
 ) {
   const found = yield* Effect.forEach(
     yield* askedEntries,
-    (asked) => useOf(asked, rows),
+    (asked) => useOf(asked, rows, waits),
     { concurrency: "unbounded" }
   );
   const uses = new Map<string, UseSaid>();
   for (const { key, said } of found.flat()) {
     const before = uses.get(key);
-    // Of several services of one sign-in, the one that is not in use is what there is to say.
-    if (before === undefined || weightOf(said) > weightOf(before)) {
+    // Of several services of one sign-in, the one there is most to say of.
+    if (
+      before === undefined ||
+      STATES.indexOf(said.state) > STATES.indexOf(before.state)
+    ) {
       uses.set(key, said);
     }
   }
   return uses;
 });
 
-/** The person asked about an account of this suite: its worker is asked anew, with a second look. */
-export const askUseAnew = Effect.fnUntraced(function* askUseAnew(
-  suite: string
+/**
+ * Of each listed account that a worker should act as, by keyOf: whether it does, and which worker, as
+ * far as connect knows. The workers are asked behind it. An account no entry's acts_as is for is not
+ * among them.
+ */
+export const usesOf = Effect.fn("connect.usesOf")((rows: readonly Listed[]) =>
+  saidOf(rows, false)
+);
+
+/** The same for whoever needs the workers' own answers: it waits for them, some seconds each. */
+export const usesNow = Effect.fn("connect.usesNow")((rows: readonly Listed[]) =>
+  saidOf(rows, true)
+);
+
+/**
+ * This account was checked: what its worker said of it before is void. For the person, whose page waits
+ * for the answer, the worker is asked at once.
+ */
+export const voidUse = Effect.fnUntraced(function* voidUse(
+  suite: string,
+  account: string,
+  isForPerson: boolean
 ) {
-  const answers = yield* SharedAnswers;
   for (const asked of yield* askedEntries) {
     if (suiteOf(asked.taken.entry.description) === suite) {
-      yield* answers.forgetActing(asked.actsAs);
-      for (const { use } of yield* expectedOf(asked)) {
-        use.asks = 0;
-        use.lookedAt = -Infinity;
-      }
+      const expected = yield* expectedOf(asked);
+      yield* voidUses(
+        expected.filter(({ record }) => record.account === account)
+      );
     }
+  }
+  if (isForPerson) {
+    yield* usesNow(yield* accountsIncludingSteps(suite));
   }
 });
 
 /**
- * Looks again, as a list does, where one is not done: at accounts found not in use, since an open page
- * shows an error until it is told, and at those whose last look came to nothing. Answers whether a
- * finding went since the last time, whoever saw it first; a new one tells the pages itself.
+ * Asks again, while a page is open, where an account is not known to be used: an open page shows what it
+ * was told until it is told otherwise.
  */
 export const followUses = Effect.gen(function* followUses() {
   const now = yield* Clock.currentTimeMillis;
-  const uses: AccountUse[] = [];
-  let isOpen = false;
-  for (const asked of yield* askedEntries) {
-    for (const each of yield* expectedOf(asked)) {
-      const { record, use } = each;
-      uses.push(use);
-      if (record.status === "connected" && use.found) {
-        isOpen = true;
-      } else if (record.status === "connected" && use.isMissing) {
-        // One whose copy isn't there has a row, or a next hand-over, for that.
-        isOpen ||= isDue(use, now) && (yield* copyOf(asked, each)) === "held";
-      }
+  const { accounts } = yield* InUse;
+  const { uses } = yield* LastAnswers;
+  const entries = yield* askedEntries;
+  for (const asked of entries.filter(
+    ({ taken: { id } }) => uses.isRead(id, now) && !areUsed(accounts, id, now)
+  )) {
+    const listed = yield* accountsIncludingSteps(
+      suiteOf(asked.taken.entry.description)
+    );
+    const rows = rowsOf(asked, yield* expectedOf(asked), listed).filter(
+      isLookedFor
+    );
+    let isOpen = rows.some(
+      ({ use: { found, said } }) =>
+        found || said === undefined || said === "unknown"
+    );
+    for (const each of rows) {
+      // One whose copy isn't there has a row, or a next hand-over, for that.
+      isOpen ||=
+        each.use.said === "missing" &&
+        isDue(each.use, now) &&
+        (yield* copyOf(asked, each)) === "held";
+    }
+    if (isOpen) {
+      yield* uses.wait((yield* questionOf(asked, rows)).question);
     }
   }
-  if (isOpen) {
-    yield* usesOf(yield* accountsIncludingSteps());
-  }
-  const gone = uses.filter(({ hasGone }) => hasGone);
-  for (const use of gone) {
-    use.hasGone = false;
-  }
-  return gone.length > 0;
 });

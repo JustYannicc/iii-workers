@@ -124,6 +124,8 @@ export interface Service {
   readonly onlyAutomatic?: true;
   /** Nothing uses its accounts without naming one, so none of them is the default. */
   readonly noDefault?: true;
+  /** Its accounts are still to be read: until then none can be added. */
+  readonly unread?: true;
   /** Why no account can be added now: its row says it, and its button is off. */
   readonly blocked?: string;
   /** What an account may be used for, when it is more than one thing. */

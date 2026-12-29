@@ -13,6 +13,7 @@ import type { GitHubCliService, Service, SignInFailed } from "./contracts.ts";
 import type { Credentials } from "./credentials.ts";
 import type { DeclaredAttempts } from "./declared-attempts.ts";
 import { BegunOnPage, keyInTheWay } from "./declared-gate.ts";
+import type { InUse } from "./declared-use.ts";
 import { signInFailed } from "./failures.ts";
 import type { GitHubCliFailed } from "./github-cli-failed.ts";
 import { GITHUB_DEVICE_PAGE, GitHubCli } from "./github-cli.ts";
@@ -28,6 +29,7 @@ type Env =
   | CurrentSettings
   | DeclaredAttempts
   | HttpClient.HttpClient
+  | InUse
   | TokenStore;
 
 export interface CodeOnRow {

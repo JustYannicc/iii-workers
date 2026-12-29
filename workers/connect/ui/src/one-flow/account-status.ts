@@ -181,6 +181,9 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
       state: "error",
     };
   }
+  if (row.useChecking === true) {
+    return { state: "checking" };
+  }
   if (proven(row)) {
     status.state = "connected";
     // What stops its checks is said beside it.

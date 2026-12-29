@@ -10,6 +10,7 @@ import { checkFirst, retryChecks } from "./check.ts";
 import { checksFinished } from "./contracts.ts";
 import { followUses } from "./declared-in-use.ts";
 import { nextFirstCheck } from "./first-checks.ts";
+import { LastAnswers } from "./last-answers.ts";
 import { TokenStore } from "./token-store.ts";
 
 export const checksFinishedLive = implement(checksFinished, () =>
@@ -34,10 +35,10 @@ const retryRound = (wake: Wake) =>
   );
 
 /** Apart from the checks and after them: it can wait for a worker, and holds up no word of theirs. */
-const followRound = followUses.pipe(
-  Effect.tap((hasGone) => (hasGone ? raise(checksFinished, {}) : Effect.void)),
+const followRound = LastAnswers.use(({ reads }) => reads.follow).pipe(
+  Effect.andThen(followUses),
   Effect.catchCause(() =>
-    Effect.logWarning("Could not look again whether accounts are in use")
+    Effect.logWarning("Could not ask again where a worker said an error")
   ),
   withLogger("connect.follow-uses")
 );

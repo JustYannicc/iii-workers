@@ -2665,6 +2665,25 @@ export const removeService = defineFunction({
 export const STOCK_STATUS_TTL_MS = 30_000;
 export const STOCK_READ_TIMEOUT_MS = 3000;
 
+/** For a person who asks for a check. Any other list tells what connect knows. */
+const Fresh = Schema.optionalKey(
+  Schema.Boolean.annotate({
+    description:
+      "For connect's own page: true waits for the workers' own answers, some seconds at most. Left out, the list tells their last ones at once, and the page is told to read again when another comes.",
+  })
+);
+
+// A worker's answer arrives after the list that asked for it.
+export const connectionsChanged = defineFunction({
+  description:
+    "Tells the Connections page that a worker said something else of its own key, or that a round of checks is over.",
+  id: "connect::connections::on-changed",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({}),
+  private: true,
+});
+
 /**
  * Connection needs come from each worker's declaration or a built-in description for a known
  * stock worker. A failed availability check leaves the row in place.
@@ -2674,7 +2693,7 @@ export const listConnections = defineFunction({
   description:
     "What each installed worker needs to be connected: an account through connect, a sign-in by hand, a key of its own, or nothing; and the command-line tools that use a connected account. For connect's Connections page.",
   id: "connect::connections::list",
-  input: Schema.Struct({}),
+  input: Schema.Struct({ fresh: Fresh }),
   internal: true,
   output: Schema.Struct({
     tools: Schema.optionalKey(
@@ -2696,6 +2715,12 @@ export const listConnections = defineFunction({
               "needs_attention",
               "cant_check",
             ]),
+            checking: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "Its worker has not said yet, beside cant_check. The page is told to read again once it has.",
+              })
+            ),
             down: Schema.optionalKey(
               Schema.Literal("own_server").annotate({
                 description:
@@ -2732,6 +2757,7 @@ export const listServices = defineFunction({
           "Set it to false to leave out what the secret store says: saved keys, and of a declared service's copies all but whose they are. Connect then asks the secret store nothing for the list, which suits a caller that asks often.",
       })
     ),
+    fresh: Fresh,
   }),
   output: Schema.Struct({
     refused_registrations: Schema.optionalKey(
@@ -2784,6 +2810,12 @@ export const listServices = defineFunction({
           Schema.Struct({
             has: Without.fields.has,
             state: Schema.Literals(["working", "not_working", "cant_check"]),
+            checking: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "Its worker has not said yet, beside cant_check. The page is told to read again once it has.",
+              })
+            ),
           }).annotate({
             description:
               "For the app only. What of the service works without an account, and whether it does now; cant_check when its worker did not say in time.",
@@ -3286,7 +3318,13 @@ const ServiceAccountRow = Schema.Struct({
   use_checking: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "For connect's own page: the last answer of the worker the account's copy is for lacked the account, and connect has not found that it is not used: it still finds out, or its copy is not there. The list is read again once that is found.",
+        "For connect's own page: connect still finds out whether the worker the account's copy is for acts as the account. The page shows it as being checked, and is told to read the list again once that is known.",
+    })
+  ),
+  use_missing: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "For connect's own page: that worker's last answer lacked the account, and connect could not find that it is not used, as while its copy is not there. The row stays as it is, and nothing says that the account works there.",
     })
   ),
 });

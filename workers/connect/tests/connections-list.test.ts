@@ -20,6 +20,7 @@ import { test } from "vitest";
 import { configurationList, workersList } from "../src/callees.ts";
 import { listConnectionsLive } from "../src/connections-list.ts";
 import { listConnections } from "../src/contracts.ts";
+import { lastAnswersLayer } from "../src/last-answers.ts";
 import { operatorLayer } from "../src/operator.ts";
 import { connectionsListPhrases } from "../src/phrases/connections-list.ts";
 import { sharedAnswersLayer } from "../src/shared-answers.ts";
@@ -68,6 +69,7 @@ test("each installed worker's declaration is listed, and a worker that serves no
           engine,
           stockConnectionsLayer,
           sharedAnswersLayer,
+          lastAnswersLayer,
           operatorLayer({}),
           Layer.sync(EvlogLogger, () => createLogger())
         )
@@ -109,6 +111,7 @@ const listed = async (
       Layer.provide([
         stockConnectionsLayer,
         sharedAnswersLayer,
+        lastAnswersLayer,
         operatorLayer({}),
       ])
     ),
@@ -286,6 +289,7 @@ const keyedRow = async (
       Layer.provide([
         stockConnectionsLayer,
         sharedAnswersLayer,
+        lastAnswersLayer,
         operatorLayer({}),
       ])
     ),
@@ -321,7 +325,7 @@ const keyedRow = async (
     )
   );
   const { workers } = await Effect.runPromise(
-    call(listConnections, {}).pipe(Effect.provide(layer))
+    call(listConnections, { fresh: true }).pipe(Effect.provide(layer))
   );
   return { asked, logged, workers };
 };

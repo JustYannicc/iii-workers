@@ -2,13 +2,15 @@
 // open Connections page reads its lists again only when a worker came, went or started again.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { call, implement, serve, testLayer } from "iii-effect";
+import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import { workersList } from "../src/callees.ts";
 import { engineWorkersChanged, stepsWorkersChanged } from "../src/contracts.ts";
+import { inUseLayer } from "../src/declared-use.ts";
+import { LastAnswers, lastAnswersLayer } from "../src/last-answers.ts";
 import {
   engineWorkersChangedLive,
   workerChangesLayer,
@@ -58,6 +60,7 @@ const engine = () => {
     engineWorkersChangedLive
   ).pipe(
     Layer.provideMerge(workerChangesLayer),
+    Layer.provideMerge(Layer.mergeAll(inUseLayer, lastAnswersLayer)),
     Layer.provideMerge(testLayer()),
     Layer.provideMerge(TestClock.layer())
   );
@@ -138,6 +141,48 @@ test("a worker that comes, goes or starts again is told within a second, and onc
       }
     })
   );
+});
+
+test("what a worker said is void once it connected again, before the pages are told, and what another said is not", async () => {
+  const { layer, state } = engine();
+  let answers = 0;
+  const askedOf = (name: string) => ({
+    ask: () =>
+      Effect.sync(() => {
+        answers += 1;
+        return { works: true } as const;
+      }),
+    basis: "",
+    key: name,
+    tell: Effect.void,
+    words: () => "",
+    worker: name,
+  });
+  const exit = await Effect.runPromiseExit(
+    Effect.gen(function* again() {
+      const { reads } = yield* LastAnswers;
+      const areKnown = Effect.gen(function* knownOf() {
+        const both = yield* Effect.all([
+          reads.last(askedOf("mail")),
+          reads.last(askedOf("browser")),
+        ]);
+        yield* waitFor("the answers", () => !reads.isAsking());
+        return both.map(Option.isSome);
+      });
+      yield* event;
+      yield* TestClock.adjust("30 seconds");
+      yield* areKnown;
+      assert.deepEqual(yield* areKnown, [true, true]);
+      state.workers = [worker("browser"), worker("mail", "second")];
+      yield* event;
+      yield* TestClock.adjust("1 second");
+      assert.equal(state.told, 3);
+      assert.deepEqual(yield* areKnown, [false, true]);
+      assert.deepEqual(yield* areKnown, [true, true]);
+      assert.ok(answers > 0);
+    }).pipe(Effect.provide(layer))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
 test("many workers that start again tell the pages a few times, not once each", async () => {
