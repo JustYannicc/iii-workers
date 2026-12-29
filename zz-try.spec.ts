@@ -10,7 +10,7 @@ const REPO = process.env.TRY_REPO as string
 const BIN = process.env.TRY_BIN as string
 const PICS = process.env.TRY_PICS as string
 
-test('a file added again replaces its older copy', async ({ page, stack }) => {
+test('a link finds the file where the agent worked', async ({ page, stack }) => {
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
   const shop = path.join(mkdtempSync('/tmp/garden-'), 'garden')
@@ -18,8 +18,17 @@ test('a file added again replaces its older copy', async ({ page, stack }) => {
     mkdirSync(path.dirname(path.join(shop, file)), { recursive: true })
     writeFileSync(path.join(shop, file), text)
   }
-  put('beds/a/config.json', '{ "bed": "a" }\n')
-  put('beds/b/config.json', '{ "bed": "b" }\n')
+  const other = path.join(path.dirname(shop), 'orchard')
+  const there = (file: string, text: string) => {
+    mkdirSync(path.dirname(path.join(other, file)), { recursive: true })
+    writeFileSync(path.join(other, file), text)
+  }
+  put('packages/api/gate.ts', '// the gate of the api\n')
+  put('packages/web/gate.ts', '// the gate of the web\n')
+  put('src/both.ts', '// both, in the garden\n')
+  there('src/both.ts', '// both, in the orchard\n')
+  there('src/press.ts', Array.from({ length: 30 }, (_, i) => `// press line ${i + 1}`).join('\n'))
+  there('deep/down/cider.md', 'cider in the orchard\n')
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
   const ide = spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], { cwd: shop, stdio: ['ignore', log, log] })
   const failed: string[] = []
@@ -45,85 +54,43 @@ test('a file added again replaces its older copy', async ({ page, stack }) => {
       await page.waitForTimeout(1_000)
     }
     await call('session::patch-meta', { session_id, set: { fs_scope: { root: shop } } })
-    const text = 'See [the bed](beds/a/config.json) and [the other](beds/b/config.json).'
-    await call('session::append', { session_id, message: { role: 'assistant', content: [{ type: 'text', text }], stop_reason: 'end', model: 'made-up', provider: 'made-up', timestamp: Date.now() } })
+    const said = (content: unknown[], stop_reason: string) => call('session::append', { session_id, message: { role: 'assistant', content, stop_reason, model: 'made-up', provider: 'made-up', timestamp: Date.now() } })
+    const ran = async (id: string, args: Record<string, unknown>) => {
+      say('call', await said([{ type: 'function_call', id, function_id: 'shell::exec', arguments: args }], 'function_call'))
+      say('result', await call('session::append', { session_id, message: { role: 'function_result', function_call_id: id, function_id: 'shell::exec', content: [{ type: 'text', text: 'done' }], is_error: false, timestamp: Date.now() } }))
+    }
+    await ran('call-a', { command: `cd ${other} && ls` })
+    await ran('call-b', { command: 'ls', args: [], cwd: path.join(shop, 'packages/api') })
+    await ran('call-c', { command: 'pwd' })
+    await ran('call-d', { command: 'date' })
+    await said([{ type: 'text', text: 'I fixed `src/press.ts:12`. The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, and `gone.ts` is no more.' }], 'end')
+    const page1 = await call('session::messages-tail', { session_id })
+    say('left out', JSON.stringify(page1).split('"elided":true').length - 1)
+    const asked: string[] = []
+    page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => { if (String(payload).includes('session::messages-range')) asked.push('range') }))
     await openSession(page, stack)
     const link = (name: string) => page.getByRole('button', { name, exact: true }).first()
-    const said = async () => JSON.stringify(await call('session::messages', { session_id })).split('"role":"user"').length - 1
-    const before = await said()
-    const add = page.getByRole('button', { name: 'Add to message' })
-    const chips = page.locator('[data-attachment-chip="composer"]')
-    const note = page.locator('.shui-editor-toast')
-    const box = page.locator('[contenteditable="true"][data-lexical-editor="true"]').first()
-    // What a copy of the whole draft carries: the files' content, never their folder.
-    await page.evaluate(() => window.addEventListener('copy', (event) => {
-      Object.assign(window, { copied: event.clipboardData?.getData('application/x-iii-prompt') ?? '' })
-    }))
-    const contents = async () => {
-      await box.focus()
-      await page.keyboard.press('Control+a')
-      await page.keyboard.press('Control+c')
-      const entry = await page.evaluate(() => (window as unknown as { copied?: string }).copied ?? '')
-      await page.keyboard.press('Control+End')
-      expect(entry).not.toContain(shop)
-      const files = (JSON.parse(entry || '{"attachments":[]}') as { attachments: { name: string; dataUrl?: string }[] }).attachments
-      const read = files.map((f) => `${f.name}: ${Buffer.from((f.dataUrl ?? '').split(',')[1] ?? '', 'base64').toString()}`)
-      say('in the message', read)
-      return read
-    }
-    let sentence = ''
-    await step('1 a file in the middle of a sentence', async () => {
-      await box.click()
-      await page.keyboard.type('Compare ')
-      await link('the bed').click()
-      await expect(page.getByText('"bed": "a"').first()).toBeVisible({ timeout: 30_000 })
-      await add.click()
-      await expect(chips).toHaveCount(1)
-      await box.focus()
-      await page.keyboard.press('Control+End')
-      await page.keyboard.type('with last year')
-      sentence = (await box.textContent()) ?? ''
-      say('sentence', sentence)
-      expect(sentence).toMatch(/Compare .*config\.json.*with last year/)
-      expect(await contents()).toEqual(['beds/a/config.json: { "bed": "a" }\n'])
+    await step('1 a path in the other checkout', async () => {
+      const before = asked.length
+      await link('src/press.ts:12').click()
+      await expect(page.getByText('// press line 12').first()).toBeVisible({ timeout: 30_000 })
+      say('asked for the calls', asked.length - before)
     })
-    await step('2 the very same again', async () => {
-      await add.click()
-      await page.waitForTimeout(500)
-      await expect(chips).toHaveCount(1)
-      expect(await box.textContent()).toBe(sentence)
+    await step('2 the one of two where it worked', async () => {
+      await link('gate.ts').click()
+      await expect(page.getByText('// the gate of the api').first()).toBeVisible({ timeout: 30_000 })
     })
-    await step('3 changed and added again', async () => {
-      await page.getByText('"bed": "a"').first().click()
-      await page.keyboard.press('Control+Home')
-      await page.keyboard.type('NEW ')
-      await add.click()
-      await expect(note).toContainText('with what is not saved')
-      await expect(chips).toHaveCount(1)
-      expect(await box.textContent()).toBe(sentence)
-      expect(await contents()).toEqual(['beds/a/config.json: NEW { "bed": "a" }\n'])
-      await page.screenshot({ path: `${PICS}/3-replaced.png` })
+    await step('3 a bare name in the other checkout', async () => {
+      await link('cider.md').click()
+      await expect(page.getByText('cider in the orchard').first()).toBeVisible({ timeout: 30_000 })
     })
-    await step('4 undo brings the older one back', async () => {
-      await box.focus()
-      await page.keyboard.press('Control+z')
-      await page.waitForTimeout(400)
-      await expect(chips).toHaveCount(1)
-      expect(await contents()).toEqual(['beds/a/config.json: { "bed": "a" }\n'])
-      await page.keyboard.press('Control+Shift+z')
-      await page.waitForTimeout(400)
-      expect(await contents()).toEqual(['beds/a/config.json: NEW { "bed": "a" }\n'])
+    await step('4 the chat s own folder first', async () => {
+      await link('src/both.ts').click()
+      await expect(page.getByText('// both, in the garden').first()).toBeVisible({ timeout: 30_000 })
     })
-    await step('5 another file of that name', async () => {
-      await link('the other').click()
-      await expect(page.getByText('"bed": "b"').first()).toBeVisible({ timeout: 30_000 })
-      await add.click()
-      await expect(chips).toHaveCount(2)
-      expect((await contents()).length).toBe(2)
-      await page.screenshot({ path: `${PICS}/5-two-files.png` })
-    })
-    await step('6 nothing was sent', async () => {
-      expect(await said()).toBe(before)
+    await step('5 none fits', async () => {
+      await link('gone.ts').click()
+      await expect(page.getByText('This file is no longer here').first()).toBeVisible({ timeout: 30_000 })
     })
     expect(failed).toEqual([])
   } finally {

@@ -1,11 +1,11 @@
-name: A file added again replaces its older copy
+name: A link finds the file where the agent worked
 on:
   push:
-    branches: ["proof/replace-added-file-1"]
+    branches: ["proof/agent-folders-1"]
 permissions:
   contents: read
 env:
-  COMMIT: 8c199acefed8dae3cc340c49a326bcdbf0b00783
+  COMMIT: 47fce6f42f9bea75d6d36a245fe39a593431d006
 jobs:
   check:
     strategy:
