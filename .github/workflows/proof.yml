@@ -1,11 +1,11 @@
-name: A file link opens what the chat changed
+name: A file added again replaces its older copy
 on:
   push:
-    branches: ["proof/open-diff-1"]
+    branches: ["proof/replace-added-file-1"]
 permissions:
   contents: read
 env:
-  COMMIT: 6c4685efebd90810b1365ddaad0ddc53c357e768
+  COMMIT: 8c199acefed8dae3cc340c49a326bcdbf0b00783
 jobs:
   check:
     strategy:
