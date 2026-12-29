@@ -10,10 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: list, at: 596f475b5a2938fe9fb8c3314e59840925f8feeb, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: list, at: 596f475b5a2938fe9fb8c3314e59840925f8feeb, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: list, at: 596f475b5a2938fe9fb8c3314e59840925f8feeb, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: list, at: 596f475b5a2938fe9fb8c3314e59840925f8feeb, what: "style", run: "npx --yes @biomejs/biome@2.4.10 check src/hooks/use-limit-waits.ts src/hooks/use-limit-waits.test.tsx src/hooks/use-conversations-with-limit-waits.ts src/hooks/use-conversations-with-limit-waits.test.ts src/lib/limit-wait-words.ts src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/row-story-data.ts src/components/chat/ChatPanel.placement.test.tsx src/types/chat.ts" }
+          - { pr: list, at: 68078236bef1a56478924e045ec696998bec0aa8, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: list, at: 68078236bef1a56478924e045ec696998bec0aa8, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: list, at: 68078236bef1a56478924e045ec696998bec0aa8, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: list, at: 68078236bef1a56478924e045ec696998bec0aa8, what: "style", run: "npx --yes @biomejs/biome@2.4.10 check src/hooks/use-limit-waits.ts src/hooks/use-limit-waits.test.tsx src/hooks/use-chat-placement.ts src/lib/seen-failures.ts src/lib/seen-failures.test.ts src/lib/limit-wait-words.ts src/lib/limit-wait-words.test.ts src/components/chat/ChatPanel.tsx src/components/chat/ChatPanel.placement.test.tsx src/hooks/use-conversations-with-limit-waits.ts src/hooks/use-conversations-with-limit-waits.test.ts src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/row-story-data.ts src/types/chat.ts" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
