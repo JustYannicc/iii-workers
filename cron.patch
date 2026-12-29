@@ -1,0 +1,1200 @@
+diff --git a/cron/README.md b/cron/README.md
+index 1f025162c0..1a2290561d 100644
+--- a/cron/README.md
++++ b/cron/README.md
+@@ -193,7 +193,7 @@ iii call cron::schedules::create --json '{
+ | `ALREADY_RUNNING` | `run`, while a run is in progress that does not [wait for its model](#a-model-that-cannot-work); for an agent, during any. |
+ | `INVALID_SKIP` | `scheduled_at` is not the next fire, another one is skipped already, or the schedule is paused. |
+ | `TOO_LATE` | The time to skip, or to run after all, has come. |
+-| `INVALID_TARGET` | No function or prompt, or one of `cron::schedules::create`, `update`, `resume` and `run`, which a schedule may not call. |
++| `INVALID_TARGET` | No function or prompt, or a target that is `cron::schedules::create`, `update`, `resume`, `run` or `harness::schedules::start_fresh`. Also a chosen chat or a slash command with `fresh_session`. |
+ | `INVALID_SCHEDULE` | Another field is missing, unknown, of the wrong type, too large (64 KB in all) or out of range, or the request is not an object. The message says which. |
+ | `TOO_MANY_SCHEDULES` | There are 500. |
+ | `BROKEN_SCHEDULE` | What State has for it is not a schedule this worker can run. `get` and `list` say why, and it can only be deleted. |
+@@ -377,6 +377,32 @@ chat was made and its id, with a harness worker that records it. A message it
+ sends into a chat somebody chose names the schedule too, for a harness that keeps
+ who sent a message; the chat stays as it is.
+ 
++### A fresh session in the same chat
++
++With `target.agent.each_run: "fresh_session"`, the schedule keeps one chat.
++Earlier runs stay visible, but the agent starts each run without the earlier
++conversation. A person who replies in the chat continues the latest run.
++Leave out `session_id`. This works only in the schedule's own chat.
++
++Give it a prompt in words. A slash command is refused. The first run creates
++the chat. On later runs cron calls `harness::schedules::start_fresh` before
++sending the prompt, within the same time limit. This has the same effect as
++`/clear`. If the harness refuses right away, the run fails without sending
++the prompt. If the prompt fails after the reset, the chat stays fresh.
++
++Cron waits until the chat is free, checking every five seconds. A running
++turn or a message in the queue, even one on hold, keeps it busy. If time
++runs out while it waits, the run fails without a reset or a prompt. The
++reset and prompt are separate, so a person can write in between.
++
++Each run needs a harness with `harness::schedules::start_fresh`. Cron checks
++before sending anything. Another harness must support `/clear`, even for
++the first run. For an existing chat the check follows it to its current
++harness. If support is missing, update the harness or choose `new_chat`.
++An older cron worker that does not know `fresh_session` marks the schedule
++`broken` and does not run it. Saving changes on an older schedules page
++can drop the setting.
++
+ ### A new chat for each run
+ 
+ By default every run goes on in the same chat, and its agent knows what it said
+diff --git a/cron/native-ui/src/model/api.ts b/cron/native-ui/src/model/api.ts
+index 3e3c9be220..2456663923 100644
+--- a/cron/native-ui/src/model/api.ts
++++ b/cron/native-ui/src/model/api.ts
+@@ -49,7 +49,7 @@ export interface AgentTarget {
+   profile: string | null
+   /** What runs its chat; null for iii's own agent. */
+   harness: string | null
+-  /** Where each run goes when it is not the same chat: `new_chat`. */
++  /** How runs start when they do not continue the conversation. */
+   eachRun: string | null
+   /** A run that finds nothing is left alone. */
+   quiet: boolean
+diff --git a/cron/native-ui/src/pages/new.tsx b/cron/native-ui/src/pages/new.tsx
+index 5cb37e2b12..4ad8d0ad87 100644
+--- a/cron/native-ui/src/pages/new.tsx
++++ b/cron/native-ui/src/pages/new.tsx
+@@ -748,6 +748,8 @@ function Editor(props: { params: JsonObject; schedule: Schedule | null }) {
+ 
+ const agentHint = (target: Target | null) => {
+   if (target?.kind === 'agent' && target.sessionId) return 'In the chat it already has.'
++  if (target?.kind === 'agent' && target.eachRun === 'fresh_session')
++    return 'In the same chat, with a fresh session each run.'
+   if (target?.kind === 'agent' && target.eachRun === 'new_chat') return 'In a new chat for each run.'
+   return 'In a chat of its own, that each run goes on with.'
+ }
+diff --git a/cron/native-ui/test/agents.test.ts b/cron/native-ui/test/agents.test.ts
+index e8c33fd534..a9c6f976b9 100644
+--- a/cron/native-ui/test/agents.test.ts
++++ b/cron/native-ui/test/agents.test.ts
+@@ -53,6 +53,7 @@ describe('a schedule whose agent runs in another harness', () => {
+       { harness: 'claude-code' },
+       { harness: 'claude-code', model: 'm-9' },
+       { harness: 'claude-code', each_run: 'new_chat', quiet: true },
++      { harness: 'claude-code', each_run: 'fresh_session' },
+     ]) {
+       const target = { agent: { ...as, session_id: null } }
+       host = await app(cron({ over: { digest: { target } } }))
+@@ -60,7 +61,11 @@ describe('a schedule whose agent runs in another harness', () => {
+       await host.tick(250)
+       expect(host.findAll('runs-as')).toEqual([])
+       expect(host.prop('prompt', 'hint')).toBe(
+-        'each_run' in as ? 'In a new chat for each run.' : 'In a chat of its own, that each run goes on with.',
++        as.each_run === 'fresh_session'
++          ? 'In the same chat, with a fresh session each run.'
++          : as.each_run === 'new_chat'
++            ? 'In a new chat for each run.'
++            : 'In a chat of its own, that each run goes on with.',
+       )
+       await host.type('prompt', 'Summarise open and stale PRs')
+       await host.press('save')
+diff --git a/cron/src/bus.rs b/cron/src/bus.rs
+index 4b751a6056..13ee6d2905 100644
+--- a/cron/src/bus.rs
++++ b/cron/src/bus.rs
+@@ -51,6 +51,11 @@ impl Outgoing {
+ }
+ 
+ pub trait Bus: Send + Sync + 'static {
++    /// The namespace a call goes to when it names none.
++    fn namespace(&self) -> String {
++        "default".into()
++    }
++
+     /// Calls a function and waits for its answer.
+     fn call(&self, call: Outgoing) -> Answer<'_, Result<Value, Error>>;
+ 
+@@ -81,6 +86,10 @@ fn traceparent(trace_id: &str) -> String {
+ }
+ 
+ impl Bus for EngineBus {
++    fn namespace(&self) -> String {
++        self.iii.namespace().unwrap_or_else(|| "default".into())
++    }
++
+     fn call(&self, call: Outgoing) -> Answer<'_, Result<Value, Error>> {
+         Box::pin(async move {
+             // The SDK would hold the call until there is a connection, and
+diff --git a/cron/src/definition.rs b/cron/src/definition.rs
+index 3456df4b3a..1b966516af 100644
+--- a/cron/src/definition.rs
++++ b/cron/src/definition.rs
+@@ -20,13 +20,13 @@ const MAX_NAME: usize = 120;
+ /// State writes every schedule each time one changes.
+ const MAX_BYTES: usize = 64 * 1024;
+ 
+-/// The functions that decide what a schedule calls. None of them is a target:
+-/// what a fire calls is what was checked, when it was saved and as it fires.
+-const NOT_TARGETS: [&str; 4] = [
++/// A schedule cannot change what runs or reset a chat as its target.
++const NOT_TARGETS: [&str; 5] = [
+     "cron::schedules::create",
+     "cron::schedules::update",
+     "cron::schedules::resume",
+     "cron::schedules::run",
++    "harness::schedules::start_fresh",
+ ];
+ 
+ pub mod codes {
+@@ -129,6 +129,8 @@ pub enum EachRun {
+     /// On in the schedule's own chat: its agent knows what it said before.
+     #[default]
+     SameChat,
++    /// In the same chat, with no conversation from the runs before.
++    FreshSession,
+     /// In a new chat: its agent knows nothing of the runs before.
+     NewChat,
+ }
+@@ -571,6 +573,20 @@ impl Definition {
+                         );
+                     }
+                 }
++                if agent.each_run == EachRun::FreshSession {
++                    if agent.session_id.is_some() {
++                        return refuse(
++                            codes::INVALID_TARGET,
++                            "fresh_session needs the schedule's own chat. Leave out target.agent.session_id or choose same_chat.",
++                        );
++                    }
++                    if agent.prompt.trim_start().starts_with('/') {
++                        return refuse(
++                            codes::INVALID_TARGET,
++                            "fresh_session needs a prompt. Say what the agent should do instead of a slash command.",
++                        );
++                    }
++                }
+                 if agent.session_id.is_some() && agent.each_run == EachRun::NewChat {
+                     return refuse(
+                         codes::INVALID_TARGET,
+@@ -795,9 +811,14 @@ mod tests {
+                 ..wanted()
+             })
+         };
+-        for name in ["create", "update", "resume", "run"] {
+-            let id = format!("cron::schedules::{name}");
+-            assert_eq!(code(calling(id.clone())), "INVALID_TARGET");
++        for id in [
++            "cron::schedules::create",
++            "cron::schedules::update",
++            "cron::schedules::resume",
++            "cron::schedules::run",
++            "harness::schedules::start_fresh",
++        ] {
++            assert_eq!(code(calling(id.into())), "INVALID_TARGET");
+             assert_eq!(code(calling(format!("laptop::{id}"))), "INVALID_TARGET");
+             assert!(
+                 calling(format!("my{id}")).is_ok(),
+@@ -844,6 +865,9 @@ mod tests {
+             json!({ "prompt": "Look", "harness": "claude-code", "profile": "ops" }),
+             json!({ "prompt": "Look", "harness": "claude-code", "session_id": "chat-7" }),
+             json!({ "prompt": "Look", "each_run": "new_chat", "session_id": "chat-7" }),
++            json!({ "prompt": "Look", "each_run": "fresh_session", "session_id": "chat-7" }),
++            json!({ "prompt": " /Clear ", "each_run": "fresh_session", "model": "m" }),
++            json!({ "prompt": "/run this", "each_run": "fresh_session", "model": "m" }),
+             json!({ "prompt": "Look", "quiet": true, "session_id": "chat-7" }),
+             json!({ "prompt": " /compact", "quiet": true, "model": "m" }),
+         ] {
+diff --git a/cron/src/fire.rs b/cron/src/fire.rs
+index aa955119cd..6a26613735 100644
+--- a/cron/src/fire.rs
++++ b/cron/src/fire.rs
+@@ -12,6 +12,8 @@ use crate::definition::{AgentWork, Authority, Definition, EachRun, FunctionWork,
+ use crate::log::Reason;
+ use crate::quiet;
+ 
++mod fresh;
++
+ pub const HARNESS_FIRE_FN: &str = "harness::schedules::fire";
+ pub const HARNESS_RELEASE_FN: &str = "harness::schedules::release";
+ const HARNESS_SEND_FN: &str = "harness::send";
+@@ -332,6 +334,11 @@ impl Firing<'_> {
+         let Some(session_id) = chat_of(self.definition, Some(self.run_id)) else {
+             return Outcome::Failed("the schedule has no chat".to_string());
+         };
++        if agent.each_run == EachRun::FreshSession
++            && let Err(outcome) = fresh::start(bus, &session_id, agent, self, time.up).await
++        {
++            return outcome;
++        }
+         let asked_at = Utc::now().timestamp_millis();
+         // One that waited for its model says nothing of that.
+         let planned = if self.waited {
+@@ -903,6 +910,8 @@ async fn disconnected(bus: &dyn Bus) {
+ 
+ #[cfg(test)]
+ mod tests {
++    mod fresh_sessions;
++
+     use std::collections::VecDeque;
+     use std::sync::Mutex;
+ 
+@@ -913,6 +922,12 @@ mod tests {
+     /// A harness that answers each `harness::status` from a list, the last
+     /// one over and over.
+     struct Harness {
++        info: Option<Value>,
++        chat: Option<Value>,
++        clear: Result<Value, &'static str>,
++        busy: Mutex<usize>,
++        offline: bool,
++        before: Vec<Value>,
+         sends: Result<Value, &'static str>,
+         statuses: Mutex<VecDeque<Value>>,
+         calls: Mutex<Vec<Outgoing>>,
+@@ -952,6 +967,14 @@ mod tests {
+     impl Harness {
+         fn with(statuses: &[Value]) -> Self {
+             Self {
++                info: Some(json!({
++                    "function_id": fresh::START, "namespace": "jobs",
++                })),
++                chat: Some(json!({ "meta": { "session_id": "cron-s1", "harness": "iii" } })),
++                clear: Ok(json!({ "cleared": true })),
++                busy: Mutex::default(),
++                offline: false,
++                before: Vec::new(),
+                 sends: Ok(json!({ "accepted": true })),
+                 statuses: Mutex::new(statuses.iter().cloned().collect()),
+                 calls: Mutex::default(),
+@@ -1001,14 +1024,24 @@ mod tests {
+                 .iter()
+                 .filter(|call| call.function_id == HARNESS_SEND_FN)
+                 .collect();
+-            assert_eq!(sent.len(), 1, "one message a run");
++            assert_eq!(sent.len(), 1, "one prompt a run");
+             sent[0].payload.clone()
+         }
+     }
+ 
+     impl Bus for Harness {
++        fn namespace(&self) -> String {
++            "jobs".into()
++        }
++
+         fn call(&self, call: Outgoing) -> Answer<'_, Result<Value, Error>> {
+-            let answer = if call.function_id == HARNESS_STATUS_FN {
++            let answer = if self.offline {
++                Err(Error::NotConnected)
++            } else if call.function_id == FUNCTION_INFO_FN {
++                self.info.clone().ok_or(Error::Timeout)
++            } else if call.function_id == "session::get" {
++                self.chat.clone().ok_or(Error::Timeout)
++            } else if call.function_id == HARNESS_STATUS_FN {
+                 let mut statuses = self.statuses.lock().unwrap();
+                 let next = statuses.front().cloned().unwrap_or(Value::Null);
+                 if statuses.len() > 1 {
+@@ -1022,7 +1055,8 @@ mod tests {
+                 let state = if there { "ready" } else { "install" };
+                 Ok(json!({ "harnesses": [
+                     { "id": "iii", "state": "ready" },
+-                    { "id": "claude-code", "state": state },
++                    { "id": "claude-code", "state": state, "capabilities": { "clear": true } },
++                    { "id": "acp-codex", "state": "ready", "capabilities": { "clear": false } },
+                 ] }))
+             } else if call.function_id == PENDING_FN {
+                 Ok(json!({ "pending": self.pending }))
+@@ -1032,7 +1066,8 @@ mod tests {
+                 Ok(json!({ "entries": asks.collect::<Vec<_>>() }))
+             } else if call.function_id == MESSAGES_FN {
+                 let sent = self.sent()["message"].clone();
+-                let mut messages = vec![says("user", sent.as_str().unwrap())];
++                let mut messages = self.before.clone();
++                messages.push(says("user", sent.as_str().unwrap()));
+                 messages.extend(self.after.iter().cloned());
+                 Ok(json!({ "messages": messages, "has_more": true }))
+             } else if call.function_id == CHATS_FN {
+@@ -1060,7 +1095,18 @@ mod tests {
+                     stacktrace: None,
+                 })
+             } else {
+-                self.sends.clone().map_err(|message| Error::Remote {
++                let send = if call.function_id == fresh::START {
++                    let mut busy = self.busy.lock().unwrap();
++                    if *busy > 0 {
++                        *busy -= 1;
++                        Ok(json!({ "cleared": false, "busy": true }))
++                    } else {
++                        self.clear.clone()
++                    }
++                } else {
++                    self.sends.clone()
++                };
++                send.map_err(|message| Error::Remote {
+                     code: "INVALID_REQUEST".to_string(),
+                     message: message.to_string(),
+                     stacktrace: None,
+diff --git a/cron/src/fire/fresh.rs b/cron/src/fire/fresh.rs
+new file mode 100644
+index 0000000000..b9af09ee1e
+--- /dev/null
++++ b/cron/src/fire/fresh.rs
+@@ -0,0 +1,109 @@
++//! A schedule's own chat, with a fresh session each run.
++
++use super::{
++    AgentWork, Bus, Error, FOLLOW_EVERY, FUNCTION_INFO_FN, Firing, HARNESSES_FN, Instant, Outcome,
++    Outgoing, SEND_TIMEOUT, STATUS_TIMEOUT, Value, failed, json, no_answer, spoken,
++};
++
++pub(super) const START: &str = "harness::schedules::start_fresh";
++
++fn unsupported() -> Outcome {
++    Outcome::Failed(
++        "this harness can't start a fresh session in a chat yet; update it, or have each run start a new chat".into(),
++    )
++}
++
++/// A new chat needs no reset yet. For an existing chat the harness checks
++/// where it runs now. Only a busy answer asks us to try again.
++pub(super) async fn start(
++    bus: &dyn Bus,
++    session_id: &str,
++    agent: &AgentWork,
++    firing: &Firing<'_>,
++    up: Instant,
++) -> Result<(), Outcome> {
++    let ask = |function: &'static str, payload| async move {
++        let most = if function == START {
++            SEND_TIMEOUT
++        } else {
++            STATUS_TIMEOUT
++        };
++        let left = up.duration_since(Instant::now()).min(most);
++        if left.as_millis() == 0 {
++            return Err(Outcome::Failed(no_answer(firing.timeout())));
++        }
++        let mut call = Outgoing::new(function, payload, left);
++        if function == START {
++            call = call.traced(firing.run_id);
++        }
++        bus.call(call).await.map_err(|error| {
++            if let Error::Remote { code, message, .. } = &error {
++                if matches!(function, FUNCTION_INFO_FN | START | HARNESSES_FN)
++                    && matches!(code.as_str(), "NOT_FOUND" | "function_not_found")
++                {
++                    return unsupported();
++                }
++                if function == START
++                    && let Some(at) = message.find('{')
++                    && let Ok(refusal) = serde_json::from_str::<Value>(&message[at..])
++                    && let Some(words) = refusal["message"].as_str()
++                {
++                    return Outcome::Failed(words.into());
++                }
++            }
++            failed(&error, if left < most { firing.timeout() } else { left })
++        })
++    };
++    let namespace = bus.namespace();
++    let request = json!({ "function_id": START, "namespace": namespace });
++    let info = ask(FUNCTION_INFO_FN, request).await?;
++    if info["namespace"] != namespace || info["function_id"] != START {
++        return Err(Outcome::Failed(format!(
++            "could not confirm {START} in namespace {namespace}"
++        )));
++    }
++
++    let chat = ask("session::get", json!({ "session_id": session_id })).await?;
++    if chat.is_null() {
++        if let Some(id) = agent.other_harness() {
++            let list = ask(HARNESSES_FN, json!({})).await?;
++            let row = list["harnesses"]
++                .as_array()
++                .and_then(|rows| rows.iter().find(|row| row["id"] == id));
++            match row.and_then(|row| row["capabilities"]["clear"].as_bool()) {
++                Some(true) => {}
++                Some(false) => return Err(unsupported()),
++                None => {
++                    return Err(Outcome::Failed(format!(
++                        "could not check whether {id} can start a fresh session"
++                    )));
++                }
++            }
++        }
++        return Ok(());
++    }
++    if chat["meta"]["session_id"] != session_id {
++        return Err(Outcome::Failed(format!(
++            "session::get did not identify chat {session_id}"
++        )));
++    }
++
++    let request = json!({ "session_id": session_id, "schedule_id": firing.definition.id });
++    loop {
++        let answer = ask(START, request.clone()).await?;
++        match (answer["cleared"].as_bool(), &answer["busy"]) {
++            (Some(false), Value::Bool(true)) => {}
++            (Some(_), Value::Null | Value::Bool(false)) if answer["queued"].is_null() => {
++                return Ok(());
++            }
++            _ => return Err(Outcome::Failed(format!("unexpected answer from {START}"))),
++        }
++        tokio::time::sleep_until((Instant::now() + FOLLOW_EVERY).min(up)).await;
++        if up.duration_since(Instant::now()).as_millis() == 0 {
++            return Err(Outcome::Failed(format!(
++                "the prompt was not started: its chat was still busy after {}",
++                spoken(firing.timeout())
++            )));
++        }
++    }
++}
+diff --git a/cron/src/fire/tests/fresh_sessions.rs b/cron/src/fire/tests/fresh_sessions.rs
+new file mode 100644
+index 0000000000..48f942f768
+--- /dev/null
++++ b/cron/src/fire/tests/fresh_sessions.rs
+@@ -0,0 +1,339 @@
++use super::*;
++
++fn starting_fresh(mut definition: Definition) -> Definition {
++    let Work::Agent { agent } = &mut definition.target else {
++        unreachable!()
++    };
++    agent.each_run = EachRun::FreshSession;
++    definition
++}
++
++fn own() -> Definition {
++    starting_fresh(schedule(None, None))
++}
++
++fn messages(harness: &Harness) -> Vec<Value> {
++    harness
++        .calls
++        .lock()
++        .unwrap()
++        .iter()
++        .filter(|call| matches!(call.function_id.as_str(), HARNESS_SEND_FN | fresh::START))
++        .map(|call| call.payload.clone())
++        .collect()
++}
++
++fn done() -> Harness {
++    Harness::with(&[json!({ "status": "completed" })])
++}
++
++#[tokio::test(start_paused = true)]
++async fn only_an_existing_chat_starts_fresh_before_its_prompt() {
++    let first = Harness {
++        chat: Some(Value::Null),
++        ..done()
++    };
++    assert_eq!(run(&first, &own()).await, Outcome::Ok);
++    assert_eq!(messages(&first).len(), 1);
++    let prompt = first.sent_but_for_the_time();
++    assert_eq!(prompt["session_id"], "cron-s1");
++    assert_eq!(prompt["message"], "Look at the failed runs");
++    assert_eq!(
++        first.calls.lock().unwrap()[0].payload,
++        json!({ "function_id": "harness::schedules::start_fresh", "namespace": "jobs" })
++    );
++    for cleared in [true, false] {
++        let harness = Harness {
++            clear: Ok(json!({ "cleared": cleared })),
++            ..done()
++        };
++        assert_eq!(run(&harness, &own()).await, Outcome::Ok);
++        let sent = messages(&harness);
++        assert_eq!(sent.len(), 2);
++        assert_eq!(
++            sent[0],
++            json!({ "session_id": "cron-s1", "schedule_id": "s1" })
++        );
++        assert_eq!(sent[1], harness.sent());
++        assert_eq!(harness.sent_but_for_the_time(), prompt);
++    }
++}
++
++#[tokio::test(start_paused = true)]
++async fn an_uncertain_answer_is_not_advice_to_update() {
++    let mut wrong = done().info.unwrap();
++    wrong["namespace"] = json!("default");
++    let mut old = done().info.unwrap();
++    old["function_id"] = json!("harness::send");
++    for harness in [
++        Harness {
++            info: Some(wrong),
++            ..done()
++        },
++        Harness {
++            info: Some(old),
++            ..done()
++        },
++        Harness {
++            chat: Some(json!({})),
++            ..done()
++        },
++        Harness {
++            chat: Some(json!({ "meta": { "session_id": "other" } })),
++            ..done()
++        },
++    ] {
++        let Outcome::Failed(why) = run(&harness, &own()).await else {
++            panic!("expected failure")
++        };
++        assert!(!why.contains("update"), "{why}");
++        assert!(messages(&harness).is_empty());
++    }
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_lost_answer_or_connection_keeps_its_reason() {
++    for harness in [
++        Harness {
++            info: None,
++            ..done()
++        },
++        Harness {
++            chat: None,
++            ..done()
++        },
++    ] {
++        assert_eq!(
++            run(&harness, &own()).await,
++            Outcome::Failed("no answer after 10 s".into())
++        );
++        assert!(messages(&harness).is_empty());
++    }
++    let offline = Harness {
++        offline: true,
++        ..done()
++    };
++    assert_eq!(
++        run(&offline, &own()).await,
++        Outcome::Interrupted("the engine is not there".into())
++    );
++    assert!(messages(&offline).is_empty());
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_first_run_in_another_harness_checks_clear_before_sending() {
++    let mut definition = starting_fresh(in_claude_code(None));
++    let first = || Harness {
++        chat: Some(Value::Null),
++        ..done()
++    };
++    let harness = first();
++    assert_eq!(run(&harness, &definition).await, Outcome::Ok);
++    assert_eq!(messages(&harness), [harness.sent()]);
++    assert_eq!(harness.sent()["harness"], "claude-code");
++
++    let Work::Agent { agent } = &mut definition.target else {
++        unreachable!()
++    };
++    agent.harness = Some("acp-codex".into());
++    let harness = first();
++    assert_eq!(run(&harness, &definition).await, Outcome::Failed(
++        "this harness can't start a fresh session in a chat yet; update it, or have each run start a new chat".into()
++    ));
++    assert!(messages(&harness).is_empty());
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_move_checks_the_chat_again_and_only_retries_the_prompt() {
++    let definition = starting_fresh(in_claude_code(None));
++    let chat = |id| Some(json!({ "meta": { "session_id": "cron-s1-claude-code", "harness": id } }));
++    let mut harness = Harness {
++        chat: chat("claude-code"),
++        ..done()
++    };
++    assert_eq!(run(&harness, &definition).await, Outcome::Ok);
++    assert_eq!(messages(&harness).len(), 2);
++    harness.chat = chat("acp-codex");
++    harness.clear =
++        Err(r#"{"code":"clear_refused","reason":"not_clearable","message":"Start a new chat."}"#);
++    assert_eq!(
++        run(&harness, &definition).await,
++        Outcome::Failed("Start a new chat.".into())
++    );
++    assert_eq!(messages(&harness).len(), 3);
++    harness.clear = Ok(json!({ "cleared": true }));
++    harness.chat = chat("iii");
++    harness.moved = true;
++    assert_eq!(run(&harness, &definition).await, Outcome::Ok);
++    let sent = messages(&harness);
++    assert_eq!(sent.len(), 6);
++    assert_eq!(
++        sent[3],
++        json!({ "session_id": "cron-s1-claude-code", "schedule_id": "s1" })
++    );
++    assert_eq!(sent[4]["message"], sent[5]["message"]);
++    assert!(sent[5].get("harness").is_none());
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_refusal_stops_at_the_message_that_failed() {
++    let refused = Harness {
++        clear: Err(
++            r#"harness/rejected: {"code":"clear_refused","message":"Answer first.","reason":"open_card"}"#,
++        ),
++        ..done()
++    };
++    assert_eq!(
++        run(&refused, &own()).await,
++        Outcome::Failed("Answer first.".into())
++    );
++    assert_eq!(
++        messages(&refused),
++        [json!({ "session_id": "cron-s1", "schedule_id": "s1" })]
++    );
++    let read_only = Harness {
++        clear: Err(
++            r#"{"code":"clear_refused","reason":"not_clearable","message":"This chat is read-only."}"#,
++        ),
++        ..done()
++    };
++    assert_eq!(
++        run(&read_only, &own()).await,
++        Outcome::Failed("This chat is read-only.".into())
++    );
++    assert_eq!(messages(&read_only).len(), 1);
++    for answer in [
++        json!({ "accepted": true }),
++        json!({ "cleared": false, "queued": true }),
++        json!({ "cleared": true, "busy": true }),
++    ] {
++        let unclear = Harness {
++            clear: Ok(answer),
++            ..done()
++        };
++        assert!(matches!(run(&unclear, &own()).await, Outcome::Failed(_)));
++        assert_eq!(messages(&unclear).len(), 1);
++    }
++    let refused = Harness {
++        sends: Err("no model"),
++        ..done()
++    };
++    assert_eq!(
++        run(&refused, &own()).await,
++        Outcome::Failed("INVALID_REQUEST: no model".into())
++    );
++    assert_eq!(messages(&refused).len(), 2);
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_busy_chat_is_asked_again_before_sending_one_prompt() {
++    let harness = Harness {
++        busy: Mutex::new(2),
++        ..done()
++    };
++    let started = Instant::now();
++    assert_eq!(run(&harness, &own()).await, Outcome::Ok);
++    // Two waits for the chat, then one look at the turn.
++    assert!((FOLLOW_EVERY * 3..FOLLOW_EVERY * 4).contains(&started.elapsed()));
++    let sent = messages(&harness);
++    let request = json!({ "session_id": "cron-s1", "schedule_id": "s1" });
++    assert_eq!(
++        sent,
++        [request.clone(), request.clone(), request, harness.sent()]
++    );
++    assert!(harness.taken_back().is_empty());
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_chat_that_stays_busy_gets_no_prompt_or_queue_changes() {
++    for seconds in [10, 12] {
++        let mut definition = own();
++        definition.timeout_ms = seconds * 1000;
++        let harness = Harness {
++            busy: Mutex::new(usize::MAX),
++            ..done()
++        };
++        let started = Instant::now();
++        assert_eq!(
++            run(&harness, &definition).await,
++            Outcome::Failed(format!(
++                "the prompt was not started: its chat was still busy after {seconds} s"
++            ))
++        );
++        assert_eq!(started.elapsed(), Duration::from_secs(seconds));
++        let calls = harness.calls.lock().unwrap();
++        assert_eq!(
++            calls
++                .iter()
++                .filter(|call| call.function_id == fresh::START)
++                .count(),
++            if seconds == 10 { 2 } else { 3 }
++        );
++        assert!(calls.iter().all(|call| matches!(
++            call.function_id.as_str(),
++            FUNCTION_INFO_FN | "session::get" | fresh::START
++        )));
++    }
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_prompt_queued_after_the_reset_can_still_be_taken_back() {
++    let mut definition = own();
++    definition.timeout_ms = 10_000;
++    let harness = Harness::queueing(Some(true), &[json!({ "status": "running" })]);
++    assert!(matches!(
++        run(&harness, &definition).await,
++        Outcome::Failed(_)
++    ));
++    assert_eq!(
++        harness.taken_back(),
++        [json!({ "session_id": "cron-s1", "entry_id": "e_q_1" })]
++    );
++    assert_eq!(messages(&harness).len(), 2);
++}
++
++#[tokio::test(start_paused = true)]
++async fn the_line_before_a_quiet_prompt_is_not_another_message() {
++    let status = json!({ "status": "completed", "turn_id": "t-1" });
++    for (after, expected) in [
++        (nothing(), Outcome::Quiet),
++        (
++            vec![
++                says("user", "And the mail?"),
++                says("assistant", "Nothing to report."),
++            ],
++            Outcome::Ok,
++        ),
++    ] {
++        let harness = Harness {
++            before: vec![
++                says("user", "Yesterday"),
++                json!({
++                    "custom": { "custom_type": "compaction", "data": { "cleared": true, "summary": "" } }
++                }),
++            ],
++            ..answering(json!({}), &status, after)
++        };
++        assert_eq!(run(&harness, &quietly(own())).await, expected);
++    }
++}
++
++#[tokio::test(start_paused = true)]
++async fn checking_and_clearing_spend_the_runs_time() {
++    let mut definition = own();
++    definition.timeout_ms = 10_000;
++    let harness = Harness {
++        slow: Duration::from_secs(4),
++        ..done()
++    };
++    let start = Instant::now();
++    assert_eq!(
++        run(&harness, &definition).await,
++        Outcome::Failed("no answer after 10 s".into())
++    );
++    assert_eq!(start.elapsed(), Duration::from_secs(10));
++    assert_eq!(
++        messages(&harness),
++        [json!({ "session_id": "cron-s1", "schedule_id": "s1" })]
++    );
++}
+diff --git a/cron/src/keeper/tests.rs b/cron/src/keeper/tests.rs
+index 55e568bd26..1e3a9f5136 100644
+--- a/cron/src/keeper/tests.rs
++++ b/cron/src/keeper/tests.rs
+@@ -1110,6 +1110,30 @@ async fn a_run_with_a_chat_of_its_own_says_which() {
+     keeper.shutdown();
+ }
+ 
++#[tokio::test(flavor = "multi_thread")]
++async fn a_missing_start_fresh_fails_the_run_without_sending() {
++    let world = World::new();
++    let keeper = start(&world).await;
++    let agent = json!({ "prompt": "Look", "model": "acme/small", "each_run": "fresh_session" });
++    let agents = Wanted {
++        target: Some(serde_json::from_value(json!({ "agent": agent })).unwrap()),
++        ..wanted(HOURLY)
++    };
++    let id = create(&keeper, agents).await;
++    keeper.run_now(&id, None).await.unwrap();
++    until("it failed", || log(&keeper, &id).totals.failed == 1).await;
++    let run = &log(&keeper, &id).runs[0];
++    assert_eq!(run.session_id, Some(format!("cron-{id}")));
++    assert!(
++        run.error
++            .as_deref()
++            .unwrap()
++            .contains("start a fresh session")
++    );
++    assert!(world.calls_of("harness::send").is_empty());
++    keeper.shutdown();
++}
++
+ /// Prevents: a client that tells a person of a run that found nothing.
+ #[tokio::test(flavor = "multi_thread")]
+ async fn a_quiet_run_is_said_to_be_one_in_the_history_and_the_event() {
+diff --git a/cron/src/manage.rs b/cron/src/manage.rs
+index ee86c0c134..a561b2bae0 100644
+--- a/cron/src/manage.rs
++++ b/cron/src/manage.rs
+@@ -39,10 +39,13 @@ pub const GET_DESCRIPTION: &str = "One schedule, as cron::schedules::list has it
+ 
+ pub const CREATE_DESCRIPTION: &str = "Save a schedule that calls a function, or starts an agent, at the times of a cron expression: \
+      { id?, name, expression, timezone?, target: { function_id, input? } | { agent: { prompt, \
+-     model?, profile?, session_id?, each_run?: 'same_chat' | 'new_chat', quiet? } }, missed?: 'skip' | 'run_once', overlap?: 'skip' | 'queue', \
++     model?, profile?, harness?, session_id?, each_run?: 'same_chat' | 'fresh_session' | 'new_chat', quiet? } }, missed?: 'skip' | 'run_once', overlap?: 'skip' | 'queue', \
+      timeout_ms?, max_fires?, expires_at? } -> { schedule, durable }. With id (32 hexadecimal \
+      digits in lower case), asking again answers the schedule it made: safe after \
+      OUTCOME_UNKNOWN. quiet: a run that finds nothing is marked so, and nobody has to be told. \
++     fresh_session keeps the schedule's own chat and starts each run without its earlier conversation. \
++     Omit session_id. Replies continue the latest run. Use a prompt without a slash command. The harness must support harness::schedules::start_fresh. \
++     Cron waits for the chat to be free within the run's time limit. A schedule cannot call that function as its target. \
+      The expression has 6 fields \
+      (sec min hour day month weekday; a 7th year field is accepted) and is read in timezone (an \
+      IANA name, default UTC). It is kept in the state worker and survives restarts; each \
+@@ -52,7 +55,8 @@ pub const CREATE_DESCRIPTION: &str = "Save a schedule that calls a function, or
+ pub const UPDATE_DESCRIPTION: &str = "Change some fields of a saved schedule: { id, revision?, …the fields of \
+      cron::schedules::create } -> { schedule, durable }. max_fires: null and expires_at: null take \
+      the limit away. With revision, it fails with REVISION_CONFLICT when the schedule changed \
+-     since it was read.";
++     since it was read. Set target.agent.each_run to fresh_session to start fresh each time in \
++     the schedule's own chat.";
+ 
+ pub const PAUSE_DESCRIPTION: &str = "Stop a saved schedule from firing, and keep it: { id } -> { schedule, durable }. A run in \
+      progress goes on, but for one that waits for its model: that one ends.";
+diff --git a/cron/src/ready.rs b/cron/src/ready.rs
+index c5645cd842..aa70995d55 100644
+--- a/cron/src/ready.rs
++++ b/cron/src/ready.rs
+@@ -118,7 +118,7 @@ fn asked(definition: &Definition, agent: &AgentWork, log: &Log) -> Value {
+             runs.filter(|run| run.started_at >= Some(definition.updated_at))
+                 .find_map(|run| run.session_id.clone())
+         }
+-        EachRun::SameChat => chat_of(definition, None),
++        EachRun::SameChat | EachRun::FreshSession => chat_of(definition, None),
+     };
+     say("session_id", chat.as_deref());
+     say("harness", agent.other_harness());
+@@ -258,6 +258,10 @@ mod tests {
+                 "model": "small",
+             })
+         );
++        assert_eq!(
++            asks(json!({ "each_run": "fresh_session" }), &new),
++            asks(json!({}), &new)
++        );
+         // A new chat each time: what the latest run met is the next one's too.
+         let each = json!({ "each_run": "new_chat" });
+         assert_eq!(asks(each.clone(), &new), json!({ "model": "small" }));
+diff --git a/cron/src/schedules.rs b/cron/src/schedules.rs
+index 5d903cfcbd..8c6a52e5b0 100644
+--- a/cron/src/schedules.rs
++++ b/cron/src/schedules.rs
+@@ -245,7 +245,8 @@ pub struct AgentRow {
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub harness: Option<String>,
+     /// `new_chat` when each run starts one: then there is no `chat`, and each
+-    /// run in `cron::runs::list` names its own. Absent for the same one.
++    /// run in `cron::runs::list` names its own. `fresh_session` starts fresh in
++    /// the same chat. Absent when the conversation continues.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub each_run: Option<EachRun>,
+     /// A run that finds nothing is `quiet`.
+diff --git a/cron/ui/src/lib/schedules.ts b/cron/ui/src/lib/schedules.ts
+index 8195583eb0..5e0a0b57a3 100644
+--- a/cron/ui/src/lib/schedules.ts
++++ b/cron/ui/src/lib/schedules.ts
+@@ -63,6 +63,7 @@ export interface Schedule {
+   chat?: string
+   /** Somebody chose that chat; otherwise it is its own, made by its first run. */
+   chatChosen: boolean
++  freshSession?: boolean
+   /** How many runs it has started. */
+   fires: number
+   /** What it calls, when it starts no agent. */
+@@ -143,6 +144,7 @@ export function readSchedules(answer: unknown): Schedule[] {
+         last: readLast(row.last),
+         chat: asText(agent?.chat) ?? asText(agent?.session_id),
+         chatChosen: asText(agent?.session_id) !== undefined,
++        freshSession: agent?.each_run === 'fresh_session',
+         fires: asNumber(row.fires) ?? 0,
+         functionId: asText(asRecord(row.target)?.function_id),
+         broken,
+diff --git a/cron/ui/src/saved/draft.test.ts b/cron/ui/src/saved/draft.test.ts
+index ccc2636ee8..bbcd2f30ce 100644
+--- a/cron/ui/src/saved/draft.test.ts
++++ b/cron/ui/src/saved/draft.test.ts
+@@ -186,7 +186,7 @@ describe('what is asked of the worker', () => {
+     const agent = { prompt: 'Do it', profile: 'ops', model: 'm' }
+     const { change } = open({}, agent)
+     expect(change({ quiet: true })?.target).toEqual({ agent: { ...agent, quiet: true } })
+-    expect(change({ newChat: true })?.target).toEqual({ agent: { ...agent, each_run: 'new_chat' } })
++    expect(change({ eachRun: 'new_chat' })?.target).toEqual({ agent: { ...agent, each_run: 'new_chat' } })
+     // Another choice is another model.
+     expect(change({ runsAs: 'profile:dev', quiet: true })?.target).toEqual({
+       agent: { prompt: 'Do it', profile: 'dev', quiet: true },
+@@ -195,7 +195,12 @@ describe('what is asked of the worker', () => {
+ 
+   it('does not lose what only an own chat has to one chosen meanwhile', () => {
+     const before = filled()
+-    for (const over of [{ quiet: true }, { newChat: true }, { runsAs: 'model:other' }])
++    for (const over of [
++      { quiet: true },
++      { eachRun: 'new_chat' },
++      { eachRun: 'fresh_session' },
++      { runsAs: 'model:other' },
++    ] as const)
+       expect(rebased({ ...before, ...over }, before, { ...before, chat: 'main', runsAs: '' })).toEqual({
+         ...before,
+         ...over,
+@@ -214,19 +219,30 @@ describe('what is asked of the worker', () => {
+   })
+ 
+   it('starts a chat for each run, or goes on in one again', () => {
+-    expect(createRequest(filled({ newChat: true }), 'i').target).toEqual({
++    expect(createRequest(filled({ eachRun: 'new_chat' }), 'i').target).toEqual({
+       agent: { prompt: 'Do it', model: 'm', each_run: 'new_chat' },
+     })
+     const { draft, change } = open({}, { prompt: 'Do it', model: 'm', each_run: 'new_chat' })
+-    expect(draft.newChat).toBe(true)
+-    expect(change({ newChat: false })?.target).toEqual({ agent: { prompt: 'Do it', model: 'm' } })
++    expect(draft.eachRun).toBe('new_chat')
++    expect(change({ eachRun: 'same_chat' })?.target).toEqual({ agent: { prompt: 'Do it', model: 'm' } })
++  })
++
++  it('keeps fresh sessions on edits and drops them for a chosen chat', () => {
++    const agent = { prompt: 'Do it', model: 'm', each_run: 'fresh_session' }
++    const { draft, change } = open({}, agent)
++    expect(draft.eachRun).toBe('fresh_session')
++    expect(change({ prompt: 'Check it' })?.target).toEqual({ agent: { ...agent, prompt: 'Check it' } })
++    expect(change({ chat: 'main' })?.target).toEqual({ agent: { prompt: 'Do it', session_id: 'main' } })
++    expect(change({ eachRun: 'same_chat' })?.target).toEqual({ agent: { prompt: 'Do it', model: 'm' } })
++    expect(change({ eachRun: 'new_chat' })?.target).toEqual({ agent: { ...agent, each_run: 'new_chat' } })
++    expect(problem({ eachRun: 'fresh_session', prompt: ' /run this' })).toContain('fresh session')
+   })
+ 
+   it('is quiet when asked, and never with a command or in a chosen chat', () => {
+     expect(createRequest(filled({ quiet: true }), 'i').target).toEqual({
+       agent: { prompt: 'Do it', model: 'm', quiet: true },
+     })
+-    expect(createRequest(filled({ quiet: true, newChat: true, chat: 'main' }), 'i').target).toEqual({
++    expect(createRequest(filled({ quiet: true, eachRun: 'new_chat', chat: 'main' }), 'i').target).toEqual({
+       agent: { prompt: 'Do it', session_id: 'main' },
+     })
+     expect(problem({ quiet: true, prompt: ' /compact' })).toContain('command')
+@@ -318,7 +334,7 @@ describe('what is asked of the worker', () => {
+     const now = { ...before, runsAs: '' }
+     expect(rebased({ ...before, chat: '' }, before, now)).toEqual({ ...now, chat: '', runsAs: 'model:m' })
+     // How a chat of its own is made is lost no more than its model.
+-    const quiet = { ...before, chat: '', quiet: true, newChat: true }
++    const quiet = { ...before, chat: '', quiet: true, eachRun: 'new_chat' } as const
+     expect(rebased(quiet, { ...quiet, chat: 'main' }, now)).toEqual({ ...quiet, runsAs: 'model:m' })
+   })
+ 
+diff --git a/cron/ui/src/saved/draft.ts b/cron/ui/src/saved/draft.ts
+index a12683b97d..16ec8f0b81 100644
+--- a/cron/ui/src/saved/draft.ts
++++ b/cron/ui/src/saved/draft.ts
+@@ -31,8 +31,8 @@ export interface Draft {
+   chat: string
+   /** `model:<id>` or `profile:<id>`, for a chat of its own. */
+   runsAs: string
+-  /** Each run starts a chat, for a schedule that has no chosen one. */
+-  newChat: boolean
++  /** Where runs go when nobody chose an existing chat. */
++  eachRun: 'same_chat' | 'new_chat' | 'fresh_session'
+   /** A run that finds nothing is left alone; not in a chosen chat. */
+   quiet: boolean
+   /** What runs its chats when that is not iii's own agent. Shown, and not changed here. */
+@@ -86,7 +86,7 @@ export function newDraft(timezone: string, now: number, over: Partial<Draft> = {
+     timezone,
+     chat: '',
+     runsAs: '',
+-    newChat: false,
++    eachRun: 'same_chat',
+     quiet: false,
+     harness: '',
+     ...over,
+@@ -121,7 +121,7 @@ export function draftOf(schedule: Schedule, agent: Json | undefined, now: number
+     ...timesOf(schedule.cadence, schedule.timezone),
+     chat: text(agent?.session_id),
+     runsAs: profile ? `profile:${profile}` : model ? `model:${model}` : '',
+-    newChat: agent?.each_run === 'new_chat',
++    eachRun: agent?.each_run === 'new_chat' || agent?.each_run === 'fresh_session' ? agent.each_run : 'same_chat',
+     quiet: agent?.quiet === true,
+     harness: agent?.harness === 'iii' ? '' : text(agent?.harness),
+   })
+@@ -188,6 +188,8 @@ export function problemOf(
+   if (startsAgent && !draft.prompt.trim()) return 'Say what the agent should do.'
+   // Another harness has a default of its own.
+   if (startsAgent && !draft.chat && !draft.harness && !draft.runsAs) return 'Choose the model its chat runs on.'
++  if (startsAgent && !draft.chat && draft.eachRun === 'fresh_session' && draft.prompt.trim().startsWith('/'))
++    return 'Say what to do in the fresh session instead of sending a slash command.'
+   if (startsAgent && !draft.chat && draft.quiet && draft.prompt.trim().startsWith('/'))
+     return 'A prompt that starts with “/” is a command, and its run can’t be a quiet one.'
+   if (draft.mode === 'fixed' && !/^\d\d:\d\d$/.test(draft.time)) return 'Choose a time.'
+@@ -222,7 +224,7 @@ function agentFor(draft: Draft, saved: Json = {}, shown?: Draft): Json {
+   return {
+     ...kept,
+     prompt,
+-    ...(draft.newChat ? { each_run: 'new_chat' } : {}),
++    ...(draft.eachRun === 'same_chat' ? {} : { each_run: draft.eachRun }),
+     ...(draft.quiet ? { quiet: true } : {}),
+   }
+ }
+@@ -272,7 +274,7 @@ export function updateRequest(draft: Draft, { schedule, revision, agent, draft:
+   }
+   // A chosen chat keeps its own model, and has nothing else to choose here.
+   const own =
+-    !draft.chat && (draft.runsAs !== before.runsAs || draft.newChat !== before.newChat || draft.quiet !== before.quiet)
++    !draft.chat && (draft.runsAs !== before.runsAs || draft.eachRun !== before.eachRun || draft.quiet !== before.quiet)
+   if (agent && (draft.chat !== before.chat || own)) {
+     changed.target = { agent: agentFor(draft, agent, before) }
+   } else if (agent && draft.prompt.trim() !== before.prompt.trim()) {
+@@ -284,7 +286,7 @@ export function updateRequest(draft: Draft, { schedule, revision, agent, draft:
+ }
+ 
+ /** What only a chat of the schedule's own has: whoever changes it means one. */
+-const OF_ITS_OWN = ['runsAs', 'newChat', 'quiet'] as const
++const OF_ITS_OWN = ['runsAs', 'eachRun', 'quiet'] as const
+ const TIMES = ['mode', 'time', 'days', 'minutes', 'runAt', 'expression', 'once', 'timezone'] as const
+ 
+ /**
+diff --git a/cron/ui/src/saved/editor.tsx b/cron/ui/src/saved/editor.tsx
+index 9bb1d603a8..dff76f6af3 100644
+--- a/cron/ui/src/saved/editor.tsx
++++ b/cron/ui/src/saved/editor.tsx
+@@ -336,7 +336,7 @@ function Fields({
+       : []),
+   ]
+   // A profile only says how a chat is made, and its own has been since its first run.
+-  const made = own !== undefined && !draft.newChat && (before?.schedule.fires ?? 0) > 0
++  const made = own !== undefined && draft.eachRun !== 'new_chat' && (before?.schedule.fires ?? 0) > 0
+   const offered = made ? choices.groups.filter((group) => group.label !== PROFILES) : choices.groups
+   return (
+     <>
+@@ -359,25 +359,37 @@ function Fields({
+             <Selector
+               id={`${id}-chat`}
+               aria-label="Runs in"
+-              value={draft.chat || (draft.newChat ? 'new' : 'own')}
++              value={draft.chat ? `chat:${draft.chat}` : draft.eachRun}
+               onChange={(to) =>
+-                change(to === 'own' || to === 'new' ? { chat: '', newChat: to === 'new' } : { chat: to })
++                change(
++                  to === 'same_chat' || to === 'new_chat' || to === 'fresh_session'
++                    ? { chat: '', eachRun: to }
++                    : { chat: to.slice('chat:'.length) },
++                )
+               }
+               options={[
+                 {
+-                  value: 'own',
++                  value: 'same_chat',
+                   label: 'A chat of its own',
+                   description: 'Made at the first run; every run goes on in it',
+                 },
+                 {
+-                  value: 'new',
++                  value: 'new_chat',
+                   label: 'A new chat each run',
+                   description: 'Each run knows nothing of the ones before',
+                 },
+-                ...chats,
++                {
++                  value: 'fresh_session',
++                  label: 'Same chat, fresh session',
++                  description: 'Each run starts fresh in its chat. Replies continue the latest run.',
++                },
++                ...chats.map((chat) => ({ ...chat, value: `chat:${chat.value}` })),
+               ]}
+             />
+           </Field>
++          {!draft.chat && draft.eachRun === 'fresh_session' ? (
++            <span className="cron-saved-line">Each run starts fresh in its chat. Earlier runs stay visible.</span>
++          ) : null}
+           <Field label="Prompt" htmlFor={`${id}-prompt`}>
+             <TextArea
+               id={`${id}-prompt`}
+diff --git a/cron/ui/src/saved/index.tsx b/cron/ui/src/saved/index.tsx
+index b78422caea..bf2af87a39 100644
+--- a/cron/ui/src/saved/index.tsx
++++ b/cron/ui/src/saved/index.tsx
+@@ -232,6 +232,7 @@ function SavedRow({
+           {broken ? 'Can’t run' : scheduleLine(schedule, viewerTimezone(), now)}
+           {schedule.functionId ? ` · calls ${schedule.functionId}` : ''}
+         </span>
++        {schedule.freshSession ? <span className="cron-saved-line">Each run starts fresh in its chat.</span> : null}
+         {broken || status || chat || waits ? (
+           <span className="cron-saved-facts">
+             {waits ? <Badge variant="warn">Waiting</Badge> : null}
+diff --git a/cron/ui/src/saved/saved.test.tsx b/cron/ui/src/saved/saved.test.tsx
+index bb2efc66b8..21386aa25e 100644
+--- a/cron/ui/src/saved/saved.test.tsx
++++ b/cron/ui/src/saved/saved.test.tsx
+@@ -204,6 +204,12 @@ describe('the list of saved schedules', () => {
+     expect(openConversation).toHaveBeenCalledWith('cron-a')
+   })
+ 
++  it('shows a fresh session even before a schedule is enabled', async () => {
++    schedules = [row('a', { enabled: false, target: { agent: { model: 'm', each_run: 'fresh_session' } } })]
++    await render()
++    expect(view.querySelector('li')?.textContent).toContain('Each run starts fresh in its chat.')
++  })
++
+   it('says that a run had nothing to report, and leads to the latest of many chats', async () => {
+     schedules = [
+       row('a', {
+@@ -516,17 +522,17 @@ describe('the editor', () => {
+   it('does not offer its own chat, or one that is not there, as a chosen one', async () => {
+     schedules = [row('a', { target: { agent: { model: 'm', chat: 'main' } } })]
+     await render({ first: { id: 'a' } })
+-    expect(field('Runs in').querySelectorAll('option')).toHaveLength(3)
++    expect(field('Runs in').querySelectorAll('option')).toHaveLength(4)
+     await act(async () => root.render(null))
+     refuse['session::get'] = { message: 'no such chat' }
+     await render({ first: {} })
+-    expect(field('Runs in').querySelectorAll('option')).toHaveLength(3)
++    expect(field('Runs in').querySelectorAll('option')).toHaveLength(4)
+   })
+ 
+   it('can write into the open chat, which keeps its own model', async () => {
+     await render({ first: { from: { name: 'A', prompt: 'Do it' } } })
+     expect(field('Runs in').textContent).toContain('Keep the release moving')
+-    await type('Runs in', 'main')
++    await type('Runs in', 'chat:main')
+     expect(view.querySelector('[aria-label="Runs as"]')).toBeNull()
+     await press('Save')
+     expect(sent('cron::schedules::create')[0]?.target).toEqual({ agent: { prompt: 'Do it', session_id: 'main' } })
+@@ -649,9 +655,20 @@ describe('the editor', () => {
+     expect(view.querySelector('[role="dialog"]')?.textContent).toContain('Its agent is claude-code, on opus.')
+   })
+ 
++  it('can start fresh each run in a single chat', async () => {
++    await render({ first: { from: { name: 'A', prompt: 'Do it' } } })
++    expect(field('Runs in').textContent).toContain('Same chat, fresh session')
++    await type('Runs in', 'fresh_session')
++    expect(view.textContent).toContain('Each run starts fresh in its chat.')
++    await press('Save')
++    expect(sent('cron::schedules::create')[0]?.target).toEqual({
++      agent: { prompt: 'Do it', model: 'n', each_run: 'fresh_session' },
++    })
++  })
++
+   it('can start a new chat for each run and stay quiet', async () => {
+     await render({ first: { from: { name: 'A', prompt: 'Do it' } } })
+-    await type('Runs in', 'new')
++    await type('Runs in', 'new_chat')
+     await act(async () => field('Only tell me when it finds something').click())
+     await press('Save')
+     expect(sent('cron::schedules::create')[0]?.target).toEqual({
+diff --git a/scripts/terminology-allowlist.txt b/scripts/terminology-allowlist.txt
+index eebafdca8f..dfe7554706 100644
+--- a/scripts/terminology-allowlist.txt
++++ b/scripts/terminology-allowlist.txt
+@@ -76,9 +76,10 @@ harness/src/functions/ext_turn.rs:expects_wake|armed_wakes
+ harness/tests/e2e/src/context.rs:expects_wake|armed_wakes
+ harness/src/types/turn.rs:took_wakes
+ 
+-# cron reads `expects_wake` from a harness older than the rename (and a test
+-# covers that fallback); its native UI reads the `wakes` key of saved drafts.
+-cron/src/fire.rs:expects_wake
++# cron reads `expects_wake` and `armed_wakes` from a harness older than the
++# rename (and a test covers that fallback); its native UI reads the `wakes` key
++# of saved drafts.
++cron/src/fire.rs:expects_wake|armed_wakes
+ cron/native-ui/src/model/draft.ts:wakes
+ 
+ # Default (kits/base) has no harness floor, so it names the field an older

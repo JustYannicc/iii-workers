@@ -92,6 +92,9 @@ createServer(async (req, res) => {
     return json(400, { error: { message: `made-up model: that is not JSON (${error.message})`, type: 'invalid_request_error' } })
   }
   let text = answer(ask)
+  // What it can still see of earlier rounds shows whether a run started fresh.
+  const rounds = said.filter((t) => t.includes('Do the morning round')).length - (ask.includes('Do the morning round') ? 1 : 0)
+  if (/\brounds?\b/i.test(ask)) text = rounds ? `I remember ${rounds} earlier round${rounds > 1 ? 's' : ''} in this conversation.` : 'This is the first round I see in this conversation. The tomatoes by the gate need water.'
   if (naming !== undefined) text = JSON.stringify({ title: `About: ${title.slice(0, 45)}`, description: `A made-up chat that began with: ${title.slice(0, 120)}` })
   else if (returned !== undefined) text = `The function answered:\n\n\`\`\`\n${returned.slice(0, 600)}\n\`\`\``
   const usage = { prompt_tokens: 1200, completion_tokens: Math.ceil(text.length / 4), total_tokens: 1200 + Math.ceil(text.length / 4) }
