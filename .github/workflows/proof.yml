@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: f4df5587ffde7ace175830a88a165d45366a238e
+  COMMIT: a67dca5ec7c3baaadf223575010496b1e1d7e9fa
 jobs:
   look:
     name: Three lists, folded and open, the worker gone and back
