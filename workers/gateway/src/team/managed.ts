@@ -55,13 +55,14 @@ export interface ManagedStatus {
 }
 
 // Reads the team's state as the closed status the Gateway polls. A probe
-// that fails or hangs answers not ready.
+// that fails or hangs answers not ready. One that is only slow under load says
+// so: the supervisor would take it for a broken pool otherwise, and end it.
 export const readStatus = async (
   status: StatusHolder
 ): Promise<ManagedStatus> => {
   const timeout = Promise.withResolvers<ManagedReason>();
   const timer = setTimeout(() => {
-    timeout.resolve("starting");
+    timeout.resolve(status.busy?.() === true ? "busy" : "starting");
   }, 1500);
   try {
     const reason = await Promise.race([status.probe(), timeout.promise]);

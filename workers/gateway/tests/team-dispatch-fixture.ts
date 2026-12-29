@@ -91,6 +91,7 @@ export const fixture = (
     admissionCaller?: string;
     onVerify?: () => void;
     ownRefusal?: (credential: string) => void;
+    onSaved?: () => void;
     onSettlement?: (owner: string | undefined) => void;
   }
 ) => {
@@ -145,6 +146,7 @@ export const fixture = (
     maxWaitMs: 5000,
     pinMs: 300_000,
     maxAgeMs: 60_000,
+    ...(controls?.onSaved && { onSaved: controls.onSaved }),
     inventory: Effect.promise(async () => {
       await record(admitted ? "inventory" : "initial inventory");
       return controls?.inventory?.() ?? [candidate];
