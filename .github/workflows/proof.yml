@@ -1,4 +1,4 @@
-name: An agent settles its own chat
+name: The end of a snooze is told of
 on:
   push:
     branches: ["proof/**"]
@@ -10,14 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: part 2, at: ab41e4369ae1a275ef9cd3e742b68d0f6a05a1aa, crate: harness, what: clippy }
-          - { pr: part 2, at: ab41e4369ae1a275ef9cd3e742b68d0f6a05a1aa, crate: harness, what: tests }
-          - { pr: part 2, at: ab41e4369ae1a275ef9cd3e742b68d0f6a05a1aa, crate: code-runner, what: clippy }
-          - { pr: part 2, at: ab41e4369ae1a275ef9cd3e742b68d0f6a05a1aa, crate: code-runner, what: tests }
-          - { pr: part 2, at: ab41e4369ae1a275ef9cd3e742b68d0f6a05a1aa, crate: home, what: tests }
-          - { pr: part 2, at: ab41e4369ae1a275ef9cd3e742b68d0f6a05a1aa, crate: approval-gate, what: tests }
-          - { pr: 3426, at: 981135f2f6f1627feb92e73eb33d5d2c9a9ecdab, crate: session-manager, what: clippy }
-          - { pr: 3426, at: 981135f2f6f1627feb92e73eb33d5d2c9a9ecdab, crate: session-manager, what: tests }
+          - { pr: 2902, at: bde32177b5ff99cad45009375f1490a3af7babab, crate: session-manager, what: clippy }
+          - { pr: 2902, at: bde32177b5ff99cad45009375f1490a3af7babab, crate: session-manager, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -40,14 +34,14 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
   scenario:
-    name: "part 2: an observer settles, ten times, and snoozed-wakes"
+    name: "2902: the wake twenty times, and snoozed-wakes"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", INTEGRATION_PROFILE: debug }
     steps:
       - name: Get the commit and the engine
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ab41e4369ae1a275ef9cd3e742b68d0f6a05a1aa && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bde32177b5ff99cad45009375f1490a3af7babab && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
           for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -56,18 +50,16 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Format, lints and the runner's own tests
-        working-directory: harness/tests/integration
+      - name: The wake's own tests, twenty times
+        working-directory: session-manager
         run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+          cargo test --locked --lib --no-run
+          for i in $(seq 20); do cargo test --locked --lib wakes; done
       - name: Build the workers
         run: make -C harness integration-build
-      - name: An observer settles, a question wakes
+      - name: The question still wakes it
         run: |
-          for i in $(seq 10); do make -C harness integration-run INTEGRATION_SCENARIO=observer-settles INTEGRATION_ARTIFACTS=$RUNNER_TEMP/settles-$i; done
-          for i in $(seq 2); do make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/run-$i; done
+          for i in $(seq 3); do make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/run-$i; done
       - name: Keep what it saw
         if: always()
         uses: actions/upload-artifact@v4
