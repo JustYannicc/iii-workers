@@ -82,7 +82,7 @@ index fecfcc38d9..7802a4e25a 100644
 2.55.0
 
 
-From 09dc33ad01019be05e741561b368d3ac7441c0b5 Mon Sep 17 00:00:00 2001
+From 9ec654e134917a65e66b59cd6d206ece0839be3c Mon Sep 17 00:00:00 2001
 From: Yannic Charlon <52761674+JustYannicc@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 03:08:53 +0100
 Subject: [PATCH 2/2] test(acp-client): iii's hooks with an ACP agent, over a
@@ -97,9 +97,9 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  acp-client/tests/e2e/package.json       |  14 +
  acp-client/tests/e2e/run-tests.sh       |  28 ++
  acp-client/tests/e2e/src/agent.mjs      |  56 +++
- acp-client/tests/e2e/src/hooks.test.mjs | 117 ++++++
+ acp-client/tests/e2e/src/hooks.test.mjs | 118 ++++++
  acp-client/tests/e2e/src/stack.mjs      | 113 ++++++
- 9 files changed, 871 insertions(+)
+ 9 files changed, 872 insertions(+)
  create mode 100644 .github/workflows/acp-client-e2e.yml
  create mode 100644 acp-client/tests/e2e/.gitignore
  create mode 100644 acp-client/tests/e2e/README.md
@@ -795,10 +795,10 @@ index 0000000000..c96274cb9e
 +}
 diff --git a/acp-client/tests/e2e/src/hooks.test.mjs b/acp-client/tests/e2e/src/hooks.test.mjs
 new file mode 100644
-index 0000000000..e131d873d2
+index 0000000000..847821fb25
 --- /dev/null
 +++ b/acp-client/tests/e2e/src/hooks.test.mjs
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,118 @@
 +// iii's `on-pre-call` hooks in the conversation of an ACP agent, over
 +// everything a permission request crosses: the agent, acp-client, the engine,
 +// the harness and the hook's worker.
@@ -822,7 +822,8 @@ index 0000000000..e131d873d2
 +let meanwhile = async () => {}
 +
 +const ran = (file) => existsSync(path.join(stack.project, file))
-+const chat = async () => JSON.stringify(await stack.call('session::messages', { session_id: CHAT }))
++/** The transcript with its notices, which are no messages. */
++const chat = async () => JSON.stringify(await stack.call('session::messages', { session_id: CHAT, include_custom: true }))
 +
 +async function send(message) {
 +  const options = { metadata: { fs_scope: { root: stack.project } } }
@@ -897,7 +898,7 @@ index 0000000000..e131d873d2
 +  assert.equal(stack.answers().at(-1), 'no touch pushed')
 +  assert.ok(!ran('pushed'))
 +  assert.equal(status, 'completed')
-+  assert.ok((await chat()).includes(REASON), await chat())
++  assert.ok((await chat()).includes(`Scripted may not run “touch pushed” here. ${REASON}`), await chat())
 +})
 +
 +step('a hook that names no harness is not asked', async () => {

@@ -21,7 +21,7 @@ jobs:
         run: |
           mkdir work && cd work && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7a72b4ce7169a18240fbbb03875c033b5f97bbb && git checkout -q FETCH_HEAD
           git apply --index ../proof/test.patch && git diff --cached --stat
-          test "$(git write-tree)" = 1f292594dbb278308914efdf1da5ea8bfde8bb7c
+          test "$(git write-tree)" = 9234c7aad7f573d5e221ea9795e831b7e2b27647
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the pages of everything that is compiled
@@ -63,7 +63,7 @@ jobs:
         run: |
           mkdir work && cd work && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7a72b4ce7169a18240fbbb03875c033b5f97bbb && git checkout -q FETCH_HEAD
           git apply --index ../proof/test.patch && git diff --cached --stat
-          test "$(git write-tree)" = 1f292594dbb278308914efdf1da5ea8bfde8bb7c
+          test "$(git write-tree)" = 9234c7aad7f573d5e221ea9795e831b7e2b27647
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the pages of everything that is compiled
