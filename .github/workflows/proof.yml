@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - &code
-        run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git bb2b4885490ba5782c4256fedcc97ab33b178e5f && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git 70f1854b01106f8392560153b5e6a2bf34777f9f && git checkout -q FETCH_HEAD
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
@@ -36,7 +36,7 @@ jobs:
       - name: style of the changed files
         if: always()
         run: |
-          F=$(git diff --name-only --diff-filter=d HEAD~2 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
+          F=$(git diff --name-only --diff-filter=d HEAD~3 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
           pnpm exec biome check $F
         working-directory: ade/web
       - name: design rules
