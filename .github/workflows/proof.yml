@@ -1,0 +1,72 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n57-picker-one"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  III_URL: "ws://127.0.0.1:9"
+jobs:
+  types:
+    name: types, format and lint of the changed files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - &code
+        name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cae6a95d76021c1fe28c559b3429fe2acc85d809 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - &packages
+        name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs)
+      - name: Types
+        working-directory: ade/web
+        run: pnpm typecheck && pnpm typecheck:e2e
+      - name: Format and lint
+        if: success() || failure()
+        working-directory: ade/web
+        run: |
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 39181803e2a170493c79484dca6419b8b254d5a8
+          F=$(git diff --name-only --relative --diff-filter=d FETCH_HEAD HEAD -- . | grep -E '\.(ts|tsx|css|mjs)$')
+          echo "$F" | wc -l; pnpm exec biome check $F && pnpm lint:design
+      - name: Words
+        if: success() || failure()
+        run: sudo apt-get install -y -qq ripgrep >/dev/null && scripts/check-terminology.sh
+  tests:
+    name: the console's tests, part ${{ matrix.part }} of 3
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *code
+      - *packages
+      - name: Tests
+        working-directory: ade/web
+        run: pnpm exec vitest run --shard=${{ matrix.part }}/3
+  browser:
+    name: the picker in Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *code
+      - *packages
+      - name: Chromium
+        working-directory: ade/web
+        run: for n in 1 2 3; do timeout 240 pnpm exec playwright install --with-deps chromium && break; done
+      - name: The picker
+        working-directory: ade/web
+        run: pnpm exec playwright test e2e/model-picker.spec.ts
+  antigravity:
+    name: provider-antigravity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *code
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Its page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" provider-antigravity
+      - name: Its tests
+        working-directory: provider-antigravity
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked
