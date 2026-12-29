@@ -241,6 +241,7 @@ test("the keys of iii's own chats stand apart from a person's, and Revoke says w
 test("a chat of iii's own whose key was revoked gets a new one by a press, and only then", async () => {
   const { container, client } = await draw({
     clients: [],
+    create: { state: "open", url: NEW_KEY },
     endpoint: configured,
     withdrawn: ["Codex in iii"],
   });

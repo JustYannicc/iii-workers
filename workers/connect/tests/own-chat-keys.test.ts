@@ -168,7 +168,7 @@ test("a key that could not be saved opens nothing, and is made a minute later", 
       yield* TestClock.adjust("31 seconds");
       yield* Fiber.join(keeping);
       return { after: yield* shown, before };
-    })
+    }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { after, before } = exit.value;
