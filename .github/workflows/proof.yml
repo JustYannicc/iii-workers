@@ -11,11 +11,11 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "typed tests 1", commit: 17d5b2313d25884cfba2f94b3868d5a37e2f53c6, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "typed tests 2", commit: 17d5b2313d25884cfba2f94b3868d5a37e2f53c6, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "typed types and design", commit: 743d47d1596fe3aa976cceffa121eac372c0ab00, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && cd ade/web && pnpm exec biome check src/App.tsx src/components/chat/AutocompactDialog.tsx src/components/chat/ModelLibraryDialog.tsx src/components/shadcn/dialog-typed-text.test.tsx src/components/shadcn/dialog.tsx src/components/ui/CodeEditor.tsx src/lib/typed-text.tsx" }
-          - { name: "typed pages", commit: 17d5b2313d25884cfba2f94b3868d5a37e2f53c6, run: "for w in iii-cloud kanban ios-simulator sandbox-code-runner; do page $w/ui || bad=1; done; pnpm --filter @iii-dev/traces-ui typecheck && pnpm --filter @iii-dev/traces-ui test && npx --yes @biomejs/biome@2.4.10 ci packages/traces-ui && [ -z \"$bad\" ]" }
-          - { name: "typed browser after pictures", commit: 17d5b2313d25884cfba2f94b3868d5a37e2f53c6, run: "typed after" }
+          - { name: "typed tests 1", commit: e23cc36daafc6cfcbc0ae66e1f5347e097013af3, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "typed tests 2", commit: e23cc36daafc6cfcbc0ae66e1f5347e097013af3, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "typed types and design", commit: 7fdd906eb6541413a93276af23d11c07a856599f, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && cd ade/web && pnpm exec biome check src/App.tsx src/components/chat/AutocompactDialog.tsx src/components/chat/ModelLibraryDialog.tsx src/components/EmailPrompt.tsx src/components/chat/ClaudeSignInDialog.tsx src/components/shadcn/dialog-typed-text.test.tsx src/components/shadcn/dialog.tsx src/components/ui/CodeEditor.tsx src/lib/typed-text.tsx" }
+          - { name: "typed pages", commit: e23cc36daafc6cfcbc0ae66e1f5347e097013af3, run: "for w in iii-cloud kanban ios-simulator sandbox-code-runner ide mcp-client; do page $w/ui || bad=1; done; pnpm --filter @iii-dev/traces-ui typecheck && pnpm --filter @iii-dev/traces-ui test && npx --yes @biomejs/biome@2.4.10 ci packages/traces-ui && [ -z \"$bad\" ]" }
+          - { name: "typed browser after pictures", commit: e23cc36daafc6cfcbc0ae66e1f5347e097013af3, run: "typed after" }
           - { name: "typed browser before pictures", commit: 74447764bb09033d3e0c3a26665e7e939c9be04d, run: "typed before" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
