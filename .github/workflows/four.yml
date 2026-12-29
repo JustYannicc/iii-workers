@@ -1,0 +1,90 @@
+name: Voice, four small ones
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  pages:
+    name: ${{ matrix.name }} page tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: own volume, commit: de8100441650995d4b843e3ecdcbfb07f0c118d3 }
+          - { name: phone recordings, commit: 1f5955f9a9390d62b32b874471ac3ac34f04585d }
+          - { name: ready, commit: 3acac7e29643499d8bd21c0af20a29fea9bd4908 }
+          - { name: names, commit: a804611fee4dd99d9d35b7908536f847272099aa }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - if: always()
+        run: pnpm --dir voice/ui test
+      - if: always()
+        run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh
+  quiet:
+    name: quiet voices, before and now
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: mine }
+      - name: Both commits
+        run: |
+          for c in before:6123f3a24cea84096e5b790507c87e278ce11f57 now:de8100441650995d4b843e3ecdcbfb07f0c118d3; do git init -q ${c%%:*} && git -C ${c%%:*} fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${c##*:} && git -C ${c%%:*} checkout -q FETCH_HEAD; done
+          for c in before now; do npx --yes esbuild@0.25.0 $c/voice/ui/src/lib/capture.ts --bundle --format=esm --outfile=$c.mjs; done
+      - run: pip install --quiet sherpa-onnx numpy
+      - run: python3 mine/try/models.py now models zipformer-en-20m parakeet-tdt-0.6b-v2
+      - run: python3 mine/try/quiet.py "$PWD/models" now/voice/tests/fixtures/why-five-tries.wav "$PWD/before.mjs" "$PWD/now.mjs"
+  chrome:
+    name: a phone's recordings in Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1f5955f9a9390d62b32b874471ac3ac34f04585d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/checkout@v4
+        with: { path: mine }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Recordings
+        run: |
+          command -v ffmpeg || { sudo apt-get update -q && sudo apt-get install -yq ffmpeg; }
+          google-chrome --version
+          in=voice/tests/fixtures/why-five-tries.wav; mkdir rec
+          ffmpeg -v error -i $in -ar 48000 -c:a aac -b:a 64k rec/voice-memo.m4a
+          ffmpeg -v error -i $in -ar 44100 -ac 2 -c:a libmp3lame rec/stereo.mp3
+          ffmpeg -v error -i $in -ar 48000 -c:a libopus -b:a 24k rec/message.ogg
+          ffmpeg -v error -i $in -ar 48000 -c:a libopus rec/recorder.webm
+          ffmpeg -v error -i $in -c:a flac rec/lossless.flac
+          ffmpeg -v error -i $in -ar 44100 -ac 2 rec/plain-stereo.wav
+          ffmpeg -v error -i $in -c:a pcm_mulaw rec/packed.wav
+          ffmpeg -v error -f lavfi -i "sine=440:duration=600" -ar 48000 -c:a aac -b:a 32k rec/long-ten-minutes.m4a
+          echo "only words" > rec/no-sound.txt
+          echo "SECS=$(ffprobe -v error -show_entries format=duration -of csv=p=0 $in)" >> "$GITHUB_ENV"
+      - run: npx --yes esbuild@0.25.0 voice/ui/src/lib/to-wav.ts --bundle --format=iife --global-name=sound --outfile=to-wav.js && echo 'window.sound = sound' >> to-wav.js
+      - run: node mine/try/chrome.mjs to-wav.js rec
+      - name: The same for the message box, which has its own
+        if: always()
+        run: |
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git deead9e117c56f9b5452305b3e2e1939f12f2768 && git checkout -q -f FETCH_HEAD
+          npx --yes esbuild@0.25.0 ade/web/src/lib/attachments/wav.ts --bundle --format=iife --global-name=sound --outfile=to-wav.js && echo 'window.sound = sound' >> to-wav.js
+          node mine/try/chrome.mjs to-wav.js rec
+  console:
+    name: a recording in a message, console tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git deead9e117c56f9b5452305b3e2e1939f12f2768 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web exec vitest run src/lib/attachments src/components/chat/AttachmentChip.test.tsx src/components/chat/MessagePicture.test.tsx src/lib/icon-size-conformance.test.ts
+      - if: always()
+        run: pnpm --dir ade/web typecheck
+      - if: always()
+        run: pnpm --dir ade/web exec biome check src/lib/attachments/audio.ts src/lib/attachments/audio.test.ts src/lib/attachments/wav.ts src/lib/attachments/index.ts src/lib/attachments/from-files.ts src/components/chat/AttachmentChip.tsx src/components/chat/AttachmentChip.test.tsx
+      - if: always()
+        run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh
