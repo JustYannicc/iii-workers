@@ -19,9 +19,19 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt
       - name: Words iii retired
         run: sudo apt-get install -y -qq ripgrep >/dev/null && scripts/check-terminology.sh
+      - name: A real engine for the end-to-end test
+        run: |
+          mkdir "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o e.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c -
+          tar xzf e.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
       - working-directory: worktree
         run: |
           red=0
+          # Set, even to a dead address, it would be asked instead of the engine the test starts.
+          unset III_ENGINE_WS_URL III_URL; export III_E2E_REQUIRE=1
           cargo fmt --all -- --check || red=1
           cargo clippy --locked --all-targets --all-features -- -D warnings || red=1
           cargo test --locked --all-features --no-fail-fast || red=1
