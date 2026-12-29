@@ -1,0 +1,59 @@
+name: Proof of a public commit of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  prove:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - { name: "gate, saves like the console", commit: 91f9c59242455def6f14a60065397084d0bce223, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "gate, judge without quotes", commit: f257204237325e970d43120d21b054bff8e995df, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "console, lists follow changes", commit: 91f9c59242455def6f14a60065397084d0bce223, dir: ade/web, run: "pnpm exec biome check src/hooks/use-gate-lists.ts src/lib/backend/approval-gate-config.ts src/lib/backend/approval-gate-watch.test.ts src/lib/backend/approval-gate-watch.ts src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/GateListRows.test.tsx; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run; exit $((a + b + $?))" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the pages the workers embed
+        if: matrix.dir == 'approval-gate'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" approval-gate state queue session-manager harness
+      - name: Get the engine the tests start
+        if: matrix.dir != 'ade/web'
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine || '0.28.1' }}/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Rust
+        if: matrix.dir != 'ade/web'
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Build the State worker the gate's tests start beside the engine
+        if: matrix.dir == 'approval-gate'
+        run: |
+          for w in state queue session-manager harness; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; test -x $w/target/debug/$w; done
+          test -x state/target/debug/state && echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        shell: bash {0}
+        run: ${{ matrix.run }}
