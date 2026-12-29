@@ -28,7 +28,10 @@ const act = (action: string, asks: boolean, more = {}) => ({
   ...more,
 })
 
-test('pictures of the list, the checks and a log', async ({ page, stack }) => {
+for (const phone of [false, true])
+test(`pictures on a ${phone ? 'phone' : 'computer'}`, async ({ page, stack }) => {
+  if (phone) await page.setViewportSize({ width: 412, height: 915 })
+  const at = (name: string) => picture(page, `${phone ? 'phone' : 'computer'}-${name}`)
   const branch = (head: string) => ({
     head,
     base: 'main',
@@ -112,33 +115,27 @@ test('pictures of the list, the checks and a log', async ({ page, stack }) => {
   try {
     await openPullRequests(page, stack)
     await expect(rowOf(page, items[0])).toBeVisible()
-    await picture(page, '1-list')
-    const box = page.getByRole('searchbox').or(page.getByRole('combobox')).first()
-    if (await box.count()) {
-      await box.fill('table winter mira')
-      await picture(page, '2-search')
-      await box.fill('')
-    }
+    await at('1-list')
+    const box = page.getByPlaceholder('Search, or paste an address')
+    await box.fill('table mira')
+    await at('2-search')
+    await box.fill('')
     await rowOf(page, items[0]).click()
     const pane = page.locator('[data-item-pane]')
-    await expect(pane.getByText('tests (windows)')).toBeVisible()
-    await picture(page, '3-checks')
     await pane.getByRole('button', { name: /^Checks: / }).click()
-    await picture(page, '4-popover')
+    await at('3-popover')
     await page.keyboard.press('Escape')
-    await pane.getByRole('button', { name: /^Log of CI . tests .linux/ }).click()
+    const log = pane.getByRole('button', { name: /^Log of CI . tests .linux/ })
+    await log.scrollIntoViewIfNeeded()
+    await at('4-checks')
+    await log.click()
     await expect(page.getByText('AssertionError: expected 3')).toBeVisible()
-    await picture(page, '5-log')
-    await page.setViewportSize({ width: 412, height: 915 })
-    await picture(page, '6-log-phone')
-    await page.getByRole('dialog').getByRole('button', { name: /^Run CI . tests/ }).click()
-    await picture(page, '7-question-phone')
-    await page.keyboard.press('Escape')
-    await picture(page, '8-checks-phone')
-    await openPullRequests(page, stack)
-    await page.reload()
-    await expect(rowOf(page, items[0])).toBeVisible()
-    await picture(page, '9-list-phone')
+    await at('5-log')
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /^Run CI . tests/ })
+      .click()
+    await at('6-question')
   } finally {
     await service.stop()
   }
