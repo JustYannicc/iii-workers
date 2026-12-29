@@ -140,6 +140,13 @@ const BringStep = ({
         over the one you already have in yours.
       </p>
       <HowTo host={hosts[0] ?? name} />
+      {hosts.length > 1 && (
+        <p className="text-pretty">
+          {name}&apos;s sign-in is spread over several addresses (
+          {hosts.join(", ")}), and what you paste holds one of them. If {name}{" "}
+          doesn&apos;t take it, choose a cookie file.
+        </p>
+      )}
       <div
         onInput={() => {
           // What was given last is what counts, here and when it is sent.
