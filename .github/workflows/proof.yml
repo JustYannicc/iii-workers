@@ -6,51 +6,38 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 21b4fc43d30575717227fb3406d3278ab5b8f5a0
-  BEFORE: 514a583a4918e2218a20259ca17f13991926901a
+  COMMIT: 4c36f96ff4b8912fbb262e4ad047c2a3681c4158
   BASE: ef8df086860dfdba93e99179e3cdb0e6a75bb604
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
 jobs:
   covered:
-    name: "scrolling both ways, 20 times, ${{ matrix.of }}"
+    name: "scrolling both ways, 10 times in two chats, ${{ matrix.of }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        of: [main, six, twelve, h600, h900]
+        of: [main, "6", "9", "12"]
     steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
+      - if: matrix.of == 'main'
+        run: git checkout -q $BASE -- ade packages && git checkout -q $COMMIT -- ade/web/e2e/stress/transcript-window.spec.ts ade/web/src/stress/transcript-main.tsx
+      - if: matrix.of != 'main'
+        run: sed -i "s/^export const WINDOW_OVERSCAN_ROWS = 6$/export const WINDOW_OVERSCAN_ROWS = $OF/" ade/web/src/components/chat/transcript-window.ts
+        env: { OF: "${{ matrix.of }}" }
       - run: |
-          git init -q ours && cd ours && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BEFORE $BASE && git checkout -q $COMMIT
-          git worktree add -q ../main $BASE; git worktree add -q ../twelve $BEFORE; git worktree add -q ../six $BEFORE; git worktree add -q ../h600 $COMMIT; git worktree add -q ../h900 $COMMIT
-          sed -i 's/^export const WINDOW_OVERSCAN_ROWS = 12$/export const WINDOW_OVERSCAN_ROWS = 6/' ../six/ade/web/src/components/chat/transcript-window.ts
-          sed -i 's/^export const WINDOW_OVERSCAN_PX = 600$/export const WINDOW_OVERSCAN_PX = 900/' ../h900/ade/web/src/components/chat/transcript-window.ts
-          grep -n "^export const WINDOW_OVERSCAN" ../*/ade/web/src/components/chat/transcript-window.ts
-          for d in main twelve six; do cp ade/web/e2e/stress/transcript-window.spec.ts ../$d/ade/web/e2e/stress/; done
-      - run: npm install -g pnpm@11.13.1 && for d in ${{ matrix.of }}; do (cd $d && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium > /dev/null); done
-      - run: |
-          cd ${{ matrix.of }}/ade/web
-          sed -i 's|^    expect(await worstCoverage(page, wheel(-400))).toBeGreaterThan(0.5)$|    const up = await worstCoverage(page, wheel(-400)); console.log(`COVERED up ${up.toFixed(2)}`); expect(up).toBeGreaterThan(0.5)|; s|^    expect(await worstCoverage(page, wheel(400))).toBeGreaterThan(0.5)$|    const down = await worstCoverage(page, wheel(400)); console.log(`COVERED down ${down.toFixed(2)}`); expect(down).toBeGreaterThan(0.5)|' e2e/stress/transcript-window.spec.ts
-          grep -c "COVERED" e2e/stress/transcript-window.spec.ts
-          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "stays covered scrolling both ways" --repeat-each=20 > out.txt 2>&1 || true
-          grep -E "COVERED" out.txt | sort | uniq -c; grep -E "^ +[0-9]+ (passed|failed)" out.txt
-  cost:
-    name: a burst and a fast scroll, five times on each of five versions
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - run: |
-          git init -q ours && cd ours && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BEFORE $BASE && git checkout -q $COMMIT
-          git worktree add -q ../main $BASE; git worktree add -q ../twelve $BEFORE; git worktree add -q ../six $BEFORE; git worktree add -q ../h600 $COMMIT; git worktree add -q ../h900 $COMMIT
-          sed -i 's/^export const WINDOW_OVERSCAN_ROWS = 12$/export const WINDOW_OVERSCAN_ROWS = 6/' ../six/ade/web/src/components/chat/transcript-window.ts
-          sed -i 's/^export const WINDOW_OVERSCAN_PX = 600$/export const WINDOW_OVERSCAN_PX = 900/' ../h900/ade/web/src/components/chat/transcript-window.ts
-          grep -n "^export const WINDOW_OVERSCAN" ../*/ade/web/src/components/chat/transcript-window.ts
-          for d in main twelve six; do cp ade/web/e2e/stress/transcript-window.spec.ts ../$d/ade/web/e2e/stress/; done
-      - run: npm install -g pnpm@11.13.1 && for d in main six twelve h600 h900; do (cd $d && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium > /dev/null); done
-      - run: |
-          for round in 1 2 3 4 5; do for d in main six twelve h600 h900; do
-            (cd $d/ade/web && pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "mount no more rows") > out.txt 2>&1; code=$?
-            echo "$round $d exit $code $(grep -E '^ *burst:' out.txt)"
-          done; done
-        shell: bash
+          git diff --stat $COMMIT | tail -1; grep -n "WINDOW_OVERSCAN_ROWS =" ade/web/src/components/chat/transcript-window.ts
+          python3 - <<'P'
+          p='ade/web/e2e/stress/transcript-window.spec.ts'; s=open(p).read()
+          for way, d in (('up','-400'),('down','400')):
+              a='expect(await worstCoverage(page, wheel(%s))).toBeGreaterThan(0.5)' % d
+              assert s.count(a)==1
+              s=s.replace(a,'const %s = await worstCoverage(page, wheel(%s))\n    console.log(`COVERED ${query} %s ${%s.toFixed(2)} rows ${(await metrics(page)).rows}`)\n    expect.soft(%s).toBeGreaterThan(0.5)' % (way,d,way,way,way))
+          open(p,'w').write(s)
+          P
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium > /dev/null
+      - working-directory: ade/web
+        run: |
+          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "stays covered scrolling both ways" --repeat-each=10 > out.txt 2>&1 || true
+          grep -oE "COVERED .*" out.txt | sort | uniq -c; grep -E "^ +[0-9]+ (passed|failed)|Error:" out.txt | sort | uniq -c; grep -m1 -A12 "Error:" out.txt || true
