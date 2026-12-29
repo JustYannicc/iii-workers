@@ -177,6 +177,9 @@ test.describe('own', () => {
     await page.keyboard.press('Alt+W')
     await expect(page.getByText('Not possible: the ADE uses it for "Close workspace".')).toBeVisible()
     await picture(page, 'own-taken')
+    // The row keeps its name beside the message.
+    const name = await page.getByText('New workspace', { exact: true }).evaluate((el) => el.scrollWidth <= el.clientWidth)
+    expect(name).toBe(true)
     await page.keyboard.press('Alt+J')
     await expect(keys(page)).toContainText('J')
     await picture(page, 'own-recorded')
