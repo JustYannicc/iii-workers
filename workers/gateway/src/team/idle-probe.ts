@@ -6,6 +6,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { withRenewals } from "../proxy/accounts-out.ts";
 import type { AccountOut } from "../proxy/accounts-out.ts";
+import type { AnswersWord } from "../proxy/answers.ts";
 import type { LeftOut } from "../proxy/left-out.ts";
 import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { SilentPage } from "../proxy/usage-pages.ts";
@@ -40,6 +41,7 @@ interface Inventory<A> {
   readonly usageCheck?: (routes: A) => UsageCheck | undefined;
   readonly leftOut?: (routes: A) => LeftOut | undefined;
   readonly usagePages?: (routes: A) => readonly SilentPage[] | undefined;
+  readonly answers?: (routes: A) => readonly AnswersWord[] | undefined;
   readonly accountsOut?: (routes: A) => readonly AccountOut[] | undefined;
   readonly renewals?: (
     routes: A
@@ -62,6 +64,7 @@ const observationsOf = <A>(
       accountsOut: withRenewals(inventory.accountsOut?.(routes), renewals),
       leftOut: inventory.leftOut?.(routes),
       usagePages: inventory.usagePages?.(routes),
+      answers: inventory.answers?.(routes),
       renewals,
       usage: inventory.usageCheck?.(routes),
     };
@@ -123,7 +126,12 @@ const publishScheduled = (
   signals:
     | Pick<
         WriterRecorder,
-        "accountsOut" | "leftOut" | "record" | "renewals" | "usagePages"
+        | "accountsOut"
+        | "answers"
+        | "leftOut"
+        | "record"
+        | "renewals"
+        | "usagePages"
       >
     | undefined,
   observed: Effect.Success<ReturnType<typeof observationsOf>>,
@@ -133,6 +141,7 @@ const publishScheduled = (
   signals?.leftOut?.(observed?.leftOut);
   signals?.accountsOut?.(observed?.accountsOut);
   signals?.usagePages?.(observed?.usagePages);
+  signals?.answers?.(observed?.answers);
   signals?.record(
     ok ? "scheduled_inventory_available" : "scheduled_inventory_unavailable",
     observed?.usage

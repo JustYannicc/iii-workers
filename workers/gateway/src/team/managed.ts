@@ -14,6 +14,7 @@ export {
 export type { AccountOut } from "../proxy/accounts-out.ts";
 export type { LeftOut } from "../proxy/left-out.ts";
 export type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
+export type { AnswersWord } from "../proxy/answers.ts";
 export type { SilentPage } from "../proxy/usage-pages.ts";
 export type { UsageCheck } from "../proxy/usage-shape.ts";
 export type { StoreState } from "../proxy/vault-marks.ts";

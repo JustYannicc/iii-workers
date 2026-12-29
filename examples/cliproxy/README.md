@@ -226,6 +226,27 @@ Any other look at that page that brings nothing to go by (an error, no answer, o
 
 Claude's page has [a pace of its own](#how-claude-accounts-serve-while-their-usage-page-is-silent).
 
+### How ChatGPT accounts serve while their usage page brings nothing
+
+While the page answers, it decides, about once a minute. Every answer of ChatGPT to a request also says how much of the plan was used before it, and whether credits can be spent (`X-Codex-*`, the headers that OpenAI's own Codex reads). If the page brings nothing for a while, an account can serve on by that. Codex goes on with credits by itself once a limit is empty, and nothing announces credits that arrive between two answers. So the room that is left is the first protection, and the word on credits the second.
+
+An account serves without its page only if all of this holds:
+
+- **Its own answers have proven themselves.** Since its sign-in and the start of the proxy, at least 20 of them have said the same as the page just before and after them, within two percent, and at least an hour lies between the first and the last of these. An answer that lacks a word, names another plan or other limits, or does not agree ends that, and the account has to prove itself anew.
+- **Its plan is a personal one:** `plus`, `pro` or `prolite`. Members of a workspace can spend its credits, and nobody has shown that their answers say so. An unknown or missing name counts as a workspace.
+- The page's last complete answer is less than 24 hours old. It said in so many words that there are no credits, and showed no spending limit. Blocks and spending limits are only on the page.
+- The page is silent: an error, a 429, no answer or an old one. A 401, a 403 or an answer that cannot be used takes the account out until the page answers. So does a 401 on a request.
+- More than 5% of every limit is left. A limit goes by its length, never by its position. Each finished request that no figure includes yet counts 1%.
+- Every answer says that no credits can be spent. The first one that says they can takes the account out at once, also while the page answers. That is asked again right before the proxy connects for a request. Only a page asked at least a minute later opens the account again, and for half an hour only if it shows no more room than that answer, since it can lag. If the answer gave no figures to compare, no page opens the account in that half hour. If an answer then says it once more, the account stays out until the page has said yes and then no, or until a new sign-in.
+
+After ten minutes without an answer, after a request that ended before its answer began, and at the end of a limit, one request goes first, and the others follow once its answer has begun. If it ends without one as well, because its caller gave up, the connection broke or only an error page came, nobody goes for a minute, then for four. After the third of these the account is out until the page answers. After the end of a limit nobody uses it for a minute. It then counts as whole and has a date one full period ahead, as on the page itself. A refusal that names a used-up plan closes the account until the time it gives. A 402 and any other one about money or the plan, also in the middle of an answer, closes it until the page answers. GPT-5.3-Codex-Spark has limits of its own that only the page shows, so it waits for the page.
+
+While an account serves this way, the page is asked ever more rarely: up to every ten minutes after errors, and up to once an hour after a 429. Keys that share a subscription share all of this. A renewed credential keeps it, and a new sign-in or a restart begins it anew. If another key of the subscription is still signed in, a new sign-in keeps one thing: that credits can be spent, until every key has signed in anew.
+
+**What is left:** all of this trusts that ChatGPT's word on credits is true when an answer begins. If credits arrive and the last 5% are used up outside the pool while the page is silent, both between two answers, the requests already running can be paid, and those that take their places until the first new answer begins. That is at most twice `maxStreams`, added up over the keys of the subscription, or one after ten quiet minutes. If these end before their answers begin, up to three more can go, one at a time. Buy no credits for an account of the pool, and leave automatic reload off.
+
+`X-Pool-Answers` beside the inventory has one word for each ChatGPT account, and since when its page is silent once that has lasted five minutes, for example `v1;one=proven,silent,1790000000000;two=learning`. `closed` stands for a proven account that something has closed until the page answers. `differs` means that an answer lacked something or did not agree, `workspace` that the plan is no personal one.
+
 ## Credential lifecycle
 
 Provision one existing `secret://pool.<account>` vault record per slot with the literal value `empty` and exactly one consumer. Grant it to `pools` alone in the managed layout or `gateway` alone in the legacy task. Never put a provider token in this file or in a request to an iii function. The private bridge resolves the record and conditionally updates it through stock secrets. It cannot create records or issue grants. The backing store must preserve compare-and-set across restarts and prevent rollback to a consumed grant.

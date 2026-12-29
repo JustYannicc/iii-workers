@@ -205,15 +205,11 @@ func TestPaidUsageIsNamed(t *testing.T) {
 				if got := reads.Load(); got != 1 {
 					t.Fatalf("asked %d times within reuse", got)
 				}
-				// A failed read says nothing about paid use, whatever was said before.
-				// Claude's page fails for hours, so what it said still holds then.
+				// A failed read says nothing about paid use, so what was said before
+				// still holds.
 				status = 500
 				time.Sleep(time.Minute)
-				if tc.provider == "claude" {
-					check("paid_usage", out)
-				} else {
-					check("unknown_quota", "v1")
-				}
+				check("paid_usage", out)
 				status = 200
 				time.Sleep(time.Minute)
 				check("paid_usage", out)

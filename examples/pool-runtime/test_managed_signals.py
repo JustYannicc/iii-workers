@@ -190,6 +190,34 @@ class ManagedSignals(unittest.TestCase):
         for change in ({"sequence": 18}, {"generation": 8}, {"observedAt": NOW}, {"accounts": None}, {"extra": 1}):
             self.assertIsNone(read([long], **change))
 
+    def test_answers_say_one_word_for_each_account_and_nothing_else(self):
+        writer = sample(freshnessDeadlineAt=NOW + 25_000)
+        self.write(writer)
+        self.assertIsNone(self.check()[0]["answers"])
+        companion = self.health / "operator.json.answers"
+        fields = "version runSequence launchOrdinal generation startedAt sequence checkedAt".split()
+        binding = {**{key: writer[key] for key in fields}, "observedAt": NOW - 1000}
+
+        def read(rows, **changes):
+            companion.write_text(json.dumps({**binding, "accounts": rows, **changes}))
+            companion.chmod(0o600)
+            return self.check()[0]["answers"]
+
+        rows = [{"position": n, "provider": "codex", "word": word}
+                for n, word in enumerate(sorted(signals.ANSWERS_WORDS), 1)]
+        self.assertEqual(read([]), [])
+        self.assertEqual(read(rows[::-1]), rows)
+        silent = {**rows[0], "since": NOW - 900, "answered": True}
+        self.assertEqual(read([silent]), [silent])
+        for change in ({"position": 0}, {"provider": "claude"}, {"word": "plus"}, {"word": None}, {"plan": "plus"},
+                       {"since": 7}, {"answered": True}, {"since": 0, "answered": True}, {"since": 7, "answered": 1}):
+            self.assertIsNone(read([{**rows[0], **change}]), change)
+        for change in ({"sequence": 18}, {"observedAt": NOW}, {"accounts": None}, {"extra": 1}):
+            self.assertIsNone(read(rows, **change))
+        source = (Path(signals.__file__).parents[3] / "workers/gateway/src/proxy/answers.ts").read_text()
+        words = re.findall(r'"(\w+)"', source.split("const words = [")[1].split("]")[0])
+        self.assertEqual({*words, "other"}, signals.ANSWERS_WORDS)
+
     def test_accounts_out_keep_later_words_and_join_only_their_own_inventory(self):
         writer = sample(freshnessDeadlineAt=NOW + 25_000)
         self.write(writer)

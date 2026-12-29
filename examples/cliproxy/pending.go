@@ -111,8 +111,12 @@ func (a *slot) outlasts(had, next reading) bool {
 		next.version != "" && had.version == next.version && had.fresh(time.Now().UnixMilli())
 }
 
-// ended reports whether an answer since has ended a good reading.
+// ended reports whether an answer since has ended a good reading. One that was
+// put together from answers ends with what it stood on (codex_evidence.go).
 func (a *slot) ended(had reading) bool {
+	if e := a.quota.codex(); e != nil && e.changed(had) {
+		return true
+	}
 	a.gate.mu.Lock()
 	defer a.gate.mu.Unlock()
 	return had.ObservedAt <= a.usage.endedAt

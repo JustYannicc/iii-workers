@@ -20,6 +20,7 @@ export const signalPublisher = (
         leftOut?: string;
         accountsOut?: string;
         usagePages?: string;
+        answers?: string;
       }
     | undefined,
   sequence: () => number,
@@ -61,6 +62,7 @@ export const signalPublisher = (
       await put("left-out", written && current.leftOut);
       await put("accounts-out", written && current.accountsOut);
       await put("usage-pages", written && current.usagePages);
+      await put("answers", written && current.answers);
       dirty = !written || sequence() !== writer.sequence;
     } catch {
       // The last complete snapshot ages out if publication keeps failing.

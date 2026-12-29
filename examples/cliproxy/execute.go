@@ -45,6 +45,8 @@ type attempt struct {
 	retry atomic.Int64
 	// The refusal is about the week of the model's own family alone.
 	family atomic.Bool
+	// Its answer has begun (codex_evidence.go).
+	answered atomic.Bool
 }
 
 // An attempt's request is here until the provider's transport gets it, or until
@@ -113,7 +115,7 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.Header.Del(fallbackHeader)
-	if t.account.quota.evidence().maySpend() {
+	if t.account.quota.evidence().maySpend() || t.account.quota.codex().maySpend() {
 		// Said since this one was admitted. Nothing of it has left yet.
 		t.unreached.Store(true)
 		return nil, unavailable
@@ -123,6 +125,7 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	if res != nil {
 		res.Request = original
 		t.hear(res)
+		t.hearCodex(res)
 	}
 	if err == nil && res.StatusCode == 429 {
 		value := res.Header.Get("Retry-After")
@@ -282,6 +285,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	chat := r.URL.Path == "/v1/chat/completions"
 	for chunk := range result.Chunks {
 		if chunk.Err != nil {
+			turn.learn(chunk.Err)
 			if !sent {
 				fail(chunk.Err)
 				return
@@ -359,6 +363,7 @@ func chatFrame(payload []byte, finished *bool) ([]byte, bool) {
 // executor or a check above refused for what it asks is no better off there,
 // and keeps the answer of any failure.
 func (t *attempt) failure(w http.ResponseWriter, err error) {
+	t.learn(err)
 	here := t.fate.CompareAndSwap(fateHere, fateWithdrawn)
 	if here && (t.unreached.Load() || errors.Is(err, context.Canceled) || errors.Is(err, ended)) {
 		refuseUnsent(w)

@@ -23,6 +23,7 @@ import {
   requireReadCommitted,
 } from "../proxy/account-audit.ts";
 import { accountsOut } from "../proxy/accounts-out.ts";
+import { answers } from "../proxy/answers.ts";
 import {
   isBlockedBeforeSend,
   proxyClient,
@@ -534,6 +535,7 @@ export const recover = (
         accountsOut,
         leftOut,
         usagePages,
+        answers,
         renewals: (routes: readonly Route[]) =>
           reportedRenewals(
             { token, slots: config.slots },

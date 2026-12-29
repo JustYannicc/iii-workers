@@ -214,12 +214,13 @@ func (a *slot) usageSucceeded() {
 }
 
 // beginLook returns what is known of the record if the provider is not to be
-// asked now, else what to call with the look's outcome.
-func (a *slot) beginLook(version string) (last reading, paused bool, ended func(ctx context.Context, r reading, said usageAnswer)) {
+// asked now, else what to call with the look's outcome. That reports whether it
+// says anything about the provider.
+func (a *slot) beginLook(version string) (last reading, paused bool, ended func(ctx context.Context, r reading, said usageAnswer) bool) {
 	asked := time.Now()
 	a.gate.mu.Lock()
 	defer a.gate.mu.Unlock()
-	if a.usage.waits(version, asked) {
+	if a.waits(version, asked) {
 		if last := a.usage.failed.last; last.version == version {
 			return last, true, nil
 		}
@@ -228,7 +229,7 @@ func (a *slot) beginLook(version string) (last reading, paused bool, ended func(
 	before := a.usage.failed.next
 	a.usage.failed.reserve(asked)
 	reserved := a.usage.failed.next
-	return reading{}, false, func(ctx context.Context, r reading, said usageAnswer) {
+	return reading{}, false, func(ctx context.Context, r reading, said usageAnswer) bool {
 		now := time.Now()
 		a.gate.mu.Lock()
 		defer a.gate.mu.Unlock()
@@ -246,15 +247,33 @@ func (a *slot) beginLook(version string) (last reading, paused bool, ended func(
 			if u.failed.next.Equal(reserved) {
 				u.failed.next = before
 			}
+			return false
 		default:
 			u.failed.add(r, asked, now)
 		}
+		return true
 	}
+}
+
+// waits needs the gate's lock held.
+func (a *slot) waits(version string, now time.Time) bool {
+	return a.usage.waits(version, now) || a.quota.codex().waits(now)
+}
+
+// nextLook is the end of the pause that this account's own looks have started.
+func (a *slot) nextLook() time.Time {
+	a.gate.mu.Lock()
+	defer a.gate.mu.Unlock()
+	if a.usage.until.After(a.usage.failed.next) {
+		return a.usage.until
+	}
+	return a.usage.failed.next
 }
 
 // A new sign-in may be another account, so it is looked at once. What the
 // provider said about when to ask again still counts.
 func (a *slot) forgetFailedLooks() {
+	a.quota.codex().askAgain()
 	a.gate.mu.Lock()
 	defer a.gate.mu.Unlock()
 	a.usage.failed = failedLooks{}
@@ -298,7 +317,7 @@ func (a *slot) scheduleObservation(ctx context.Context) {
 		return
 	}
 	version := a.reading.version
-	if a.usage.waits(version, now) {
+	if a.waits(version, now) {
 		return
 	}
 	// Give a minute probe 15 seconds of slack. A cache hit does not
@@ -342,7 +361,7 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 	}
 	g.mu.Lock()
 	now := time.Now()
-	if g.done != nil || ctx.Err() != nil || started != o.started || now.Before(o.next) || a.usage.waits(version, now) {
+	if g.done != nil || ctx.Err() != nil || started != o.started || now.Before(o.next) || a.waits(version, now) {
 		g.mu.Unlock()
 		return
 	}

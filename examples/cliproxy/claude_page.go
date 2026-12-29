@@ -112,6 +112,9 @@ func (m *quotaMember) evidence() *claudeEvidence {
 // outrun reports a reading that something, or time alone, has opened or closed
 // since.
 func (m *quotaMember) outrun(r reading) bool {
+	if c := m.codex(); c != nil {
+		return c.changed(r)
+	}
 	e := m.evidence()
 	if e == nil || r.shut == "" {
 		return false
@@ -307,6 +310,9 @@ func (e *claudeEvidence) familyAlone(generation uint64, model string, h http.Hea
 func (t *attempt) over() {
 	first := !t.left.Swap(true)
 	e, now := t.account.quota.evidence(), time.Now()
+	if c := t.account.quota.codex(); c != nil && first && t.fate.Load() == fateSent {
+		t.account.closeIf(c.over(t.generation, t.sent, t.answered.Load(), momentOf(now)))
+	}
 	if e == nil {
 		return
 	}
@@ -320,11 +326,13 @@ func (t *attempt) over() {
 // goAlone lets a request through, or refuses it while another one finds out how
 // the account stands. The request says what it heard to the same sign-in only.
 func (a *slot) goAlone() (generation uint64, done func(), err error) {
-	e := a.quota.evidence()
-	if e == nil {
+	alone := a.quota.codex().alone
+	if e := a.quota.evidence(); e != nil {
+		alone = e.alone
+	} else if a.quota.codex() == nil {
 		return 0, func() {}, nil
 	}
-	generation, done, ok := e.alone(momentOf(time.Now()))
+	generation, done, ok := alone(momentOf(time.Now()))
 	if !ok {
 		return 0, nil, quotaRefusal{wait: 1}
 	}
@@ -335,7 +343,13 @@ func (a *slot) goAlone() (generation uint64, done func(), err error) {
 // that nobody vouches for any more keeps the time it had.
 func (a *slot) captured(last evidence, now time.Time) evidence {
 	e := a.quota.evidence()
-	if e == nil || last.version == "" || !last.Connected {
+	if last.version == "" || !last.Connected {
+		return last
+	}
+	if r, instead := a.quota.codex().stand(last.reading, momentOf(now), true); instead {
+		return evidence{r, now.UnixMilli()}
+	}
+	if e == nil {
 		return last
 	}
 	r, known := e.standing(last.version, last.notRotated, momentOf(now), true)

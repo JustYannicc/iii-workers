@@ -471,7 +471,7 @@ def _accounts_out(directory, uid, snapshot, report, now):
 
 
 def _usage_pages(directory, uid, snapshot, report, now):
-    """Accounts whose usage page gives no complete answer, the longest silence first, or None while nobody can say."""
+    """Claude accounts whose usage page gives no complete answer, the longest silence first, or None while nobody can say."""
     item, _ = _observation(directory, uid, snapshot, report, now, "usage-pages", {"accounts"})
     rows = item["accounts"] if item is not None else None
     if type(rows) is not list or len(rows) > 512:
@@ -482,6 +482,27 @@ def _usage_pages(directory, uid, snapshot, report, now):
                 or type(row["answered"]) is not bool or type(row["counted"]) is not bool or row["provider"] != "claude"):
             return None
     return sorted(rows, key=lambda row: (row["since"], row["position"]))
+
+
+ANSWERS_WORDS = frozenset("proven closed learning differs workspace other".split())
+
+
+def _answers(directory, uid, snapshot, report, now):
+    """Whether the answers of each ChatGPT account can stand in for its usage page, and since when that is silent.
+
+    None while nobody can say."""
+    item, _ = _observation(directory, uid, snapshot, report, now, "answers", {"accounts"})
+    rows = item["accounts"] if item is not None else None
+    if type(rows) is not list or len(rows) > 512:
+        return None
+    for row in rows:
+        if (type(row) is not dict or row.keys() - {"since", "answered"} != {"position", "provider", "word"}
+                or ("since" in row) != ("answered" in row) or not _safe_integer(row.get("since", 1))
+                or type(row.get("answered", True)) is not bool
+                or not _safe_integer(row["position"]) or row["provider"] != "codex"
+                or type(row["word"]) is not str or row["word"] not in ANSWERS_WORDS):
+            return None
+    return sorted(rows, key=lambda row: row["position"])
 
 
 OUTSIDE_STATES = frozenset("""
@@ -580,6 +601,7 @@ def check_writer(
     result["leftOut"] = _left_out(health_directory, expected_uid, snapshot, result, now_ms)
     result["accountsOut"] = _accounts_out(health_directory, expected_uid, snapshot, result, now_ms)
     result["usagePages"] = _usage_pages(health_directory, expected_uid, snapshot, result, now_ms)
+    result["answers"] = _answers(health_directory, expected_uid, snapshot, result, now_ms)
     result["outside"] = outside(health_directory, snapshot, expected_uid=expected_uid)
     result["teamAvailability"] = _team_availability(
         health_directory, expected_uid, snapshot, result, now_ms)
