@@ -20,10 +20,10 @@ export async function buildFixture(name: string): Promise<FixtureFiles> {
     publicDir: false,
     logLevel: 'error',
     plugins: [react(), tailwindcss()],
-    resolve: { alias: [{ find: '@', replacement: web('src') }], dedupe: ['react', 'react-dom'] },
+    resolve: { alias: [{ find: /^@iii-dev\/console-ui$/, replacement: web('e2e/tmux-try-console.ts') }, { find: '@', replacement: web('src') }], dedupe: ['react', 'react-dom'] },
     build: {
       write: false,
-      minify: process.env.TRY_NAMES ? false : true,
+      minify: false,
       rollupOptions: { input: web(`e2e/${name}.fixture.tsx`) },
     },
   })) as Rollup.RollupOutput
