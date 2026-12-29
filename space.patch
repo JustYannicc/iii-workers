@@ -1,0 +1,196 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index d0564dce6d..9606bbe9b6 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -21,8 +21,8 @@
+ ### Added
+ 
+ - **The empty composer suggests what you might write next.** After a reply it stands there in grey:
+-  Tab, →, or the arrow on a phone takes it as text, Escape or typing is rid of it, and nothing is
+-  sent for you. On by default with a harness that has `harness::next-prompt`; Settings › Chat turns
++  Tab or → takes it as text, on a phone a space or a tap on the hint, Escape or typing is rid of it,
++  and nothing is sent for you. On by default with a harness that has `harness::next-prompt`; Settings › Chat turns
+   it off.
+ - **Start in background.** Cmd+Enter (Ctrl+Enter elsewhere) in a new chat sends the message and opens
+   the next new chat at once, with the same project, model and agent. Cmd+Alt+Enter does it
+diff --git a/ade/web/src/components/chat/composer/next-prompt/NextPromptHint.tsx b/ade/web/src/components/chat/composer/next-prompt/NextPromptHint.tsx
+index 3d06ad1c1c..94740ee0b0 100644
+--- a/ade/web/src/components/chat/composer/next-prompt/NextPromptHint.tsx
++++ b/ade/web/src/components/chat/composer/next-prompt/NextPromptHint.tsx
+@@ -1,7 +1,6 @@
+ // Copyright (c) 2026 T3 Tools Inc. MIT License, see ade/NOTICE.
+ // Changed for ADE.
+ 
+-import { ArrowRight } from '@iii-workers/icons'
+ import { Kbd } from '@/components/shadcn/kbd'
+ import { Pressable } from '@/components/ui/Pressable'
+ import type { NextPrompt } from '@/hooks/use-next-prompt'
+@@ -38,10 +37,7 @@ function NextPromptHint({
+         className="pointer-events-auto relative mt-0.5 inline-flex shrink-0 rounded-sm text-ink-faint hover:text-ink pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5"
+       >
+         <Kbd className="pointer-coarse:hidden">Tab</Kbd>
+-        <ArrowRight
+-          aria-hidden
+-          className="hidden size-4 pointer-coarse:block"
+-        />
++        <Kbd className="hidden pointer-coarse:inline-flex">Space</Kbd>
+       </Pressable>
+     </span>
+   )
+@@ -56,7 +52,7 @@ export function suggestionPlaceholder(
+   accept: (text: string) => void,
+ ) {
+   return {
+-    placeholder: `Suggestion: ${text} Tab or the button after this field uses it.`,
++    placeholder: `Suggestion: ${text} Tab, on a touch keyboard a space, or the button after this field uses it.`,
+     placeholderView: (
+       <NextPromptHint text={text} onAccept={() => accept(text)} />
+     ),
+diff --git a/ade/web/src/components/chat/composer/next-prompt/next-prompt.test.tsx b/ade/web/src/components/chat/composer/next-prompt/next-prompt.test.tsx
+index bb55ae3752..a1502aa384 100644
+--- a/ade/web/src/components/chat/composer/next-prompt/next-prompt.test.tsx
++++ b/ade/web/src/components/chat/composer/next-prompt/next-prompt.test.tsx
+@@ -16,10 +16,12 @@ vi.mock('@/lib/iii-client', async (original) => ({
+ }))
+ 
+ let root: Root
++let touch = false
+ beforeEach(() => {
+   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  touch = false
+   vi.stubGlobal('matchMedia', (media: string) => ({
+-    matches: false,
++    matches: touch && media === '(pointer: coarse)',
+     media,
+     addEventListener: () => {},
+     removeEventListener: () => {},
+@@ -101,6 +103,53 @@ describe.each([
+     expect(onSubmit).not.toHaveBeenCalled()
+   })
+ 
++  /** As a touch keyboard writes: the keydown says nothing. */
++  const type = async (data: string, init: InputEventInit = {}) => {
++    const event = new InputEvent('beforeinput', {
++      data,
++      inputType: 'insertText',
++      bubbles: true,
++      cancelable: true,
++      ...init,
++    })
++    await press('Unidentified', { keyCode: 229 } as KeyboardEventInit)
++    await act(async () => {
++      field().dispatchEvent(event)
++    })
++    return event
++  }
++
++  it.each([
++    ['a space', ' '],
++    ['a full-width space', '\u3000'],
++  ])('%s takes it on a touch keyboard', async (_which, space) => {
++    touch = true
++    await render()
++    expect((await type(space)).defaultPrevented).toBe(true)
++    // Without the space, and still to be sent.
++    expect(field().textContent).toBe('Now commit it.')
++    expect(shown()).toBeNull()
++    expect(onSubmit).not.toHaveBeenCalled()
++  })
++
++  it('a space stays a space with a mouse, in a word being composed, and without one', async () => {
++    await render()
++    await type(' ')
++    expect(field().textContent).not.toContain('Now commit it.')
++    touch = true
++    await act(async () => root.unmount())
++    root = createRoot(document.body.appendChild(document.createElement('div')))
++    await render()
++    await type(' ', { isComposing: true })
++    expect(field().textContent).not.toContain('Now commit it.')
++    await act(async () => root.unmount())
++    root = createRoot(document.body.appendChild(document.createElement('div')))
++    await render({ initialText: 'my own words' })
++    await type(' ')
++    expect(field().textContent).toContain('my own words')
++    expect(field().textContent).not.toContain('Now commit it.')
++  })
++
+   it('a tap on its hint takes it, and leaves the caret', async () => {
+     await render()
+     const hint = document.querySelector<HTMLElement>('[data-use-suggestion]')
+@@ -140,7 +189,7 @@ describe.each([
+   it('tells a screen reader what it is, and gives it a way to take it', async () => {
+     await render()
+     expect(field().getAttribute('aria-placeholder')).toBe(
+-      'Suggestion: Now commit it. Tab or the button after this field uses it.',
++      'Suggestion: Now commit it. Tab, on a touch keyboard a space, or the button after this field uses it.',
+     )
+     expect(field().getAttribute('aria-label')).toBe('message composer')
+     // The hint is part of a drawing no screen reader sees; this one is not.
+diff --git a/ade/web/src/components/chat/composer/next-prompt/use-next-prompt-keys.ts b/ade/web/src/components/chat/composer/next-prompt/use-next-prompt-keys.ts
+index ad53e76c25..1ca35b805b 100644
+--- a/ade/web/src/components/chat/composer/next-prompt/use-next-prompt-keys.ts
++++ b/ade/web/src/components/chat/composer/next-prompt/use-next-prompt-keys.ts
+@@ -4,10 +4,17 @@
+ import { type RefObject, useEffect, useRef } from 'react'
+ import type { NextPrompt } from '@/hooks/use-next-prompt'
+ 
++/** What the hint's `pointer-coarse:` goes by. */
++const TOUCH = '(pointer: coarse)'
++/** A Japanese keyboard's space. */
++const FULL_WIDTH_SPACE = '\u3000'
++
+ /**
+  * Tab or → takes the suggestion into the empty box, as text the person can
+- * change; Escape is rid of it. Heard before the editor, and only while the
+- * suggestion is on screen: that is an empty box, where no menu can be open.
++ * change; Escape is rid of it. A touch keyboard has neither, so there a space
++ * takes it: at the start of an empty box it has no other use. Heard before the
++ * editor, and only while the suggestion is on screen: that is an empty box,
++ * where no menu can be open.
+  */
+ export function useNextPromptKeys(
+   shellRef: RefObject<HTMLElement | null>,
+@@ -19,22 +26,37 @@ export function useNextPromptKeys(
+   useEffect(() => {
+     const shell = shellRef.current
+     if (!shell || !suggestion) return
++    const offered = (target: EventTarget | null) =>
++      target instanceof Element &&
++      target.closest('[contenteditable="true"]') !== null &&
++      shell.querySelector('[data-next-prompt]') !== null
+     const onKeyDown = (event: KeyboardEvent) => {
+       if (event.isComposing || event.keyCode === 229) return
+       if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey)
+         return
+       const takes = event.key === 'Tab' || event.key === 'ArrowRight'
+       if (!takes && event.key !== 'Escape') return
+-      const inEditor =
+-        event.target instanceof Element &&
+-        event.target.closest('[contenteditable="true"]') !== null
+-      if (!inEditor || !shell.querySelector('[data-next-prompt]')) return
++      if (!offered(event.target)) return
+       event.preventDefault()
+       event.stopPropagation()
+       if (takes) acceptRef.current(suggestion.text)
+       else suggestion.dismiss()
+     }
++    // A touch keyboard's keydown doesn't say which key it was; the text does.
++    const onBeforeInput = (event: InputEvent) => {
++      if (event.data !== ' ' && event.data !== FULL_WIDTH_SPACE) return
++      // In the middle of a word being composed it can't be stopped, nor meant.
++      if (event.isComposing || !event.cancelable) return
++      if (!window.matchMedia(TOUCH).matches || !offered(event.target)) return
++      event.preventDefault()
++      event.stopPropagation()
++      acceptRef.current(suggestion.text)
++    }
+     shell.addEventListener('keydown', onKeyDown, true)
+-    return () => shell.removeEventListener('keydown', onKeyDown, true)
++    shell.addEventListener('beforeinput', onBeforeInput, true)
++    return () => {
++      shell.removeEventListener('keydown', onKeyDown, true)
++      shell.removeEventListener('beforeinput', onBeforeInput, true)
++    }
+   }, [shellRef, suggestion])
+ }
