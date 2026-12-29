@@ -1,0 +1,53 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env: { III_TELEMETRY_ENABLED: "false" }
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: harness tests, folder: harness, commit: bdbda4584a1cab8176830baa94d007b9a7bc334a, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: harness clippy, folder: harness, commit: bdbda4584a1cab8176830baa94d007b9a7bc334a, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: provider-claude-code tests, folder: provider-claude-code, commit: bdbda4584a1cab8176830baa94d007b9a7bc334a, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: provider-claude-code clippy, folder: provider-claude-code, commit: bdbda4584a1cab8176830baa94d007b9a7bc334a, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder || 'harness' }} ${{ matrix.also }}
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - working-directory: ${{ matrix.folder || 'harness' }}
+        run: (rustup show active-toolchain || rustup toolchain install) && ${{ matrix.run }}
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: page types, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
+          - { name: page tests, run: "node node_modules/vitest/vitest.mjs run src/components/chat/AutocompactDialog.test.tsx src/components/chat/SkipPermissions src/hooks src/lib src/pages/Configuration" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bdbda4584a1cab8176830baa94d007b9a7bc334a && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: ${{ matrix.run }}
