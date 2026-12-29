@@ -1,0 +1,74 @@
+name: iii with everything joined
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 2cd8b83d2a8c1a0dd77b8b14999393401f22a9ae
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  rust:
+    name: "rust: ${{ matrix.workers }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        workers:
+          - harness
+          - ide
+          - acp-client
+          - browser
+          - workers-dev
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.workers }}
+      - name: An engine for the tests that ask for one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" >/dev/null
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+          sudo apt-get update >/dev/null; sudo apt-get install -y cmake libvulkan-dev glslc spirv-headers libcap-ng-dev ripgrep >/dev/null || true
+      - name: Compile and test, each worker by itself, all of them even when one is red
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          red=""
+          case " ${{ matrix.workers }} " in *" approval-gate "*)
+            bash "$RUNNER_TEMP/pages.sh" state queue session-manager harness >/dev/null
+            mkdir -p "$RUNNER_TEMP/bins"
+            for b in state queue session-manager harness; do (cd $b && cargo build --locked --bin $b && cp target/debug/$b "$RUNNER_TEMP/bins/" && rm -rf target); done
+            export III_STATE_BIN="$RUNNER_TEMP/bins/state" III_QUEUE_BIN="$RUNNER_TEMP/bins/queue" III_SESSION_MANAGER_BIN="$RUNNER_TEMP/bins/session-manager" III_HARNESS_BIN="$RUNNER_TEMP/bins/harness" ;;
+          esac
+          if [ -z "${III_STATE_BIN:-}" ] && [[ " ${{ matrix.workers }} " =~ " "(backup|cron|email|github|home|ios-simulator|llm-router|notifications|tailscale|usage|harness|workflow)" " ]]; then
+            bash "$RUNNER_TEMP/pages.sh" state >/dev/null; mkdir -p "$RUNNER_TEMP/bins"
+            (cd state && cargo build --locked --bin state && cp target/debug/state "$RUNNER_TEMP/bins/" && rm -rf target); export III_STATE_BIN="$RUNNER_TEMP/bins/state"
+          fi
+          case " ${{ matrix.workers }} " in *" harness "*)
+            bash "$RUNNER_TEMP/pages.sh" queue session-manager >/dev/null
+            for b in queue session-manager; do (cd $b && cargo build --locked --bin $b && cp target/debug/$b "$RUNNER_TEMP/bins/" && rm -rf target); done
+            export III_WORKER_BIN_DIR="$RUNNER_TEMP/bins" ;;
+          esac
+          case " ${{ matrix.workers }} " in *" browser "*) (cd browser && scripts/fetch_curl_impersonate_artifacts.sh x86_64-unknown-linux-gnu && scripts/fetch_chromium_artifacts.sh fetch x86_64-unknown-linux-gnu); export PYTHONHASHSEED=0 SCRAPLING_CHROMIUM_EXECUTABLE="$PWD/browser/target/scrapling-chromium/x86_64-unknown-linux-gnu/chrome-linux64/chrome" ;; esac
+          for w in ${{ matrix.workers }}; do
+            echo "::group::$w"
+            (cd "$w" && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings) || red="$red $w:lint"
+            (cd "$w" && cargo test --locked --all-features --no-fail-fast) > "$RUNNER_TEMP/$w.log" 2>&1 || red="$red $w:tests"
+            grep -E '^test .*FAILED|^error|: error|panicked at|^test result' "$RUNNER_TEMP/$w.log" | sort | uniq -c | sort -rn | head -80
+            stored=$(sed -n 's/^test \(.*[Gg]olden[^ ]*\|.*schema[^ ]*\|.*lines[^ ]*\) \.\.\. FAILED$/\1/p' "$RUNNER_TEMP/$w.log" | sort -u)
+            if [ -d "$w/tests/golden" ] && [ -n "$stored" ]; then
+              (cd "$w" && (UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast -- $stored >/dev/null 2>&1 || true); git diff --binary -- . ':!*.lock' > "$RUNNER_TEMP/$w.goldens.log"; git checkout -q -- .)
+            fi
+            [ -d "$w/target" ] && rm -rf "$w/target"
+            echo "::endgroup::"
+          done
+          echo "red:$red"; test -z "$red"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "tests-${{ strategy.job-index }}", path: "${{ runner.temp }}/*.log", retention-days: 5, if-no-files-found: ignore }
