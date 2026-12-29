@@ -1,12 +1,12 @@
-name: Files, folders and lines named in a chat open
+name: The checks of a pull request, counted by the engine
 on:
   push:
-    branches: ["proof/files-topic-3"]
+    branches: ["proof/checks-topic-2"]
 permissions:
   contents: read
   actions: read
 env:
-  COMMIT: b17ba3a446aa56d4338453d99eaeaf2c37975278
+  COMMIT: e0fbd5068f5201930aeb61d3aed037f0ecce82c2
 jobs:
   types:
     name: types, style and words
@@ -16,7 +16,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-      - run: cd ade/web && pnpm exec biome check src/lib/turn-summary.ts src/lib/turn-summary.test.ts src/components/chat/MessageList.tsx src/components/chat/ChatView.file-links.test.tsx src/components/chat/ChatView.tsx src/components/chat/FileChoiceMenu.tsx src/components/chat/Message.tsx src/components/chat/lexical/FileMentionNode.tsx src/components/shadcn/dropdown-menu.tsx src/hooks/use-harness-status.ts src/lib/agent-folders.test.ts src/lib/agent-folders.ts src/lib/file-mention-token.ts src/lib/file-navigation.test.ts src/lib/file-navigation.tsx src/lib/find-chat-file.real.test.ts src/lib/find-chat-file.test.ts src/lib/find-chat-file.ts src/lib/ide-setup.ts src/lib/inline-code-kind.test.ts src/lib/inline-code-kind.ts src/lib/markdown-file-link.ts src/lib/markdown-file-navigation.test.tsx src/lib/markdown-storage-link.test.tsx src/lib/markdown.tsx src/lib/onboarding/api.test.ts src/lib/onboarding/api.ts src/lib/prose-paths.test.ts src/lib/prose-paths.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sub-agent-folders.test.ts src/lib/sub-agent-folders.ts src/lib/use-file-opening.tsx src/pages/Workers/api/workers.ts src/types/chat.ts && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+      - run: cd ade/web && pnpm exec biome check src/lib/pull-request-checks.ts src/lib/pull-request-checks.test.ts src/lib/backend/context-items.ts src/components/chat/ChatContextPanel.tsx src/components/chat/ChatContextPanel.context-items.test.tsx && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
   web:
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
     name: the console's tests ${{ matrix.part }}/3
@@ -27,16 +27,24 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}/3
-  counter:
-    name: the menu's test fails without its fix
+  harness:
+    name: the harness
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    timeout-minutes: 75
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: |
-          cd ade/web && node scripts/generate-vendor-shims.mjs
-          sed -i '/const cause = several.current$/{n;d}' src/lib/markdown.tsx && git diff | grep '^-    several.current = null'
-          if pnpm exec vitest run src/lib/markdown-file-navigation.test.tsx > out.log 2>&1; then tail -20 out.log; echo "still green without the fix"; exit 1; fi
-          grep 'FAIL' out.log; grep -q 'FAIL.*stays closed' out.log
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: The repair of a random test (#3270)
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/3270.diff" https://github.com/iii-hq/workers/pull/3270.diff && git apply "$RUNNER_TEMP/3270.diff"
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings
+      - run: cd harness && cargo test --locked
