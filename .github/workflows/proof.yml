@@ -16,8 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         of:
-          - {name: models, dir: acp-client, commit: 498eb1985a1aed3c553ce6ad735fdaeb48a13ead, only: ""}
-          - {name: offered, dir: acp-client, commit: 0a56bc748d881d843604bae08d370a56eae3571c, only: ""}
+          - {name: models, dir: acp-client, commit: dfe76fbf309eef9f0e72a4ff427f19f35e67d175, only: ""}
+          - {name: offered, dir: acp-client, commit: 085d53f037fd8d2e0cb6fcb0f9aa3d4af7419773, only: ""}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -42,3 +42,31 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked --all-features ${{ matrix.of.only }}
+
+  real:
+    name: iii's own check with real agents, ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: adapter, commit: 7d55970e2a38f5bb16daf56120ecace5306ada19}
+          - {name: offered, commit: 085d53f037fd8d2e0cb6fcb0f9aa3d4af7419773}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4' }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
+      - name: The two steps as the workflow has them
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          python3 - <<'P' > steps.sh
+          import yaml
+          steps = yaml.safe_load(open(".github/workflows/acp-agents-e2e.yml"))["jobs"]["real"]["steps"]
+          print("set -euo pipefail")
+          for step in steps:
+              if "run" in step:
+                  print(step["run"].replace("${{ matrix.versions }}", "pinned"))
+          P
+          cat steps.sh; bash steps.sh
