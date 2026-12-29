@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  COMMIT: bac0fa2ef6e75dfcaff4da02b5557ecdf9e6d39a
+  COMMIT: e33b92feee9a1c92ce177a3f33aefcef6628775f
 jobs:
   page:
     name: the IDE's page
@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 30
     env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 389a0fe0e69ba261c784e21c48a7106d599262af && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e195e01b173b22eba7c687b784d0859416cc0054 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
       - run: pnpm --dir ide/ui test && pnpm --dir ide/ui build
