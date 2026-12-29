@@ -1,7 +1,7 @@
-name: Schedules that start an agent, the whole worker
+name: Schedules: the worker after iii's check
 on:
   push:
-    branches: ["proof/schedules-39"]
+    branches: ["proof/schedules-47"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
@@ -10,7 +10,7 @@ jobs:
     name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { worker: [cron, harness] }
+      matrix: { worker: [cron] }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -18,7 +18,7 @@ jobs:
         name: The base and the patch
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 933d5fbe5aea92bebba08ddf1acf31ea0b933b7d && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 40e885982c9ca73bc6d0ad89ac325aa110f90b3d && git checkout -q FETCH_HEAD
           git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
