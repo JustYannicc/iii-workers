@@ -1,5 +1,14 @@
 export { apiFunctions, multipart } from "./api.ts";
+export {
+  accountsOn,
+  connectedNames,
+  findAccount,
+  isTokenAccount,
+} from "./accounts.ts";
+export { ASSET_FILES, DESK_FILES, ON_CALL_FILES, WIKI_FILES } from "./files.ts";
 export { grantedLater, scopeRefusal } from "./scopes.ts";
+export { sendingAs, tokenAccounts } from "./token.ts";
+export { DESK_WITHHELD, WIKI_WITHHELD } from "./withheld-names.ts";
 export type { Operation, OperationTable, Refusal, Sender } from "./api.ts";
 export { fromAdf, GAP, toAdf } from "./adf.ts";
 export { askedByHand, namesField, openInput } from "./by-hand.ts";
@@ -19,7 +28,7 @@ export {
   sitesLayer,
   TenantLookup,
 } from "./sites.ts";
-export { atlassian } from "./suite.ts";
+export { atlassian, HEADERS } from "./suite.ts";
 export type { Product } from "./suite.ts";
 export { listAt, textAt, textsAt, valueAt } from "./given.ts";
 export type { Given } from "./given.ts";

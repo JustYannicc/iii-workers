@@ -32,7 +32,7 @@ Entry `default-jira` in the default Compose namespace (`jira` when started direc
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
-| `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account (by name or address, not cloud id) |
+| `default_site` | empty | The site a call uses when it names none and the account reaches several |
 | `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
 | `poll_seconds` | `60` | Seconds between two looks at an account while something observes its [event](#events) (30 to 3600) |
 | `event_accounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected Jira account |
@@ -56,18 +56,18 @@ One Atlassian account can reach several sites (`example.atlassian.net`). Every J
 
 `jira::sites::list` answers the sites an account reaches.
 
-`jira::linked-items::read` has the name and shape that iii's harness asks every such worker for, so issues linked to a chat show how they stand. It takes neither `account` nor `site`: the issue's `host` picks both, asking the accounts in turn from the default one on, and a site none of the connected accounts reaches is not asked: `refused` names its issues, and those whose `key` or `kind` can't be one, each with what to change. An issue that was moved still answers to the key it was linked by. An account linked by API token names no sites, so only `default_site` is known to be its own. Statuses in Jira's Done category are `closed`, all others `open`, with the site's own word as `name`; one resolved as won't do, won't fix, declined, cannot reproduce or known error is called `Not planned`, a duplicate `Duplicate`. An issue no account is shown is left out; `unread` names what nobody knew while an account could not be asked or Jira failed on it, so ask again later. When no account got an answer, the call fails. It ends after 20 seconds with what it has, since the harness waits 25.
+`jira::linked-items::read` has the name and shape that iii's harness asks every such worker for, so issues linked to a chat show how they stand. It takes neither `account` nor `site`: the issue's `host` picks both, asking the accounts in turn from the default one on, and a site none of the connected accounts reaches is not asked: `refused` names its issues, and those whose `key` or `kind` can't be one, each with what to change. An issue that was moved still answers to the key it was linked by. Statuses in Jira's Done category are `closed`, all others `open`, with the site's own word as `name`; one resolved as won't do, won't fix, declined, cannot reproduce or known error is called `Not planned`, a duplicate `Duplicate`. An issue no account is shown is left out; `unread` names what nobody knew while an account could not be asked or Jira failed on it, so ask again later. When no account got an answer, the call fails. It ends after 20 seconds with what it has, since the harness waits 25.
 
 ## Connect an account
 
-Atlassian lets no app register itself for its REST APIs, so whoever runs the engine registers one OAuth 2.0 (3LO) app once at [developer.atlassian.com](https://developer.atlassian.com/console/myapps/):
+The short way is [an API token](#an-api-token-instead-of-a-sign-in): two minutes, and no app. To sign in instead, whoever runs the engine first registers an app, since Atlassian lets none register itself for its REST APIs: one OAuth 2.0 (3LO) app, once, at [developer.atlassian.com](https://developer.atlassian.com/console/myapps/):
 
-1. **Create → OAuth 2.0 integration.** Under **Permissions** add the **User identity API** (scope `read:me`) and the **Jira API** with the scopes [below](#scopes). Add the scopes of Confluence and Service Management too when those workers are used; each product's sign-in asks only for its own.
+1. **Create → OAuth 2.0 integration.** Under **Permissions** add the **User identity API** (scope `read:me`) and the **Jira API** with the scopes [below](#scopes): under **Configure**, the tabs **Classic scopes** and **Granular scopes** each have their own **Edit Scopes**, and both are needed. Add the scopes of Confluence and Service Management too when those workers are used; each product's sign-in asks only for its own.
 2. **Authorization → Callback URL**: the address `connect::clients::list` shows, `<public_url>/connect/callback`. Atlassian takes HTTPS only.
 3. **Distribution**: turn sharing on, or only the app's owner can sign in.
 4. Give connect the app on the Connections page in iii's console: **Set up the app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
-Open **Connections** in iii's console. For a new account, choose **Connect Atlassian** and sign in. The list that opens has the services to ask for ticked. If Jira is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Atlassian. Older accounts may need to grant the additional permissions here too.
+Open **Connections** in iii's console. For a new account, choose **Atlassian with an app of your own** and sign in. The list that opens has the services to ask for ticked. If Jira is off for an account, choose **Choose services** in the account's menu, tick it and approve access at Atlassian. Older accounts may need to grant the additional permissions here too.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"jira","account":"work"}'   # the link to open
@@ -107,7 +107,17 @@ Their route is a provider credential through connect ([Needs from Connect](#need
 
 ### An API token instead of a sign-in
 
-The worker is written for an account that is a scoped Atlassian API token as well as a sign-in: the addresses are the same, only the credential differs. Such an account cannot list its sites, so its calls name the site (`site: "example"`) or the `default_site` setting does, and the worker reads the site's cloud id from its public `https://<site>.atlassian.net/_edge/tenant_info`, with no credential. A token also reaches what Atlassian refuses OAuth apps: Jira's automation rules and redaction. Connect sends such a token as Atlassian's `Basic` email-and-token header (`auth.type: "api_key"`, `in: "basic"`), but a suite has one sign-in kind and the Atlassian suite's is OAuth, so no account of it can be a token yet ([Needs from Connect](#needs-from-connect)).
+An Atlassian account can also be an API token, which needs no OAuth app and no list of scopes. On the Connections page it is the row **Atlassian**; the sign-in is the row **Atlassian with an app of your own**. The person presses **Create API token** at [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens) and pastes it with their email address and the first part of their site's address (`example` for `example.atlassian.net`). One token serves Jira, Confluence and Service Management.
+
+- **One service, three workers.** This worker registers it with connect as `atlassian-token`, a suite of its own, since a suite has one kind of sign-in. The other two send through it, which whoever runs the engine allows in connect's environment, `CONNECT_SENDERS='{"atlassian-token":["confluence","jira-service-management"]}'`. Without that line Jira works, and the others fail with `ServiceUnavailable` saying so. `CONNECT_SERVICE_OWNERS='{"atlassian-token":"jira"}'` keeps the id this worker's from the start.
+- **Which account a call means.** `account` takes a token's name like any other. Without it, the default signed-in account is used, else the default token. A name that is both is refused with `SiteNotFound`. With nothing connected, the link in `AccountNotFound` leads to the token's row.
+- **It is for one site,** the one given with it, whatever `default_site` says. Requests go to that site's own address with the email address and the token as basic auth, never to `api.atlassian.com`. The site's cloud id comes from its public `/_edge/tenant_info`, which gets no credential.
+- **It does what its person may do in Atlassian,** and the functions here ask, run and refuse as they do for a sign-in.
+- **The plain token, not the one with scopes:** Atlassian takes a scoped one only at another address, for one product each.
+- **It ends** on the day chosen when it was made, a year at most. Jira then refuses it, and the row asks for a new one.
+- **A company can block tokens** for the accounts it manages; its Atlassian admin decides that.
+- **On-call, alerts and status pages** (`jira-service-management::ops::*`) lie at another address and are refused unsent with `ServiceUnavailable`.
+- **A removed token's records go a day later:** where an event's place was read to, and a watch, are deleted once connect has said for a day that the account is gone.
 
 ## Functions
 
@@ -294,15 +304,15 @@ What a person can do in Jira and Atlassian's OAuth API cannot is a function all 
 | Function | Writes | Route |
 | --- | --- | --- |
 | `jira::issues::export` |  | iii's browser worker on the issue search: Export (CSV, Word, XML, printable) |
-| `jira::issues::redact` | yes | An API token account (below): `POST /rest/api/3/redact`, Atlassian's for basic authentication only |
+| `jira::issues::redact` | yes | A call through an [API token account](#an-api-token-instead-of-a-sign-in), not built: `POST /rest/api/3/redact`, Atlassian's for basic authentication only |
 | `jira::reports::get` |  | Browser worker: the board's Reports. The API lists a board's reports, not their figures |
 | `jira::boards::set-columns` | yes | Browser worker: Board settings > Columns. The API reads a board's configuration only |
 | `jira::filters::subscribe` | yes | Browser worker: the filter's Subscribe |
 | `jira::notifications::list` |  | Browser worker: the bell. Atlassian's notification inbox has no public API |
 | `jira::preferences::set-language` | yes | The person, in their Atlassian account: [Account preferences > Language](https://support.atlassian.com/atlassian-account/docs/manage-your-language-preferences/). Atlassian's documentation has `PUT /rest/api/3/mypreferences/locale` as removed since 16 February 2026 |
-| `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled` | run and set-enabled | An API token account on Atlassian's [Automation REST API](https://developer.atlassian.com/cloud/automation/rest/), which refuses OAuth 2.0 and Forge apps |
+| `jira::automation::rules::list`, `jira::automation::rules::run`, `jira::automation::rules::set-enabled` | run and set-enabled | A call through an API token account, not built, on Atlassian's [Automation REST API](https://developer.atlassian.com/cloud/automation/rest/), which refuses OAuth 2.0 and Forge apps |
 
-An API token route needs connect to hold a token account in the Atlassian suite beside the sign-ins ([Needs from Connect](#needs-from-connect)). A browser route needs the account signed in to Atlassian in the browser worker's profile, once, by a person; nothing here signs in.
+An API token route is a call this worker does not make yet, only for accounts that are [a token](#an-api-token-instead-of-a-sign-in). A browser route needs the account signed in to Atlassian in the browser worker's profile, once, by a person; nothing here signs in.
 
 ## Events
 
@@ -347,7 +357,7 @@ What a subscriber may rely on:
 - **It can be minutes late.** Jira's search shows a change after ["a few seconds to minutes"](https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/), later after a bulk change, so every look reads the last ten minutes again. A change that takes Jira longer than that to show is missed when nothing else happens to the issue.
 - **What is not reported.** A first look starts from now, and so does a site the account comes to reach. An issue that was deleted, archived with its project or taken out of the account's sight, or that it no longer reports, is assigned or watches, leaves Jira's search without a word. What moves no change time is not seen, which includes coming to watch an issue. Mentions alone do not count. Where a site refuses the question about watched issues, those are left out (`watched_left_out`), the others are reported, and each look takes a second search there.
 - **While nothing observes, nothing is lost:** the first subscriber back gets each issue's last change since. While others observe, one that is away misses what they got.
-- **An account is a person at Atlassian.** When its name is given to another, the event starts from now there (`account_changed`). Renamed, it starts from now under its new name. One that needs a person to sign in is left out until they did, then goes on from where it stood. An API token account is looked at on the `default_site` alone.
+- **An account is a person at Atlassian.** When its name is given to another, the event starts from now there (`account_changed`). Renamed, it starts from now under its new name. One that needs a person to sign in is left out until they did, then goes on from where it stood. An API token account is looked at on its own site.
 - **Gone with the account.** The places and what is due behind them are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts). They hold ids and times. What is kept of a watch goes the same way, after a last event (`stopped_because: "unreadable"`) to whoever still observes it.
 - **Bounded.** A change the engine refused stays due until it goes out; one that may have been sent is tried `event_attempts` times, then passed over with `gave_up`. While `due_limit` changes wait, the look is held and says `due_full`. An issue that cannot be read is named under `unreadable` and passed over. An account on so many sites, or with so much changed on them, that one look does not do for all has the rest looked at next time (`sites_left`).
 
@@ -503,7 +513,7 @@ Atlassian's Jira platform document has 35 more operations that `openapi/sources.
 
 Where an operator does want one, the route is an app credential through connect (a client-credentials account, in a suite that takes one beside the sign-in, or a Forge app of their own); none is offered here.
 
-**7 Atlassian offers to basic authentication only,** one of them no longer. The route of the others is an API token account through connect (`in: "basic"`), in a suite that takes one beside the sign-in:
+**7 Atlassian offers to basic authentication only,** one of them no longer. The route of the others is a call through an [API token account](#an-api-token-instead-of-a-sign-in), not built yet:
 
 | Operation | Route |
 | --- | --- |
@@ -522,7 +532,7 @@ Where an operator does want one, the route is an app credential through connect 
 | `ServiceUnavailable` | Atlassian or connect could not be reached; the sign-in is kept | Try again later |
 | `ServiceRefused` | Jira answered with an error, such as 404 for an unknown issue, 403 for a permission the person lacks, or 400 for a field it refuses | Its `status`; its `reason` says "no reason given" until connect reads Jira's `errorMessages` and `errors` |
 | `UnexpectedAnswer` | Jira answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
-| `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site` |
+| `SiteNotFound` | The site named is not one the account reaches, or it reaches several and none was named | Pass `site`, or set `default_site`; an API token is for one site |
 | `ChoiceNotFound` | A transition or issue type named that the issue or project does not offer, or a status several transitions lead to | Its message lists the ones there are, transitions with their ids |
 | `AnswerTooLarge` | An attachment is larger than connect passes on | Open it in Jira |
 | `NeedsPersonApproval` | The person has not approved exactly this call; nothing was sent | Ask, and call again with the same input once they did |
@@ -547,10 +557,7 @@ On an engine whose approval gate gives no receipt of the person's answer, every 
 
 ## Needs from Connect
 
-Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads (`service.download`), Atlassian API tokens (`auth.type: "api_key"`, `in: "basic"`) and client credentials. Attaching and downloading files work through it now. What is still missing:
-
-- **More than one sign-in kind in a suite.** Connect requires every service of a suite to sign in the same way (`auth` alike but for scopes) and an account to be of its service's one kind. The Atlassian suite signs in with OAuth, so an Atlassian API token cannot be an account of it, and neither can Jira's OAuth credentials for on-premises tools. What would close it: a service (or suite) that accepts several `auth` kinds, such as `oauth2` and `api_key` with `in: "basic"`, the kind kept on each account and used by `connect::request` for it, and `connect::accounts::list` saying which kind an account is (the atlassian package already reads a token account by its `secret`). That unblocks `jira::issues::redact` and the three `jira::automation::rules::*` functions (Atlassian's Automation API refuses OAuth apps), and, with client credentials as a third kind, the 44 refused provider functions.
-- A second registration of Jira as a token-only service in a suite of its own would work today, but it would split one person's Atlassian accounts in two and their sites with them; this worker does not do it.
+- **Jira's OAuth credentials for on-premises tools** beside the sign-in: a suite has one kind of sign-in, so client credentials would need a service of their own, as the API token has. That would unblock the 44 refused provider functions.
 
 ## Prove it without an Atlassian account
 

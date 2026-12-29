@@ -1,6 +1,13 @@
 // How Jira Service Management signs people in and where its API lives. It is one service of the
 // Atlassian suite: one Atlassian sign-in serves Jira, Confluence and Service Management.
-import { atlassian } from "atlassian";
+import {
+  ASSET_FILES,
+  atlassian,
+  DESK_FILES,
+  DESK_WITHHELD,
+  HEADERS,
+  ON_CALL_FILES,
+} from "atlassian";
 import { tables } from "atlassian/tables";
 import { defineService } from "connect/service";
 
@@ -113,46 +120,23 @@ const suite = atlassian({
  * credential under it.
  */
 export const WITHHELD = [
-  // A JEC channel's API key, answered when a channel is created or read.
-  "apiKey",
-  // An Assets object's avatar comes with a media token that reads the file by itself.
-  "mediaJwtToken",
-  // An integration's or a sync's type-specific properties: a webhook's URL and headers, keys.
-  "typeSpecificProperties",
-  // Where a status page's subscribers are notified.
-  "webhookEndpoint",
+  ...DESK_WITHHELD,
   // An alert attachment's temporary download URL, which reads the file by itself.
   { fields: ["url"], path: "/jsm/ops/api/*/v1/alerts/*/attachments" },
   // A status page's notification webhook.
   { fields: ["webhook"], path: "/jsm/ops/stakeholder-comms" },
 ] as const;
 
-/**
- * The downloads, by the templates their requests use: a request's attachment and its thumbnail, each as
- * attachments.ts and as the generated functions name them, an Assets icon, and the calendars of who is on
- * call.
- */
-const FILES = [
-  ...[
-    "{key}/attachment/{attachment_id}",
-    "{issueIdOrKey}/attachment/{attachmentId}",
-  ]
-    .flatMap((file) => [file, `${file}/thumbnail`])
-    .map((file) => `/ex/jira/{cloudId}/rest/servicedeskapi/request/${file}`),
-  "/ex/jira/{cloudId}/jsm/assets/workspace/{workspaceId}/v1/icon/{id}/icon.png",
-  "/jsm/ops/api/{cloudId}/v1/schedules/{scheduleId}.ics",
-  "/jsm/ops/api/{cloudId}/v1/schedules/on-calls/{userIdentifier}.ics",
-].map((path) => ({ method: "GET" as const, path }));
-
 export const service = defineService({
   ...suite,
   api: {
     ...suite.api,
-    files: FILES,
+    // A request's attachments, Assets' icons, and the calendars of who is on call.
+    files: [...DESK_FILES, ...ASSET_FILES, ...ON_CALL_FILES],
     // Sent with every request; neither is a credential. Service Management's experimental calls
     // (customers, feedback, request types) answer only with X-ExperimentalApi: opt-in, and
     // Atlassian refuses an upload without X-Atlassian-Token: no-check. Both are ignored elsewhere.
-    headers: { "X-Atlassian-Token": "no-check", "X-ExperimentalApi": "opt-in" },
+    headers: HEADERS,
     // What an answer hands out that works without the sign-in. connect answers [withheld] in its
     // place, so it never reaches a function or an agent.
     withhold: WITHHELD,

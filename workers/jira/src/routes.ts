@@ -25,12 +25,9 @@ import type { Failure } from "./contracts.ts";
 const BROWSER =
   "iii's browser worker on the Jira site's own page, with the account signed in to Atlassian in the browser worker's profile (a person signs in there once; nothing here signs in)";
 
-/**
- * An Atlassian API token. Connect sends one as basic auth (api_key with in: basic), but a suite has
- * one sign-in kind and the Atlassian suite's is OAuth, so no Jira account can be a token yet.
- */
+/** What Atlassian takes from an API token alone. */
 const TOKEN =
-  "an API token account of the Atlassian suite, once connect lets a suite take either a sign-in or an API token (api_key with in: basic) per account; connect sends such a token already, but a suite has one sign-in kind and the Atlassian suite's is OAuth";
+  "a call this worker does not make yet, through an account that is an API token (Connections, the row Atlassian)";
 
 /** https://support.atlassian.com/atlassian-account/docs/manage-your-language-preferences/ */
 const LANGUAGE_PAGE =

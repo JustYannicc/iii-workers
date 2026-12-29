@@ -1,21 +1,17 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- two small services the site lookup needs; a schema and its type share a name. */
 import type { Account } from "connect/contracts";
-import {
-  isServiceAccount,
-  listAccounts,
-  ServiceUnavailable,
-} from "connect/contracts";
+import { ServiceUnavailable } from "connect/contracts";
 import type { defineService } from "connect/service";
-// Which Atlassian site a call goes to. Every product call is /ex/<product>/<cloud id>/…, the same
-// whether the account signed in or is an API token. A signed-in account asks Atlassian which
-// sites it reaches; a token cannot, so its site is the one the call or the default_site setting
-// names, and its cloud id is read from the site's public tenant_info. Either way a call names a
-// site by name, address or cloud id, or leaves it out when there is only one.
+// Which Atlassian site a call goes to. A signed-in account asks Atlassian which sites it reaches;
+// an account that is an API token has the one site its person gave with it, whose cloud id is read
+// from the site's public tenant_info. Either way a call names a site by name, address or cloud id,
+// or leaves it out when there is only one.
 import { Cache, Context, Effect, Exit, Layer, Option, Schema } from "effect";
-import { call } from "iii-effect";
 
+import { everyAccount, findAccount, isTokenAccount } from "./accounts.ts";
 import { SUITE_SCOPES } from "./suite.ts";
 import type { Product } from "./suite.ts";
+import { siteAddress } from "./token.ts";
 
 /** One site an account reaches. */
 export const Site = Schema.Struct({
@@ -84,8 +80,8 @@ const keepAnswers = (exit: Exit.Exit<unknown, unknown>) =>
 const CAPACITY = 256;
 
 /**
- * A site's cloud id from its public address, `https://<host>/_edge/tenant_info`: what an API
- * token account needs, since a token cannot list its sites. No credential goes there.
+ * A site's cloud id from its public address, `https://<name>.atlassian.net/_edge/tenant_info`: what
+ * an API token account needs, since a token cannot list its sites. No credential goes there.
  */
 export class TenantLookup extends Context.Service<
   TenantLookup,
@@ -111,7 +107,8 @@ const tenantLookupLive = Layer.succeed(TenantLookup, {
       catch: (error) =>
         unavailable(`tenant_info at ${host} did not answer: ${String(error)}`),
       try: async () => {
-        const response = await fetch(`https://${host}/_edge/tenant_info`, {
+        const [name = ""] = host.split(".");
+        const response = await fetch(`${siteAddress(name)}/_edge/tenant_info`, {
           redirect: "error",
           signal: AbortSignal.timeout(10_000),
         });
@@ -161,6 +158,14 @@ const siteHost = (wanted: string): string | undefined => {
     : undefined;
 };
 
+/** What a call came to: `token` when the account is an API token, for `sendingAs`. */
+interface Resolved {
+  readonly account: string | undefined;
+  readonly site: Site;
+  readonly token?: boolean;
+}
+const resolved = (found: Resolved) => found;
+
 /** A site at an address, its cloud id from tenant_info; none when nothing answers there. */
 const tenantSite = (host: string) =>
   Effect.gen(function* lookUpTenant() {
@@ -203,14 +208,11 @@ export const makeSiteLookup = (
       own.size === 0 ||
       resource.scopes.some((scope) => own.has(scope));
 
-    // The suite's accounts as connect keeps them, under the suite: which is the default, and
-    // which are API tokens (they have a secret). Connect not answering fails the call, as the
-    // request would.
-    const suite = kit.service.suite?.id ?? kit.id;
+    // The accounts as connect keeps them: which are the defaults, and which are API tokens.
+    // Connect not answering fails the call, as the request would.
     const accounts = yield* Cache.makeWith(
       (_: "all") =>
-        call(listAccounts, { service: suite }).pipe(
-          Effect.map((listed) => listed.accounts.filter(isServiceAccount)),
+        everyAccount(kit).pipe(
           Effect.mapError(
             (failure) =>
               new ServiceUnavailable({
@@ -222,13 +224,12 @@ export const makeSiteLookup = (
       { capacity: 1, requireServicesAt: "lookup", timeToLive: keepAnswers }
     );
 
-    // A signed-in account's sites, by the account's own name; "" is the default account when
-    // connect named none, so connect answers which is missing.
+    // A signed-in account's sites, by the account's own name.
     const signedIn = yield* Cache.makeWith(
       (account: string) =>
         kit
           .send({
-            account: account === "" ? undefined : account,
+            account,
             method: "GET",
             path: "/oauth/token/accessible-resources",
           })
@@ -271,26 +272,26 @@ export const makeSiteLookup = (
       timeToLive: keepAnswers,
     });
 
-    // The account a call means, by its real name, and whether it is an API token. Asking
-    // accessible-resources with a token would be refused, and a refused key makes connect ask
-    // the person to link it again, so a token never asks.
-    // An account named but not in the list kept is asked for again: it may be new.
+    // The account a call means. Asking accessible-resources with a token would be refused, and a
+    // refused key makes connect ask the person for another, so a token never asks. One that is not
+    // in the list kept, new or called by its title, is asked of connect, which answers what is
+    // missing.
     const which = Effect.fn("atlassian.account")(function* which(
       account: string | undefined
     ) {
-      const find = (listed: readonly (typeof Account.Type)[]) =>
-        account === undefined
-          ? listed.find((each) => each.default)
-          : listed.find((each) => each.account === account);
-      let found = find(yield* Cache.get(accounts, "all"));
-      if (found === undefined && account !== undefined) {
-        yield* Cache.invalidate(accounts, "all");
-        found = find(yield* Cache.get(accounts, "all"));
+      const listed = yield* Cache.get(accounts, "all");
+      const meant = listed.filter((each) =>
+        account === undefined ? each.default : each.account === account
+      );
+      const [found] = meant;
+      if (account !== undefined && meant.length > 1) {
+        return yield* new SiteNotFound({
+          available: [],
+          product,
+          reason: `Two Atlassian accounts are called ${account}, one signed in and one an API token. Remove one of them on Connections, or add it again under another name.`,
+        });
       }
-      return {
-        name: found?.account ?? account,
-        token: found?.secret !== undefined,
-      };
+      return found ?? (yield* findAccount(kit)(account));
     });
 
     const atAddress = (
@@ -302,72 +303,65 @@ export const makeSiteLookup = (
         : Cache.get(byHost, host);
     };
 
-    const tokenSite = (wanted: string | undefined) =>
-      Effect.gen(function* findTokenSite() {
-        if (wanted === undefined) {
-          return yield* new SiteNotFound({
+    /** The one site of an account that is a token: the one its person gave with it. */
+    const tokenSite = Effect.fnUntraced(function* tokenSite({
+      site,
+    }: Pick<typeof Account.Type, "site">) {
+      const found = yield* atAddress(site ?? "");
+      return Option.isSome(found)
+        ? found.value
+        : yield* new SiteNotFound({
             available: [],
             product,
-            reason: `An account linked by API token cannot list its sites, so name the ${product} site as site, or set the worker's default_site.`,
+            reason:
+              "No Atlassian site answers at the address given with the API token. Remove the account on Connections and paste the token again with the first part of the address, before .atlassian.net.",
           });
-        }
-        const found = yield* atAddress(wanted);
-        if (Option.isNone(found)) {
-          return yield* new SiteNotFound({
-            available: [],
-            product,
-            reason: `No Atlassian site answers at ${wanted}. An account linked by API token names its site by name (example) or address (example.atlassian.net), not by cloud id.`,
-            site: wanted,
-          });
-        }
-        return found.value;
-      });
+    });
 
+    /** The sites the account reaches with the product: a token's is the one given with it. */
     const list = Effect.fn(`${kit.id}.sites`)(function* list(
-      account: string | undefined,
-      preferred: string | undefined
+      account: string | undefined
     ) {
-      const { name, token } = yield* which(account);
-      if (token) {
-        // A token knows only the site it is told about.
-        return preferred === undefined
-          ? []
-          : Option.toArray(yield* atAddress(preferred));
-      }
-      // A name connect does not know still asks, so connect answers AccountNotFound.
-      return yield* Cache.get(signedIn, name ?? "");
+      const found = yield* which(account);
+      return isTokenAccount(found)
+        ? [yield* tokenSite(found)]
+        : yield* Cache.get(signedIn, found.account);
     });
 
     // The site a call means, and the account it was chosen for: the call is sent as that
-    // account, so a default that changes meanwhile cannot mix two accounts' sites.
+    // account, so a default that changes meanwhile cannot mix two accounts' sites. `token` says
+    // that it is an API token, for `sendingAs`.
     const resolve = Effect.fn(`${kit.id}.site`)(function* resolve(
       account: string | undefined,
       site: string | undefined,
       preferred: string | undefined
     ) {
-      const { name, token } = yield* which(account);
-      if (token) {
-        return { account: name, site: yield* tokenSite(site ?? preferred) };
+      const found = yield* which(account);
+      if (isTokenAccount(found)) {
+        const only = yield* tokenSite(found);
+        return site === undefined || names(only, site)
+          ? resolved({ account: found.account, site: only, token: true })
+          : yield* new SiteNotFound({ available: [only.name], product, site });
       }
-      const sites = yield* Cache.get(signedIn, name ?? "");
+      const sites = yield* Cache.get(signedIn, found.account);
       const available = sites.map((each) => each.name);
       if (site !== undefined) {
         const named = sites.find((each) => names(each, site));
-        return {
-          account: name,
+        return resolved({
+          account: found.account,
           site:
             named ?? (yield* new SiteNotFound({ available, product, site })),
-        };
+        });
       }
       const chosen =
         (preferred === undefined
           ? undefined
           : sites.find((each) => names(each, preferred))) ??
         (sites.length === 1 ? sites[0] : undefined);
-      return {
-        account: name,
+      return resolved({
+        account: found.account,
         site: chosen ?? (yield* new SiteNotFound({ available, product })),
-      };
+      });
     });
 
     return { list, resolve };

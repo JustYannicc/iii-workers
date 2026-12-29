@@ -19,6 +19,7 @@ import type { IIIWorker } from "iii-effect";
 import { makeSiteLookup, SiteLookup, TenantLookup } from "./sites.ts";
 import type { Answer, Request } from "./stand-in.ts";
 import type { Product } from "./suite.ts";
+import { TOKEN_SERVICE, tokenAccounts } from "./token.ts";
 import { withheldAt } from "./withheld.ts";
 
 export { unshownFields } from "./fields-shown.ts";
@@ -43,11 +44,16 @@ const withheld = (body: unknown, fields: readonly string[]): unknown => {
 /** One request a function asked connect to send. */
 export type Sent = typeof request.input.Type;
 
+/** A path at the site's own address as the fake knows it, under the product's prefix. */
+const underProduct = (path: string, product: Product, cloudId: string) =>
+  `/ex/${product}/${cloudId}${path.replace(/^\/gateway\/api(?=\/jsm\/assets\/)/u, "")}`;
+
 /**
  * Serve `functions` (their settings provided) for the product of `service`, with connect's
  * requests answered by `fake`. `sites` maps a site's host to its cloud id, for API token
  * accounts. One account, `work`, is connected and is the default unless `noDefault`; with
- * `token`, it is an API token, and Atlassian refuses it the site list as it would.
+ * `token`, it is an API token for the first of `sites`, whose requests `sent` holds as they go to
+ * that site and the fake answers as the product's. `none` leaves nothing connected.
  */
 export const productTestWorker = (options: {
   readonly functions: Layer.Layer<
@@ -61,6 +67,7 @@ export const productTestWorker = (options: {
   readonly sites: Readonly<Record<string, string>>;
   readonly token?: boolean;
   readonly noDefault?: boolean;
+  readonly none?: boolean;
   /** The scopes that mark a site as the product's, as the worker passes to `sitesLayer`. */
   readonly identifying?: readonly string[];
   /** Who calls: `{ worker: "harness" }` for calls an agent makes and a person approves. */
@@ -74,17 +81,22 @@ export const productTestWorker = (options: {
   // Whether connect::accounts::list answers; a test turns it off.
   const connectAnswers = { down: false };
   const isDefault = options.noDefault !== true;
+  const isToken = options.token === true;
+  const [[tokenHost, cloudId] = ["", ""]] = Object.entries(options.sites);
+  // Which of the two suites the account is in; asked by a suite's or a service's id.
+  const isHere = (service: string) =>
+    options.none !== true && isToken === (service === TOKEN_SERVICE);
   // As connect: a name it does not know, or no name and no default, is AccountNotFound.
   const accountFor = (asked: {
     readonly account?: string | undefined;
     readonly service: string;
   }): Effect.Effect<string, AccountNotFound> => {
     const account = asked.account ?? (isDefault ? "work" : undefined);
-    return account === "work"
+    return account === "work" && isHere(asked.service)
       ? Effect.succeed(account)
       : Effect.fail(
           new AccountNotFound({
-            available: ["work"],
+            available: isHere(asked.service) ? ["work"] : [],
             service: asked.service,
             sign_in_url: `https://engine.example.com/connect/start?service=${asked.service}`,
             ...(asked.account === undefined ? {} : { account: asked.account }),
@@ -98,11 +110,16 @@ export const productTestWorker = (options: {
     identity: { id: "u-1", name: "ada@example.com" },
     labels: [],
     scopes: [...(options.scopes ?? [])],
-    service: "atlassian",
-    services: [options.service.id],
+    service: isToken ? TOKEN_SERVICE : "atlassian",
+    services: [isToken ? TOKEN_SERVICE : options.service.id],
     sign_in_url: `https://engine.example.com/connect/start?service=${options.service.id}&account=${name}`,
     status: "connected" as const,
-    ...(options.token === true ? { secret: "secret://ATLASSIAN_TOKEN" } : {}),
+    ...(isToken
+      ? {
+          secret: "secret://ATLASSIAN_TOKEN",
+          site: tokenHost.split(".")[0] ?? "",
+        }
+      : {}),
   });
   const connect = serve(
     implement(getAccount, (input) =>
@@ -123,15 +140,18 @@ export const productTestWorker = (options: {
         const input = asSent(asked);
         sent.push(input);
         const account = yield* accountFor(input);
-        const answer =
-          options.token === true &&
-          input.path === "/oauth/token/accessible-resources"
-            ? { body: { message: "Unauthorized" }, status: 401 }
-            : options.fake(input);
-        const fields = withheldAt(
-          options.service.service.api.withhold,
-          input.path
+        const answer = options.fake(
+          isToken
+            ? {
+                ...input,
+                path: underProduct(input.path, options.product, cloudId),
+              }
+            : input
         );
+        const { api } = isToken
+          ? tokenAccounts.service
+          : options.service.service;
+        const fields = withheldAt(api.withhold, input.path);
         return {
           account,
           ...answer,
@@ -146,8 +166,7 @@ export const productTestWorker = (options: {
       connectAnswers.down
         ? Effect.die("connect is away")
         : Effect.succeed({
-            accounts: (input.service === undefined ||
-            input.service === "atlassian"
+            accounts: (input.service === undefined || isHere(input.service)
               ? ["work"]
               : []
             ).map(accountRow),

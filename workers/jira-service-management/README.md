@@ -27,7 +27,7 @@ Entry `default-jira-service-management` in the default Compose namespace (`jira-
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
-| `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account (by name or address, not cloud id) |
+| `default_site` | empty | The site a call uses when it names none and the account reaches several |
 | `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
 
 `pnpm call configuration::set '{"id":"default-jira-service-management","value":{"default_site":"example","page_size":25}}'`
@@ -69,7 +69,7 @@ Reading and raising requests, commenting, approving and moving them along in the
 pnpm call connect::accounts::sign-in '{"service":"jira-service-management","account":"work"}'   # the link to open
 ```
 
-An account that is a scoped API token serves the same functions once connect links such tokens; see Jira's README, "An API token instead of a sign-in".
+An account can also be an Atlassian API token, which needs no OAuth app: one token, pasted once on the Connections page, serves Jira, Confluence and Service Management. [Jira's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/jira/README.md#an-api-token-instead-of-a-sign-in) says how it is connected and what differs. The `jira` worker registers its service, so it has to run too, and connect's environment has to let this worker send through it: `CONNECT_SENDERS='{"atlassian-token":["confluence","jira-service-management"]}'`. Requests, customers and Assets work with a token; `ops::*` (on-call, alerts, status pages) needs a signed-in account and says so.
 
 ## Functions
 
@@ -186,7 +186,7 @@ What a person can do in the web app and the API does not offer is a function all
 | `jira-service-management::portal-settings::update` | The browser worker: Project settings > Portal settings |
 | `jira-service-management::request-types::update` | The browser worker: Project settings > Request types |
 | `jira-service-management::queues::create` | The browser worker: Queues > Manage queues |
-| `jira-service-management::automation-rules::list`, `jira-service-management::automation-rules::set-state` | Atlassian's Automation REST API, which takes API tokens only: an API token account in the Atlassian suite, which connect does not hold yet |
+| `jira-service-management::automation-rules::list`, `jira-service-management::automation-rules::set-state` | Atlassian's Automation REST API, which takes API tokens only: a call through an API token account, not built |
 
 ### Not possible: a function that says why
 
@@ -293,7 +293,6 @@ On an engine whose approval gate gives no receipt of the person's answer, every 
 
 ## Needs from Connect
 
-- **An API token account in the Atlassian suite.** Connect now sends an `in: "basic"` key, but a suite has one sign-in kind and Atlassian's is OAuth: every service of the suite must declare the same `auth`, so an account of the `atlassian` suite cannot be a scoped API token. `packages/atlassian` already treats an account with a `secret` as a token (no site list, the site's cloud id from its public tenant_info). Needed: a suite that allows a second credential kind per account (OAuth sign-in or `in: "basic"` key), sent to the same `api.atlassian.com`. That is the route of the Automation REST API (`automation-rules::list`, `automation-rules::set-state`), which takes API tokens only. A separate service of its own suite would work today, but its accounts would not be the Atlassian accounts a person already connected.
 - **A credential an answer hands out, kept in the secret store.** Creating a JEC channel answers the channel's `apiKey`; connect withholds it, so the key is lost and `ops::create-jec-channel` is refused. `assets::generate-bearer-token` answers an Assets import source's bearer token and is refused for the same reason. Needed: a service naming a field connect stores in iii's secret store when an answer carries it, answering its `secret://` reference in its place.
 - **A download from a URL an answer names.** An alert attachment's answer is a temporary download URL, which reads the file by itself, so the service withholds it and the file cannot be fetched. Needed: connect fetching the file at a URL a named field of an answer holds, through `service.download`, and answering its bytes, never the URL.
 - **A secret named by reference, put into a request body.** An integration's or an action's `typeSpecificProperties` may hold a webhook's headers or an API key, so no function takes them. Needed: connect replacing a `secret://` reference in a request body with the secret's value as it sends, never answering it back.

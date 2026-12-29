@@ -14,14 +14,13 @@ import {
 } from "./contracts.ts";
 import { isId, nameOf, User } from "./jira-shapes.ts";
 import { service } from "./service.ts";
-import { API, below, pageOf, preferredSite, siteOf } from "./site.ts";
+import { API, below, pageOf, siteOf } from "./site.ts";
 import type { Where } from "./site.ts";
 
 export const listSitesLive = implement(listSites, ({ account }) =>
   Effect.gen(function* listSitesHandler() {
     const lookup = yield* SiteLookup;
-    // An API token account knows only the default_site, when one is set.
-    return { sites: yield* lookup.list(account, yield* preferredSite) };
+    return { sites: yield* lookup.list(account) };
   })
 );
 

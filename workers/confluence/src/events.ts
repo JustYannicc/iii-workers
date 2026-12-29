@@ -6,7 +6,13 @@
 // list. changed-content.ts says how a list is read on.
 import { createHash } from "node:crypto";
 
-import { SiteLookup, sitesLayer } from "atlassian";
+import {
+  connectedNames,
+  findAccount,
+  isTokenAccount,
+  SiteLookup,
+  sitesLayer,
+} from "atlassian";
 import { given } from "connect/service";
 import { Clock, Effect, Layer, Result, Schema } from "effect";
 import { constUndefined } from "effect/Function";
@@ -26,7 +32,6 @@ import {
 import type { PageChanged } from "./event-contracts.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { preferredSite } from "./site.ts";
 
 // How long a look goes on asking: another site is not begun after it, since a look that ran out of its
 // two minutes would ask the same again for ever. What begins just before can still take two requests
@@ -122,7 +127,7 @@ const sitesOf = (account: string, sites: Sites, now: number) =>
   Effect.gen(function* listSites() {
     const lookup = yield* SiteLookup;
     const listed = yield* lookup
-      .list(account, yield* preferredSite)
+      .list(account)
       .pipe(
         Effect.mapError((failure) =>
           failedWith(
@@ -134,7 +139,7 @@ const sitesOf = (account: string, sites: Sites, now: number) =>
     if (listed.length === 0) {
       return yield* new PollFailed({
         reason:
-          "this account reaches no Confluence site: the person has no access to one, or it is an API token and no default site is set",
+          "this account reaches no Confluence site: the person has no access to one",
       });
     }
     return listed
@@ -209,7 +214,15 @@ const afterFailure = (
 
 /** One look at each site, as far as its time goes; one that fails or waits holds up no other. */
 const lookAtSites = (
-  { account, user }: { readonly account: string; readonly user: string },
+  {
+    account,
+    token,
+    user,
+  }: {
+    readonly account: string;
+    readonly token: boolean;
+    readonly user: string;
+  },
   content: Content,
   stored: Sites
 ) =>
@@ -249,7 +262,7 @@ const lookAtSites = (
         yield* Effect.sleep(PAUSE);
       }
       const answer = yield* changedSince(
-        { account, cloudId, content },
+        { account, cloudId, content, token },
         kept[cloudId]?.place
       ).pipe(Effect.result);
       if (Result.isFailure(answer)) {
@@ -315,9 +328,9 @@ const pollContent = <C extends Shared>(
     stored: string | undefined,
     account: string
   ) {
-    const connected = yield* service
-      .find(account)
-      .pipe(Effect.mapError(refusedPoll));
+    const connected = yield* findAccount(service)(account).pipe(
+      Effect.mapError(refusedPoll)
+    );
     const user = connected.identity.id;
     const whose = whoseOf(user);
     const at =
@@ -334,7 +347,11 @@ const pollContent = <C extends Shared>(
     const isSending = kept !== undefined && kept.found.length > 0;
     const look = isSending
       ? { found: kept.found, said: [], sites: kept.sites, unreadable: [] }
-      : yield* lookAtSites({ account, user }, content, kept?.sites ?? {});
+      : yield* lookAtSites(
+          { account, token: isTokenAccount(connected), user },
+          content,
+          kept?.sites ?? {}
+        );
     const sending = isSending ? look.found.slice(0, MOST_SENT) : [];
     const found = look.found.slice(sending.length);
     (yield* EvlogLogger).set({
@@ -375,7 +392,7 @@ const pollContent = <C extends Shared>(
 // Every connected account with Confluence on, unless the person named some.
 const watched = settings.get.pipe(
   Effect.flatMap(({ event_accounts }) =>
-    service.connected.pipe(
+    connectedNames(service).pipe(
       Effect.map((accounts) =>
         event_accounts.length === 0
           ? accounts
