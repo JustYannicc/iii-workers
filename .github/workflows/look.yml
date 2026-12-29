@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 22c02d839abf52321def38ee96c482647e64c11c
+  COMMIT: 5d85594748295d44432d92207c06d70f9efb5ee1
 jobs:
   look:
     name: Settings before and after, and what a click does

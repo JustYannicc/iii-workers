@@ -27,7 +27,7 @@ try {
     const warm = await open(false, 'dark'); await warm.goto(url, { timeout: 180000, waitUntil: 'domcontentloaded' })
     await check(`${which}: the console opens`, warm.getByRole('button', { name: /new chat/i }).first().waitFor({ timeout: 180000 })); await warm.context().close()
   }
-  await Promise.all([[false, 'dark'], [false, 'light'], [true, 'dark'], [true, 'light']].map(async ([phone, theme]) => {
+  const view = async ([phone, theme]) => {
     const end = `${phone ? 'phone' : 'desk'}-${theme}`, page = await open(phone, theme)
     await go(page, `${BEFORE}#/configuration`); await page.screenshot({ path: `${OUT}/before-general-${end}.png` })
     if (phone) { await go(page, `${BEFORE}#/configuration/workers`); await page.screenshot({ path: `${OUT}/before-menu-${end}.png` }) }
@@ -39,7 +39,9 @@ try {
       if (wide > 0) failed.push(`${name} ${end}: ${wide}px too wide`)
     }
     await page.context().close()
-  }))
+  }
+  // Two at a time: four loading at once made the engine slow, not the page.
+  await Promise.all([view([false, 'dark']), view([true, 'light'])]); await Promise.all([view([false, 'light']), view([true, 'dark'])])
   const page = await open(false, 'dark')
   await go(page, `${AFTER}#/configuration`)
   const menu = await page.getByRole('complementary', { name: 'Settings navigation' }).innerText()
