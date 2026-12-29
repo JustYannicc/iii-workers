@@ -207,7 +207,8 @@ export const ManualFlow = ({
         own={server}
         service={service}
       >
-        {panels !== undefined && (
+        {/* That page has nothing for another worker's either. */}
+        {panels !== undefined && account.owner === undefined && (
           <div>
             <Button
               aria-label={`Open settings for ${server}`}
@@ -247,6 +248,12 @@ export const ManualFlow = ({
           }}
           uses={
             <AccountUses
+              // A list that could not be read says nothing of now, whatever its row still holds.
+              agents={
+                account.blocked === "cant_check"
+                  ? "unknown"
+                  : (account.agents ?? "unknown")
+              }
               called={openly(server)}
               logo={logo}
               onClose={closeMenu}

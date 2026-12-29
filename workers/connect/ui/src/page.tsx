@@ -272,6 +272,34 @@ type McpManual = NonNullable<McpInventory["manual"]>;
 
 const NO_SERVERS: McpManual = [];
 
+/** The least time between two reads for a sign-in that should be over: clocks can disagree. */
+const OVER_AGAIN_MS = 15_000;
+
+/** And the most, whatever this browser's clock says: a sign-in is open for ten minutes. */
+const OVER_WITHIN_MS = 660_000;
+
+/** Reads the list again when an open sign-in ends by itself, which mcp-client tells nobody. */
+const useReadWhenOver = (servers: McpManual, read: () => void) => {
+  useEffect(() => {
+    const ends = servers.flatMap(({ pending_until: until }) =>
+      until === undefined ? [] : [Date.parse(until)]
+    );
+    if (ends.length === 0) {
+      return;
+    }
+    const timer = setTimeout(
+      read,
+      Math.min(
+        Math.max(Math.min(...ends) - Date.now() + 1000, OVER_AGAIN_MS),
+        OVER_WITHIN_MS
+      )
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [read, servers]);
+};
+
 /**
  * The MCP accounts. A read that fails takes no row away, and no dialog open on it: its rows stay,
  * say that they can't be checked, and offer nothing to press until a read goes through.
@@ -300,6 +328,7 @@ const useMcpInventory = () => {
         : servers,
     [mcpFailed, servers]
   );
+  useReadWhenOver(manual, refreshMcp);
   const services = useMemo(
     () =>
       notRead

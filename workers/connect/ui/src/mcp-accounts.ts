@@ -208,15 +208,17 @@ export const refuses = ({ proof }: Proven): boolean =>
 
 /**
  * Whether an account counts as connected: its server answered it, and has not refused it since. One
- * another put under a service has its client's word alone (from-mcp.ts).
+ * another put under a service, or another worker's, has its client's word alone (from-mcp.ts).
  */
 const worksNow = (
   account: Proven &
     Partial<Pick<McpAccountRow, "by">> &
+    Partial<Pick<ManualAccount, "owner">> &
     Pick<McpAccountRow, "state">
 ): boolean =>
   account.state === "connected" &&
   (account.by === "hand" ||
+    account.owner !== undefined ||
     account.proof === "proved" ||
     (account.proof === "unreachable" && account.proved_at !== undefined));
 
@@ -383,7 +385,7 @@ export const mcpUnder = (services: readonly McpServiceShown[], tab: Tab) => {
           refuses(manual) ||
           manual.blocked !== undefined ||
           !manual.approved ||
-          manual.pending)
+          (manual.pending && manual.owner === undefined))
       );
     }
     if (tab === "connected") {

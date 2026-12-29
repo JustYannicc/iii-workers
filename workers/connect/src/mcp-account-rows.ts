@@ -168,7 +168,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
         const agents =
           reach === "cant_check" || Option.isNone(guard)
             ? undefined
-            : agentsMay(guard.value, service.id, row.server);
+            : agentsMay(guard.value, row.server);
         return {
           ...row,
           ...(agents !== undefined && { agents }),
@@ -191,10 +191,8 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
         blocked.push(Struct.omit(row, ["accounts"]));
       }
     }
-    const held = [...manual.values()].flatMap(({ row }) =>
-      row.blocked === undefined
-        ? []
-        : [{ server: row.server, why: row.blocked }]
+    const held = [...manual.values()].flatMap(({ held: why, row }) =>
+      why === undefined ? [] : [{ server: row.server, why }]
     );
     // The page says only that something can't be connected or checked here. Why is on this event.
     if (blocked.length + held.length > 0) {
@@ -211,11 +209,13 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
       manual: [...manual.values()]
         .map(({ row }) => ({
           ...row,
-          ...proofFields(
-            checks.get(row.server),
-            seen(row.server, row.state),
-            whyByHand(row.auth)
-          ),
+          // Another worker's can't be asked, so a proof from its last connect would only grow old.
+          ...(row.owner === undefined &&
+            proofFields(
+              checks.get(row.server),
+              seen(row.server, row.state),
+              whyByHand(row.auth)
+            )),
         }))
         .toSorted((a, b) => a.server.localeCompare(b.server)),
     };

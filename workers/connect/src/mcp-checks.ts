@@ -16,7 +16,7 @@ import {
   mcpLoginChanged,
 } from "./contracts.ts";
 import type { McpAccountState, McpManualAuth, McpProof } from "./contracts.ts";
-import { mcpService } from "./mcp-account-records.ts";
+import { mcpAccounts, mcpService } from "./mcp-account-records.ts";
 import { refused } from "./mcp-client-calls.ts";
 import { inventory, seenNow } from "./mcp-inventory.ts";
 import type { Seen } from "./mcp-inventory.ts";
@@ -457,7 +457,8 @@ const targetsOf = ({
           server,
         })),
       ...[...manual.values()].flatMap(({ fingerprint, row }) =>
-        fingerprint === undefined || !row.approved
+        // mcp-client lets no other worker than its owner ask about an entry.
+        fingerprint === undefined || !row.approved || row.owner !== undefined
           ? []
           : [
               {
@@ -505,7 +506,11 @@ export const mcpLoginChangedLive = implement(mcpLoginChanged, ({ input }) =>
       yield* mark(server);
       return {};
     }
-    const { pending, seen } = listed;
+    const { kept: byWorker, pending, seen } = listed;
+    // Another worker's is never asked about, so nothing is kept of it.
+    if (byWorker && (yield* mcpAccounts.read(server))._tag === "absent") {
+      return {};
+    }
     if (pending) {
       yield* look(seen);
       yield* mark(server);
@@ -608,7 +613,11 @@ export const mcpRound = Effect.fn("connect.mcpRound")(function* mcpRound(
   }
   for (const { row } of found.manual.values()) {
     // Begun on mcp-client's own page.
-    if (row.pending && kept.get(row.server)?.signing_in_until === undefined) {
+    if (
+      row.pending &&
+      row.owner === undefined &&
+      kept.get(row.server)?.signing_in_until === undefined
+    ) {
       yield* mark(row.server);
     }
   }
@@ -653,6 +662,9 @@ export const whyByHand =
   (auth: typeof McpManualAuth.Type) => (refusal: "refused" | "unpaid") => {
     if (refusal === "unpaid") {
       return say("check.server-unpaid");
+    }
+    if (auth === "none") {
+      return say("check.server-refuses");
     }
     return say(
       auth === "oauth" ? "check.server-refused" : "check.server-key-refused"

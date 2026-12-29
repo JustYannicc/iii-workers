@@ -1175,6 +1175,65 @@ test("an entry set up by hand is checked the same way, by the row the page shows
   );
 });
 
+test("a public server is asked like any other, and another worker's never is", async () => {
+  const sent: unknown[] = [];
+  const world = manualWorld(
+    [
+      manualServer("notes-open", { auth: "none", state: "ready" }),
+      manualServer("notes-theirs", { manual: false, state: "ready" }),
+      manualServer("notes-theirs-too", {
+        login: { pending: true },
+        manual: false,
+      }),
+    ],
+    [],
+    ({ functionId, payload }) => {
+      if (functionId !== mcpServersCheck.id) {
+        return;
+      }
+      sent.push(payload);
+      return Effect.succeed({ outcome: "answered" });
+    }
+  );
+  await timed(
+    Effect.gen(function* asksItsOwn() {
+      yield* TestClock.adjust("1 minute");
+      yield* mcpRound();
+      assert.deepEqual(sent, []);
+      yield* TestClock.adjust(`${EVERY} hours`);
+      yield* mcpRound();
+      yield* mcpRound();
+      assert.deepEqual(sent, [
+        { manual_fingerprint: fingerprint, manual_server: "notes-open" },
+      ]);
+      // Nor is anything kept of it when a sign-in to it begins or ends.
+      yield* Effect.forEach(["notes-theirs", "notes-theirs-too"], (server) =>
+        mcpLoginChangedLive.handler({ input: { server } })
+      );
+      const { manual = [] } = yield* mcpAccountsListLive.handler({});
+      assert.deepEqual(
+        manual.map(({ proof, server }) => [server, proof]),
+        [
+          ["notes-open", "proved"],
+          ["notes-theirs", undefined],
+          ["notes-theirs-too", undefined],
+        ]
+      );
+      const theirs = manual.find(({ server }) => server === "notes-theirs");
+      assert.ok(theirs);
+      assert.deepEqual(yield* mcpAccountsCheckLive.handler(theirs), {
+        checked: false,
+      });
+      const kept = yield* mcpChecks.list;
+      assert.deepEqual(
+        kept.map(({ server }) => server),
+        ["notes-open"]
+      );
+    }),
+    world
+  );
+});
+
 test("what a refusal says is something its row offers", async () => {
   const world = mcpWorld();
   await timed(
@@ -1200,6 +1259,9 @@ test("what a refusal says is something its row offers", async () => {
         assert.match(text, /in its settings/u);
         assert.doesNotMatch(text, /sign/iu);
       }
+      const { text: open } = whyByHand("none")("refused");
+      assert.match(open, /in its settings|Check its settings/u);
+      assert.doesNotMatch(open, /key|again/iu);
     }),
     world
   );

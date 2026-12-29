@@ -35,7 +35,7 @@ export const AccountUses = ({
   onClose,
   service,
 }: {
-  /** None for an account this page does not say it of: a server set up by hand, or no MCP service's. */
+  /** None for an account of no MCP server. */
   readonly agents?: AgentsShown;
   readonly called: Called;
   readonly logo: ReactNode;

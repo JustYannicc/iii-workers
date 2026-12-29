@@ -498,3 +498,115 @@ test("a refused removal stays visible after the row leaves Connected", async () 
   await page.press("Dismiss error for notes-work");
   assert.equal(has(page.container, '[role="alert"]'), false);
 });
+
+test("a public server says it works like any account, and offers no sign-in, no removal and no key", async () => {
+  const page = await draw(
+    [
+      { ...connected, actions: ["reconnect"], agents: "nothing", auth: "none" },
+      {
+        ...home,
+        actions: ["reconnect"],
+        auth: "none",
+        state: "unavailable",
+      },
+    ],
+    () => ({})
+  );
+  page.find("notes-");
+  assert.match(
+    lineOf(page.container, "notes-work").textContent,
+    /ConnectedChecked/u
+  );
+  assert.equal(
+    await isOff(page.container, "notes-work", "Sign in again"),
+    true
+  );
+  assert.match(document.body.textContent, /This server needs no sign-in\./u);
+  assert.equal(await isOff(page.container, "notes-work", "Remove"), true);
+  await choose(page.container, "notes-work", "What it may do");
+  assert.match(dialog().textContent, /Agents can't use this account\./u);
+  await pressIn(dialog(), "Done");
+  await page.fix("notes-home", "Try again");
+  assert.deepEqual(page.writes(), [
+    { action: "reconnect", revision: home.revision, server: "notes-home" },
+  ]);
+});
+
+test("another worker's server says who has to act, with no button that would not help", async () => {
+  const theirs = { ...work, actions: [], owner: "another_worker" } as const;
+  const page = await draw([
+    theirs,
+    { ...theirs, server: "notes-home", state: "connected" },
+  ]);
+  page.find("notes-");
+  assert.match(
+    lineOf(page.container, "notes-work").textContent,
+    /Another part of iii set it up and has to sign it in\./u
+  );
+  assert.equal(
+    findButton(page.container, "Sign in again: notes-work"),
+    undefined
+  );
+  assert.equal(findButton(page.container, "Try again: notes-work"), undefined);
+  assert.match(lineOf(page.container, "notes-home").textContent, /Connected/u);
+  assert.equal(findButton(page.container, "Check now: notes-home"), undefined);
+  assert.equal(
+    findButton(page.container, "Open settings for notes-home"),
+    undefined
+  );
+  assert.equal(await isOff(page.container, "notes-home", "Remove"), true);
+  assert.match(
+    document.body.textContent,
+    /This is up to the part of iii that set it up\./u
+  );
+});
+
+test("a sign-in nobody finished goes from the row when it ends, though nothing tells the page", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const minutes = 60_000;
+  const page = await draw([
+    {
+      ...work,
+      actions: ["sign_out"],
+      pending: true,
+      pending_until: new Date(Date.now() + 10 * minutes).toISOString(),
+    },
+  ]);
+  page.find("notes-");
+  const line = () => lineOf(page.container, "notes-work").textContent;
+  assert.match(line(), /A sign-in is open in another tab/u);
+  page.update([work]);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(9 * minutes);
+  });
+  assert.match(line(), /A sign-in is open in another tab/u);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(minutes + 2000);
+  });
+  assert.doesNotMatch(line(), /A sign-in is open in another tab/u);
+});
+
+test("a server set up without a sign-in that wants one is never said to need none", async () => {
+  const page = await draw([
+    { ...work, actions: ["reconnect"], auth: "none" },
+    { ...connected, auth: "none", proof: "refused", server: "notes-home" },
+  ]);
+  page.find("notes-");
+  assert.match(
+    lineOf(page.container, "notes-work").textContent,
+    /This server wants a sign-in or a key\. Add it in its settings\./u
+  );
+  assert.equal(
+    await isOff(page.container, "notes-work", "Sign in again"),
+    true
+  );
+  assert.doesNotMatch(document.body.textContent, /needs no sign-in/u);
+  assert.equal(
+    await isOff(page.container, "notes-home", "Sign in again"),
+    true
+  );
+  assert.doesNotMatch(document.body.textContent, /needs no sign-in/u);
+});

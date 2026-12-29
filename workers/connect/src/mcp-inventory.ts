@@ -2,7 +2,7 @@
 // URL or prefix can make it a managed account or authorize a write.
 import { createHmac, randomBytes } from "node:crypto";
 
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, DateTime, Effect, Option, Schema } from "effect";
 import { call, sayingChanges } from "iii-effect";
 
 import { services } from "./accounts.ts";
@@ -16,8 +16,8 @@ import {
 import type { McpAccountState, McpManualAction } from "./contracts.ts";
 import { mcpAccounts } from "./mcp-account-records.ts";
 import { guardAnswer, managedSnapshot } from "./mcp-client-calls.ts";
-import { refusesUnnamed } from "./mcp-guard.ts";
-import { stateOf } from "./mcp-names.ts";
+import { agentsMay, refusesUnnamed } from "./mcp-guard.ts";
+import { serverName, stateOf } from "./mcp-names.ts";
 import { originOf } from "./redirects.ts";
 
 type Server = (typeof mcpServersList.output.Type)["servers"][number];
@@ -51,13 +51,14 @@ const methodOf = (entry: Server): Account["auth"] | undefined => {
   if (entry.transport !== "http") {
     return;
   }
-  if (knownMethod(entry.auth)) {
-    return entry.auth;
+  // One configured without a sign-in, whose server asks for one all the same.
+  if (
+    entry.auth === "none" &&
+    (entry.state === "needs_login" || entry.login?.pending === true)
+  ) {
+    return "oauth";
   }
-  // A public server with no challenge is not a sign-in.
-  const challenge =
-    entry.state === "needs_login" || entry.login?.pending === true;
-  return entry.auth === "none" && challenge ? "oauth" : undefined;
+  return knownMethod(entry.auth) ? entry.auth : undefined;
 };
 
 // Accept a deny for every tool of this entry, a whole service prefix, or all MCP tools, and a guard
@@ -144,24 +145,73 @@ const snapshot = managedSnapshot.pipe(
 
 interface Selection {
   readonly row: Account;
+  /** Why it can't be acted on here, also where its row lacks nothing for it. */
+  readonly held: Account["blocked"];
   readonly fingerprint: string | undefined;
   readonly origin: string | undefined;
 }
 
+interface Offer extends Pick<Selection, "held"> {
+  readonly shown: Pick<Account, "actions" | "blocked">;
+}
+
+/** What the page may offer for an entry, and why it offers less than another account has. */
+const offered = (
+  entry: Server,
+  auth: Account["auth"],
+  guard: Guard,
+  duplicate: boolean
+): Offer => {
+  if (entry.manual === false && !duplicate) {
+    return { held: undefined, shown: { actions: [] } };
+  }
+  const now = available(entry, auth, guard, duplicate);
+  // Nobody signs in to it, so that no sign-in can start here is nothing it lacks.
+  const shown = auth === "none" && !duplicate ? { actions: now.actions } : now;
+  return { held: now.blocked, shown };
+};
+
+/** What of an entry holds only while its name stands for it alone. */
+const soleFields = (
+  entry: Server,
+  guard: Guard
+): Pick<Account, "agents" | "owner" | "pending_until"> => {
+  const agents = Option.isSome(guard)
+    ? agentsMay(guard.value, entry.name)
+    : undefined;
+  // A time no date can hold is no time to read the list again at.
+  const until =
+    entry.login?.pending === true && entry.login.expires_at !== undefined
+      ? Option.getOrUndefined(DateTime.make(entry.login.expires_at))
+      : undefined;
+  return {
+    ...(agents !== undefined && { agents }),
+    ...(entry.manual === false && { owner: "another_worker" as const }),
+    ...(until !== undefined && {
+      pending_until: DateTime.formatIso(until),
+    }),
+  };
+};
+
 const manualAccount = (
   entries: readonly Server[],
   guard: Guard,
-  redirect: string | undefined
+  redirect: string | undefined,
+  /** Whether an entry nobody set up by hand can only be another worker's. */
+  anothers: boolean
 ): Selection | undefined => {
-  const entry = entries.find(
-    (item) => item.manual !== false && methodOf(item) !== undefined
-  );
+  const usable = entries.filter((item) => methodOf(item) !== undefined);
+  const entry =
+    usable.find(({ manual }) => manual !== false) ??
+    (anothers ? usable[0] : undefined);
   const auth = entry && methodOf(entry);
   if (!entry || !auth) {
     return;
   }
   const duplicate = entries.length !== 1;
+  const { held, shown } = offered(entry, auth, guard, duplicate);
   return {
+    held,
     fingerprint: entry.fingerprint,
     origin: entry.target === undefined ? undefined : originOf(entry.target),
     row: {
@@ -171,7 +221,8 @@ const manualAccount = (
       approved: !duplicate && entry.approved === true,
       state: duplicate ? "unknown" : stateOf(entry.state),
       pending: !duplicate && entry.login?.pending === true,
-      ...available(entry, auth, guard, duplicate),
+      ...(!duplicate && soleFields(entry, guard)),
+      ...shown,
     },
   };
 };
@@ -197,7 +248,9 @@ const partition = (
   view: typeof mcpServersList.output.Type | undefined,
   guard: Guard,
   fixed: ReadonlySet<string>,
-  reserved: ReadonlySet<string>
+  reserved: ReadonlySet<string>,
+  /** Whether an entry nobody set up by hand, and not known as connect's, can only be another worker's. */
+  isAnothers: (name: string) => boolean
 ) => {
   const states = new Map<string, string>();
   const conflicts = new Set<string>();
@@ -226,7 +279,12 @@ const partition = (
     if (fixed.has(name)) {
       continue;
     }
-    const account = manualAccount(entries, guard, view?.callback_url);
+    const account = manualAccount(
+      entries,
+      guard,
+      view?.callback_url,
+      isAnothers(name)
+    );
     if (account) {
       manual.set(name, account);
     }
@@ -275,7 +333,12 @@ export const seenNow = Effect.fn("connect.mcpSeenNow")(function* seenNow(
     since: another === undefined ? entry?.since : undefined,
     state: stateOf(entry?.state),
   };
-  return { pending: entry?.login?.pending === true, seen };
+  return {
+    /** Whether a worker keeps it, connect or another: nobody set it up by hand. */
+    kept: entry?.manual === false,
+    pending: entry?.login?.pending === true,
+    seen,
+  };
 });
 
 export const inventory = Effect.gen(function* inventory() {
@@ -305,7 +368,14 @@ export const inventory = Effect.gen(function* inventory() {
     view,
     guard,
     fixed,
-    reserved
+    reserved,
+    // One of a service whose accounts connect adds is connect's, whoever it is not known to yet.
+    (name) =>
+      managed.reach !== "cant_check" &&
+      !registered.some(
+        ({ auth, id }) =>
+          auth.type === "mcp_client" && name.startsWith(serverName(id, ""))
+      )
   );
   const at = yield* Clock.currentTimeMillis;
   return {

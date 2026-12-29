@@ -6,6 +6,7 @@ import { test } from "vitest";
 import {
   mcpLoginSignOut,
   mcpLoginStart,
+  mcpManagedList,
   mcpServersReconnect,
 } from "../src/callees.ts";
 import { mcpAccountsManage } from "../src/contracts.ts";
@@ -19,7 +20,7 @@ import {
 } from "./mcp-manual-world.ts";
 import { assertNothingElse, CLOUDFLARE, refusalOf } from "./mcp-world.ts";
 
-test("stock lists work without declarations, hide public servers and disclose no remote metadata", async () => {
+test("stock lists work without declarations, leave out local programs and disclose no remote metadata", async () => {
   const { list, mcp, made } = fixture([
     Struct.omit(server("notes-work", { auth: "none" }), ["manual"]),
     server("notes-home", { auth: "none", state: "ready" }),
@@ -47,8 +48,11 @@ test("stock lists work without declarations, hide public servers and disclose no
     ]),
     [
       ["notes-auto", "oauth", "connecting", true, undefined],
+      ["notes-home", "none", "connected", false, undefined],
       ["notes-legacy", "oauth", "connected", false, "unsupported"],
       ["notes-work", "oauth", "sign_in_again", false, "unsupported"],
+      ["other-manager", "oauth", "sign_in_again", false, undefined],
+      ["public", "none", "unavailable", false, undefined],
     ]
   );
   assert.doesNotMatch(
@@ -293,4 +297,102 @@ test("a fixed MCP declaration keeps its own sign-in without a duplicate manual a
   assert.deepEqual(await list(), []);
   assert.equal(refusalOf(await act(before, "sign_in")).code, "changed");
   assert.deepEqual(native.writes, []);
+});
+
+test("a public server is tried again like any other, and lacks nothing where no sign-in could start", async () => {
+  const { list, act, mcp, native } = fixture([
+    server("notes-open", { auth: "none", state: "unavailable" }),
+  ]);
+  const [row] = await list();
+  assert.ok(row);
+  assert.deepEqual([row.auth, row.actions], ["none", ["reconnect"]]);
+  assert.ok(Exit.isSuccess(await act(row, "reconnect")));
+  assert.equal(refusalOf(await act(row, "sign_in")).code, "refused");
+  assert.equal(refusalOf(await act(row, "sign_out")).code, "refused");
+  assert.equal(native.writes.length, 1);
+  mcp.deny = [];
+  const [uncovered] = await list();
+  assert.deepEqual([uncovered?.actions, uncovered?.blocked], [[], undefined]);
+  native.servers = [
+    server("notes-open", { auth: "none" }),
+    server("notes-open", { auth: "none" }),
+  ];
+  const [twice] = await list();
+  assert.equal(twice?.blocked, "conflict");
+});
+
+test("another worker's server is shown as its own, with nothing to do here, once connect knows it isn't connect's", async () => {
+  const { list, act, mcp, native } = fixture([
+    server("notes-theirs", { manual: false }),
+    server("notes-ours", { state: "ready" }),
+  ]);
+  const rows = await list();
+  assert.deepEqual(
+    rows.map(({ actions, blocked, owner, server: name }) => [
+      name,
+      owner,
+      actions,
+      blocked,
+    ]),
+    [
+      [
+        "notes-ours",
+        undefined,
+        ["sign_out", "sign_in", "reconnect"],
+        undefined,
+      ],
+      ["notes-theirs", "another_worker", [], undefined],
+    ]
+  );
+  const [, theirs] = rows;
+  assert.ok(theirs);
+  const pressed = await Promise.all(
+    (["sign_in", "sign_out", "reconnect"] as const).map(
+      async (action) => await act(theirs, action)
+    )
+  );
+  assert.deepEqual(
+    pressed.map((exit) => refusalOf(exit).code),
+    ["refused", "refused", "refused"]
+  );
+  assert.deepEqual(native.writes, []);
+  // It could be one connect began to add and never wrote down.
+  mcp.breaks.set(mcpManagedList.id, "down");
+  const [ours, ...others] = await list();
+  assert.deepEqual([ours?.server, others], ["notes-ours", []]);
+});
+
+test("one of connect's own that it has not written down yet is never called another worker's", async () => {
+  const { list, mcp } = fixture(
+    [server("cloudflare-new", { manual: false })],
+    [CLOUDFLARE]
+  );
+  assert.deepEqual(await list(), []);
+  // mcp-client is just starting, and does not count connect among those it keeps entries for.
+  mcp.breaks.set(mcpManagedList.id, "NOT_OWNER");
+  assert.deepEqual(await list(), []);
+});
+
+test("a server set up by hand says what agents may do with it, and when its open sign-in ends", async () => {
+  const ends = Date.UTC(2026, 0, 1, 12);
+  const { list, mcp } = fixture([
+    server("notes-a", { login: { expires_at: ends, pending: true } }),
+    server("other", { login: { expires_at: 1e300, pending: true } }),
+  ]);
+  const agents = async () => {
+    const rows = await list();
+    return rows.map((row) => row.agents);
+  };
+  const rows = await list();
+  assert.deepEqual(
+    rows.map(({ pending_until: until }) => until),
+    ["2026-01-01T12:00:00.000Z", undefined]
+  );
+  assert.deepEqual(await agents(), ["nothing", "depends"]);
+  mcp.deny = [];
+  mcp.guardMode = "default_deny";
+  mcp.readOnlyOnly = ["mcp::*"];
+  assert.deepEqual(await agents(), ["opened", "opened"]);
+  mcp.hooked = false;
+  assert.deepEqual(await agents(), [undefined, undefined]);
 });

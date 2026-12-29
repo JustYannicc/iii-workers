@@ -56,12 +56,12 @@ export const guardCovers = (
 };
 
 /**
- * What the page says agents can do with one account of a service, or none while no call goes through
- * the guard. Any deny entry that takes in all of the account's tools closes it, also a wider one.
+ * What the page says agents can do with one account, by its entry's name, or none while no call goes
+ * through the guard. Any deny entry that takes in all of the account's tools closes it, also a wider
+ * one.
  */
 export const agentsMay = (
   answer: Guard,
-  service: string,
   server: string
 ): McpAgents | undefined => {
   if (!answer.hooked) {
@@ -77,5 +77,5 @@ export const agentsMay = (
   if (closed(answer.deny.map((entry) => entry.slice(entry.indexOf("/") + 1)))) {
     return "depends";
   }
-  return Option.isNone(guardCovers(answer, service)) ? "opened" : "depends";
+  return refusesUnnamed(answer) ? "opened" : "depends";
 };

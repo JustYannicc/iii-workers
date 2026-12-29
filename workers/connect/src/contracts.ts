@@ -4457,7 +4457,7 @@ export const McpAccountState = Schema.Literals([
 ]);
 export type McpAccountState = typeof McpAccountState.Type;
 
-/** What agents can do with an account connect added, as agent-guard is set. */
+/** What agents can do with an MCP account, as agent-guard is set. */
 export const McpAgents = Schema.Literals([
   "nothing",
   "opened",
@@ -4478,6 +4478,7 @@ export const McpManualAuth = Schema.Literals([
   "bearer",
   "client_credentials",
   "header",
+  "none",
 ]);
 
 /** What shows that an MCP account works, as an account of connect's own says it (Account). */
@@ -4507,10 +4508,26 @@ export const McpProof = Schema.Struct({
 export const McpManualAccount = Schema.Struct({
   server: McpServer.fields.server,
   revision: McpFingerprint,
-  auth: McpManualAuth,
+  auth: McpManualAuth.annotate({
+    description:
+      "How it is signed in to. none: it is set up without a sign-in or a key, and its server has asked for no browser sign-in.",
+  }),
+  agents: Schema.optionalKey(McpAgents),
+  owner: Schema.optionalKey(
+    Schema.Literal("another_worker").annotate({
+      description:
+        "Another worker set it up and is the only one that can sign it in, check it or change it: what is said of it here is mcp-client's word. Absent for one of the console's own configuration.",
+    })
+  ),
   state: McpAccountState,
   approved: Schema.Boolean,
   pending: Schema.Boolean,
+  pending_until: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "When its open sign-in ends by itself. mcp-client raises no event then, so the page reads the list again.",
+    })
+  ),
   actions: Schema.Array(McpManualAction),
   blocked: Schema.optionalKey(
     Schema.Literals(["guard_missing", "conflict", "unsupported", "cant_check"])
@@ -4560,7 +4577,7 @@ export const mcpAccountsManage = defineFunction({
 export const mcpAccountsList = defineFunction({
   callers: "app",
   description:
-    "For connect's own page: authenticated HTTP entries from mcp-client and accounts of declared MCP services, with their state and available actions. Never a credential.",
+    "For connect's own page: the HTTP entries of mcp-client, those that need no sign-in included, and accounts of declared MCP services, with their state and available actions. Never a credential.",
   id: "connect::mcp-accounts::list",
   observable: false,
   input: Schema.Struct({}),
