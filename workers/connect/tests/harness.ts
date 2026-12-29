@@ -516,6 +516,7 @@ const makeLayer = (
       httpAddress: "http://127.0.0.1:3111",
       httpWorker: "http",
       mcpEndpoint: undefined,
+      ownChats: changed.own_chats ?? [],
       ownerReads: changed.owner_reads ?? [],
       senders: changed.senders ?? {},
       signInHereLoopback: changed.sign_in_here_loopback ?? false,
@@ -601,6 +602,8 @@ export type WorldOptions = Partial<Settings> & {
   /** CONNECT_AGENT_SIGN_IN: an account may be signed in once more for agents. */
   readonly agent_sign_in?: boolean;
   readonly allow_logins?: readonly string[];
+  /** iii's own chats connect makes a key for (CONNECT_OWN_CHATS). */
+  readonly own_chats?: readonly string[];
   /** The addresses iii's console is opened at (CONNECT_CONSOLE_URLS), as consolesFrom reads them. */
   readonly consoles?: readonly string[];
   /** The key services whose own worker may read their key (CONNECT_OWNER_READS). */
@@ -639,6 +642,7 @@ const settingsOnly = ({
   allow_logins: _logins,
   deliver_to: _deliver,
   web_keepers: _keepers,
+  own_chats: _ownChats,
   owner_reads: _ownerReads,
   senders: _senders,
   sign_in_here_loopback: _loopback,

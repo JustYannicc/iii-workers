@@ -5,7 +5,7 @@
 // mcp-server, reads the digests to check a key; no function answers a key.
 import { createHash, randomBytes } from "node:crypto";
 
-import { Effect, Redacted } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import { call, callerName, EvlogLogger, implement } from "iii-effect";
 import { stateGet } from "iii-effect/state";
 
@@ -15,6 +15,7 @@ import type { ClientFunctions } from "./contracts.ts";
 import {
   KeptBoundedMcpClient,
   KeptMcpClient,
+  McpClient,
   mcpClientsList,
   mcpClientsRevoke,
   mcpClientsShown,
@@ -39,6 +40,21 @@ export const DOOR_SCOPES = {
 const clients = collection(DOOR_SCOPES.all, KeptMcpClient);
 /** Clients held to a list. One that does not decode is left out, so its key opens nothing. */
 const bounded = collection(DOOR_SCOPES.bounded, KeptBoundedMcpClient);
+
+/** iii's own chats whose key a person withdrew: connect makes them no other by itself (own-chat-keys.ts). */
+const withdrawn = collection(
+  "connect.own-chats-withdrawn",
+  Schema.Struct({ label: McpClient.fields.label })
+);
+/** A label holds any text, so its digest is the key. */
+const markOf = (label: string) =>
+  createHash("sha256").update(label).digest("hex");
+export const withdrawnChats = {
+  forget: (label: string) => withdrawn.remove(markOf(label)),
+  labels: withdrawn.list.pipe(
+    Effect.map((marks) => marks.map(({ label }) => label))
+  ),
+};
 
 /** Whether anything is stored under `id`, readable or not. A failed read fails the call. */
 const isStored = (scope: string, id: string) =>
@@ -119,12 +135,22 @@ const rowOf = ({
   id,
   label,
   made,
-}: Pick<typeof KeptMcpClient.Type, "id" | "label" | "made">) =>
-  made === undefined ? { id, label } : { id, label, made };
+  own,
+}: Pick<typeof KeptMcpClient.Type, "id" | "label" | "made" | "own">) => ({
+  id,
+  label,
+  ...(made !== undefined && { made }),
+  ...(own && { own }),
+});
+
+/** The clients connect made itself, for iii's own chats. */
+export const ownClients = clients.list.pipe(
+  Effect.map((kept) => kept.filter(({ own }) => own === true))
+);
 
 export const mcpClientsShownLive = implement(mcpClientsShown, () =>
   Effect.gen(function* shown() {
-    const { allowLogins, mcpEndpoint } = yield* Operator;
+    const { allowLogins, mcpEndpoint, ownChats } = yield* Operator;
     const { base, onTailnet } = yield* allowPlace;
     if (mcpEndpoint && "invalid" in mcpEndpoint) {
       const log = yield* EvlogLogger;
@@ -132,6 +158,9 @@ export const mcpClientsShownLive = implement(mcpClientsShown, () =>
     }
     const kept = yield* clients.list;
     const held = yield* bounded.list;
+    const without = (yield* withdrawnChats.labels).filter((label) =>
+      ownChats.includes(label)
+    );
     return {
       clients: [
         ...kept.map(rowOf),
@@ -145,19 +174,29 @@ export const mcpClientsShownLive = implement(mcpClientsShown, () =>
         mcpEndpoint && "url" in mcpEndpoint
           ? { auth: "bearer", state: "configured", url: mcpEndpoint.url }
           : { state: "not_configured" },
+      ...(without.length > 0 && { withdrawn: without }),
     } satisfies Shown;
   })
 );
 
+/** What a new client is held to, and who it is for: one of iii's own chats never has a list. */
+type NewClient =
+  | {
+      /** The only functions it may use; none given means all the door offers. */
+      readonly functions?: typeof ClientFunctions.Type | undefined;
+      readonly own?: never;
+    }
+  | { readonly functions?: never; readonly own: true };
+
 /**
- * Saves a key its own page made (agent-key-page.ts) and then keeps its digest, which is what makes
- * it work: the client's id and the name the key is saved under, or why there is no client.
+ * Saves a key a person's page made (agent-key-page.ts), or connect for a chat of iii's own
+ * (own-chat-keys.ts), and then keeps its digest, which is what makes it work: the client's id and
+ * the name the key is saved under, or why there is no client.
  */
 export const addClient = Effect.fn("connect.addMcpClient")(function* addClient(
   label: string,
   key: Redacted.Redacted,
-  /** The only functions it may use; none given means all the door offers. */
-  functions?: typeof ClientFunctions.Type
+  { functions, own }: NewClient = {}
 ) {
   const kept = [...(yield* clients.list), ...(yield* bounded.list)];
   const digest = createHash("sha256")
@@ -174,7 +213,13 @@ export const addClient = Effect.fn("connect.addMcpClient")(function* addClient(
     key,
     functions === undefined
       ? {
-          keep: clients.create(id, { digest, id, label, made }),
+          keep: clients.create(id, {
+            digest,
+            id,
+            label,
+            made,
+            ...(own && { own }),
+          }),
           undo: clients.remove(id),
         }
       : {
@@ -198,6 +243,12 @@ export const mcpClientsRevokeLive = implement(mcpClientsRevoke, (input) =>
     // As stored, so a record that no longer decodes is still taken back, with its key.
     if (!known.some(Boolean)) {
       return { revoked: false };
+    }
+    // Before the record goes: connect would make this chat another key at its next start.
+    for (const { id, label } of yield* ownClients) {
+      if (id === input.id) {
+        yield* withdrawn.set(markOf(label), { label });
+      }
     }
     // The records first, so the door stops taking the bearer even if the store is slow to forget it.
     yield* clients.remove(input.id);

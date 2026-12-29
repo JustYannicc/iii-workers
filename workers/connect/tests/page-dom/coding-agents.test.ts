@@ -23,7 +23,7 @@ const configured = {
 const NEW_KEY = "https://connect.example.org/connect/agents/new";
 
 const draw = async (
-  shown: Pick<Shown, "clients"> & {
+  shown: Pick<Shown, "clients" | "withdrawn"> & {
     readonly create?: Shown["create"];
     // A server newer than the page may answer a state the page does not know.
     readonly endpoint?: Shown["endpoint"] | { readonly state: string };
@@ -36,6 +36,9 @@ const draw = async (
       }
       case "connect::mcp-clients::revoke": {
         return { revoked: true };
+      }
+      case "connect::mcp-clients::make-own": {
+        return { made: true };
       }
       default: {
         throw new Error(id);
@@ -52,13 +55,15 @@ const draw = async (
     container.remove();
   });
   const asked: string[] = [];
+  const words: string[] = [];
   await act(async () => {
     root.render(
       createElement(ConsolePage, {
         host: client,
         children: createElement(McpClientsView, {
-          confirm: async ({ title }) => {
+          confirm: async ({ description, title }) => {
             asked.push(title);
+            words.push(JSON.stringify(description));
             return await Promise.resolve(true);
           },
         }),
@@ -66,7 +71,7 @@ const draw = async (
     );
     await Promise.resolve();
   });
-  return { container, client, asked };
+  return { container, client, asked, words };
 };
 
 const read = { functionId: "connect::mcp-clients::shown", payload: {} };
@@ -199,4 +204,59 @@ test("a long list can be opened to every function it holds, and a short one is s
   );
   assert.match(container.textContent, /Can use only a::b/u);
   assert.match(container.textContent, /unless the key is held to a list/u);
+});
+
+test("the keys of iii's own chats stand apart from a person's, and Revoke says what one is", async () => {
+  const { container, client, asked, words } = await draw({
+    clients: [
+      { id: "codex-in-iii", label: "Codex in iii", own: true },
+      ...clients,
+    ],
+    endpoint: configured,
+  });
+  const [mine, own] = [...container.querySelectorAll("ul")].map(
+    ({ textContent }) => textContent
+  );
+  assert.match(mine ?? "", /Laptop/u);
+  assert.doesNotMatch(mine ?? "", /Codex in iii/u);
+  assert.match(own ?? "", /Codex in iii/u);
+  assert.match(
+    container.textContent,
+    /Made by iii itself for its own chats\./u
+  );
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Revoke Codex in iii"]')
+      ?.click();
+    await Promise.resolve();
+  });
+  assert.deepEqual(asked, ["Revoke Codex in iii?"]);
+  assert.match(words[0] ?? "", /the key of iii's own chat/u);
+  assert.deepEqual(client.calls.at(-1), {
+    functionId: "connect::mcp-clients::revoke",
+    payload: { id: "codex-in-iii" },
+  });
+});
+
+test("a chat of iii's own whose key was revoked gets a new one by a press, and only then", async () => {
+  const { container, client } = await draw({
+    clients: [],
+    endpoint: configured,
+    withdrawn: ["Codex in iii"],
+  });
+  assert.match(container.textContent, /Codex in iii: revoked/u);
+  assert.deepEqual(client.calls, [read]);
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="Make a new key for Codex in iii"]'
+      )
+      ?.click();
+    await Promise.resolve();
+  });
+  assert.deepEqual(client.calls[1], {
+    functionId: "connect::mcp-clients::make-own",
+    payload: { label: "Codex in iii" },
+  });
+  assert.match(container.textContent, /Codex in iii has a new key/u);
 });

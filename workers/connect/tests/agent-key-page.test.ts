@@ -549,7 +549,7 @@ test("the longest list a key may have is read whole, and a longer form is refuse
   assert.match(over.body, /too long/u);
 });
 
-test("no function of connect makes a client of the door: only listing, showing and taking back are left", () => {
+test("no function of connect makes a client of the door for anybody: beside listing, showing and taking back there is only the new key of a chat of iii's own", () => {
   const source = readFileSync(
     new URL("../src/contracts.ts", import.meta.url),
     "utf-8"
@@ -560,6 +560,7 @@ test("no function of connect makes a client of the door: only listing, showing a
       .toSorted((a, b) => a.localeCompare(b)),
     [
       "connect::mcp-clients::list",
+      "connect::mcp-clients::make-own",
       "connect::mcp-clients::revoke",
       "connect::mcp-clients::shown",
     ]

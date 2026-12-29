@@ -4133,6 +4133,12 @@ const madeAt = Schema.optional(
   })
 );
 
+/** Set on a client connect made itself, for one of iii's own chats (own-chat-keys.ts). */
+const ownChat = Schema.optionalKey(Schema.Literal(true)).annotate({
+  description:
+    "Made by connect itself for one of iii's own chats; absent for a client a person made.",
+});
+
 /** An exact function id a client may call, never a pattern. */
 const ClientFunction = Schema.String.check(
   Schema.isMaxLength(128),
@@ -4156,6 +4162,7 @@ export const KeptMcpClient = Schema.Struct({
   ...McpClient.fields,
   functions: Schema.optionalKey(Schema.Never),
   made: madeAt,
+  own: ownChat,
 });
 
 /**
@@ -4216,6 +4223,21 @@ export const mcpClientsRevoke = defineFunction({
     "The person, by a button on the Connections page, which no agent is",
   onBehalf: "deletes_for_good",
   output: Schema.Struct({ revoked: Schema.Boolean }),
+  visibility: ["app"],
+});
+
+/** `connect::mcp-clients::make-own`: a new key for one of iii's own chats whose last one was withdrawn. */
+export const mcpClientsMakeOwn = defineFunction({
+  callers: "app",
+  description:
+    "Makes a new key for one of iii's own chats after the person withdrew its last one. Only for a chat the operator named, and the key is never answered. For connect's own page.",
+  id: "connect::mcp-clients::make-own",
+  input: Schema.Struct({ label: McpClient.fields.label }),
+  internal: true,
+  calledBy:
+    "The person, by a button on the Coding agents page, which no agent is",
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ made: Schema.Boolean }),
   visibility: ["app"],
 });
 
@@ -4492,6 +4514,7 @@ export const mcpClientsShown = defineFunction({
             "The only functions it may use; absent when it may use all.",
         }),
         made: madeAt,
+        own: ownChat,
       })
     ),
     create: Schema.Union([
@@ -4505,6 +4528,12 @@ export const mcpClientsShown = defineFunction({
         "The page of connect's own where a person makes a key, or why there is none: connect has no tailnet address, or the operator named nobody.",
     }),
     endpoint: McpDoorEndpoint,
+    withdrawn: Schema.optionalKey(
+      Schema.Array(McpClient.fields.label)
+    ).annotate({
+      description:
+        "iii's own chats whose key the person withdrew: each gets a new one only when they ask for it. Absent when there are none.",
+    }),
   }),
   readOnly: true,
   visibility: ["app"],

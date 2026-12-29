@@ -56,6 +56,25 @@ export const agentRevoked = (label: string, revoked: boolean): string =>
     ? `${label}'s key is revoked. It stops working after the server checks access again. A request already being checked may still finish. Remove it from the coding tool's MCP settings too.`
     : `${label}'s key was already revoked.`;
 
+/** Above the keys connect made itself, for iii's own chats. */
+export const OWN_CHATS =
+  "Made by iii itself for its own chats. You never need to copy one.";
+
+/** What the page says once a new key was asked for one of iii's own chats. */
+export const ownKeyMade = (label: string, made: boolean): string =>
+  made
+    ? `${label} has a new key. The chat uses it once it is set up again on the server.`
+    : `${label} got no new key. Its key may be there already, or it could not be saved. Reopen this page to see.`;
+
+/** What Revoke asks before it acts on the key of one of iii's own chats. */
+const revokeOwnAsk = (label: string) => ({
+  confirmLabel: "Revoke",
+  description:
+    "This is the key of iii's own chat, not of a coding tool of yours. Without it that chat can't use anything of iii's. iii makes no other key by itself: ask for one here when you want it back.",
+  title: `Revoke ${label}?`,
+  tone: "danger" as const,
+});
+
 /** What Revoke asks before it acts. */
 export const revokeAsk = (label: string) => ({
   confirmLabel: "Revoke",
@@ -72,6 +91,8 @@ export type RevokeQuestion = ReturnType<typeof revokeAsk>;
 export interface AgentRow {
   readonly id: string;
   readonly label: string;
+  /** Set on a key connect made itself, for one of iii's own chats. */
+  readonly own?: true;
 }
 
 /**
@@ -83,7 +104,7 @@ export const revokeAfterAsking = async (
   ask: (question: RevokeQuestion) => Promise<boolean>,
   revoke: (agent: AgentRow) => void
 ): Promise<boolean> => {
-  const sure = await ask(revokeAsk(agent.label));
+  const sure = await ask((agent.own ? revokeOwnAsk : revokeAsk)(agent.label));
   if (sure) {
     revoke({ id: agent.id, label: agent.label });
   }

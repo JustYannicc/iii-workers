@@ -1,6 +1,6 @@
 // Per-agent bearer keys for iii's MCP door: each by its label and when it was added, with Revoke
-// beside it (asked once), and a link to connect's own page, where a person makes one. A console page
-// never makes or shows a key.
+// beside it (asked once), and a link to connect's own page, where a person makes one. The keys connect
+// made itself, for iii's own chats, stand apart from those. A console page never makes or shows a key.
 import type { useConfirm } from "@iii-dev/console-ui";
 import { LogoTile } from "console-blocks/blocks/brand-logos";
 import { CopyButton } from "console-blocks/copy-button";
@@ -26,10 +26,17 @@ import {
   madeLine,
   NAMED_AT_ONCE,
   noKeyLine,
+  OWN_CHATS,
   revokeAfterAsking,
 } from "./agents.ts";
 import { QUIET } from "./look.ts";
-import { agentsNotice, mcpClients, revokeMcpClient } from "./state.ts";
+import type { agentsForPage } from "./page-lists.ts";
+import {
+  agentsNotice,
+  makeOwnKey,
+  mcpClients,
+  revokeMcpClient,
+} from "./state.ts";
 
 type Shown = typeof mcpClientsShown.output.Type;
 
@@ -104,15 +111,61 @@ const AgentSetup = ({ shown }: { shown: Setup }) => {
   );
 };
 
-export const McpClientsView = ({
+type Confirm = ReturnType<typeof useConfirm>["confirm"];
+
+/** Keys, each by its label with Revoke beside it; nothing when there are none. */
+const Clients = ({
   confirm,
+  rows,
 }: {
-  confirm: ReturnType<typeof useConfirm>["confirm"];
+  confirm: Confirm;
+  rows: (typeof agentsForPage.output.Type)["clients"];
 }) => {
+  const revoke = useAtomSet(revokeMcpClient);
+  if (rows.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="flex flex-col divide-y rounded-lg border">
+      {rows.map((client) => {
+        const made = madeLine(client.made);
+        return (
+          <li className="flex items-center gap-3 p-3" key={client.id}>
+            <LogoTile logo={<Bot className="text-muted-foreground" />} />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="text-sm font-medium [overflow-wrap:anywhere]">
+                {client.label}
+              </span>
+              <Limit functions={client.functions} />
+              {made !== null && <span className={QUIET}>{made}</span>}
+            </div>
+            <Button
+              aria-label={`Revoke ${client.label}`}
+              onClick={() => {
+                void revokeAfterAsking(client, confirm, revoke);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              Revoke
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
+
+export const McpClientsView = ({ confirm }: { confirm: Confirm }) => {
   const shown = useAtomValue(mcpClients);
   const notice = useAtomValue(agentsNotice);
-  const revoke = useAtomSet(revokeMcpClient);
   const clients = AsyncResult.isSuccess(shown) ? shown.value.clients : [];
+  const ownChats = clients.filter(({ own }) => own);
+  const withdrawn =
+    AsyncResult.isSuccess(shown) && "withdrawn" in shown.value
+      ? (shown.value.withdrawn ?? [])
+      : [];
+  const makeKey = useAtomSet(makeOwnKey);
   return (
     <Card>
       <CardHeader>
@@ -141,34 +194,30 @@ export const McpClientsView = ({
             // Said out loud through the page's live region, so not a live region of its own.
             <p className="text-sm [overflow-wrap:anywhere]">{notice.text}</p>
           ))}
-        {clients.length > 0 && (
-          <ul className="flex flex-col divide-y rounded-lg border">
-            {clients.map((client) => {
-              const made = madeLine(client.made);
-              return (
-                <li className="flex items-center gap-3 p-3" key={client.id}>
-                  <LogoTile logo={<Bot className="text-muted-foreground" />} />
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-sm font-medium [overflow-wrap:anywhere]">
-                      {client.label}
-                    </span>
-                    <Limit functions={client.functions} />
-                    {made !== null && <span className={QUIET}>{made}</span>}
-                  </div>
-                  <Button
-                    aria-label={`Revoke ${client.label}`}
-                    onClick={() => {
-                      void revokeAfterAsking(client, confirm, revoke);
-                    }}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Revoke
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+        <Clients confirm={confirm} rows={clients.filter(({ own }) => !own)} />
+        {ownChats.length + withdrawn.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">iii’s own chats</h3>
+            <p className={QUIET}>{OWN_CHATS}</p>
+            <Clients confirm={confirm} rows={ownChats} />
+            {withdrawn.map((label) => (
+              <div className="flex items-center gap-3" key={label}>
+                <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
+                  {label}: revoked
+                </span>
+                <Button
+                  aria-label={`Make a new key for ${label}`}
+                  onClick={() => {
+                    makeKey(label);
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  Make a new key
+                </Button>
+              </div>
+            ))}
+          </section>
         )}
       </CardContent>
     </Card>
