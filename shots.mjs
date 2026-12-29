@@ -35,9 +35,11 @@ const BUILDS = {
 const browser = await chromium.launch()
 const failures = []
 
-async function shoot(theme, build, phone) {
+async function shoot(theme, build, size) {
+  const phone = size === true
+  const narrow = size === 'narrow'
   const context = await browser.newContext({
-    viewport: phone ? { width: 390, height: 700 } : { width: 1280, height: 720 },
+    viewport: phone ? { width: 390, height: 700 } : { width: narrow ? 814 : 1280, height: 720 },
     deviceScaleFactor: 2,
     colorScheme: theme,
   })
@@ -53,7 +55,7 @@ async function shoot(theme, build, phone) {
       json: { namespace: 'default', engine_url: 'ws://127.0.0.1:9', version: BUILDS[build], telemetry: { enabled: false } },
     }),
   )
-  const name = `${phone ? 'phone' : 'wide'}-${theme}-${build}`
+  const name = `${phone ? 'phone' : narrow ? 'narrow' : 'wide'}-${theme}-${build}`
   try {
     await tab.goto(page, { waitUntil: 'domcontentloaded' })
     const marks = tab.locator('header:visible [role="img"][aria-label="iii"]')
@@ -71,12 +73,12 @@ async function shoot(theme, build, phone) {
       .catch(() => null)
     await tab.screenshot({
       path: `${out}/${name}.png`,
-      clip: { x: 0, y: 0, width: phone ? 390 : 640, height: phone ? 220 : 48 },
+      clip: { x: 0, y: 0, width: phone ? 390 : narrow ? 814 : 640, height: phone ? 220 : 48 },
     })
-    if (build === 'rc' && !phone)
+    if (build === 'rc' && !size)
       await tab.screenshot({ path: `${out}/full-${theme}.png` })
     console.log(name, icon.split('/').pop(), title)
-    if (build !== 'stable') {
+    if (build !== 'stable' && !narrow) {
       const word = tab.locator('header:visible [data-stage] > span').last()
       const clip = await word.boundingBox()
       await word.evaluate((node) => (node.style.visibility = 'hidden'))
@@ -104,6 +106,7 @@ async function shoot(theme, build, phone) {
 const jobs = []
 for (const theme of ['light', 'dark'])
   for (const build of Object.keys(BUILDS)) jobs.push([theme, build, false])
+jobs.push(['light', 'stable', 'narrow'], ['light', 'rc', 'narrow'], ['dark', 'dev', 'narrow'])
 jobs.push(['light', 'stable', true], ['light', 'dev', true], ['dark', 'alpha', true], ['light', 'rc', true])
 // Two at a time: quick, and light on the shared machine.
 await Promise.all(
@@ -131,8 +134,11 @@ const rows = Object.keys(BUILDS)
 const phones = [['light', 'stable'], ['light', 'dev'], ['dark', 'alpha'], ['light', 'rc']]
   .map(([theme, build]) => `<img width=300 src="${data(`${out}/phone-${theme}-${build}.png`, 'image/png')}">`)
   .join('')
+const narrows = ['light-stable', 'light-rc', 'dark-dev']
+  .map((name) => `<img width=620 src="${data(`${out}/narrow-${name}.png`, 'image/png')}">`)
+  .join('')
 await sheet.setContent(
-  `<style>body{font:15px sans-serif;margin:20px;background:#888}td{padding:10px;color:#fff}img{margin-right:8px;vertical-align:middle}</style><table>${rows}</table><p>${phones}</p>`,
+  `<style>body{font:15px sans-serif;margin:20px;background:#888}td{padding:10px;color:#fff}img{margin-right:8px;vertical-align:middle}</style><table>${rows}</table><p>${phones}</p><p>${narrows}</p>`,
 )
 await sheet.screenshot({ path: `${out}/sheet.png`, fullPage: true })
 await browser.close()
