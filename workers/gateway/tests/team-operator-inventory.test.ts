@@ -31,6 +31,7 @@ import {
   everyMinute,
   nextCapture,
 } from "../src/team/scheduled-quota.ts";
+import { steppedClock } from "./stepped-clock.ts";
 import { route } from "./team-dispatch-fixture.ts";
 
 const slot = {
@@ -257,6 +258,90 @@ test("regular ticks start early in every wall minute and never drift with the wo
     quarter - 59_000,
     quarter + 1000,
   ]);
+});
+
+const hour = 3_600_000;
+
+// When three ticks come on a clock that moves as the test says.
+const threeTicks = async (
+  { at, clock }: ReturnType<typeof steppedClock>,
+  work: (times: readonly number[]) => void = () => {}
+) => {
+  const times: number[] = [];
+  at.now = 2 * hour;
+  await Effect.runPromise(
+    everyMinute(
+      Effect.suspend(() => {
+        times.push(at.now - 2 * hour);
+        work(times);
+        return times.length === 3 ? Effect.fail("enough") : Effect.void;
+      }),
+      () => {}
+    ).pipe(Effect.ignore, Effect.provideService(Clock.Clock, clock))
+  );
+  return times;
+};
+
+test.each([0, 1, 2, 50])(
+  "a timer that ends 1 ms early loses no regular tick when the next look comes %i ms later",
+  async (pause) => {
+    const times = await threeTicks(steppedClock([-1], [pause]));
+    assert.deepEqual(times, [1000 + pause, 61_000, 121_000]);
+  }
+);
+
+test.each([
+  // One captured second is never captured again: the wait lasts until the next.
+  { what: "back an hour", off: [0, -hour], times: [1000, 61_000, 121_000] },
+  // Nothing captured yet, so the clock's own next second counts.
+  { what: "back an hour at first", off: [-hour], times: [61_000 - hour] },
+  // Less than a step back: the second that was due stays due.
+  { what: "back ten seconds", off: [-10_000], times: [1000, 61_000, 121_000] },
+  // Seconds that went by are not made up for.
+  {
+    what: "forward an hour",
+    off: [0, hour],
+    times: [1000, hour + 121_000, hour + 181_000],
+  },
+  { what: "4.9 s late", off: [0, 4900], times: [1000, 65_900, 121_000] },
+  { what: "5.1 s late", off: [0, 5100], times: [1000, 121_000, 181_000] },
+])("a clock or timer $what costs no more than it must", async (given) => {
+  const times = await threeTicks(steppedClock(given.off));
+  assert.deepEqual(times.slice(0, given.times.length), given.times);
+});
+
+test("a sampler whose clock is set back says before each sleep that it waits", async () => {
+  // 31 s back while it waits for the second capture, 91 s of waiting in all.
+  const { at, clock } = steppedClock([0, -31_000]);
+  const told: string[] = [];
+  await Effect.runPromise(
+    everyMinute(
+      Effect.suspend(() =>
+        at.wakes === 3 ? Effect.fail("enough") : Effect.void
+      ),
+      (phase) => {
+        told.push(`${phase} after ${at.wakes}`);
+      }
+    ).pipe(Effect.ignore, Effect.provideService(Clock.Clock, clock))
+  );
+  assert.deepEqual(told, [
+    "waiting after 0",
+    "sampling after 1",
+    "waiting after 1",
+    "waiting after 2",
+    "sampling after 3",
+  ]);
+});
+
+test("a regular tick that takes longer than a minute is not made up for", async () => {
+  const stepped = steppedClock([]);
+  const times = await threeTicks(stepped, (seen) => {
+    if (seen.length === 1) {
+      // Two seconds into the next minute's start.
+      stepped.at.now += 62_000;
+    }
+  });
+  assert.deepEqual(times, [1000, 121_000, 181_000]);
 });
 
 test("a suspended sampler skips its slot and resumes after the shared deadline renews", async () => {
