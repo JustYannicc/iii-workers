@@ -1,7 +1,7 @@
 name: The empty new chat, all of it
 on:
   push:
-    branches: ["proof/new-chat-topic-2"]
+    branches: ["proof/new-chat-topic-4"]
 permissions:
   contents: read
   actions: read
@@ -17,14 +17,16 @@ jobs:
       matrix:
         include:
           - { name: "types and lint", kind: lint }
-          - { name: "all tests 1", kind: test, tests: "--shard=1/3" }
-          - { name: "all tests 2", kind: test, tests: "--shard=2/3" }
-          - { name: "all tests 3", kind: test, tests: "--shard=3/3" }
+          - { name: "all tests 1", kind: test, tests: "--shard=1/5" }
+          - { name: "all tests 2", kind: test, tests: "--shard=2/5" }
+          - { name: "all tests 3", kind: test, tests: "--shard=3/5" }
+          - { name: "all tests 4", kind: test, tests: "--shard=4/5" }
+          - { name: "all tests 5", kind: test, tests: "--shard=5/5" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b36655ef3ef41d72ea51b230d0922ded5b7739c8 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 35cf8813eeb7b71c9f3bc302c048bf8b50442cff && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -45,13 +47,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "rows", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "chats and what was left off" }
-          - { kind: new, on: "pulls", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "pull requests" }
-          - { kind: new, on: "help", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "suggestion" }
-          - { kind: new, on: "key", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "the key and no project" }
-          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "looks" }
-          - { kind: new, on: "first message", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "first message" }
-          - { kind: new, on: "an empty chat", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "first look" }
+          - { kind: new, on: "rows", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "chats and what was left off" }
+          - { kind: new, on: "pulls", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "pull requests" }
+          - { kind: new, on: "help", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "suggestion" }
+          - { kind: new, on: "key", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "the key and no project" }
+          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "looks" }
+          - { kind: new, on: "first message", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "first message" }
+          - { kind: new, on: "an empty chat", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "first look" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
