@@ -1,0 +1,32 @@
+name: Proof of a public commit
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+jobs:
+  test:
+    name: harness ${{ matrix.part }}
+    strategy: { fail-fast: false, matrix: { part: [tests, lint] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", RUST_TEST_THREADS: "4" }
+    defaults: { run: { shell: bash, working-directory: harness } }
+    steps:
+      - working-directory: .
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 73dab492920cb8c82e6ea5a1374388942b8bc95e && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - working-directory: .
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - if: matrix.part == 'lint'
+        run: cargo fmt --all -- --check
+      - if: ${{ !cancelled() && matrix.part == 'lint' }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The library's tests
+        if: matrix.part == 'tests'
+        run: cargo test --locked --all-features --lib
+      - name: The archive tests twenty times on a busy machine
+        if: ${{ !cancelled() && matrix.part == 'tests' }}
+        run: |
+          sudo apt-get install -y -q stress-ng > /dev/null
+          stress-ng --cpu 16 --timeout 3000 --quiet & busy=$!
+          bad=0; for n in $(seq 20); do timeout 300 nice -n 10 cargo test --locked --all-features --lib bindings::archive > /tmp/busy.out 2>&1 || { bad=$((bad+1)); grep -E -A8 'panicked at|FAILED' /tmp/busy.out | head -30; }; done
+          tail -2 /tmp/busy.out; kill $busy || true; echo "failed: $bad of 20"; [ $bad = 0 ]
