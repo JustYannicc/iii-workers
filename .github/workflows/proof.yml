@@ -5,16 +5,16 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: e9ec5f10444d03375ba49fb62e202258107460fe
+  COMMIT: 57e520ccbe92e4225f6202b424706457f4f5f7cd
 jobs:
   real:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "#3535 the folders", commit: ea6ea5390c7afd2ec58d9a2aa5eb126c8e87512c, engine: "0.27.1" }
-          - { name: "#3535 the folders", commit: ea6ea5390c7afd2ec58d9a2aa5eb126c8e87512c, engine: "0.28.0" }
-          - { name: "#3543 the menu", commit: e9ec5f10444d03375ba49fb62e202258107460fe, engine: "0.28.0" }
+          - { name: "#3535 the folders", commit: 06e4bbb4d3f66b82ba4cdedbc04526638545a97f, engine: "0.27.1" }
+          - { name: "#3535 the folders", commit: 06e4bbb4d3f66b82ba4cdedbc04526638545a97f, engine: "0.28.0" }
+          - { name: "#3543 the menu", commit: 57e520ccbe92e4225f6202b424706457f4f5f7cd, engine: "0.28.0" }
     name: ${{ matrix.name }}, engine ${{ matrix.engine }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
