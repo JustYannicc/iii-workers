@@ -152,7 +152,11 @@ export const judgeCall = (steps: readonly Step[], next: NextCall) =>
   Effect.gen(function* judgeNext() {
     const fine: Verdict = { kind: "fine", payload: next.payload };
     const step = everyStep(steps).find(({ id }) => id === next.step);
-    if (step !== undefined && step.kind !== "call") {
+    if (
+      step?.kind === "ask" ||
+      step?.kind === "chat" ||
+      step?.kind === "think"
+    ) {
       return yield* judgeOwn(step, fine);
     }
     const { onlyReads } = yield* settings.get;
