@@ -1,18 +1,38 @@
-name: An agent settles its own chat
+name: The view button of the chat list, and Home's lines of the notices
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pr: 2914, at: 90321f71c521ee1e8f3feec7345a7955958a5d47, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: 2914, at: 90321f71c521ee1e8f3feec7345a7955958a5d47, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: 2914, at: 90321f71c521ee1e8f3feec7345a7955958a5d47, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: 2911, at: 29d602afc73178527906bdfa909c74420eb3e4a6, what: "types, the list's tests", run: "pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/sidebar src/lib/conversation-view.test.ts" }
+          - { pr: 2911, at: 29d602afc73178527906bdfa909c74420eb3e4a6, what: "style", run: "cd ../.. && pnpm exec biome check ade/web/src/components/sidebar/ConversationFilterMenu.tsx ade/web/src/components/sidebar/ConversationSidebar.working.test.tsx" }
+    name: "${{ matrix.pr }}: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
   rust:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { pr: part 2, at: a65521f7a33ce2b46a6d6f4d9cdfcd0ffb12f267, crate: approval-gate, what: tests }
-          - { pr: part 2, at: a65521f7a33ce2b46a6d6f4d9cdfcd0ffb12f267, crate: harness, what: clippy }
-          - { pr: part 2, at: a65521f7a33ce2b46a6d6f4d9cdfcd0ffb12f267, crate: harness, what: tests }
+          - { pr: 2946, at: f1840545598a5d8cfa16c5e06fc0e7a7caf32974, crate: home, what: tests }
+          - { pr: 2947, at: a00ef86122c77f5cfb39fee95c4b5d7229326112, crate: home, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -36,36 +56,3 @@ jobs:
           # As in iii's own job: without an engine its live tests skip.
           if [ "${{ matrix.crate }}" = approval-gate ]; then unset III_ENGINE_BIN; export PATH=$(printf %s "$PATH" | tr : "\n" | grep -v "$RUNNER_TEMP/engine" | paste -sd:); fi
           if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
-  scenario:
-    name: "part 2: an observer settles, ten times, and snoozed-wakes"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", INTEGRATION_PROFILE: debug }
-    steps:
-      - name: Get the commit and the engine
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a65521f7a33ce2b46a6d6f4d9cdfcd0ffb12f267 && git checkout -qf FETCH_HEAD && git log --oneline -1
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-          for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Format, lints and the runner's own tests
-        working-directory: harness/tests/integration
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
-      - name: Build the workers
-        run: make -C harness integration-build
-      - name: An observer settles, a question wakes
-        run: |
-          for i in $(seq 10); do make -C harness integration-run INTEGRATION_SCENARIO=observer-settles INTEGRATION_ARTIFACTS=$RUNNER_TEMP/settles-$i; done
-          for i in $(seq 2); do make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/run-$i; done
-      - name: Keep what it saw
-        if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: evidence, path: "${{ runner.temp }}/*/ir*", if-no-files-found: ignore }
