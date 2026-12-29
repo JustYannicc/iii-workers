@@ -1,0 +1,47 @@
+name: The message box's menus, pasted signs, prices and long lists
+on:
+  push:
+    branches: ["proof/menus-1229"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  III_CONSOLE_URL: http://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+  MEASURE: CmZvciAoY29uc3Qgc2tpbGxzIG9mIFswLCAxMTYsIDI5N10pIGZvciAoY29uc3Qgc2xvd2VyIG9mIFsxLCA0XSkKICB0ZXN0KGBtZWFzdXJlICR7c2tpbGxzfSAke3Nsb3dlcn1gLCBhc3luYyAoeyBwYWdlIH0pID0+IHsKICAgIHRlc3Quc2V0VGltZW91dCg5MF8wMDApCiAgICBhd2FpdCBvcGVuKHBhZ2UsIGAvP3NraWxscz0ke3NraWxsc31gKQogICAgYXdhaXQgcGFnZS5rZXlib2FyZC50eXBlKCcvJykKICAgIGF3YWl0IGV4cGVjdChyb3cocGFnZSwgJ3JldmlldycpKS50b0JlVmlzaWJsZSgpCiAgICBhd2FpdCBwYWdlLndhaXRGb3JUaW1lb3V0KDYwMCkKICAgIGNvbnN0IGNkcCA9IGF3YWl0IHBhZ2UuY29udGV4dCgpLm5ld0NEUFNlc3Npb24ocGFnZSkKICAgIGF3YWl0IGNkcC5zZW5kKCdFbXVsYXRpb24uc2V0Q1BVVGhyb3R0bGluZ1JhdGUnLCB7IHJhdGU6IHNsb3dlciB9KQogICAgYXdhaXQgcGFnZS5ldmFsdWF0ZSgoKSA9PiB7CiAgICAgIGNvbnN0IHcgPSB3aW5kb3cgYXMgdW5rbm93biBhcyB7IHRpbWVzOiBudW1iZXJbXTsgYXQ6IG51bWJlciB9CiAgICAgIHcudGltZXMgPSBbXQogICAgICBhZGRFdmVudExpc3RlbmVyKCdrZXlkb3duJywgKGUpID0+IHsgaWYgKGUua2V5ID09PSAnLycpIHcuYXQgPSBwZXJmb3JtYW5jZS5ub3coKSB9LCB0cnVlKQogICAgICBuZXcgTXV0YXRpb25PYnNlcnZlcigoKSA9PiB7CiAgICAgICAgaWYgKCF3LmF0IHx8ICFkb2N1bWVudC5xdWVyeVNlbGVjdG9yKCdbZGF0YS1jb21wb3Nlci1tZW51XSBbcm9sZT0ib3B0aW9uIl0nKSkgcmV0dXJuCiAgICAgICAgY29uc3QgZnJvbSA9IHcuYXQ7IHcuYXQgPSAwCiAgICAgICAgcmVxdWVzdEFuaW1hdGlvbkZyYW1lKCgpID0+IHsgY29uc3QgYyA9IG5ldyBNZXNzYWdlQ2hhbm5lbCgpOyBjLnBvcnQxLm9ubWVzc2FnZSA9ICgpID0+IHcudGltZXMucHVzaChwZXJmb3JtYW5jZS5ub3coKSAtIGZyb20pOyBjLnBvcnQyLnBvc3RNZXNzYWdlKDApIH0pCiAgICAgIH0pLm9ic2VydmUoZG9jdW1lbnQuYm9keSwgeyBjaGlsZExpc3Q6IHRydWUsIHN1YnRyZWU6IHRydWUgfSkKICAgIH0pCiAgICBmb3IgKGxldCBpID0gMDsgaSA8IDI1OyBpKyspIHsKICAgICAgYXdhaXQgcGFnZS5rZXlib2FyZC5wcmVzcygnQmFja3NwYWNlJyk7IGF3YWl0IGV4cGVjdChtZW51KHBhZ2UpKS50b0hhdmVDb3VudCgwKTsgYXdhaXQgcGFnZS53YWl0Rm9yVGltZW91dCg2MCkKICAgICAgYXdhaXQgcGFnZS5rZXlib2FyZC5wcmVzcygnLycpOyBhd2FpdCBleHBlY3QobWVudShwYWdlKSkudG9IYXZlQ291bnQoMSk7IGF3YWl0IHBhZ2Uud2FpdEZvclRpbWVvdXQoMTIwKQogICAgfQogICAgY29uc3QgdGltZXMgPSAoYXdhaXQgcGFnZS5ldmFsdWF0ZSgoKSA9PiAod2luZG93IGFzIHVua25vd24gYXMgeyB0aW1lczogbnVtYmVyW10gfSkudGltZXMpKS5zb3J0KChhLCBiKSA9PiBhIC0gYikKICAgIGNvbnN0IGRyYXduID0gYXdhaXQgbWVudShwYWdlKS5nZXRCeVJvbGUoJ29wdGlvbicpLmNvdW50KCkKICAgIGNvbnNvbGUubG9nKGBNRUFTVVJFRCAke3Byb2Nlc3MuZW52LldISUNIfSBza2lsbHM9JHtza2lsbHMgKyAzfSBzbG93ZXI9JHtzbG93ZXJ9IGRyYXduPSR7ZHJhd259IG49JHt0aW1lcy5sZW5ndGh9IG1lZGlhbj0ke3RpbWVzW3RpbWVzLmxlbmd0aCA+PiAxXT8udG9GaXhlZCgxKX0gd29yc3Q9JHt0aW1lcy5hdCgtMSk/LnRvRml4ZWQoMSl9YCkKICAgIGV4cGVjdCh0aW1lcy5sZW5ndGgpLnRvQmVHcmVhdGVyVGhhbigyMCkKICB9KQo=
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - {"name": "top, types and lint", "commit": "9d1bc656eb29edc597893da44f4bc90a30c06d7a", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design && pnpm exec biome check --diagnostic-level=error src/components/chat/composer src/components/chat/lexical src/lib/mentions src/lib/saved-secrets.ts e2e/composer-menus.spec.ts e2e/composer-menus.client.ts"}
+          - {"name": "top, tests 1", "commit": "9d1bc656eb29edc597893da44f4bc90a30c06d7a", "run": "pnpm exec vitest run --shard=1/4"}
+          - {"name": "top, tests 2", "commit": "9d1bc656eb29edc597893da44f4bc90a30c06d7a", "run": "pnpm exec vitest run --shard=2/4"}
+          - {"name": "top, tests 3", "commit": "9d1bc656eb29edc597893da44f4bc90a30c06d7a", "run": "pnpm exec vitest run --shard=3/4"}
+          - {"name": "top, tests 4", "commit": "9d1bc656eb29edc597893da44f4bc90a30c06d7a", "run": "pnpm exec vitest run --shard=4/4"}
+          - {"name": "top, browser", "commit": "9d1bc656eb29edc597893da44f4bc90a30c06d7a", "run": "( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1"}
+          - {"name": "long menus, types and lint", "commit": "3a9a43e0699255cd7bca52d5496035385192c4ff", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design && pnpm exec biome check --diagnostic-level=error src/components/chat/composer src/components/chat/lexical src/lib/mentions src/lib/saved-secrets.ts e2e/composer-menus.spec.ts e2e/composer-menus.client.ts"}
+          - {"name": "long menus, tests 1", "commit": "3a9a43e0699255cd7bca52d5496035385192c4ff", "run": "pnpm exec vitest run --shard=1/4"}
+          - {"name": "long menus, tests 2", "commit": "3a9a43e0699255cd7bca52d5496035385192c4ff", "run": "pnpm exec vitest run --shard=2/4"}
+          - {"name": "long menus, tests 3", "commit": "3a9a43e0699255cd7bca52d5496035385192c4ff", "run": "pnpm exec vitest run --shard=3/4"}
+          - {"name": "long menus, tests 4", "commit": "3a9a43e0699255cd7bca52d5496035385192c4ff", "run": "pnpm exec vitest run --shard=4/4"}
+          - {"name": "long menus, browser", "commit": "3a9a43e0699255cd7bca52d5496035385192c4ff", "run": "( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1"}
+          - {"name": "measured before", "commit": "bcd6138e21d108a926468217ff7d603a919d2478", "run": "git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3a9a43e0699255cd7bca52d5496035385192c4ff && git checkout FETCH_HEAD -- e2e && printf %s \"$MEASURE\" | base64 -d >> e2e/composer-menus.spec.ts && ( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && WHICH=before pnpm exec playwright test e2e/composer-menus.spec.ts -g measure --reporter=line --workers=1 | tee /tmp/m && grep -c MEASURED /tmp/m"}
+          - {"name": "measured after", "commit": "3a9a43e0699255cd7bca52d5496035385192c4ff", "run": "git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3a9a43e0699255cd7bca52d5496035385192c4ff && git checkout FETCH_HEAD -- e2e && printf %s \"$MEASURE\" | base64 -d >> e2e/composer-menus.spec.ts && ( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && WHICH=after pnpm exec playwright test e2e/composer-menus.spec.ts -g measure --reporter=line --workers=1 | tee /tmp/m && grep -c MEASURED /tmp/m"}
+          - {"name": "menu-commands", "commit": "d78338f412e30a921292e7db52539bc4c8009ac2", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx src/lib/composer-editor"}
+          - {"name": "menu-descriptions", "commit": "71db5c70190e685ed45ae078b04260c545e7e3ec", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx src/lib/composer-editor"}
+          - {"name": "skill-signs", "commit": "cdc9fb30016b173c4a66bdd6cc32a5093985d648", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx src/lib/composer-editor"}
+          - {"name": "hash-pull-requests", "commit": "c45f7d911fd4213ca7c331d089ff65e99bf20d22", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx src/lib/composer-editor"}
+          - {"name": "at-menu-spaces", "commit": "bcd6138e21d108a926468217ff7d603a919d2478", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/components/chat/LexicalShell.test.tsx src/lib/composer-editor"}
+    name: ${{ matrix.part.name }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
