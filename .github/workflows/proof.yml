@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 6e518ba6d114b059d55ede8e0d9772ee53ff4658
+  COMMIT: 9e07079d5852c9e1ac4889e470a140604272cc3a
   III_TELEMETRY_ENABLED: "false"
   SKIP_UI_BUILD: "1"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -20,7 +20,7 @@ jobs:
       - name: Files
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
-          cd german && mkdir after && raw=https://raw.githubusercontent.com/JustYannicc/workers/6e518ba6d114b059d55ede8e0d9772ee53ff4658/voice/src
+          cd german && mkdir after && raw=https://raw.githubusercontent.com/JustYannicc/workers/9e07079d5852c9e1ac4889e470a140604272cc3a/voice/src
           curl -fsSL -o after.rs "$raw/rewrite.rs" && curl -fsSL -o after/german.rs "$raw/rewrite/german.rs"
           rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
       - name: Every sentence
