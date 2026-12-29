@@ -30,7 +30,10 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           (cd chat-lists && pnpm install --frozen-lockfile && pnpm run build:bundle && test -s dist/bundle/index.mjs)
-          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+          # The dev server's own annotation toolbar stands over Send on a phone; no build has it.
+          sed -i 's/^const DevAgentation = import.meta.env.DEV$/const DevAgentation = false/' src/main.tsx && grep -q '^const DevAgentation = false' src/main.tsx
+          pnpm exec playwright install --with-deps chromium
       - name: The console, from this commit's source
         working-directory: ade/web
         run: |
