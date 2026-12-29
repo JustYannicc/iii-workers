@@ -1,80 +1,17 @@
-name: The settle check again, and four parts of the list
+name: Style of two parts
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { pr: settle-eval, at: faeb2825de4b775e5cb313f331bc261b29c49371, crate: harness, what: clippy }
-          - { pr: settle-eval, at: faeb2825de4b775e5cb313f331bc261b29c49371, crate: harness, what: tests }
-    name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - name: Get the commit, and an engine some tests start
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD && git log --oneline -1
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-          c=${{ matrix.crate }}; for ui in $(printf '%s\n' harness/ui state/ui ${c%%/*}/ui | sort -u); do if [ -d $ui ]; then pnpm --dir $ui build | tail -3; fi; done
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ matrix.crate }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          # As in iii's own job: without an engine its live tests skip.
-          if [ "${{ matrix.crate }}" = approval-gate ]; then unset III_ENGINE_BIN; export PATH=$(printf %s "$PATH" | tr : "\n" | grep -v "$RUNNER_TEMP/engine" | paste -sd:); fi
-          if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
-      - name: Keep the built check, for a try with a real model
-        if: matrix.pr == 'settle-eval' && matrix.crate == 'harness' && matrix.what == 'tests'
-        working-directory: harness
-        run: |
-          bin=$(cargo test --locked --all-features --test settle_prompt --no-run --message-format=json | python3 -c "import sys,json; print([m['executable'] for m in map(json.loads,filter(lambda l:l.startswith('{'),sys.stdin)) if m.get('executable') and m['target']['name']=='settle_prompt'][-1])")
-          strip -o "$RUNNER_TEMP/settle_prompt" "$bin"; ls -la "$RUNNER_TEMP/settle_prompt"
-      - uses: actions/upload-artifact@v4
-        if: matrix.pr == 'settle-eval' && matrix.crate == 'harness' && matrix.what == 'tests'
-        with: { name: settle_prompt, path: "${{ runner.temp }}/settle_prompt", retention-days: 2 }
-  scripts:
-    name: "settle-eval: the checks of the workflow files"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Get the commit and run them
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git faeb2825de4b775e5cb313f331bc261b29c49371 && git checkout -qf FETCH_HEAD
-          python3 -m pip install -q pyyaml pytest && python3 -m pytest -q .github/scripts/tests/test_rust_ci_workflows.py
-          sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh
   web:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { pr: icon-menu, at: a353429c194c0e0a160823a79e04c5c96532ac0f, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: icon-menu, at: a353429c194c0e0a160823a79e04c5c96532ac0f, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: icon-menu, at: a353429c194c0e0a160823a79e04c5c96532ac0f, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: icon-menu, at: a353429c194c0e0a160823a79e04c5c96532ac0f, what: "style", run: "pnpm exec biome check src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.rows.test.tsx src/components/sidebar/conversation-tree.css src/components/sidebar/row-layout/SidebarRowLayoutRow.test.tsx src/components/sidebar/row-layout/preview-conversations.ts" }
-          - { pr: settled, at: aa5b202ab16dc0c31f0c9668dc64b854990cf92b, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: settled, at: aa5b202ab16dc0c31f0c9668dc64b854990cf92b, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: settled, at: aa5b202ab16dc0c31f0c9668dc64b854990cf92b, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: settled, at: aa5b202ab16dc0c31f0c9668dc64b854990cf92b, what: "style", run: "pnpm exec biome check src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/SnoozeMenu.tsx src/components/chat/use-group-actions.test.tsx src/components/chat/use-group-actions.ts src/components/chat/use-settle-actions.ts src/components/chat/use-settle-commands.test.tsx src/components/chat/use-settle-commands.ts src/components/chat/use-snooze-actions.ts src/components/sidebar/ArrangeMenu.tsx src/components/sidebar/ConversationGroupHeader.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.groups.test.tsx src/components/sidebar/ConversationSidebar.redraw.test.tsx src/components/sidebar/ConversationSidebar.settle.test.tsx src/components/sidebar/ConversationSidebar.snooze.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ListedConversationRow.tsx src/components/sidebar/RowSettle.tsx src/components/sidebar/RowSnooze.tsx src/components/sidebar/UndoNotice.tsx src/components/sidebar/conversation-thread.ts src/components/sidebar/conversation-tree.css src/components/sidebar/groups/GroupDialog.tsx src/components/sidebar/groups/GroupHeader.tsx src/components/sidebar/groups/GroupMark.tsx src/components/sidebar/groups/GroupStatus.tsx src/components/sidebar/groups/group-status.ts src/components/sidebar/groups/list-test-kit.ts src/components/sidebar/groups/use-group-drag.ts src/components/sidebar/groups/use-list-groups.tsx src/components/sidebar/use-undoable-list.test.tsx src/components/sidebar/use-undoable-list.ts src/hooks/use-chat-grouping.ts src/hooks/use-chat-placement.ts src/hooks/use-conversations.groups.test.tsx src/hooks/use-conversations.settle.test.tsx src/hooks/use-conversations.snooze.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-groups.ts src/hooks/use-placed-sessions.ts src/lib/burst.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/chat-groups.test.ts src/lib/chat-groups.ts src/lib/chat-settled.ts src/lib/chat-snooze.ts src/lib/conversation-groups.ts src/lib/conversation-list-heights.ts src/lib/list-failure.test.tsx src/lib/list-failure.ts src/lib/list-sections.ts src/lib/only-moved.ts src/lib/session-marks.ts src/lib/sessions/api.ts src/types/chat.ts" }
-          - { pr: settles-when, at: 494e51b61b30d329579d13a17b866e9432ceac41, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: settles-when, at: 494e51b61b30d329579d13a17b866e9432ceac41, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: settles-when, at: 494e51b61b30d329579d13a17b866e9432ceac41, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: settles-when, at: 494e51b61b30d329579d13a17b866e9432ceac41, what: "style", run: "pnpm exec biome check src/components/chat/ChatView.tsx src/components/chat/SettlesWhen.test.tsx src/components/chat/SettlesWhen.tsx src/lib/backend/observers.test.ts src/lib/backend/observers.ts" }
-          - { pr: folder, at: d57ddfb3990c4c96cc53f729f30dcc109bcab992, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: folder, at: d57ddfb3990c4c96cc53f729f30dcc109bcab992, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: folder, at: d57ddfb3990c4c96cc53f729f30dcc109bcab992, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: folder, at: d57ddfb3990c4c96cc53f729f30dcc109bcab992, what: "format patch", run: "pnpm exec biome check --write src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/DirectoryPicker.tsx src/components/chat/working-folder.ts src/components/sidebar/UndoNotice.tsx src/components/sidebar/project-folder.test.ts src/components/sidebar/project-folder.ts src/components/sidebar/project-move.test.tsx src/components/sidebar/project-move.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/harnesses.ts src/lib/undo-offers.ts src/lib/working-dir.ts; git diff > /tmp/format.patch; git diff --stat" }
+          - { pr: icon-menu, at: f81e429b7a38c697b0382b2c8617e41addc741c3, what: "style", run: "pnpm exec biome check src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.rows.test.tsx src/components/sidebar/conversation-tree.css src/components/sidebar/row-layout/SidebarRowLayoutRow.test.tsx src/components/sidebar/row-layout/preview-conversations.ts" }
+          - { pr: folder, at: 113c7195cb91d21e0e7b7dd831b39c6404f763fe, what: "format patch", run: "pnpm exec biome check --write src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/DirectoryPicker.tsx src/components/chat/working-folder.ts src/components/sidebar/UndoNotice.tsx src/components/sidebar/project-folder.test.ts src/components/sidebar/project-folder.ts src/components/sidebar/project-move.test.tsx src/components/sidebar/project-move.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/harnesses.ts src/lib/undo-offers.ts src/lib/working-dir.ts || true; git diff > /tmp/format.patch; git diff --stat" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
