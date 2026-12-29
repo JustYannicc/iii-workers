@@ -21,24 +21,26 @@ jobs:
             git fetch -q --depth 1 "$at" 149a0e154b726ca8cabd72d792e4c7785ae63ef4 && git tag before FETCH_HEAD
             git fetch -q --depth 1 "$at" ac593a2d440eb4170fed4275f9cb1e1e03f34f00 && git tag first FETCH_HEAD
             git fetch -q --depth 1 "$at" f664599714d2e7a66d0755befdfa357eb520828c && git tag second FETCH_HEAD
+            git fetch -q --depth 1 "$at" 3007b58c99f296bb3d5604b65b4ba3923d41cd5a && git tag third FETCH_HEAD
             one() { cargo test --locked --lib -- "$1" > "$RUNNER_TEMP/said" 2>&1; }
             fails() {
               git checkout -q "$1" -- src/worktree/git.rs src/worktree/create.rs src/worktree/base.rs
               if one "$2"; then echo "NOT FOUND in $1: $2"; red=1; elif grep "$3" "$RUNNER_TEMP/said"; then echo "ok: $1 fails $2"; else tail -40 "$RUNNER_TEMP/said"; red=1; fi
               git checkout -q HEAD -- src/worktree
             }
-            for i in $(seq 20); do for t in had_cleaned_up had_just_failed_on somebody_kills had_not_seen_yet lists_without_a_branch; do one $t && grep -q "1 passed" "$RUNNER_TEMP/said" || { echo "red in round $i: $t"; tail -30 "$RUNNER_TEMP/said"; red=1; }; done; done
+            for i in $(seq 20); do for t in had_cleaned_up had_just_failed_on somebody_kills had_not_seen_yet lists_without_a_branch comes_after_its_own_folder; do one $t && grep -q "1 passed" "$RUNNER_TEMP/said" || { echo "red in round $i: $t"; tail -30 "$RUNNER_TEMP/said"; red=1; }; done; done
             fails before had_cleaned_up "the cancel deleted somebody else's worktree"
             fails before had_just_failed_on "the cancel deleted the worktree git had failed on"
             fails first somebody_kills "it stays"
             fails second had_not_seen_yet "the cancel deleted the worktree git had not seen"
             fails second lists_without_a_branch "deleted by guess"
+            fails third comes_after_its_own_folder "told to delete theirs"
             exit $red
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 3007b58c99f296bb3d5604b65b4ba3923d41cd5a
+      COMMIT: 5f5cf392a3ebf695f9ef99bcbb48a0ed384ff17e
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
