@@ -9,7 +9,7 @@ import { Effect, Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { modelsInstall, speak } from "../src/contracts.ts";
+import { modelsInstall, modelsRemove, speak } from "../src/contracts.ts";
 import type { CatalogEntry } from "../src/families.ts";
 import { CATALOG, isInstalled } from "../src/store.ts";
 import type { EngineCall, RouterSeen } from "./harness.ts";
@@ -274,10 +274,36 @@ test("a file that is another one is deleted and refused, and the next try keeps 
   assert.equal(asked.filter((file) => file === "/at/model.onnx").length, 1);
 });
 
+test("a file that is whole is kept, and removing the model takes a stopped download along", async ({
+  onTestFinished,
+}) => {
+  const folder = modelFolder(onTestFinished);
+  const { url } = await folderOf(FILES, onTestFinished);
+  const waiting = path.join(folder, ".downloads", KITTEN.id);
+  mkdirSync(waiting, { recursive: true });
+  writeFileSync(path.join(waiting, "model.onnx"), FILES["model.onnx"]);
+  const stopped = await run(
+    call(modelsInstall, { model: KITTEN.id, wait_seconds: 30 }),
+    { catalog: [byFiles(url, "more/tokens.txt")], folder }
+  );
+  assert.ok(stopped._tag === "Failure");
+  assert.equal(existsSync(path.join(waiting, "model.onnx")), true);
+  const removed = await run(call(modelsRemove, { model: KITTEN.id }), {
+    catalog: [byFiles(url)],
+    folder,
+  });
+  assert.ok(removed._tag === "Success", JSON.stringify(removed));
+  assert.equal(existsSync(waiting), false);
+});
+
 test("the catalog's files add up to the model, each at an address with a commit in it", () => {
   const byFile = CATALOG.filter((entry) => entry.files !== undefined);
   assert.ok(byFile.length > 0);
   for (const { bytes, files = [], url } of byFile) {
+    // Each stays in the model's folder.
+    assert.ok(
+      files.every((file) => /^(?:\w[\w.-]*\/)*\w[\w.-]*$/u.test(file.path))
+    );
     assert.match(url, /\/resolve\/[0-9a-f]{40}$/u);
     assert.equal(
       files.reduce((sum, file) => sum + file.bytes, 0),

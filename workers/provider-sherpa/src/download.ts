@@ -63,10 +63,10 @@ export const download = async (options: {
       hash = createHash("sha256");
       have = 0;
     } else if (response.status !== 200 && response.status !== 206) {
-      throw new Error(`the release answered HTTP ${response.status}`);
+      throw new Error(`the server answered HTTP ${response.status}`);
     }
     if (response.body === null) {
-      throw new Error("the release answered with no body");
+      throw new Error("the server answered with no body");
     }
     options.progress(have);
     const counted = hash;

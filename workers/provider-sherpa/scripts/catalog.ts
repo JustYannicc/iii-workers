@@ -20,7 +20,7 @@ const RELEASES = ["tts-models", "asr-models"].map(
 /**
  * Models fetched file by file: k2-fsa put another bundle of them in the release under the same
  * name more than once, and an address with a commit in it cannot change. The files are the ones
- * of the bundle that the commit holds.
+ * of the bundle that the commit holds, without its recordings to try it with (`test_wavs`).
  */
 const FIXED = {
   "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8": {

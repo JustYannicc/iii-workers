@@ -91,7 +91,7 @@ export const installsLive = Layer.effect(
               catch: () =>
                 failure(
                   "unpack_failed",
-                  "the bundle did not hold the model's folder",
+                  "the download did not hold the model's folder",
                   entry.id
                 ),
               try: async () => {
