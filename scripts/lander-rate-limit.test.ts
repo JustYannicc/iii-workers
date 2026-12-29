@@ -942,32 +942,22 @@ const stackSetups: readonly ScenarioSetup[] = [
   },
 ];
 
-const setupBatch = async (
-  offset: number,
-  setups = scenarioSetups
-): Promise<void> => {
-  const batch = setups.slice(offset, offset + 3);
-  if (batch.length === 0) {
-    return;
-  }
-
-  await Promise.all(
-    batch.map(async (setup) => {
-      const fixture = await runLander(setup.step, setup.mode, setup.remaining);
-      scenarios.set(setup.name, fixture);
-    })
-  );
-  await setupBatch(offset + batch.length, setups);
-};
-
-beforeAll(async () => {
-  await setupBatch(0);
-}, 30_000);
-
-// Apart from the rest, so the hook above keeps its time.
-beforeAll(async () => {
-  await setupBatch(0, stackSetups);
-});
+// Three at a time, each three in a hook of its own: together they take longer than one hook may.
+const setups = [...scenarioSetups, ...stackSetups];
+for (let start = 0; start < setups.length; start += 3) {
+  beforeAll(async () => {
+    await Promise.all(
+      setups.slice(start, start + 3).map(async (setup) => {
+        const fixture = await runLander(
+          setup.step,
+          setup.mode,
+          setup.remaining
+        );
+        scenarios.set(setup.name, fixture);
+      })
+    );
+  }, 30_000);
+}
 
 afterAll(() => {
   for (const fixture of scenarios.values()) {
