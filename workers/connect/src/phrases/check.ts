@@ -34,6 +34,8 @@ export const checkPhrases = {
     "This server takes the saved key but doesn't allow what is needed with it. Change the key in its settings to one that has that access.",
   "check.server-refused":
     "This server takes the sign-in but doesn't allow what it needs. Sign in again and allow that access.",
+  "check.server-refuses":
+    "This server answers, but doesn't allow what is needed without a sign-in. Check its settings.",
   "check.server-unpaid":
     "This server wants the account paid for before it can be used. Sort that out there.",
 } as const satisfies Phrases<"check">;

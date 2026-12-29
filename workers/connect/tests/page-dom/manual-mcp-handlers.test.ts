@@ -167,7 +167,7 @@ test("a server challenge goes straight to native consent and a vault account rec
   const world = manualWorld([work, home, publicServer]);
   const page = await render(world);
   await page.check(/notes-work.*Needs sign-in/u);
-  assert.equal(page.list()?.children.length, 2);
+  assert.equal(page.list()?.children.length, 3);
   assert.match(
     page.list()?.textContent ?? "",
     /Change the settings for notes-work on this console's MCP page/u
@@ -178,7 +178,7 @@ test("a server challenge goes straight to native consent and a vault account rec
   );
   assert.doesNotMatch(
     page.container.innerHTML,
-    /notes-public|private diagnostic|private\.example|untrusted title/u
+    /private diagnostic|private\.example|untrusted title/u
   );
   await fix(page.container, "notes-work", "Sign in again");
   await vi.waitFor(() => {

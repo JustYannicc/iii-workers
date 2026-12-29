@@ -299,25 +299,58 @@ const BLOCKED: Readonly<Record<NonNullable<ManualAccount["blocked"]>, string>> =
 /** The row of a server set up on the console's MCP page: its one account is all it has. */
 export const manualServiceFrom = (
   { id, name }: McpServiceShown,
-  { server }: ManualAccount,
+  { owner, server }: ManualAccount,
   /** Whether this console can open that page from here. */
   opensSettings: boolean
-): Service => ({
-  blocked: opensSettings
+): Service => {
+  const own = opensSettings
     ? "Set up on this console's MCP page. Change it in its settings."
-    : `Change the settings for ${server} on this console's MCP page.`,
-  id,
-  kind: "website",
-  name,
-  noDefault: true,
-});
+    : `Change the settings for ${server} on this console's MCP page.`;
+  return {
+    blocked: owner === undefined ? own : "Another part of iii set it up.",
+    id,
+    kind: "website",
+    name,
+    noDefault: true,
+  };
+};
 
 const checksByHand = (account: ManualAccount): boolean =>
-  account.approved && canAsk(account);
+  account.approved && account.owner === undefined && canAsk(account);
+
+const byItsWorker = (said: string): Status => ({ said, state: "error" });
+
+/** Only the worker that set it up can help such a one: there is nothing to press that would. */
+const OWNED: States = {
+  ...MANUAL,
+  config_error: byItsWorker("Something in its settings is wrong."),
+  disabled: byItsWorker("Another part of iii turned it off."),
+  sign_in_again: byItsWorker(
+    "Another part of iii set it up and has to sign it in."
+  ),
+  unavailable: byItsWorker("It can't be reached right now."),
+  unapproved: byItsWorker("Another part of iii has to finish adding it."),
+};
+
+const ownedStatus = ({ approved, pending, state }: ManualAccount): Status => {
+  if (pending && state !== "connected") {
+    return OWNED.sign_in_again;
+  }
+  return approved ? OWNED[state] : OWNED.unapproved;
+};
+
+/** What its server wants once it refuses what is saved for it: nobody can sign that in here. */
+const settingsSay = ({ auth }: ManualAccount): string =>
+  auth === "none"
+    ? "This server wants a sign-in or a key. Add it in its settings."
+    : "Its saved key isn't accepted. Check it in its settings.";
 
 const manualStatus = (account: ManualAccount, missed: boolean): Status => {
   if (account.blocked === "conflict") {
     return error(BLOCKED.conflict);
+  }
+  if (account.owner !== undefined) {
+    return ownedStatus(account);
   }
   // An open sign-in waits for the person, whatever the server is doing meanwhile.
   if (account.pending && account.state !== "connected") {
@@ -326,9 +359,8 @@ const manualStatus = (account: ManualAccount, missed: boolean): Status => {
   if (!account.approved) {
     return MANUAL.unapproved;
   }
-  // A saved key is changed where it was given: nobody can sign it in again here.
   if (account.state === "sign_in_again" && account.auth !== "oauth") {
-    return error("Its saved key isn't accepted. Check it in its settings.");
+    return error(settingsSay(account));
   }
   return provenStatus(account, {
     checks: checksByHand(account),
@@ -339,6 +371,28 @@ const manualStatus = (account: ManualAccount, missed: boolean): Status => {
   });
 };
 
+/** Why an entry of its menu is off. */
+const whyNotByHand = (
+  account: ManualAccount,
+  entry: MenuEntry,
+  busy: boolean
+): string => {
+  const { auth, owner, state } = account;
+  if (owner !== undefined) {
+    return "This is up to the part of iii that set it up.";
+  }
+  // Known only while it takes what it is asked without one.
+  if (
+    auth === "none" &&
+    entry === "again" &&
+    state === "connected" &&
+    !refuses(account)
+  ) {
+    return "This server needs no sign-in.";
+  }
+  return busy ? STILL_BUSY : "This is up to its settings on the MCP page.";
+};
+
 export const manualAccountFrom = (
   account: ManualAccount,
   /** Whether a call of it is on its way: the next has to wait for it. */
@@ -347,9 +401,10 @@ export const manualAccountFrom = (
   missed = false
 ): Account => {
   const offered: Partial<Record<MenuEntry, boolean>> = {
-    // Where nobody signs in, the saved key is tried once more.
+    // Where nobody signs in, the saved key is tried once more. Without one there is nothing to do.
     again:
       !busy &&
+      account.auth !== "none" &&
       (account.actions.includes("sign_in") ||
         account.actions.includes("reconnect")),
     limits: true,
@@ -361,7 +416,7 @@ export const manualAccountFrom = (
   if (account.blocked !== undefined && account.blocked !== "conflict") {
     about.push(BLOCKED[account.blocked]);
   }
-  if (account.pending) {
+  if (account.pending && account.owner === undefined) {
     about.push("A sign-in is open in another tab. Remove cancels it.");
   }
   return {
@@ -371,10 +426,7 @@ export const manualAccountFrom = (
     name: account.server,
     cannot,
     whyNot: Object.fromEntries(
-      cannot.map((entry) => [
-        entry,
-        busy ? STILL_BUSY : "This is up to its settings on the MCP page.",
-      ])
+      cannot.map((entry) => [entry, whyNotByHand(account, entry, busy)])
     ),
     status: manualStatus(account, missed),
   };

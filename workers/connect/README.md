@@ -463,14 +463,18 @@ What works today, and what waits:
 
 ## HTTP servers already configured in mcp-client
 
-The Connections page reads `mcp-client::servers::list` even when Connect has no MCP declarations. Each configured name identifies one account. Two names can use the same service. OAuth challenges appear alongside explicit OAuth, bearer, secret header and client credentials entries. Public servers without a challenge and local processes stay out of this list. A fixed `mcp` service keeps its own sign-in flow.
+The Connections page reads `mcp-client::servers::list` even when Connect has no MCP declarations. Each configured name identifies one account. Two names can use the same service. OAuth challenges appear alongside explicit OAuth, bearer, secret header and client credentials entries. So does a public server that asks for no sign-in: it says whether it works, like any account, and there is nothing to sign in to or remove. Local processes stay out of this list. A fixed `mcp` service keeps its own sign-in flow.
 
-Approve the entry in the MCP client after checking its settings. For sign-in and retry, agent-guard must be hooked and hold agents back from the entry's tools, in one of two ways. Its deny list names them all: `mcp::notes-work::*` covers one entry and `mcp::notes-*::*` covers a group. Or its `mode` is `default_deny` and `readOnlyOnly` holds the literal `mcp::*`, as for the accounts Connect adds: then agents get only the tools that agent-guard's `reads`, `asks` or the person's choice names. An entry there for `notes-*` also covers a server set up by hand whose name begins with `notes-`, whatever its address. Sign-out remains available when the guard is offline.
+A server another worker keeps in mcp-client is there too, with `owner: "another_worker"`. mcp-client lets only that worker sign it in, check it or change it, so its row repeats mcp-client's state and says that another part of iii has to act. A name that belongs to a service whose accounts Connect adds is never called another worker's, and while mcp-client can't be asked which entries it keeps for Connect, no server is.
+
+Approve the entry in the MCP client after checking its settings. For sign-in and retry, agent-guard must be hooked and hold agents back from the entry's tools, in one of two ways. Its deny list names them all: `mcp::notes-work::*` covers one entry and `mcp::notes-*::*` covers a group. Or its `mode` is `default_deny` and `readOnlyOnly` holds the literal `mcp::*`, as for the accounts Connect adds: then agents get only the tools that agent-guard's `reads`, `asks` or the person's choice names. An entry there for `notes-*` also covers a server set up by hand whose name begins with `notes-`, whatever its address. Sign-out remains available when the guard is offline. **What it may do** in its menu says [what agents can do with it](#what-agents-can-do-with-an-account), as for an account Connect added.
 
 - **Sign in** or **Sign in again** opens the authorization address returned by mcp-client. A private or loopback sign-in must use the approved server’s own origin. Other sign-in addresses must use public HTTPS. The browser returns to mcp-client's own `/mcp-client/oauth/callback`. Set `III_MCP_CLIENT_PUBLIC_URL` there for browsers on another machine. Refresh the list to check the result.
 - **Try again**, and **Sign in again** for a server with a saved key, retry the existing connection. Change a vault credential in its secret store. Connect never reads or replaces it.
 - **Open settings** opens the MCP client page. Compatible clients select the server automatically. On older clients, select it by name.
 - **Remove** ends the OAuth session in mcp-client and cancels any pending sign-in. It keeps the server settings and approval. It does not revoke access at the provider.
+
+A sign-in nobody finishes ends after ten minutes. mcp-client raises no event then, so the list says when in `pending_until` and the page reads it again at that time.
 
 `connect::mcp-accounts::list` returns these entries in `manual`. The page passes the server name, current revision and one offered action to `connect::mcp-accounts::manage`. Refresh after a settings change or restart. Connect checks the row again and sends `manual_server` and `manual_fingerprint` to the native login or reconnect function. This requires a client that marks eligible entries with `manual: true` and checks both fields before acting. Older clients provide status only. A conflicting name cannot be used to take over a managed account. The page cannot use this function to approve, edit or remove a server, or to grant tools to agents.
 
@@ -553,7 +557,7 @@ The page calls `connect::mcp-accounts::*` with `service` and `label` for writes.
 
 ### What agents can do with an account
 
-Signing in opens nothing to agents by itself: which of the account's tools they can use is up to agent-guard (step 2 above). **What it may do** in an account's menu says which of four it is, from the same `agent-guard::status` the list reads, as `agents` on the account in `connect::mcp-accounts::list`:
+Signing in opens nothing to agents by itself: which of the account's tools they can use is up to agent-guard (step 2 above). **What it may do** in an account's menu says which of four it is, from the same `agent-guard::status` the list reads, as `agents` on the account in `connect::mcp-accounts::list`, a server set up by hand included:
 
 | `agents` | agent-guard | The page |
 | --- | --- | --- |

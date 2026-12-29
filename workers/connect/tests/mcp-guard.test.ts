@@ -76,7 +76,7 @@ test("the deny entry covers its service in either mode, but only on a hooked gua
 });
 
 const at = (status: Parameters<typeof agentsMay>[0]) =>
-  agentsMay(status, "cloudflare", "cloudflare-work");
+  agentsMay(status, "cloudflare-work");
 
 test("what the page says of agents on an account: closed by any deny of all its tools, opened by name in default_deny, else up to the settings", () => {
   const named = { ...LIST, deny: [], mode: "default_deny" } as const;

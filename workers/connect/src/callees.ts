@@ -133,7 +133,12 @@ export const mcpServersList = defineFunction({
         auth: Schema.optionalKey(Schema.String),
         fingerprint: Schema.optionalKey(Schema.String),
         login: Schema.optionalKey(
-          Schema.NullOr(Schema.Struct({ pending: Schema.Boolean }))
+          Schema.NullOr(
+            Schema.Struct({
+              expires_at: Schema.optionalKey(Schema.Finite),
+              pending: Schema.Boolean,
+            })
+          )
         ),
         manual: Schema.optionalKey(Schema.Boolean),
         since: Schema.optionalKey(Schema.Finite),
