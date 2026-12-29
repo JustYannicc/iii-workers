@@ -7,9 +7,10 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { constVoid } from "effect/Function";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { IIIWorker, isRecord } from "iii-effect/client";
+import { ENVELOPE_START, IIIWorker, isRecord } from "iii-effect/client";
 import type {
   Handler,
   ObserveOptions,
@@ -21,12 +22,24 @@ import { CallFailed, ObserveFailed } from "iii-effect/contract";
 import { memoryOf } from "./remembered.ts";
 import type { Memory } from "./remembered.ts";
 
+/**
+ * What the console's client rejected with, in words. A typed failure travels as JSON in the message
+ * (iii-effect's envelope), which `call` reads: it is handed on whole, since iii's errorMessage takes
+ * JSON apart and keeps its sentence alone, and which failure it was would be lost.
+ */
+const messageOf = (error: unknown): string =>
+  isRecord(error) &&
+  Predicate.isString(error.message) &&
+  error.message.startsWith(ENVELOPE_START)
+    ? error.message
+    : errorMessage(error);
+
 /** A failure the console's client rejected with, as the CallFailed `call` expects. */
 const callFailed = (functionId: string, error: unknown) =>
   new CallFailed({
     code: errorCode(error) ?? "invocation_failed",
     functionId,
-    message: errorMessage(error),
+    message: messageOf(error),
   });
 
 /**
