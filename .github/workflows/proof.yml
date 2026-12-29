@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1f298c6661dfeb0ea33075cd29833e7b718fdb9a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 530cd6c1e5053c38371fe5398e314b82a7ed2429 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" iii-directory
@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 914e646449b1680eabb1f3b5bc6483f8bb817b6a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fbd4fe45d327f4df43274dc1082598915fbe7035 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
@@ -61,8 +61,28 @@ jobs:
           cargo fmt --check; a=$?
           cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
           cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          for t in codex_gets_the_skills_of_one_more_folder a_double_leaves_the_other_folders_skill; do
+          for t in codex_gets_the_skills_of_one_more_folder a_double_leaves_codexs_own_skills; do
             grep -q "$t ... ok" "$RUNNER_TEMP/tests.log" || { echo "$t did not run"; b=1; }
           done
           echo "formatting $a, tests $b, Clippy $c"
           exit $((a + b + c))
+  web:
+    name: Escape closes the usage limits first, tests of the chat and types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c8639936901510c935cdd26968bbb0a28e6621f4 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        shell: bash {0}
+        run: |
+          pnpm typecheck; t=$?
+          pnpm exec vitest run src/components/chat src/hooks 2>&1 | tee "$RUNNER_TEMP/tests.log" | tail -60; a=${PIPESTATUS[0]}
+          pnpm exec biome check src/components/chat/ChatView.tsx src/components/chat/ChatView.usage-escape.test.tsx src/hooks/use-usage-limits.ts; b=$?
+          echo "== without the change, the test has to fail"
+          sed -i 's/enabled: () => usageShown,/enabled: () => false,/' src/components/chat/ChatView.tsx && ! git diff --quiet || exit 1
+          pnpm exec vitest run --reporter=json --outputFile="$RUNNER_TEMP/without.json" src/components/chat/ChatView.usage-escape; node -e "const r=require(process.argv[1]);process.exit(r.numFailedTests===1&&r.numTotalTests===1?0:1)" "$RUNNER_TEMP/without.json"; c=$?
+          echo "types $t, tests $a, style $b, counter-check $c"
+          exit $((t + a + b + c))
