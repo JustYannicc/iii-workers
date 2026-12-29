@@ -14,19 +14,25 @@ jobs:
             run: |
               cargo test --locked --all-features --bin ide -- turns:: turn_snapshot:: 2>&1 | tee /tmp/undo.log
               grep -E "an_agents_undo_puts_no_link_to_own_files_back .* ok" /tmp/undo.log
+              grep -E "an_agents_undo_moves_no_link_to_own_files_back .* ok" /tmp/undo.log
               grep -E "an_agents_revert_leaves_own_files_alone .* ok" /tmp/undo.log
               cargo test --locked --all-features --bin ide --no-fail-fast
           - name: library, integration tests
             run: cargo test --locked --all-features --lib --tests --no-fail-fast
           - name: clippy and format
             run: cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
-          - name: the link test fails when only the stored text is read
+          - name: each link test fails without its change
             run: |
-              sed -i 's|true => std::fs::read(disk::led_to(path, &body)),|true => Ok(body),|; s|disk::read_as_if_at(to, path)|std::fs::read(path)|' src/turns.rs
-              git diff --stat
-              cargo test --locked --all-features --bin ide an_agents_undo_puts_no_link_to_own_files_back > /tmp/before.log 2>&1 && { echo "it passes without the change"; exit 1; }
-              grep -E "^test |test result|^error|left|right" /tmp/before.log
-              grep -q "test result: FAILED" /tmp/before.log
+              fails() {
+                cargo test --locked --all-features --bin ide "$1" > /tmp/before.log 2>&1 && { echo "$1 passes without the change"; exit 1; }
+                grep -E "^test |test result|^error|panicked" /tmp/before.log; grep -q "test result: FAILED. 0 passed; 1 failed" /tmp/before.log
+              }
+              cp src/turns.rs /tmp/turns.rs
+              sed -i 's|true => std::fs::read(disk::led_to(path, &body)),|true => Ok(body),|' src/turns.rs; ! cmp -s src/turns.rs /tmp/turns.rs
+              fails an_agents_undo_puts_no_link_to_own_files_back
+              cp /tmp/turns.rs src/turns.rs
+              sed -i 's/disk::read_as_if_at(to, path)/std::fs::read(path)/' src/turns.rs; ! cmp -s src/turns.rs /tmp/turns.rs
+              fails an_agents_undo_moves_no_link_to_own_files_back
     name: ${{ matrix.name }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -41,7 +47,7 @@ jobs:
         shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f540cd441e88a077de50cb42343100e3d425d6a5 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 92f461375a7aa7b02fb81ed6d2d005e4eefe3cc9 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the worker's page
