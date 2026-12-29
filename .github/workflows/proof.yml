@@ -1,0 +1,35 @@
+name: Two pictures in one sentence, in iii's released console
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  look:
+    name: What the message shows and what the agent gets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: { persist-credentials: false }
+      - name: iii's engine and its released workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
+          mkdir -p "$RUNNER_TEMP/stack/agents" "$RUNNER_TEMP/pictures" && cp stack.yaml "$RUNNER_TEMP/stack/worker-compose.yaml"
+          nohup node model.mjs 27632 "$RUNNER_TEMP/requests.jsonl" > "$RUNNER_TEMP/model.log" 2>&1 &
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: A browser
+        run: npm init -y > /dev/null && npm install --no-audit --no-fund @playwright/test@1.61.0 && npx playwright install --with-deps chromium
+      - name: The stack is up
+        run: |
+          for i in $(seq 150); do $III call --engine ws://127.0.0.1:27630 router::models::list --json '{}' 2>/dev/null | grep -q claude-opus-5-6 && $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && exit 0; sleep 2; done
+          tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1
+      - name: Look
+        run: timeout 600 node look.mjs "$RUNNER_TEMP/pictures" http://127.0.0.1:27631/ "$RUNNER_TEMP/requests.jsonl" || { tail -20 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
