@@ -28,12 +28,13 @@ async function scene(name, { slow = 4, box, on = true, remote = true, make = rep
   const note = (what) => console.log(`note  ${name}: ${what}`)
   const page = await context.newPage(); page.setDefaultTimeout(60_000); page.on('pageerror', (e) => is(`exception ${e.message.slice(0, 200)}`, false))
   await page.route(/:4747\//, (x) => x.abort()); await page.route(/agentation/, (x) => x.fulfill({ contentType: 'text/javascript', body: 'export const Agentation = () => null' }))
-  const s = { r, page, is, note, creates: [], made: [], ensures: [], sends: [] }, asked = new Set()
+  const s = { r, page, is, note, creates: [], made: [], cancels: [], ensures: [], sends: [] }, asked = new Set()
   await page.routeWebSocket(/.*/, (ws) => {
     const server = ws.connectToServer()
     ws.onMessage((raw) => { server.send(raw); let m; try { m = JSON.parse(raw) } catch { return }
       if (m.type !== 'invokefunction') return
       if (m.function_id === 'shell::worktree::create') { s.creates.push(m.data); asked.add(m.invocation_id) }
+      if (m.function_id === 'shell::worktree::setup::cancel') s.cancels.push(m.data)
       if (m.function_id === 'session::ensure') s.ensures.push(m.data)
       if (m.function_id === 'harness::send') s.sends.push(m.data) })
     server.onMessage((raw) => { ws.send(raw); let m; try { m = JSON.parse(raw) } catch { return }
@@ -84,10 +85,24 @@ await scene('taken off in the row', {}, async (s) => { await pick(s, 'Current ch
 await scene('stopped halfway', { slow: 20 }, async (s) => {
   await s.send('Not after all'); await s.until(() => trees(s.r).length === 1); await s.page.waitForTimeout(500); await s.stop(); await s.until(async () => (await s.box()) === 'Not after all', 15_000); await s.shot('stopped')
   s.is('the message is back, nothing went out', (await s.box()) === 'Not after all' && s.sends.length === 0 && s.ensures.length === 0 && (await s.rows.count()) === 0, [await s.box(), s.sends.length, s.ensures.length])
-  s.is('it says so', (await s.words()).includes('Stopped before this chat started'), await s.words()); await s.composer.click(); await s.go()
-  await inTree(s); s.is('sent again, it takes the worktree that was on its way', s.creates.length === 1, s.creates.length)
+  s.is('it says so', (await s.words()).includes('Stopped before this chat started'), await s.words())
+  s.is('and the half-made worktree is gone, its branch too', await s.until(() => trees(s.r).length === 0 && !git(s.r.path, 'branch').includes('chat-'), 15_000), [trees(s.r), git(s.r.path, 'branch')]); s.is('cancelled once, by its own id', s.cancels.length === 1 && s.cancels[0].id === s.creates[0].setup && !('branch' in s.creates[0]), [s.cancels, s.creates])
+  await s.composer.click(); await s.go(); await inTree(s); s.is('sent again, it gets another one', s.creates.length === 2 && s.creates[1].setup !== s.creates[0].setup, s.creates)
 })
-await scene('stopped and left', { slow: 6 }, async (s) => { await s.send('Forget it'); await s.until(() => trees(s.r).length === 1); await s.stop(); await s.until(async () => (await s.box()) === 'Forget it', 15_000); await wait(9000); s.note(`on the disk after a Stop that nobody follows up: ${JSON.stringify(trees(s.r))}`) })
+// The worktree is done in the very moment of the Stop: cut off or handed out, but never both and never neither.
+for (const [n, at] of [2600, 2900, 3000, 3050, 3100, 3200, 3400].entries()) await scene(`done as it is stopped ${n + 1}`, { slow: 3 }, async (s) => {
+  await s.send('Just in time'); await s.until(() => trees(s.r).length === 1); await wait(at); const early = s.sends.length === 0; if (early) await s.stop().catch(() => {}); await wait(2500)
+  if (s.sends.length > 0) return void s.note(`had gone out already at ${at} ms: ${JSON.stringify(trees(s.r))}`) || s.is('then its worktree stays', trees(s.r).length === 1, trees(s.r))
+  s.note(`at ${at} ms: ${s.cancels.length} cancelled, on the disk ${JSON.stringify(trees(s.r))}, ${JSON.stringify(s.made.at(-1)).slice(0, 90)}`); s.is('the message is back', (await s.box()) === 'Just in time', await s.box())
+  const [there] = trees(s.r); if (there) writeFileSync(`${s.r.home}/${there}/work.txt`, 'an hour of work'); await s.composer.click(); await s.go(); await inTree(s)
+  if (there) s.is('the finished one is taken, with all that is in it', trees(s.r)[0] === there && readdirSync(`${s.r.home}/${there}`).includes('work.txt'), trees(s.r))
+})
+await scene('sent again right after the Stop', { slow: 12 }, async (s) => {
+  await s.send('At once'); await s.until(() => trees(s.r).length === 1); await wait(400); const [first] = trees(s.r); await s.stop(); await s.until(async () => (await s.box()) === 'At once', 5000); await s.composer.click(); await s.go()
+  const at = await inTree(s); s.is('in a new one, the first is gone', !!at && !at.endsWith(first) && s.creates.length === 2, [at, first]); if (!at) return
+  writeFileSync(`${at}/work.txt`, 'an hour of work'); await wait(6000); s.is('and nothing takes that away', readdirSync(at).includes('work.txt'), readdirSync(s.r.home))
+})
+await scene('stopped and left', { slow: 6 }, async (s) => { await s.send('Forget it'); await s.until(() => trees(s.r).length === 1); await s.stop(); await s.until(async () => (await s.box()) === 'Forget it', 15_000); await wait(9000); s.is('nothing is left on the disk', trees(s.r).length === 0, trees(s.r)); s.is('no word of tracking that cannot be loaded', !(await s.page.locator('body').innerText()).includes('Tracking could not be loaded')); await s.shot('left') })
 await scene('reload in the middle', { slow: 15 }, async (s) => {
   await s.send('Outlives a reload'); await s.until(() => trees(s.r).length === 1); await s.composer.click(); await s.page.keyboard.type('and this'); await s.page.waitForTimeout(800); await s.page.reload(); await s.settle(); await s.shot('reloaded')
   s.is('message and later words are in the box, nothing went out', /^Outlives a reload\s+and this$/.test(await s.box()) && s.sends.length === 0 && s.ensures.length === 0, [await s.box(), s.sends.length, s.ensures.length])

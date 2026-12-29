@@ -1,49 +1,31 @@
 name: New chats in real git worktrees
 on:
   push:
-    branches: ["proof/real-worktrees-1"]
+    branches: ["proof/real-worktrees-2"]
 permissions:
   contents: read
   actions: read
 env:
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - { worker: harness, commit: b5126f8be9ba47c992f1a393d2e9d5fcfd0c1a10 }
-          - { worker: ide, commit: e4264910ea510fb8cab62510aebdd00c82f53b69 }
-    name: build ${{ matrix.worker }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $(ls -d ${{ matrix.worker }}/ui ${{ matrix.worker }}/native-ui ${{ matrix.worker }}/web 2>/dev/null); do pnpm --dir "$p" build; done
-          cd ${{ matrix.worker }} && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin ${{ matrix.worker }}
-          mkdir -p "$GITHUB_WORKSPACE/out" && cp target/debug/${{ matrix.worker }} "$GITHUB_WORKSPACE/out/"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "bin-${{ matrix.worker }}", path: out/, retention-days: 5 }
   try:
-    needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 65
     env:
       III_ENGINE_URL: ws://127.0.0.1:49500
       III_CONSOLE_URL: http://127.0.0.1:49501
     steps:
       - name: Get the page's commit and the scripts
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c9bf03d96397011d542c8d1224d1054ddc18e025 && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14551a32a630c8e442590b0e54b471b51c18aa64 && git checkout -q FETCH_HEAD && git log --oneline -1
           git init -q "$RUNNER_TEMP/scripts" && git -C "$RUNNER_TEMP/scripts" fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git -C "$RUNNER_TEMP/scripts" checkout -q FETCH_HEAD
           mkdir -p "$RUNNER_TEMP/stack/home" "$RUNNER_TEMP/stack/agents"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin-harness, path: "${{ runner.temp }}/stack/workers/harness" }
+        # Built by the run before, from the same commit.
+        with: { name: bin-harness, path: "${{ runner.temp }}/stack/workers/harness", run-id: "52415035929", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin-ide, path: "${{ runner.temp }}/stack/workers/ide" }
+        # Built by the run before, from the same commit.
+        with: { name: bin-ide, path: "${{ runner.temp }}/stack/workers/ide", run-id: "52415035929", github-token: "${{ github.token }}" }
       - name: Get the engine
         run: |
           cd "$RUNNER_TEMP"; at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
@@ -69,7 +51,7 @@ jobs:
       - name: Try
         run: |
           mkdir -p pics "$RUNNER_TEMP/repos" && cp "$RUNNER_TEMP/scripts/try/real.mjs" ade/web/node_modules/.try.mjs
-          PAGE_URL=http://localhost:49503/ SHOTS=$GITHUB_WORKSPACE/pics REPOS=$RUNNER_TEMP/repos III=$RUNNER_TEMP/iii timeout 2100 node ade/web/node_modules/.try.mjs
+          PAGE_URL=http://localhost:49503/ SHOTS=$GITHUB_WORKSPACE/pics REPOS=$RUNNER_TEMP/repos III=$RUNNER_TEMP/iii timeout 2700 node ade/web/node_modules/.try.mjs
       - name: Keep the logs
         if: always()
         run: mkdir -p pics && cp "$RUNNER_TEMP"/stack/*.log pics/ || true
