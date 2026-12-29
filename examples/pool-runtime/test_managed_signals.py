@@ -225,6 +225,31 @@ class ManagedSignals(unittest.TestCase):
         for change in ({"sequence": 18}, {"generation": 8}, {"observedAt": NOW}):
             self.assertIsNone(read([late], **change))
 
+    def test_own_refusals_name_a_key_only_in_exactly_this_report(self):
+        writer = sample()
+        self.write(writer)
+        self.assertIsNone(self.check()[0]["ownRefusals"])
+        companion = self.health / "operator.json.own-refusals"
+        binding = {key: writer[key] for key in (
+            "version", "runSequence", "launchOrdinal", "generation", "startedAt", "sequence", "checkedAt")}
+        at = writer["checkedAt"]
+        row = {"credential": "0f8fad5b-d9cb-469f-a165-70867728950e", "count": 3, "since": at - 5, "at": at}
+
+        def read(rows, **changes):
+            companion.write_text(json.dumps({**binding, "keys": rows, **changes}))
+            companion.chmod(0o600)
+            return self.check()[0]["ownRefusals"]
+
+        self.assertEqual(read([]), [])
+        self.assertEqual(read([row]), [row])
+        for change in ({"credential": "somebody"}, {"credential": None}, {"count": 0}, {"count": True}, {"since": at + 1},
+                       {"at": at + 1}, {"caller": "private"}):
+            self.assertIsNone(read([{**row, **change}]), change)
+        for rows in ([row] * 65, ["private"], {}, None):
+            self.assertIsNone(read(rows))
+        for change in ({"sequence": 18}, {"generation": 8}, {"extra": 1}):
+            self.assertIsNone(read([row], **change))
+
     def test_secret_store_state_is_closed_and_joins_only_its_own_snapshot(self):
         value = sample()
         self.write(value)

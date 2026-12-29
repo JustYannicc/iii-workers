@@ -2,6 +2,7 @@ import { request } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 
+import { tooMany } from "../queue-share.ts";
 import type { Connect, Connection } from "./transport.ts";
 
 export interface Limits {
@@ -24,15 +25,15 @@ export const unavailable = '{"error":{"code":"managed_unavailable"}}';
 export const retrySeconds = 5;
 export const unconfirmed = "Gateway could not confirm the outcome.";
 
+/** The same answer the writer gives, before anything is sent to it. */
+export const refusedShare = JSON.stringify({
+  error: { code: tooMany.code, message: tooMany.code },
+});
 export const pollBackoff = '{"source":"gateway","error":"slow_down"}';
 
 // Only the writer may return a single-field JSON refusal. A lost reply
 // cannot tell the caller whether the writer already applied the change.
-export const refuse = (
-  res: ServerResponse,
-  status: number,
-  json?: typeof unavailable | typeof pollBackoff
-) => {
+export const refuse = (res: ServerResponse, status: number, json?: string) => {
   if (res.headersSent || res.destroyed) {
     res.destroy();
     return;
@@ -43,12 +44,15 @@ export const refuse = (
   if (json === unavailable) {
     res.setHeader("retry-after", retrySeconds);
   }
+  if (json === refusedShare) {
+    res.setHeader("retry-after", tooMany.retryAfterSeconds);
+  }
   const body =
     json ?? (status >= 500 ? unconfirmed : "Gateway refused the request.");
   res.writeHead(status, {
     connection: "close",
     "content-length": Buffer.byteLength(body),
-    "content-type": json ? "application/json" : "text/plain",
+    "content-type": json === undefined ? "text/plain" : "application/json",
     "cache-control": "no-store",
   });
   res.end(body);

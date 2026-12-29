@@ -13,6 +13,7 @@ export {
 } from "./writer-signals.ts";
 export type { AccountOut } from "../proxy/accounts-out.ts";
 export type { LeftOut } from "../proxy/left-out.ts";
+export type { OwnRefusal } from "./own-refusals.ts";
 export type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 export type { SilentPage } from "../proxy/usage-pages.ts";
 export type { UsageCheck } from "../proxy/usage-shape.ts";
