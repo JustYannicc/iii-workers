@@ -60,6 +60,8 @@ interface World {
   readonly homes?: readonly string[];
   /** The hosts it takes cookies for; none where it takes no such sign-in. */
   readonly hosts?: readonly string[];
+  /** The one request that holds the sign-in, where a page's own does not. */
+  readonly line?: { readonly host: string; readonly name: string };
   readonly needsSignIn?: boolean;
   /** Whether a sign-in opens its tab. */
   readonly starts?: boolean;
@@ -72,6 +74,7 @@ const show = async (
     connected = false,
     homes = [],
     hosts = ["www.example.com"],
+    line,
     needsSignIn = false,
     starts = true,
   }: World = {}
@@ -106,7 +109,12 @@ const show = async (
         case "connect::accounts::web-can-sign-in": {
           const ready =
             homes.length === 0 ? { ready: true } : { homes, ready: true };
-          return hosts.length > 0 ? { ...ready, own_hosts: hosts } : ready;
+          if (hosts.length === 0) {
+            return ready;
+          }
+          return line === undefined
+            ? { ...ready, own_hosts: hosts }
+            : { ...ready, own_hosts: hosts, own_line: line };
         }
         case REMOVE: {
           throw new Error("no answer");
@@ -341,10 +349,23 @@ test("a site whose sign-in is spread over several addresses says that a cookie f
   await says("what you paste holds one of them");
 });
 
+test("a site whose sign-in is at a request of its own names that line, not the first", async () => {
+  const { container } = await opened(() => ASKS, {
+    hosts: ["www.example.com", "login.example.com"],
+    line: { host: "login.example.com", name: "access-token" },
+  });
+  await pressIn(container, OFFER);
+  await says(
+    "Type access-token into the filter and right-click the line that starts with it (login.example.com), choose Copy"
+  );
+  assert.equal(document.body.textContent.includes("the first line"), false);
+});
+
 test("a site at one address says nothing of others", async () => {
   const { container } = await opened(() => ASKS);
   await pressIn(container, OFFER);
   await says("Choose Network there");
+  await says("Right-click the first line, choose Copy");
   assert.equal(document.body.textContent.includes("several addresses"), false);
 });
 

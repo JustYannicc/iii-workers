@@ -304,6 +304,12 @@ export const canSignIn = defineFunction({
           "With ready: the hosts whose cookies accounts::bring-sign-in takes for this site. Left out where the site keeps its sign-in in the page's storage, which cookies do not carry",
       })
     ),
+    brings_line: Schema.optionalKey(
+      Schema.Struct({ host: Schema.String, name: Schema.String }).annotate({
+        description:
+          "With brings: the one request of the site's pages whose cookies hold the sign-in, by the last part of its path and its host, where the pages fetch the account's token from a host of its own. Left out where any page's request will do",
+      })
+    ),
     ready: Schema.Boolean,
     why: Schema.optionalKey(
       Schema.Literals([
