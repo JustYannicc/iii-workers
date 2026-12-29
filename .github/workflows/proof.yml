@@ -1,0 +1,70 @@
+name: Drawing on a picture before it is sent
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 2bbdef8a29bde7f1b43d64e03217c40f300edcf3
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative HEAD~1 -- . | grep -E '[.]tsx?$')" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  package:
+    name: the drawing package, as the new CI step runs it
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' --filter '@iii-workers/draw...' install --frozen-lockfile
+      - working-directory: packages/draw
+        run: |
+          pnpm typecheck
+          pnpm test
+          pnpm exec playwright install --with-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          pnpm test:browser
+  list:
+    name: which jobs a change starts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && pip install -q --break-system-packages pytest pyyaml && python3 -m pytest -q .github/scripts/tests
+  program:
+    name: the console program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1
+          tail -n +2 ../../packages/draw/NOTICE | head -3 && grep -qF "$(grep -m1 -iE 'copyright|license' ../../packages/draw/NOTICE)" dist/NOTICE.txt
+      - working-directory: ade
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --release --bin ade
+          mkdir -p ../out && cp "$(find ../target target -path '*release/ade' -type f 2>/dev/null | head -1)" ../out/ade-draw && sha256sum ../out/*
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: ade-draw, path: out/, retention-days: 5 }
