@@ -241,7 +241,7 @@ export const dropAtSteps = consoleRuntime.fn<{
   readonly service: string;
 }>()(
   (input) =>
-    // Swallowed on purpose: the worker drops it by itself within the hour.
+    // Swallowed on purpose: the worker drops it by itself within a quarter of an hour.
     call(stepsDropBrought, input).pipe(Effect.ignore),
   { concurrent: true }
 );

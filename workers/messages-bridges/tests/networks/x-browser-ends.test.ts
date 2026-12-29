@@ -381,13 +381,13 @@ const firstLook = firstRound(running.watchingTabs, 5);
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
-test("a sign-in from the person's browser that nobody used is deleted within the hour, and a newer one stays", async () => {
+test("a sign-in from the person's browser that nobody used is deleted after ten minutes, and a newer one stays", async () => {
   // Its age is read against the real clock, as iii's secrets says when it was written.
   const { deleted, run, send } = await xBrowser();
-  send("made up", minutesAgo(45));
+  send("made up", minutesAgo(9));
   await run(firstLook);
   assert.deepEqual(deleted, []);
-  send("made up", minutesAgo(55));
+  send("made up", minutesAgo(11));
   await run(firstLook);
   assert.deepEqual(deleted, [JSON.stringify({ name: OWN })]);
 });
