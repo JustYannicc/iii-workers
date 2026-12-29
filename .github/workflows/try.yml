@@ -1,36 +1,17 @@
 name: Test a public commit
 on:
   push:
-    branches: ["proof/n14-filter-**"]
+    branches: ["proof/n14-words-**"]
 permissions:
   contents: read
 jobs:
-  web:
-    name: "Console and Traces: types, lint and tests"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git 6975e993875dcbdc6ae0df9f653a6aa50c1d0dbe && git checkout -q 6975e993875dcbdc6ae0df9f653a6aa50c1d0dbe && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir packages/traces-ui typecheck && pnpm --dir packages/traces-ui test
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web test
-      - if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d HEAD~1 HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
-      - if: ${{ !cancelled() }}
-        working-directory: packages/traces-ui
-        run: ../../ade/web/node_modules/.bin/biome check --diagnostic-level=error $(git diff --relative --name-only --diff-filter=d HEAD~1 HEAD -- '*.ts' '*.tsx')
   rust:
     name: "ADE worker: format, tests, Clippy, and the program"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6975e993875dcbdc6ae0df9f653a6aa50c1d0dbe && git checkout -q 6975e993875dcbdc6ae0df9f653a6aa50c1d0dbe && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7d3577f65e8e0c46283a564aa007ac5ea95be370 && git checkout -q 7d3577f65e8e0c46283a564aa007ac5ea95be370 && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
