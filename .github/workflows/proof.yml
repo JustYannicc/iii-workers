@@ -1,17 +1,46 @@
-name: Style of two parts
+name: Moving a chat with its folder
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { page: folder, at: 850c083332ab94958b604436e40c8c041b3ace42 }
+    name: "${{ matrix.page }}: in Chromium"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: proof }
+      - name: Get the commit
+        run: |
+          mkdir it && cd it && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+          cp -r ../proof/look ade/web/look && cd ade/web && pnpm exec playwright install --with-deps chromium | tail -1
+      - name: Look
+        working-directory: it/ade/web
+        run: |
+          mkdir -p /tmp/shots; pnpm exec vite --config look/vite.config.ts > /tmp/vite.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:4199/look/${{ matrix.page }}.html > /dev/null && break; sleep 0.5; done
+          SHOTS=/tmp/shots timeout 300 node look/${{ matrix.page }}.mjs && c=0 || c=$?; tail -15 /tmp/vite.log; exit $c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.page }}", path: /tmp/shots, retention-days: 2 }
   web:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { pr: icon-menu, at: f81e429b7a38c697b0382b2c8617e41addc741c3, what: "style", run: "pnpm exec biome check src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.rows.test.tsx src/components/sidebar/conversation-tree.css src/components/sidebar/row-layout/SidebarRowLayoutRow.test.tsx src/components/sidebar/row-layout/preview-conversations.ts" }
-          - { pr: folder, at: 113c7195cb91d21e0e7b7dd831b39c6404f763fe, what: "format patch", run: "pnpm exec biome check --write src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/DirectoryPicker.tsx src/components/chat/working-folder.ts src/components/sidebar/UndoNotice.tsx src/components/sidebar/project-folder.test.ts src/components/sidebar/project-folder.ts src/components/sidebar/project-move.test.tsx src/components/sidebar/project-move.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/harnesses.ts src/lib/undo-offers.ts src/lib/working-dir.ts || true; git diff > /tmp/format.patch; git diff --stat" }
+          - { pr: folder, at: 850c083332ab94958b604436e40c8c041b3ace42, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: folder, at: 850c083332ab94958b604436e40c8c041b3ace42, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: folder, at: 850c083332ab94958b604436e40c8c041b3ace42, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: folder, at: 850c083332ab94958b604436e40c8c041b3ace42, what: "format patch", run: "pnpm exec biome check --write src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/projects/MoveToProjectDialog.test.tsx src/components/sidebar/projects/MoveToProjectDialog.tsx src/components/sidebar/projects/use-project-moves.tsx src/lib/harnesses.ts src/lib/project-folder.ts src/lib/working-directory-request.test.ts src/lib/working-directory-request.ts || true; git diff > /tmp/format.patch; git diff --stat" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
