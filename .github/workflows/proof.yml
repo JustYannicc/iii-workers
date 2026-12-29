@@ -27,7 +27,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c51c5e03b23c4c832df74cf97eb361c312c60ded && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a3fe1230e79bb36afc8c7c0e2925dafe2af84797 && git checkout -q FETCH_HEAD
           git log --oneline -1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.of.dir }}
       - name: Format, lint, test
