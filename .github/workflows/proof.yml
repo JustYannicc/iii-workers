@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/masked-copies"]
+    branches: ["proof/real-manager"]
 permissions:
   contents: read
 env:
@@ -16,9 +16,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "saved chat: pages", at: f756bed337f1c30dcd308f70b736e33dddce875c, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/cold-start-stack.ts e2e/stress/saved-chat-list.spec.ts src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/MessageList.tsx src/components/chat/SavedChat.test.tsx src/components/chat/SavedChat.tsx src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chats.test.tsx src/hooks/use-saved-chats.ts src/lib/conversation-import.ts src/lib/conversations-context.tsx src/lib/saved-copy/chat.test.ts src/lib/saved-copy/chat.ts src/lib/saved-copy/current.ts src/lib/saved-copy/list.ts src/lib/saved-copy/mask.test.ts src/lib/saved-copy/mask.ts src/lib/saved-copy/memory-idb.ts src/lib/saved-copy/store.test.ts src/lib/saved-copy/store.ts src/lib/sessions/entry-mapper.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts && pnpm exec eslint src && pnpm test" }
-          - { name: "saved chat: cold start and the saved chats, three times more", cold: true, at: f756bed337f1c30dcd308f70b736e33dddce875c, folder: ade, run: "pnpm --dir web test:cold-start && (cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts saved-chat-list --repeat-each 3)" }
-          - { name: "saved list: types and its tests", at: 3a5ccedc2d8da75fa92db8496b03d4e137602722, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/saved-copy && pnpm exec vitest run src/lib/saved-copy src/hooks/use-saved" }
+          - { name: "saved list: cold start with the real session-manager", cold: true, at: aef2710005ac342744c87027ee741c70b4bc073f, folder: ade, run: "pnpm --dir web test:cold-start && (cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts saved-chat-list --repeat-each 3)" }
+          - { name: "saved chat: cold start with the real session-manager", cold: true, at: 55beea2ecc5c33bb47ab970a93e3a38d0160307f, folder: ade, run: "pnpm --dir web test:cold-start && (cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts saved-chat-list --repeat-each 3)" }
+          - { name: "saved chat: types, format and its tests", at: 55beea2ecc5c33bb47ab970a93e3a38d0160307f, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress src/lib/saved-copy && pnpm exec vitest run src/lib/saved-copy src/hooks/use-saved src/components/chat/SavedChat" }
+          - { name: "harness: the masks, format and clippy", at: aef2710005ac342744c87027ee741c70b4bc073f, folder: harness, run: "cargo fmt --all -- --check && cargo test --locked --all-features --lib consult::mask && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "which jobs a change starts", at: aef2710005ac342744c87027ee741c70b4bc073f, folder: .github/scripts, run: "pip install -q pytest pyyaml && python3 -m pytest -q tests/test_discover_changed_workers.py" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -44,6 +46,8 @@ jobs:
           pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
           cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
           echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml
+          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
       - name: Run it
         working-directory: ${{ matrix.folder }}
         run: |
