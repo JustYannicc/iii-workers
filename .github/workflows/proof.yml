@@ -4,64 +4,41 @@ on:
     branches: ["proof/pages-7"]
 permissions:
   contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
 jobs:
-  harness:
+  green:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       max-parallel: 10
       matrix:
         include:
-          - name: "joined types"
-            commit: e91822398dd72e8ca8869dbf5ca3926bea5e3715
-            dir: .
-            run: "cd ade/web && pnpm exec tsc -b"
-          - name: "joined tests"
-            commit: e91822398dd72e8ca8869dbf5ca3926bea5e3715
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run src/lib/chat-capabilities.test.ts src/lib/engine-functions.test.ts src/lib/engine-functions.readers.test.ts src/pages/Items/api src/lib/sessions src/lib/export-session.test.ts src/lib/export-session-full.test.ts src/lib/saved-copy src/lib/token-estimate.test.ts src/hooks/use-refresh-saved-chats.test.tsx src/hooks/use-saved-chats.test.tsx src/components/chat/MessageList.interaction.test.tsx src/components/function-call"
-          - name: "break tests 1"
-            commit: c28186eafec7fafb4e7390dafc156c93ec39f9a1
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run --shard=1/3"
-          - name: "break tests 2"
-            commit: c28186eafec7fafb4e7390dafc156c93ec39f9a1
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run --shard=2/3"
-          - name: "break tests 3"
-            commit: c28186eafec7fafb4e7390dafc156c93ec39f9a1
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run --shard=3/3"
-          - name: "reload tests 1"
-            commit: 52bdf375f7fa6d4dde3af700d62c6ead8c84d9b8
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run --shard=1/3"
-          - name: "reload tests 2"
-            commit: 52bdf375f7fa6d4dde3af700d62c6ead8c84d9b8
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run --shard=2/3"
-          - name: "reload tests 3"
-            commit: 52bdf375f7fa6d4dde3af700d62c6ead8c84d9b8
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run --shard=3/3"
+          - { name: "traffic: an open chat keeps its limits, three times", cold: true, at: fe5dae8223c21c057a04a2552d331f69b279c613, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
+          - { name: "traffic: everything the cold start step runs", cold: true, at: fe5dae8223c21c057a04a2552d331f69b279c613, folder: ade, run: "(cd web && pnpm test:cold-start)" }
+          - { name: "traffic: types and style", at: fe5dae8223c21c057a04a2552d331f69b279c613, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/chat-traffic.spec.ts e2e/stress/address.ts)" }
+          - { name: "joined types", at: e91822398dd72e8ca8869dbf5ca3926bea5e3715, folder: ade, run: "(cd web && pnpm exec tsc -b)" }
+          - { name: "joined tests", at: e91822398dd72e8ca8869dbf5ca3926bea5e3715, folder: ade, run: "(cd web && pnpm exec vitest run src/lib/chat-capabilities.test.ts src/lib/engine-functions.test.ts src/lib/engine-functions.readers.test.ts src/pages/Items/api src/lib/sessions src/lib/export-session.test.ts src/lib/export-session-full.test.ts src/lib/saved-copy src/lib/token-estimate.test.ts src/hooks/use-refresh-saved-chats.test.tsx src/hooks/use-saved-chats.test.tsx src/components/chat/MessageList.interaction.test.tsx src/components/function-call)" }
+          - { name: "break tests 1", at: c28186eafec7fafb4e7390dafc156c93ec39f9a1, folder: ade, run: "(cd web && pnpm exec vitest run --shard=1/3)" }
+          - { name: "break tests 2", at: c28186eafec7fafb4e7390dafc156c93ec39f9a1, folder: ade, run: "(cd web && pnpm exec vitest run --shard=2/3)" }
+          - { name: "break tests 3", at: c28186eafec7fafb4e7390dafc156c93ec39f9a1, folder: ade, run: "(cd web && pnpm exec vitest run --shard=3/3)" }
+          - { name: "reload tests 1", at: 52bdf375f7fa6d4dde3af700d62c6ead8c84d9b8, folder: ade, run: "(cd web && pnpm exec vitest run --shard=1/3)" }
+          - { name: "reload tests 2", at: 52bdf375f7fa6d4dde3af700d62c6ead8c84d9b8, folder: ade, run: "(cd web && pnpm exec vitest run --shard=2/3)" }
+          - { name: "reload tests 3", at: 52bdf375f7fa6d4dde3af700d62c6ead8c84d9b8, folder: ade, run: "(cd web && pnpm exec vitest run --shard=3/3)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Build the worker's pages
+      - name: Build the worker's pages, if it has any
         run: |
-          more=; [ "${{ matrix.dir }}" != approval-gate ] || more="state queue session-manager"
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && if [ "${{ matrix.dir }}" = . ]; then command -v pnpm || npm install -g pnpm@11.13.1 >/dev/null; pnpm install --frozen-lockfile --ignore-scripts > /tmp/i.log 2>&1 || { tail -20 /tmp/i.log; exit 1; }; else bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}; fi
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -70,13 +47,16 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ matrix.dir }}
+      - name: The ADE and a browser
+        if: matrix.cold
         run: |
-          command -v rg >/dev/null || sudo apt-get install -y ripgrep >/dev/null
-          [ "${{ matrix.dir }}" = . ] || rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true
+          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
+          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
+          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml
+          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-      - name: Keep what was made
-        if: always() && startsWith(matrix.name, 'go ')
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with: { name: made, path: made.tgz, retention-days: 2, if-no-files-found: ignore }
