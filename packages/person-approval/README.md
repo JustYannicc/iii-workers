@@ -120,7 +120,10 @@ A function served in a named engine namespace is not supported yet: the invocati
 
 The arguments compared are the call's payload as it arrived, before the contract decoded it: what the gate saw. The describe line is built from the decoded arguments, so a default the contract adds is part of what the person reads.
 
-The receipt is spent before the handler acts, so the action happens at most once per approval. If the action then fails (the service is down, the worker stops), nothing was done and the approval is used up: the person approves again.
+The receipt is spent before the handler acts, so the action happens at most once per approval. It is used up from then on, whatever comes of the action. What a failure after that says of the action itself is the handler's to tell:
+
+- **Nothing was done**, for certain: the service refused the request, or it was never sent. The function says so, and the person can approve again.
+- **It may have been done all the same**: the answer was lost, the time ran out, the service failed with an error of its own, or the worker stopped. The failure says that too, never that nothing was done, and asks to look first. The handler does not make the action again by itself, and the person is asked again only once a look shows that nothing happened. A worker that sends through connect tells the two apart with `wasNotSent` (`connect/service`), and connect's own failures say it in their reason.
 
 ## Trust
 
