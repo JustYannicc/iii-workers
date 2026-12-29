@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { Schema } from "effect";
 import { constVoid } from "effect/Function";
+import { severalRequests } from "health-contract/forecast-view";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -222,6 +223,7 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
         gaps: true,
         largeRequests: true,
         minimumAccounts: true,
+        severalRequests: true,
         singleAddition: true,
         teamSizes: [],
       },
@@ -230,6 +232,7 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
         gaps: true,
         largeRequests: true,
         minimumAccounts: true,
+        severalRequests: true,
         singleAddition: true,
         teamSizes: [1000],
       },
@@ -337,6 +340,7 @@ test("Models reads gauges once, expires the needle in place and only starts the 
 for (const [reason, label] of [
   ["Quota readings are stale", "Quota readings are stale"],
   ["future_reason", "Projection unavailable"],
+  [severalRequests, `${severalRequests}. The usual number is back by itself`],
 ] as const) {
   test(`a reason alone (${reason}) expires two minutes after observation without another read`, async () => {
     const { panel, reads, click } = await mount(() => ({

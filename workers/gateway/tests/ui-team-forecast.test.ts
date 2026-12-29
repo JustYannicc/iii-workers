@@ -8,6 +8,7 @@ import {
   largeRequests,
   missingMinutes,
   missingNow,
+  severalRequests,
 } from "health-contract/forecast-view";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
@@ -187,6 +188,24 @@ test("missing minutes say that they end by themselves, and speak of no refusal",
   assert.deepEqual(saidOf(gapRow(), gapRow()), [
     null,
     `${missingMinutes}. The measured use does not establish a minimum. ${ends}`,
+  ]);
+});
+
+const late = (least?: number) => ({
+  ...gapRow(least),
+  quality: "review" as const,
+  reason: severalRequests,
+});
+test("a reading no account has room for says why, and when the number is back", () => {
+  const ends =
+    "The usual number is back by itself four to five weeks after the last such reading.";
+  assert.deepEqual(saidOf(late(3), late(5)), [
+    { minimum: "3" },
+    `${severalRequests}, so this is a minimum. ${ends}`,
+  ]);
+  assert.deepEqual(saidOf(late(), late()), [
+    null,
+    `${severalRequests}. The measured use does not establish a minimum. ${ends}`,
   ]);
 });
 
@@ -512,6 +531,7 @@ test("the panel asks for current enrolment alone, or with the people added", asy
         gaps: true,
         largeRequests: true,
         minimumAccounts: true,
+        severalRequests: true,
         singleAddition: true,
         teamSizes: [],
       },
@@ -520,6 +540,7 @@ test("the panel asks for current enrolment alone, or with the people added", asy
         gaps: true,
         largeRequests: true,
         minimumAccounts: true,
+        severalRequests: true,
         singleAddition: true,
         teamSizes: [8],
       },

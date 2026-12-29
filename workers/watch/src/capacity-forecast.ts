@@ -19,6 +19,7 @@ import {
   missingNow,
   notVerified,
   quotaReasons,
+  severalRequests,
 } from "health-contract/forecast-view";
 import type { Forecast } from "health-contract/forecast-view";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
@@ -105,10 +106,14 @@ const figuresOf = (
   minima: boolean,
   apart: boolean,
   large: boolean,
-  gaps: boolean
+  gaps: boolean,
+  several: boolean
 ) => {
   // An older page doesn't know the reason and would refuse the answer.
-  if (plan.reason === largeRequests && !large) {
+  if (
+    (plan.reason === largeRequests && !large) ||
+    (plan.reason === severalRequests && !several)
+  ) {
     return {
       additional: null,
       monthlyUsd: null,
@@ -146,7 +151,8 @@ export const published = (
   minima = false,
   apart = false,
   large = false,
-  gaps = false
+  gaps = false,
+  several = false
 ) =>
   Effect.gen(function* publish() {
     const stages: Forecast["stages"][number][] = [];
@@ -158,7 +164,7 @@ export const published = (
         }
         providers.push({
           reason: plan.reason,
-          ...figuresOf(plan, minima, apart, large, gaps),
+          ...figuresOf(plan, minima, apart, large, gaps, several),
           provider: plan.provider,
           paid: plan.paid,
           healthy: plan.healthy,
@@ -218,7 +224,8 @@ export const forecastLive = <R = never, Size = never>(
     minima = false,
     apart = false,
     large = false,
-    gaps = false
+    gaps = false,
+    several = false
   ) =>
     Effect.gen(function* readOnce() {
       if (read === undefined) {
@@ -252,7 +259,9 @@ export const forecastLive = <R = never, Size = never>(
             ...(size && { admittedThrough: tier?.windows ?? null }),
           })
         ).pipe(
-          Effect.flatMap((row) => published(row, minima, apart, large, gaps)),
+          Effect.flatMap((row) =>
+            published(row, minima, apart, large, gaps, several)
+          ),
           Effect.mapError(unavailable)
         ),
         new ForecastBusy({
@@ -273,6 +282,7 @@ export const forecastLive = <R = never, Size = never>(
       apart,
       gaps,
       largeRequests: large,
+      severalRequests: several,
       teamSizes,
       singleAddition,
       minimumAccounts,
@@ -290,7 +300,8 @@ export const forecastLive = <R = never, Size = never>(
           minimumAccounts,
           apart,
           large,
-          gaps
+          gaps,
+          several
         ).pipe(
           Effect.timeoutOrElse({
             duration: deadline,

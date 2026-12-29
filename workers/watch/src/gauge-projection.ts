@@ -213,7 +213,7 @@ export const observation = (
 };
 
 const projectedShare = (
-  capacity: NonNullable<ReturnType<typeof currentCapacity>>,
+  capacity: Extract<ReturnType<typeof currentCapacity>, { additional: number }>,
   reserve: number
 ) => {
   const { sparePercent, binding } = headroom(capacity.test);
@@ -311,7 +311,9 @@ const shareFor = (
     return trialShare(source, enrolled, { request, verify });
   }
   const capacity = currentCapacity(source, enrolled, request.reserve, verify);
-  return capacity && projectedShare(capacity, request.reserve);
+  return capacity?.reason === undefined
+    ? capacity && projectedShare(capacity, request.reserve)
+    : { reason: capacity.reason };
 };
 
 // The strictest of the runs. A missing week can only have used more.
@@ -320,10 +322,10 @@ const boundShare = (
   runs: readonly BoundRun[],
   enrolled: number
 ) => {
-  const shares = runs.flatMap(
-    ({ provider, replay }) =>
-      shareFor({ request, verify: replay }, provider, enrolled) ?? []
-  );
+  const shares = runs.flatMap(({ provider, replay }) => {
+    const share = shareFor({ request, verify: replay }, provider, enrolled);
+    return share && "sparePercent" in share ? share : [];
+  });
   const [strictest] = shares.toSorted(
     (a, b) => a.sparePercent - b.sparePercent || b.additional - a.additional
   );
@@ -338,6 +340,15 @@ const boundShare = (
     }
   );
 };
+
+const shareOf = (
+  snapshot: Snapshot,
+  source: ProjectionProvider,
+  enrolled: number
+) =>
+  source.runs
+    ? boundShare(snapshot.request, source.runs, enrolled)
+    : shareFor(snapshot, source, enrolled);
 
 // Every account is read and healthy, but for those a bound leaves out.
 const countedAccounts = (source: ProjectionProvider) => {
@@ -385,11 +396,9 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
   ) {
     return unavailable;
   }
-  const share = source.runs
-    ? boundShare(request, source.runs, request.enrolled)
-    : shareFor(snapshot, source, request.enrolled);
-  if (!share) {
-    return unavailable;
+  const share = shareOf(snapshot, source, request.enrolled);
+  if (!share || !("sparePercent" in share)) {
+    return { ...unavailable, ...share };
   }
   const speed = request.enrolled >= 3 ? snapshot.speed?.(provider) : undefined;
   return {

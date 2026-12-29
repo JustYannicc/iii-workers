@@ -6,6 +6,7 @@ import {
   EnrollmentHold,
   LearningSince,
   quotaReasons,
+  severalRequests,
 } from "./forecast-view.ts";
 
 const options = Schema.Struct({
@@ -15,6 +16,7 @@ const options = Schema.Struct({
   gaps: Schema.optionalKey(Schema.Literal(true)),
   largeRequests: Schema.optionalKey(Schema.Literal(true)),
   live: Schema.optionalKey(Schema.Literal(true)),
+  severalRequests: Schema.optionalKey(Schema.Literal(true)),
   speed: Schema.optionalKey(Schema.Literal(true)),
   subscriptions: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -23,7 +25,10 @@ export const GaugeInput: Schema.Codec<typeof options.Type> =
     .check(...dashboardInputChecks(Object.keys(options.fields)))
     .pipe(Schema.decodeTo(options));
 
-export const GaugeReason = Schema.Literals(Object.values(quotaReasons));
+export const GaugeReason = Schema.Literals([
+  ...Object.values(quotaReasons),
+  severalRequests,
+]);
 
 const percent = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 100 })
@@ -123,6 +128,15 @@ const withoutDisconnected = (row: Gauge): Gauge => {
   return { ...known, observedAt: null };
 };
 
+// An older page refuses a reason it doesn't know, and every row with it.
+const withoutLateUse = (row: Exclude<Gauge, typeof estimate.Type>): Gauge => {
+  if (row.state !== "unavailable" || row.reason !== severalRequests) {
+    return row;
+  }
+  const { reason: _reason, ...known } = row;
+  return known;
+};
+
 const onlyAsked = (
   { gap, speed, subscriptions, ...ordinary }: typeof estimate.Type,
   input: typeof GaugeInput.Type,
@@ -162,7 +176,7 @@ export const forGaugeReader = (
       };
     }
     if (!("sparePercent" in row)) {
-      return row;
+      return input.severalRequests === true ? row : withoutLateUse(row);
     }
     // An older page would not say that an account is missing.
     if (row.accounts && !(input.accounts && input.bounds)) {

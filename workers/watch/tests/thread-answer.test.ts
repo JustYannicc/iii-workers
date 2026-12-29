@@ -8,6 +8,7 @@ import {
   largeRequests,
   missingMinutes,
   notVerified,
+  severalRequests,
 } from "health-contract/forecast-view";
 import type { Forecast } from "health-contract/forecast-view";
 import type { Gauge, Gauges } from "health-contract/gauges";
@@ -57,6 +58,7 @@ const askedBy = async (
     readonly gaps?: true;
     readonly largeRequests?: true;
     readonly minimumAccounts?: true;
+    readonly severalRequests?: true;
   }
 ) => {
   const projection: Projection = {
@@ -126,6 +128,29 @@ test("the least that a week needs reaches the page with its reason", async () =>
   assert.equal(older.minimumAccounts, undefined);
 });
 
+test("a reading no account has room for reaches the page with its reason and the least", async () => {
+  const late: Row = {
+    ...claude,
+    additional: null,
+    exactNotComputed: true,
+    minimumAccounts: 5,
+    monthlyUsd: null,
+    quality: "review",
+    reason: severalRequests,
+    required: null,
+  };
+  const page = { largeRequests: true, minimumAccounts: true } as const;
+  assert.deepEqual(
+    await askedBy(late, { ...page, severalRequests: true }),
+    late
+  );
+  const { exactNotComputed: _exact, minimumAccounts: _least, ...known } = late;
+  assert.deepEqual(await askedBy(late, page), {
+    ...known,
+    reason: notVerified,
+  });
+});
+
 const fewWeeks = "Fewer than two complete comparable periods are available";
 const withoutNumber: Row = {
   ...claude,
@@ -179,6 +204,35 @@ test("a signed-out account reaches every page as one to restore", async () => {
   assert.deepEqual(older, shown);
 });
 
+const dialsFor = async (
+  providers: readonly Gauge[],
+  page: { readonly gaps?: true; readonly severalRequests?: true }
+) => {
+  const answer = await Effect.runPromise(
+    call(gauges, { accounts: true, bounds: true, ...page }).pipe(
+      Effect.provide(
+        serve(gaugesLive(gaugeThread(nowhere, handingOut({ providers })))).pipe(
+          Layer.provideMerge(
+            testLayer({ caller: { worker: "gateway" }, name: "watch" })
+          )
+        )
+      )
+    )
+  );
+  return answer.providers;
+};
+
+test("the dial's reason for such a reading reaches only the page that asks", async () => {
+  const known = {
+    observedAt: Date.now(),
+    provider: "claude",
+    state: "unavailable",
+  } as const;
+  const late: Gauge = { ...known, reason: severalRequests };
+  assert.deepEqual(await dialsFor([late], { severalRequests: true }), [late]);
+  assert.deepEqual(await dialsFor([late], { gaps: true }), [known]);
+});
+
 test("the dial's gap and signed-out accounts reach only the page that asks", async () => {
   const observedAt = Date.now();
   const bound: Gauge = {
@@ -205,27 +259,9 @@ test("the dial's gap and signed-out accounts reach only the page that asks", asy
     provider: "codex",
     state: "unavailable",
   };
-  const ask = async (page: { readonly gaps?: true }) =>
-    await Effect.runPromise(
-      call(gauges, { accounts: true, bounds: true, ...page }).pipe(
-        Effect.provide(
-          serve(
-            gaugesLive(
-              gaugeThread(nowhere, handingOut({ providers: [bound, out] }))
-            )
-          ).pipe(
-            Layer.provideMerge(
-              testLayer({ caller: { worker: "gateway" }, name: "watch" })
-            )
-          )
-        )
-      )
-    );
-  const shown = await ask({ gaps: true });
-  assert.deepEqual(shown.providers, [bound, out]);
+  assert.deepEqual(await dialsFor([bound, out], { gaps: true }), [bound, out]);
   const { gap: _gap, ...known } = bound;
-  const older = await ask({});
-  assert.deepEqual(older.providers, [
+  assert.deepEqual(await dialsFor([bound, out], {}), [
     known,
     { observedAt: null, provider: "codex", state: "unavailable" },
   ]);

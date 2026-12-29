@@ -4,6 +4,7 @@ import {
   largeRequests,
   missingMinutes,
   missingNow,
+  severalRequests,
 } from "health-contract/forecast-view";
 
 import type {
@@ -111,11 +112,16 @@ export const gapEnds =
 const unreadEnds =
   "Once every account can be read again, the usual number is back after four to five weeks.";
 
+/** The reading stays in the plan until its week is no longer one of the last four. */
+export const severalEnds =
+  "The usual number is back by itself four to five weeks after the last such reading.";
+
 // Only a minimum can be known then, and why.
 const causes = new Map([
   [refused, { ends: "", text: missed }],
   [missingMinutes, { ends: ` ${gapEnds}`, text: missingMinutes }],
   [missingNow, { ends: ` ${unreadEnds}`, text: missingNow }],
+  [severalRequests, { ends: ` ${severalEnds}`, text: severalRequests }],
 ]);
 const causeOf = ({ reason }: ForecastProviderView) =>
   reason === null ? undefined : causes.get(reason);
