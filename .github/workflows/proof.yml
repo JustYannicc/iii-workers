@@ -1,21 +1,15 @@
-name: Cron and the harness with the waits, to try in a console
+name: Cron's functions name what a schedule waits for
 on:
   push:
-    branches: ["proof/schedules-18"]
+    branches: ["proof/schedules-19"]
 permissions:
   contents: read
 jobs:
-  build:
-    name: build ${{ matrix.worker }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { worker: cron, commit: d0c5f9f9314804f4fc35338cde9389cb60103315 }
-          - { worker: harness, commit: 1d3e9166e810dd44d6bba6baf0afd6fc46fcdf10 }
+  cron:
+    name: cron
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env: { COMMIT: "${{ matrix.commit }}", WORKER: "${{ matrix.worker }}", SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false" }
+    env: { COMMIT: 2855d66d393e28e44c250d2673c503fe557369f5, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - name: Get the commit
         run: |
@@ -26,10 +20,8 @@ jobs:
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" "$WORKER"
-      - name: Build
+          bash "$RUNNER_TEMP/pages.sh" cron
+      - name: Format, Clippy and tests
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd "$WORKER" && cargo build --locked --release --bin "$WORKER" && ls -la "target/release/$WORKER"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "${{ matrix.worker }}", path: "${{ matrix.worker }}/target/release/${{ matrix.worker }}", retention-days: 3, if-no-files-found: error }
+          cd cron && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --lib --bins
