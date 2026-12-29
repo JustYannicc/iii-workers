@@ -1,0 +1,57 @@
+# As iii's own jobs for these three SDKs, with an engine built from the same commit.
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 5797162aa4d90e60d5cd958165441228fdf3528b
+  III_TELEMETRY_ENABLED: "false"
+  GET: git init -q . && for try in 1 2 3 4; do git fetch -q --depth 1 https://github.com/JustYannicc/iii.git $COMMIT && break; sleep 20; done && git checkout -q FETCH_HEAD && git log --oneline -1
+jobs:
+  build:
+    name: build the engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: eval "$GET"
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked -p iii --bin iii --all-features && cp target/debug/iii iii
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: iii-binary, path: iii, retention-days: 3, if-no-files-found: error }
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Python
+            run: |
+              start config-test 49199 engine
+              cd sdk/packages/python/iii; uv run ruff check src; uv run mypy src; uv run pytest -q
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: eval "$GET"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: iii-binary }
+      - name: Install
+        run: |
+          chmod +x iii
+          if [ "${{ matrix.name }}" = Python ]; then pipx install uv && cd sdk/packages/python/iii && uv sync --extra dev; exit; fi
+          npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile
+          pnpm --filter @iii-dev/observability build && pnpm --filter @iii-dev/helpers build
+      - name: Run it
+        shell: bash
+        env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
+        run: |
+          set -eo pipefail
+          start() { bash scripts/start-iii.sh --config "sdk/fixtures/$1.yaml" --port "$2" --pid-file "/tmp/iii-$3.pid" --log-file "/tmp/iii-$3.log"; }
+          ${{ matrix.run }}
+      - name: The engine's last lines
+        if: failure()
+        run: tail -n 40 /tmp/iii-engine.log || true
