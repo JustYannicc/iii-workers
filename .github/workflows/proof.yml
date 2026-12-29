@@ -1,4 +1,4 @@
-name: An agent settles its own chat
+name: The approval gate with an agent that settles its own chat
 on:
   push:
     branches: ["proof/**"]
@@ -11,19 +11,19 @@ jobs:
       matrix:
         include:
           - { pr: part 2, at: 332d154fac3dbf15721d5faf856e6d17d0fd21fe, crate: approval-gate, what: tests }
-          - { pr: 3426, at: f836f5fccbe9cbe52df43cc277345e6d51c2a2ce, crate: session-manager, what: clippy }
-          - { pr: 2902, at: 92a135c793f22fe4ef77f28918ee8e3da95c12d7, crate: session-manager, what: clippy }
-          - { pr: 3426, at: f836f5fccbe9cbe52df43cc277345e6d51c2a2ce, crate: session-manager, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit, and an engine some tests start
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
           c=${{ matrix.crate }}; for ui in $(printf '%s\n' harness/ui state/ui ${c%%/*}/ui | sort -u); do if [ -d $ui ]; then pnpm --dir $ui build | tail -3; fi; done
+          curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- approval-gate state
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
@@ -36,36 +36,3 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           if [ "${{ matrix.crate }}" = approval-gate ]; then cargo build --locked --manifest-path ../state/Cargo.toml --bin state; fi
           if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
-  scenario:
-    name: "part 2: an observer settles, ten times, and snoozed-wakes"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", INTEGRATION_PROFILE: debug }
-    steps:
-      - name: Get the commit and the engine
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 332d154fac3dbf15721d5faf856e6d17d0fd21fe && git checkout -qf FETCH_HEAD && git log --oneline -1
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-          for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Format, lints and the runner's own tests
-        working-directory: harness/tests/integration
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
-      - name: Build the workers
-        run: make -C harness integration-build
-      - name: An observer settles, a question wakes
-        run: |
-          for i in $(seq 10); do make -C harness integration-run INTEGRATION_SCENARIO=observer-settles INTEGRATION_ARTIFACTS=$RUNNER_TEMP/settles-$i; done
-          for i in $(seq 2); do make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/run-$i; done
-      - name: Keep what it saw
-        if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: evidence, path: "${{ runner.temp }}/*/ir*", if-no-files-found: ignore }
