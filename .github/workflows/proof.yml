@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "chats: types, build, all tests", commit: eaa5449458219ee7a203789f97da5314ff10a276, base: "", tests: "" }
-          - { name: "chats: its tests are red without the fix", commit: eaa5449458219ee7a203789f97da5314ff10a276, base: 6d701fe26e942dfeeb4e3492022f1c1bd911eb21, tests: test/working-chats.test.ts }
+          - { name: "chats: types, build, all tests", commit: cbe3f7f260337b7c2adbd19a736aa7e74b2f8567, base: "", tests: "" }
+          - { name: "chats: its tests are red without the fix", commit: cbe3f7f260337b7c2adbd19a736aa7e74b2f8567, base: 6d701fe26e942dfeeb4e3492022f1c1bd911eb21, tests: test/working-chats.test.ts }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env: { III_TELEMETRY_ENABLED: "false" }
