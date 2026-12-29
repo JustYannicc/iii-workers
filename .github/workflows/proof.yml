@@ -1,0 +1,38 @@
+# A link that subscribes the ntfy app to a topic of a server of one's own, on a simulated phone: what a
+# person sees, step by step. Its own server, made-up topic and words.
+name: ntfy on a simulated phone
+on:
+  push:
+    branches: ["proof/notifications-phone-1"]
+permissions:
+  contents: read
+jobs:
+  phone:
+    name: "Subscribe by a link, ring, tap, take back"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: .github/phone, persist-credentials: false }
+      - name: Let the emulator use the machine's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Get the app and the server
+        run: |
+          curl -fsSL --retry 5 -o ntfy.apk https://github.com/binwiederhier/ntfy-android/releases/download/v1.26.0/ntfy-1.26.0-play-release.apk
+          curl -fsSL --retry 5 -o server.tar.gz https://github.com/binwiederhier/ntfy/releases/download/v2.40.0/ntfy_2.40.0_linux_amd64.tar.gz
+          echo "205a09057c046f8c6bc469cc41b201695827cbeea23f7b56788c05d5f036c8f5  ntfy.apk
+          bd35242484a6603988a1cde2a456275b7d28dabdf1ae2d87ef95e9bdc9555879  server.tar.gz" | sed 's/^ *//' | sha256sum -c -
+          mkdir server && tar xzf server.tar.gz -C server --strip-components=1 && ./server/ntfy --help | head -3
+      - uses: ReactiveCircus/android-emulator-runner@e93c997dcab69054e999e3924af3d21c4a736e13
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/phone/trial.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: phone, path: shots, if-no-files-found: warn, retention-days: 7 }
