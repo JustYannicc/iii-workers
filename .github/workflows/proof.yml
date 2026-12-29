@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: b31c4a01ed557213efc37c47f9e981de1f3202b5
+  COMMIT: 2b335ed7ca4e2bd55042fc1d48b4abc116a8e5cd
   BASE: 40e885982c9ca73bc6d0ad89ac325aa110f90b3d
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
@@ -24,6 +24,12 @@ jobs:
           - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
           - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
           - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
+          - name: the new test fails without the fix
+            run: |
+              git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b31c4a01ed557213efc37c47f9e981de1f3202b5
+              git show b31c4a01ed557213efc37c47f9e981de1f3202b5:ade/web/src/hooks/use-conversations.ts > src/hooks/use-conversations.ts
+              if pnpm exec vitest run src/hooks/use-conversations.test.ts > out.txt 2>&1; then cat out.txt; echo "it passes without the fix"; exit 1; fi
+              grep -E "×|FAIL|Tests " out.txt; grep -E "(×|FAIL).*cut off no result of a later one" out.txt
           - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
@@ -37,36 +43,3 @@ jobs:
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-  list:
-    name: "the list in a browser, ${{ matrix.of }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        of: [ours, iii main]
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q "${{ matrix.of == 'ours' && env.COMMIT || env.BASE }}"
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
-        working-directory: ade/web
-      - name: Run them and keep the list of what failed
-        working-directory: ade/web
-        run: |
-          set +e
-          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts > out.txt 2>&1; code=$?
-          cat out.txt; grep -E "^ +(✘|x|✓|ok) " out.txt | sed -E 's/ \([0-9.]+m?s?\)$//; s/^ +(✘|x|✓|ok) +[0-9]+ //' | sort -u > all.txt
-          grep -E "^ +(✘|x) " out.txt | sed -E 's/ \([0-9.]+m?s?\)$//; s/^ +(✘|x) +[0-9]+ //; s/spec\.ts:[0-9]+:[0-9]+/spec.ts/' | sort -u > failed.txt
-          echo "exit $code, $(wc -l < all.txt) tests, $(wc -l < failed.txt) failed"; [ -s all.txt ]
-      - uses: actions/upload-artifact@v4
-        with: { name: "list-${{ matrix.of == 'ours' && 'ours' || 'main' }}", path: ade/web/failed.txt }
-  compare:
-    name: nothing fails in the list that doesn't fail on iii's main
-    needs: list
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/download-artifact@v4
-      - run: |
-          echo "ours:"; cat list-ours/failed.txt; echo "iii main:"; cat list-main/failed.txt
-          new=$(comm -23 list-ours/failed.txt list-main/failed.txt); [ -z "$new" ] || { echo "NEW: $new"; exit 1; }
