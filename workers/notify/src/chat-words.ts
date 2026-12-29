@@ -43,6 +43,11 @@ const titles = new Set<string>(
 export const isChatTitle = (read: string) =>
   titles.has(read) || /^\d+ chats are done$/u.test(read);
 
+/** What Inbox says when a chat, or something without one, waits for the person, and when it says so again. */
+export const WAITS = WORDS["needs-you"].message;
+export const STILL_WAITS = "This is a repeat. It still waits for you in iii.";
+export const CHAT_NEEDS_YOU = WORDS["needs-you"].title;
+
 /** The console at `origin`, or in it one chat alone, by the address the console gives a chat. */
 export const chatAddress = (origin: string, session: string | undefined) =>
   session === undefined || !session.isWellFormed()

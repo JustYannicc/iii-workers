@@ -1,9 +1,11 @@
 import { Clock, Effect, Layer } from "effect";
 import {
+  asUnit,
   CurrentInvocation,
   EvlogLogger,
   implement,
   observe,
+  saidOnce,
   sayingChanges,
   serve,
 } from "iii-effect";
@@ -32,6 +34,7 @@ import {
   isFromOutside,
   onlyAtGate,
 } from "./outside.ts";
+import { patience } from "./patience.ts";
 import {
   claimOutcome,
   lapse,
@@ -46,6 +49,7 @@ import { withdrawSettled } from "./withdraw.ts";
 
 const noStock = {
   actions: [],
+  chats: new Map<string, string>(),
   chatCards: new Set<string>(),
   items: [],
   stockAvailable: false,
@@ -135,7 +139,7 @@ export const reconcile = Effect.gen(function* reconcileItems() {
         (chatsTell && native.chatCards.has(item.id))
       )
     ) {
-      yield* deliver(item, seen);
+      yield* deliver(item, seen, undefined, native.chats.get(item.id));
     }
   }
   yield* deliverActions(native.actions, seen, {
@@ -175,6 +179,17 @@ export const handlers = serve(
   implement(raised, (event) => Effect.succeed(event)),
   implement(settled, (event) => Effect.succeed(event)),
   refreshLive
+).pipe(
+  Layer.provideMerge(
+    patience(
+      reconcile.pipe(
+        asUnit("inbox.look-again", {}),
+        // The minute's sweep tries again.
+        saidOnce("inbox looking at what has waited long enough"),
+        Effect.asVoid
+      )
+    )
+  )
 );
 
 // Recover missed events and deadlines after downtime. Answers check the deadline independently.

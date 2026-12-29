@@ -26,6 +26,8 @@ import { raised, refresh, settled } from "../src/contracts.ts";
 import { listPending } from "../src/decide/gate.ts";
 import { OpenPage } from "../src/decide/place.ts";
 import { handlers } from "../src/functions.ts";
+import { OpensWith } from "../src/opens.ts";
+import type { Opens } from "../src/opens.ts";
 import { settings } from "../src/settings.ts";
 import { askList, getPending, needsYouList } from "../src/stock-contracts.ts";
 import type { AskEntry } from "../src/stock-contracts.ts";
@@ -59,6 +61,8 @@ const tooFast = Schema.decodeUnknownSync(Failure)({
   retry_after_seconds: 9,
 });
 
+const DECISION_PAGE: Opens = { heldCalls: "page" };
+
 export const world = (items: readonly unknown[] = []) => {
   const state = memoryState();
   /** Where the page keeps which call each of its links names. */
@@ -86,6 +90,8 @@ export const world = (items: readonly unknown[] = []) => {
     /** The operator says that chats tell of their own cards. */
     chatNotice: false,
     ownClickMinutes: 3,
+    /** How long the first message waits. None here, so that a test sweeps when it likes. */
+    waitSeconds: 0,
     reminderMinutes: 5,
     /** The stored settings have not been read yet, so the defaults hold. */
     settingsUnread: false,
@@ -99,6 +105,8 @@ export const world = (items: readonly unknown[] = []) => {
     slowList: false,
     /** There is no gate that has a list. */
     noList: false,
+    /** What a tap on a message opens. */
+    opens: DECISION_PAGE,
     /** No page where a held call is decided. */
     pageOff: false,
     /** Runs while someone waits for a gate that will not answer. */
@@ -241,6 +249,7 @@ export const world = (items: readonly unknown[] = []) => {
                 : Layer.empty
             ),
             Layer.provide(Layer.succeed(ChatNotice, mode.chatNotice)),
+            Layer.provide(Layer.succeed(OpensWith, mode.opens)),
             Layer.provide(
               Layer.succeed(
                 OpenPage,
@@ -256,6 +265,7 @@ export const world = (items: readonly unknown[] = []) => {
                     ownClickMinutes: mode.ownClickMinutes,
                     questionMessages: mode.questionMessages,
                     reminderMinutes: mode.reminderMinutes,
+                    waitSeconds: mode.waitSeconds,
                   })
             ),
             Layer.provideMerge(

@@ -7,7 +7,14 @@ import { createHash } from "node:crypto";
 import { Clock, Effect, Equal, Result } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { isSurelyNotSent, NEEDS_YOU, orLater, send } from "./delivery.ts";
+import {
+  chatNotice,
+  isSurelyNotSent,
+  NEEDS_YOU,
+  orLater,
+  send,
+} from "./delivery.ts";
+import { isPatienceOver, Patience } from "./patience.ts";
 import type { NeedYouItem } from "./stock-contracts.ts";
 import { mark } from "./store.ts";
 import type { Need, Receipt } from "./store.ts";
@@ -85,11 +92,17 @@ interface Sweep {
   readonly isWhole: boolean;
 }
 
+/** A conversation: what its messages are kept under, and its id while something waits there. */
+interface Where {
+  readonly chat?: string;
+  readonly key: string;
+}
+
 /** Hands one message to notify, and keeps what came of it. */
 const ring = (
   message: string,
   { told, untold }: Record<"told" | "untold", readonly Need[]>,
-  { key, previous }: { readonly key: string; readonly previous?: Receipt }
+  { chat, key, previous }: Where & { readonly previous?: Receipt }
 ) =>
   Effect.gen(function* tellOnce() {
     const now = yield* Clock.currentTimeMillis;
@@ -102,7 +115,8 @@ const ring = (
     if (!(yield* mark(attempt, previous))) {
       return;
     }
-    const result = yield* send(NEEDS_YOU, message).pipe(Effect.result);
+    const notice = (yield* chatNotice(chat)) ?? NEEDS_YOU;
+    const result = yield* send(notice, message).pipe(Effect.result);
     if (Result.isSuccess(result)) {
       yield* mark({ ...attempt, status: "sent" }, attempt);
       return;
@@ -133,17 +147,54 @@ const ring = (
 const isUnderWay = ({ at, status }: Receipt, now: number) =>
   status === "unknown" && at !== undefined && now - at < HANDED_OVER_MS;
 
+/**
+ * Whether a conversation has waited long enough for a message about these. It counts from the first of them,
+ * whatever took its place since: an agent that words its card anew all the time would never be heard.
+ */
+const isChatDue = (key: string, untold: readonly Need[], isWhole: boolean) =>
+  Effect.gen(function* waitedEnough() {
+    const { chats } = yield* Patience;
+    if (untold.length === 0) {
+      // A list that could not be read says nothing about what waits.
+      if (isWhole) {
+        chats.delete(key);
+      }
+      return false;
+    }
+    const raisedAt = Math.min(
+      chats.get(key) ?? Infinity,
+      ...untold.map(({ since }) => since)
+    );
+    const isOver = yield* isPatienceOver({ raisedAt });
+    if (isOver) {
+      // It is told now. What comes after it has a wait of its own.
+      chats.delete(key);
+    } else {
+      chats.set(key, raisedAt);
+    }
+    return isOver;
+  });
+
 /** A conversation nobody was told of yet. */
-const tellFirst = (key: string, current: readonly Need[], isTold: boolean) => {
-  const [first] = current;
-  return isTold && first !== undefined
-    ? ring(messageOf(key, first), { told: [], untold: current }, { key })
-    : Effect.void;
-};
+const tellFirst = (where: Where, current: readonly Need[], isTold: boolean) =>
+  Effect.gen(function* tellOnce() {
+    const [first] = current;
+    if (
+      isTold &&
+      first !== undefined &&
+      (yield* isChatDue(where.key, current, true))
+    ) {
+      yield* ring(
+        messageOf(where.key, first),
+        { told: [], untold: current },
+        where
+      );
+    }
+  });
 
 /** One conversation with a receipt, and the actions that wait there now. */
 const tellOfChat = (
-  key: string,
+  where: Where,
   current: readonly Need[],
   previous: Receipt,
   { isTold, isWhole }: Sweep
@@ -166,12 +217,21 @@ const tellOfChat = (
     const message = previous.needs?.refused?.message;
     const [first] = untold;
     if (isTold && message !== undefined && again.length > 0) {
-      yield* ring(message, { told, untold: again }, { key, previous });
+      yield* ring(message, { told, untold: again }, { ...where, previous });
       return;
     }
     const isDue = now - (previous.at ?? -HOUR_MS) >= HOUR_MS;
-    if (isTold && first !== undefined && isDue) {
-      yield* ring(messageOf(key, first), { told, untold }, { key, previous });
+    if (
+      isTold &&
+      isDue &&
+      (yield* isChatDue(where.key, untold, isWhole)) &&
+      first !== undefined
+    ) {
+      yield* ring(
+        messageOf(where.key, first),
+        { told, untold },
+        { ...where, previous }
+      );
       return;
     }
     const needs = {
@@ -191,22 +251,33 @@ export const deliverActions = (
   sweep: Sweep
 ) =>
   Effect.gen(function* deliverByChat() {
-    const chats = new Map<string, Need[]>();
+    const chats = new Map<string, { chat?: string; needs: Need[] }>();
+    const waiting = new Set<string>();
     for (const key of seen.keys()) {
       if (key.startsWith(PREFIX)) {
-        chats.set(key, []);
+        chats.set(key, { needs: [] });
       }
     }
     for (const action of actions) {
-      const key = keyOf(action.root_session_id);
-      chats.set(key, [...(chats.get(key) ?? []), needOf(action)]);
+      const { root_session_id: chat } = action;
+      const key = keyOf(chat);
+      waiting.add(key);
+      const needs = [...(chats.get(key)?.needs ?? []), needOf(action)];
+      chats.set(key, { chat, needs });
     }
-    for (const [key, current] of chats) {
+    const patience = yield* Patience;
+    for (const key of patience.chats.keys()) {
+      if (sweep.isWhole && !waiting.has(key)) {
+        patience.chats.delete(key);
+      }
+    }
+    for (const [key, { chat, needs }] of chats) {
       const previous = seen.get(key);
+      const where = { key, ...(chat !== undefined && { chat }) };
       yield* (
         previous === undefined
-          ? tellFirst(key, current, sweep.isTold)
-          : tellOfChat(key, current, previous, sweep)
+          ? tellFirst(where, needs, sweep.isTold)
+          : tellOfChat(where, needs, previous, sweep)
       ).pipe(orLater);
     }
   });
