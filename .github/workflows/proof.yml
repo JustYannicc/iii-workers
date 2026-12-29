@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-clone-hosts"]
+    branches: ["proof/n22-scripts"]
 permissions:
   contents: read
 jobs:
@@ -12,9 +12,8 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "1b29f9f9f428e7a3f268d5ffc725715bb6fae930", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "b461b08450642e2e5cedf0083f28f3d87e6ef940", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "09dbf913e6625825a998cc0c3d52208b39a3ca5f", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "console, a project's scripts: types, design rules, style", os: ubuntu-24.04, commit: "ce3c545e575743caee61f965d5041992cc9ba9f5", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; cd ../..; npx --yes @biomejs/biome@2.4.10 check $(git show --name-only --format= HEAD -- ade/web/src | grep -E '[.]tsx?$') || red=1; scripts/check-terminology.sh || red=1; [ $red = 0 ]" }
+          - { name: "console, a project's scripts: all tests", os: ubuntu-24.04, commit: "ce3c545e575743caee61f965d5041992cc9ba9f5", folder: ade/web, run: "console_ready; pnpm test" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -27,7 +26,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1 && git --version
       - name: Repair the random test in ide (iii-hq/workers#2933, only turn_observe.rs)
         if: matrix.folder == 'ide'
