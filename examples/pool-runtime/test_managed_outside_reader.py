@@ -544,10 +544,10 @@ class OutsideReader(ReaderCase):
             # Nobody can say it now, though the writer has the list. That is no good news.
             report["answers"] = None
             (self.task / "pools-health/operator.json.answers").write_text("{}")
-            self.pass_time(1800)
+            self.pass_time(240)
             self.expect()
             report["answers"] = [row]
-            self.pass_time(600)
+            self.pass_time(240)
             self.expect("page_back")
             self.end(clean=True)
 
