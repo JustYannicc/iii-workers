@@ -1,144 +1,65 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/machine-trouble-5"]
+    branches: ["proof/mac-memory-1"]
 permissions:
   contents: read
-  actions: read
 env:
-  COMMIT: 95a61e1151c8a86801c67e8c9215f5c8e94ae04f
+  COMMIT: de5195863a274b5e5e7b0c3923e4ad01ad82c6d1
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   worker:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, what: units }
-          - { os: ubuntu-24.04, what: test }
-          - { os: ubuntu-24.04, what: lint }
-          - { os: macos-latest, what: test-lib }
+        os: [macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: The worker's page
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir system/native-ui build
+      - name: The worker's pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" system
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: system
-      - name: Lint
-        if: matrix.what == 'lint'
+      - name: Format and clippy
         working-directory: system
-        run: f=0; cargo fmt --all -- --check || f=1; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Unit tests
-        if: matrix.what == 'test-lib' || matrix.what == 'units'
         working-directory: system
         run: cargo test --locked --all-features --lib --bins
-      - name: All tests on an engine of their own
-        if: matrix.what == 'test'
+      - name: The new test twenty times, beside the others
+        if: runner.os == 'macOS'
         working-directory: system
         run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          E=$RUNNER_TEMP/engine; mkdir -p "$E"; curl -fsSL --retry 3 -o "$E/a.tar.gz" $at.tar.gz; curl -fsSL --retry 3 -o "$E/sum" $at.sha256
-          echo "$(cut -d' ' -f1 "$E/sum")  $E/a.tar.gz" | sha256sum -c -
-          tar xzf "$E/a.tar.gz" -C "$E"; I=$(find "$E" -name iii -type f | head -1); chmod +x "$I"
-          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 49555\n' > "$E/engine.yaml"
-          cargo test --locked --all-features --no-run
-          "$I" --config "$E/engine.yaml" --no-update-check > "$E/log" 2>&1 &
-          for _ in $(seq 60); do "$I" call --engine ws://127.0.0.1:49555 engine::workers::list --json '{}' >/dev/null 2>&1 && break; sleep 1; done
-          III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_E2E_REQUIRE=1 cargo test --locked --all-features --tests --no-fail-fast || { tail -n 60 "$E/log"; exit 1; }
-  console:
-    strategy:
-      fail-fast: false
-      matrix:
-        run:
-          - pnpm --filter chat-app test
-          - pnpm --filter chat-app typecheck
-          - pnpm --filter chat-app lint:design && cd ade/web && npx --yes @biomejs/biome@2.4.10 ci src/components/workspace/MachineTroubleNotice.tsx src/components/workspace/MachineTroubleNotice.test.tsx src/components/workspace/WorkspaceHeader.tsx src/hooks/use-machine-trouble.ts src/lib/machine-trouble.ts src/lib/machine-trouble.test.ts
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-      - run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
-      - run: ${{ matrix.run }}
-  # A real volume that fills up, and CPUs that are really overloaded.
-  try:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - name: Get the commit and the scripts
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
-          git show FETCH_HEAD:zz-disk.spec.ts > ade/web/e2e/zz-disk.spec.ts && git show FETCH_HEAD:cpu.sh > "$RUNNER_TEMP/cpu.sh"
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
-      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/*
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir system/native-ui build
-      - name: The worker
+          for n in $(seq 20); do cargo test -q --locked --all-features --lib macos:: > "$RUNNER_TEMP/t" 2>&1 || { echo "red in round $n"; cat "$RUNNER_TEMP/t"; exit 1; }; done
+          tail -3 "$RUNNER_TEMP/t"; echo "20 of 20 green"
+      - name: The figure beside macOS's own
+        if: runner.os == 'macOS'
         working-directory: system
-        run: (rustup show active-toolchain || rustup toolchain install) && cargo build --locked && ls -la target/debug/system
-      - name: The console's pages and the browser
-        working-directory: ade/web
         run: |
-          node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
-          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch(() => process.exit(1))"; }
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; done
-          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
-      - name: A full disk, in the console
-        working-directory: ade/web
-        run: |
-          truncate -s 1G "$RUNNER_TEMP/small.img" && mkfs.ext4 -q -m 0 "$RUNNER_TEMP/small.img"
-          sudo mkdir -p /mnt/small && sudo mount -o loop "$RUNNER_TEMP/small.img" /mnt/small && sudo chown "$USER" /mnt/small && df -h / /mnt/small
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics TRY_SMALL=/mnt/small TRY_SYSTEM=$GITHUB_WORKSPACE/system/target/debug/system
-          pnpm exec playwright test e2e/zz-disk.spec.ts --reporter=line --workers=1
-      - name: Overloaded CPUs
-        if: always()
-        run: III=$GITHUB_WORKSPACE/bin/iii SYSTEM=$GITHUB_WORKSPACE/system/target/debug/system bash "$RUNNER_TEMP/cpu.sh"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pics, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
-  # The section in the side panel, another branch.
-  panel:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { COMMIT: 76768eaff2360f8484052f648dfff7c7144b00de, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - name: Get the commit and the scripts
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
-          git show FETCH_HEAD:zz-load.spec.ts > ade/web/e2e/zz-load.spec.ts
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
-      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/*
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir system/native-ui build
-      - name: The worker
+          cargo build -q --locked; target/debug/system --sample > "$RUNNER_TEMP/s.json"; vm_stat > "$RUNNER_TEMP/vm"; cat "$RUNNER_TEMP/vm"
+          python3 - "$RUNNER_TEMP/s.json" "$RUNNER_TEMP/vm" <<'PY'
+          import json, re, sys
+          m = json.load(open(sys.argv[1]))["memory"]; t = open(sys.argv[2]).read()
+          page = int(re.search(r"page size of (\d+)", t)[1])
+          g = lambda n: int(re.search(rf"^{n}:\s+(\d+)", t, re.M)[1]) * page
+          used = g("Anonymous pages") - g("Pages purgeable") + g("Pages wired down") + g("Pages occupied by compressor")
+          old = m["total"] - g("Pages active") - g("Pages inactive") - g("Pages free") - g("Pages speculative")
+          gb = lambda n: f"{n / 1e9:.2f} GB"
+          print("total", gb(m["total"]), "| the worker says used", gb(m["used"]), "| vm_stat's used", gb(used), "| before this change", gb(old))
+          assert abs(m["used"] - used) < m["total"] * 0.05
+          PY
+      - name: Without the fix the new test is red
+        if: runner.os == 'macOS'
         working-directory: system
-        run: (rustup show active-toolchain || rustup toolchain install) && cargo build --locked && ls -la target/debug/system
-      - name: The console's pages and the browser
-        working-directory: ade/web
         run: |
-          node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
-          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch(() => process.exit(1))"; }
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; done
-          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
-      - name: The section in the console
-        working-directory: ade/web
-        run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics TRY_SYSTEM=$GITHUB_WORKSPACE/system/target/debug/system
-          pnpm exec playwright test e2e/zz-load.spec.ts --reporter=line --workers=1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pics-panel, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
+          sed -i '' 's/total.saturating_sub(self.sys.used_memory())/self.sys.available_memory()/' src/macos/mod.rs; git diff --stat
+          if cargo test -q --locked --all-features --lib memory_in_use_is_not_available > "$RUNNER_TEMP/t" 2>&1; then echo "green without the fix: the test proves nothing"; exit 1; fi
+          grep 'available before taking' "$RUNNER_TEMP/t"
