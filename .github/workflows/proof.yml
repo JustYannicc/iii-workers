@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/**"]
+    branches: ["proof/route-lock-rebase-2"]
 permissions:
   contents: read
 jobs:
@@ -11,22 +11,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: locked routes on their new base
-            commit: bdb0b274fe8b76904fedeb0673e7b2838dba69a1
+          - name: "locked routes"
+            commit: 80cd8ad59cb004619219e61523827d39fa17a0fa
             run: |
+              set -e
               cargo fmt --check
-              cargo test --locked --all-features --no-fail-fast
+              III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast
               cargo clippy --locked --all-targets --all-features -- -D warnings
               # Nothing about the lock may have been skipped here.
               cargo test --locked --all-features lock -- --nocapture > lock.txt 2>&1; tail -n 40 lock.txt
-              ! grep -n 'skipped:' lock.txt || exit 1
+              if grep -n 'skipped:' lock.txt; then exit 1; fi
+          - name: "port that is named, with main"
+            commit: 09308a9122985781304a2bc80574d71c781e7f1c
+            run: |
+              set -e
+              cargo fmt --check
+              III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast
+              cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: ${{ matrix.commit }}
       FOLDER: tailscale
-      ALSO: ""
+      ALSO: "secrets" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -39,7 +47,7 @@ jobs:
       - name: Build the pages of everything that is compiled
         run: |
           # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
-          need="$FOLDER $ALSO"; seen=
+          need="$FOLDER $ALSO home"; seen=
           while set -- $need; [ $# -gt 0 ]; do
             w=$1; shift; need="$*"
             case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
@@ -50,15 +58,21 @@ jobs:
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-      - name: Keep the program
-        if: matrix.name == 'program'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: worker-${{ matrix.name }}
-          path: tailscale/target/release/tailscale
-          retention-days: 3
