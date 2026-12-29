@@ -5,13 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
-  harness:
+  session-manager:
     strategy:
       fail-fast: false
       matrix:
-        run:
-          - cargo test --locked --all-features --no-fail-fast
-          - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
+        include:
+          - name: tests
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: clippy and format
+            run: cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
+          - name: 2,000 messages before and after, and the counting test has to fail without the change
+            run: |
+              T=fork_writes_one_batch_per_read_chunk
+              for _ in 1 2 3; do cargo test --release --locked --lib $T -- --nocapture 2>&1 | grep -E "^fork |test result"; done
+              git fetch -q --depth 1 https://github.com/iii-hq/workers.git 6123f3a24cea84096e5b790507c87e278ce11f57
+              git show FETCH_HEAD:session-manager/src/service.rs > src/service.rs
+              for _ in 1 2 3; do cargo test --release --locked --lib $T -- --nocapture > /tmp/before.log 2>&1 && { echo "it passes without the change"; exit 1; }; grep -E "^fork |test result|^error" /tmp/before.log; done
+              grep -q "test result: FAILED" /tmp/before.log
+    name: ${{ matrix.name }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -20,17 +31,17 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fb918a4a63f3947ca1c96148b28f785372f5ea46 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6f7c678f1a92c92452be5630793f40725a363d00 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the worker's page
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" session-manager
       - name: Get the engine that some tests start
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/install.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/install.sh"
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
       - name: Run it
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd harness && ${{ matrix.run }}
+          cd session-manager
+          ${{ matrix.run }}
