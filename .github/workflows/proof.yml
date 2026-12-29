@@ -1,15 +1,15 @@
-name: Cron's functions name what a schedule waits for
+name: The sign-in scenario with every code a provider may have
 on:
   push:
-    branches: ["proof/schedules-19"]
+    branches: ["proof/schedules-20"]
 permissions:
   contents: read
 jobs:
-  cron:
-    name: cron
+  signin:
+    name: the sign-in scenario
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { COMMIT: 2855d66d393e28e44c250d2673c503fe557369f5, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    timeout-minutes: 90
+    env: { COMMIT: 9900c163454162f26d98aee90cfe021197101018, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - name: Get the commit
         run: |
@@ -20,8 +20,20 @@ jobs:
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" cron
-      - name: Format, Clippy and tests
+          bash "$RUNNER_TEMP/pages.sh" queue iii-directory session-manager context-manager cron state database harness
+      - name: Engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: The scenarios' own tests, and the three that wait
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd cron && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --lib --bins
+          (cd harness && cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration && cargo test --locked -p harness --lib --test schemas)
+          make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
+          for s in INT-097 INT-099 INT-090; do make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s; done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with: { name: evidence, path: target/integration, retention-days: 3 }
