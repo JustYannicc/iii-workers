@@ -1,0 +1,106 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/tailscale-main-1229"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: "page: PR check, types, build, tests, red without the change"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMMIT: d7165215c3ccae24bab3e1f31edc6c50855dd686
+      BASE: 68ab260a7e5c3fd55697bed7ae3e9589be6bf557
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE" && git update-ref refs/remotes/origin/main FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: iii's PR check
+        run: |
+          pip install --quiet --break-system-packages pyyaml
+          python3 .github/scripts/validate_worker.py --worker tailscale --base-ref origin/main --source-changed '["tailscale"]'
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types and build
+        run: pnpm --dir tailscale/ui build
+      - name: Tests
+        run: pnpm --dir tailscale/ui test
+      - name: Format and lint of the changed files
+        run: npx --yes @biomejs/biome@2.4.10 check tailscale/ui/vitest.config.ts tailscale/ui/package.json tailscale/ui/src/page/comes-back.test.tsx
+      - name: Without the change the tests fail
+        run: |
+          git show origin/main:tailscale/ui/src/page/index.tsx > tailscale/ui/src/page/index.tsx
+          if pnpm --dir tailscale/ui test > without.log 2>&1; then echo "::error::green without the change"; exit 1; fi
+          grep -E 'FAIL|Tests ' without.log; grep -q 'AssertionError' without.log
+  rust:
+    name: "admin: ${{ matrix.name }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: tailscale, PR check, format, clippy
+            folder: tailscale
+            run: |
+              pip install --quiet --break-system-packages pyyaml
+              (cd .. && for w in tailscale home; do python3 .github/scripts/validate_worker.py --worker $w --base-ref origin/main --source-changed '["tailscale","home"]'; done)
+              cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: tailscale, all tests
+            folder: tailscale
+            also: secrets
+            run: |
+              export III_SECRETS_BIN="$GITHUB_WORKSPACE/secrets/target/debug/secrets"; test -x "$III_SECRETS_BIN"
+              cargo test --locked --all-features --no-fail-fast
+          - name: home, format, clippy, unit tests
+            folder: home
+            run: |
+              cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+              cargo test --locked --all-features --lib --bins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 84e818922db44b5d95ed89cdae1f0fff1fec0d20
+      BASE: 68ab260a7e5c3fd55697bed7ae3e9589be6bf557
+      FOLDER: ${{ matrix.folder }}
+      ALSO: ${{ matrix.also }}
+      III_E2E_REQUIRE: "1"
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE" && git update-ref refs/remotes/origin/main FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages of everything that is compiled
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" $FOLDER $ALSO
+      - name: Get the engine some tests start
+        if: env.ALSO != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
