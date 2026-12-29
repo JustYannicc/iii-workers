@@ -277,6 +277,12 @@ Status: **filed** [iii-hq/iii#2934](https://github.com/iii-hq/iii/pull/2934), op
 
 `caller.namespace` names the namespace the calling worker registered in, for functions and for observers' filters. A worker name is unique only within its namespace, so the name alone does not identify a caller.
 
+### Give an engine an id of its own
+
+Status: **filed** [iii-hq/iii#2954](https://github.com/iii-hq/iii/pull/2954), open. Refs [#2944](https://github.com/iii-hq/iii/issues/2944).
+
+An engine is known only by its address, so the same one at a second address looks like a new one. With the change it makes a key pair on its first start and keeps it with its data. `engine::health::check` answers the public key and its SHA-256 as the id, which stays the same after a restart or a move. A copy of the data folder has the same id. Anybody can repeat an id, and the change does not let an engine prove its own yet.
+
 ### Say when `engine::functions::list` has not changed
 
 Status: **filed** [iii-hq/iii#2905](https://github.com/iii-hq/iii/pull/2905), open.
@@ -939,13 +945,13 @@ The console (now the `ade` worker) requires a registered form for every entry an
 
 Status: **filed** [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176), merged as `e1fe0cd36`. It covers devices, the API client and credentials.
 
-Stock `tailscale` drove one node's CLI, and nothing reached the admin API. `tailscale::devices::*` manages the tailnet's devices through it, with the credential from `auth::get_token` or an OAuth client by `secret://` reference. [Auth keys and OAuth clients](#tailscale-create-auth-keys-and-oauth-clients-by-reference) and [DNS, users and settings](#tailscale-manage-the-tailnets-dns-users-and-settings) have their own pull requests. The separate change for access policy validation, stale ETag checks and rollback has yet to be filed. The generic `api::get` and `api::call` functions remain specific to the fork.
+Stock `tailscale` drove one node's CLI, and nothing reached the admin API. `tailscale::devices::*` manages the tailnet's devices through it, with the credential from `auth::get_token` or an OAuth client by `secret://` reference. [Auth keys and OAuth clients](#tailscale-create-auth-keys-and-oauth-clients-by-reference) and [DNS, users and settings](#tailscale-manage-the-tailnets-dns-users-and-settings) have their own pull requests. Access policy validation, stale ETag checks and rollback are filed as [#2760](https://github.com/iii-hq/workers/pull/2760), open. The generic `api::get` and `api::call` functions remain specific to the fork.
 
 ### `tailscale`: create auth keys and OAuth clients by reference
 
-Status: **filed** [iii-hq/workers#2603](https://github.com/iii-hq/workers/pull/2603), open. Follows [#2176](https://github.com/iii-hq/workers/pull/2176).
+Status: **filed** [iii-hq/workers#2603](https://github.com/iii-hq/workers/pull/2603), merged as `f972c3549`. Follows [#2176](https://github.com/iii-hq/workers/pull/2176).
 
-The proposed `tailscale::keys::list`, `get`, `create` and `delete` manage auth keys and OAuth clients. `keys::create` stores the new value in `secrets` and returns `secret://NAME`, never the value. It checks that `secrets` can take the value before it creates the key. When it cannot tell whether a key was created, the error says so and it does not retry.
+`tailscale::keys::list`, `get`, `create` and `delete` manage auth keys and OAuth clients. `keys::create` stores the new value in `secrets` and returns `secret://NAME`, never the value. It checks that `secrets` can take the value before it creates the key. When it cannot tell whether a key was created, the error says so and it does not retry.
 
 ### `tailscale`: manage the tailnet's DNS, users and settings
 
