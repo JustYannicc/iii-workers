@@ -376,7 +376,7 @@ Otherwise the week stays incomplete, as after a stop. So it does if the gap lies
 
 An answer from Claude or Codex can be up to 71 seconds old at the capture. If a limit ends in between, that minute stores no balance of the account, because the old one says nothing about the new period. The plan then uses the last stored minute that has the account. A limit whose date has passed counts as whole, and any other keeps its balance and the time of its real answer. The stored minute does not change.
 
-This fills one missing minute. It fills a second one in a row only if the account is still connected and one of its limits ended after its last answer. A Codex limit may have ended up to five seconds before that answer, since its date can be a little early. A filled minute never stands in for the next, and this way fills nothing a minute and a half or more after the last capture. Otherwise the account counts as not read.
+This fills one missing minute. It fills a second one in a row only if the account is still connected and one of its limits ended after its last answer. A Codex limit may have ended up to five seconds before that answer, since its date can be a little early. A filled minute never stands in for the next, and nothing is filled this way a minute and a half or more after the last capture. Otherwise the account counts as not read.
 
 An account can also wait after its provider refused a request. Its use and its limits are still read then, so for Claude and Codex the exact plan counts it as always:
 
