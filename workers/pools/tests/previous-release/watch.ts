@@ -105,10 +105,15 @@ const supervise = (token: Generation, now: number) => {
   );
 };
 
-const check = async (db: Database, release: Release, token: Generation) => {
+const check = async (
+  db: Database,
+  release: Release,
+  token: Generation,
+  startedAt?: number
+) => {
   await db.as(
     "pool_watch",
-    release.monitor.checkMinute(monitorOf(token)).pipe(
+    release.monitor.checkMinute({ ...monitorOf(token), startedAt }).pipe(
       Effect.provideService(release.iii.EvlogLogger, createLogger()),
       Effect.provide(
         Layer.merge(
@@ -668,4 +673,49 @@ export const forecastAcross = async (writes: Release, reads: Release) => {
   await measure(writes, pattern.slice(half));
   await takeOver(db, reads);
   assert.deepEqual(await forecast(), own);
+};
+
+// A start that finds only readings from before it waits for the next one, once, and Watch keeps
+// that in a row beside its clocks. The previous release knows no such row: it has to go on telling
+// and recovering as it always did, and a pool that comes back has to wait again after a reading.
+const inventory = (texts: readonly string[]) =>
+  texts.filter((text) => /inventory/iu.test(text)).length;
+export const waitAcross = async (previous: Release) => {
+  const db = await installed();
+  const owned = ownedBy(db);
+  const tick = ticking(db);
+  const wait = async () =>
+    await db.query<{ at: number }>(
+      `SELECT at_ms::float8 AS at FROM pool_watch.watch_evaluation_clock WHERE provider = '/start'`
+    );
+  /** The first look of a start at second five. No reading was possible before it. */
+  const firstLook = async (release: Release, token: Generation) => {
+    const startedAt = db.now() - (db.now() % minute) + 6 * minute + 5000;
+    db.at(startedAt + 10_000);
+    await check(db, release, token, startedAt);
+    return inventory(await send(db, release, token));
+  };
+
+  await owned(current, async (token) => {
+    assert.equal(await firstLook(current, token), 0);
+    assert.deepEqual(await wait(), [{ at: db.now() }]);
+  });
+  const waited = await wait();
+  await owned(previous, async (token) => {
+    assert.equal(await firstLook(previous, token), 1);
+    await tick(previous, token);
+    await tick(previous, token);
+    await tick(previous, token);
+    assert.equal(inventory(await send(db, previous, token)), 1);
+  });
+  assert.deepEqual(await wait(), waited);
+  await checkForRestore(db, previous);
+  await owned(current, async (token) => {
+    await tick(current, token);
+    assert.deepEqual(await wait(), [{ at: 0 }]);
+  });
+  await checkForRestore(db, current);
+  await owned(current, async (token) => {
+    assert.equal(await firstLook(current, token), 0);
+  });
 };

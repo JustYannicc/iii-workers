@@ -225,9 +225,10 @@ for (const delivery of [target, null]) {
       }),
     };
     const sample = (i: number) => deliver(job, new Date(fire(i)));
-    const scheduled = scheduledMonitor(config).pipe(
-      Layer.provideMerge(services)
-    );
+    const scheduled = scheduledMonitor({
+      ...config,
+      startedAt: at(0),
+    }).pipe(Layer.provideMerge(services));
     await run(
       timed(
         fire(0),
