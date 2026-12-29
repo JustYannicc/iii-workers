@@ -238,8 +238,6 @@ export const canCheckNow = (suite: SuiteRow, row: AccountRow): boolean =>
   row.proof !== undefined &&
   row.proof !== "none" &&
   row.proof !== "checking" &&
-  // One with something else wrong keeps its check.
-  !(row.useChecking === true && proven(row)) &&
   suite.readBy === undefined &&
   !cantCheck(suite, row);
 

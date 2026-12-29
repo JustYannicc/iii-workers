@@ -233,6 +233,14 @@ export const ownCopies = Effect.fn("connect.declared.ownCopies")(
       const copy = kept.get(
         deliveryKey(service.id, record.account, perAccountCopy(handover))
       );
+      // There, and of this very sign-in: a try in vain, as while the store is away, says nothing of it.
+      if (
+        copy !== undefined &&
+        copy.writing === undefined &&
+        sameHolder(copy.holder, holderOf(record))
+      ) {
+        continue;
+      }
       const isLate = (missed.get(useKey(service.id, record)) ?? 0) > 1;
       // A sign-in that was only renewed is there from before until connect tried twice.
       const isThere =
