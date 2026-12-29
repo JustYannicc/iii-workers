@@ -1,0 +1,41 @@
+name: The open chat after a reload, on the newest main
+on:
+  push:
+    branches: ["proof/open-again-*"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+jobs:
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [checks, chat, hooks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get main, with the change on it
+        run: |
+          git init -q . && git fetch -q --no-tags --depth 1 https://github.com/iii-hq/workers.git 54d9e5b27a001df1a6f3a5b6a1739c448f4a8e26 && git checkout -q FETCH_HEAD
+          curl -fsSL --retry 6 --retry-all-errors -o /tmp/merged.patch https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/merged.patch
+          git apply --index /tmp/merged.patch && git diff --cached --stat && git write-tree
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - if: matrix.run == 'checks'
+        run: sudo apt-get install -y -q ripgrep > /dev/null
+      - shell: bash
+        run: |
+          red=""
+          step() { echo "::group::$1"; shift; "$@" || red="$red $1:$2:$3"; echo "::endgroup::"; }
+          case ${{ matrix.run }} in
+          checks)
+            step words scripts/check-terminology.sh
+            cd ade/web
+            step types pnpm typecheck
+            step design pnpm lint:design
+            step style pnpm exec biome check src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/lib/chat-pane-selection.ts ;;
+          chat) cd ade/web; step chat pnpm exec vitest run src/components/chat ;;
+          hooks) cd ade/web; step rest pnpm exec vitest run src/hooks src/lib src/components/sidebar src/components/workspace ;;
+          esac
+          [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }

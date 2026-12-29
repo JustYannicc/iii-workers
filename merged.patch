@@ -1,0 +1,1153 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 3fcb1798a6..670cfb69ab 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -181,6 +181,8 @@
+   opens like any other, among the best 100 matches (30 before). Conversations archived with
+   `session::archive` and side chats stay out, as before. A search also no longer starts over with
+   every token another chat streams.
++- **A reload opens the chat again that was open.** The chat pane came up with an empty new chat
++  instead.
+ - **A global account switch that waits names the Chat conversations it waits for.** tmux 0.4.0
+   also waits for Claude Code background sessions at work on the new account's folder (the Chat's
+   conversations pinned to it), which the banner over the account cards and the limit card counted
+diff --git a/ade/web/src/components/chat/ChatPanel.panes.test.tsx b/ade/web/src/components/chat/ChatPanel.panes.test.tsx
+index b47b22ea6e..a5e7111297 100644
+--- a/ade/web/src/components/chat/ChatPanel.panes.test.tsx
++++ b/ade/web/src/components/chat/ChatPanel.panes.test.tsx
+@@ -1,10 +1,15 @@
+ // @vitest-environment jsdom
+-import { act, useState } from 'react'
++import { act, useEffect, useRef, useState } from 'react'
+ import { createRoot, type Root } from 'react-dom/client'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import type { Conversation } from '@/types/chat'
+ 
+-const mocks = vi.hoisted(() => ({ useConversationsCtx: vi.fn() }))
++const mocks = vi.hoisted(() => ({
++  useConversationsCtx: vi.fn(),
++  phone: false,
++  /** Whether a view that opens takes the caret, as on a desktop. */
++  caret: false,
++}))
+ 
+ vi.mock('@/lib/conversations-context', () => ({
+   useConversationsCtx: mocks.useConversationsCtx,
+@@ -14,7 +19,7 @@ vi.mock('@/hooks/use-container-narrow', () => ({
+ }))
+ vi.mock('@/hooks/use-media-query', () => ({
+   DESKTOP_POINTER_QUERY: '(hover: hover) and (pointer: fine)',
+-  useMediaQuery: () => false,
++  useMediaQuery: (query: string) => mocks.phone && query.includes('max-width'),
+ }))
+ // The sidebar as one button per chat, so a test can pick one in a pane.
+ vi.mock('@/components/sidebar/ConversationSidebar', () => ({
+@@ -38,14 +43,36 @@ vi.mock('@/components/sidebar/ConversationSidebar', () => ({
+   ),
+ }))
+ vi.mock('./ChatView', () => ({
+-  ChatView: ({ conversation }: { conversation: Conversation }) => (
+-    <div data-chat-conversation-id={conversation.id} />
+-  ),
++  ChatView: ({
++    conversation,
++    onBack,
++    takesCaret = true,
++    onUsed,
++  }: {
++    conversation: Conversation
++    onBack?: () => void
++    takesCaret?: boolean
++    onUsed?: () => void
++  }) => {
++    const box = useRef<HTMLTextAreaElement>(null)
++    useEffect(() => {
++      if (mocks.caret && takesCaret) box.current?.focus()
++    }, [takesCaret])
++    return (
++      <div data-chat-conversation-id={conversation.id}>
++        <textarea ref={box} />
++        <button type="button" data-use onClick={onUsed} />
++        <button type="button" data-back onClick={onBack} />
++      </div>
++    )
++  },
+ }))
+ 
+ import { TooltipProvider } from '@/components/shadcn/tooltip'
++import { resolveActiveConversationId } from '@/hooks/use-conversations'
+ import {
+   chatPaneKey,
++  loadPaneChat,
+   resetChatPanesForTest,
+   savePaneChat,
+ } from '@/lib/chat-pane-selection'
+@@ -67,6 +94,25 @@ function conversation(id: string): Conversation {
+ const conversations = ['chat-a', 'chat-b', 'chat-c'].map(conversation)
+ let globalActive: string | null = null
+ 
++/** What of the store does not matter here. */
++const store = {
++  watchConversation: vi.fn((_id: string) => vi.fn()),
++  createNew: vi.fn(),
++  rename: vi.fn(),
++  remove: vi.fn(),
++  setModel: vi.fn(),
++  setWorkingDir: vi.fn(),
++  appendMessage: vi.fn(),
++  updateMessage: vi.fn(),
++  compactConversation: vi.fn(),
++  getDraftText: () => undefined,
++  getDraftAttachments: () => undefined,
++  backend: {},
++  modelOptions: [],
++  catalogLoading: false,
++  connectionState: 'connected',
++}
++
+ /**
+  * The store's one active chat, live: `select` moves it and every pane
+  * re-renders, the way the conversations provider does.
+@@ -85,23 +131,11 @@ function Store({
+   const [activeId, setActiveId] = useState<string | null>(initial)
+   globalActive = activeId
+   mocks.useConversationsCtx.mockImplementation(() => ({
++    ...store,
+     conversations,
+     activeId,
+     active: conversations.find((c) => c.id === activeId) ?? null,
+-    watchConversation: vi.fn(() => vi.fn()),
+-    createNew: vi.fn(),
+     select: setActiveId,
+-    rename: vi.fn(),
+-    remove: vi.fn(),
+-    setModel: vi.fn(),
+-    setWorkingDir: vi.fn(),
+-    appendMessage: vi.fn(),
+-    updateMessage: vi.fn(),
+-    compactConversation: vi.fn(),
+-    backend: {},
+-    modelOptions: [],
+-    catalogLoading: false,
+-    connectionState: 'connected',
+     missingConversationIds: new Set(missing),
+   }))
+   return <TooltipProvider>{children()}</TooltipProvider>
+@@ -168,6 +202,461 @@ async function pick(pane: string, id: string) {
+   })
+ }
+ 
++/* A page that was just loaded: until the engine answers, the list holds only
++   an empty draft, and the store's active chat is swapped for it. */
++
++let draft: Conversation = { ...conversation('draft'), draft: true }
++const draftIs = (now: Partial<Conversation>) => {
++  draft = { ...draft, ...now }
++}
++let page: {
++  arrive: (list: Conversation[], missing?: string[]) => void
++  select: (id: string) => void
++}
++
++/** The store as it boots, its rule for the active chat included. */
++function Booting({ children }: { children: () => React.ReactNode }) {
++  const [list, setList] = useState<Conversation[]>([draft])
++  const [missing, setMissing] = useState<ReadonlySet<string>>(new Set())
++  const [activeId, setActiveId] = useState<string | null>(() =>
++    localStorage.getItem('active'),
++  )
++  const pending = useRef<string | null>(null)
++  const select = (id: string) => {
++    pending.current = id
++    setActiveId(id)
++  }
++  useEffect(() => {
++    const next = resolveActiveConversationId({
++      conversationIds: list.map((c) => c.id),
++      activeId,
++      pendingSelectId: pending.current,
++    })
++    pending.current = next.pendingSelectId
++    if (next.activeId !== activeId) setActiveId(next.activeId)
++  }, [list, activeId])
++  useEffect(() => {
++    if (activeId) localStorage.setItem('active', activeId)
++  }, [activeId])
++  globalActive = activeId
++  page = {
++    arrive: (found, gone = []) => {
++      setList([...found, draft])
++      setMissing((was) => (gone.length > 0 ? new Set(gone) : was))
++    },
++    select,
++  }
++  mocks.useConversationsCtx.mockImplementation(() => ({
++    ...store,
++    conversations: list,
++    activeId,
++    active: list.find((c) => c.id === activeId) ?? null,
++    createNew: () => {
++      select('draft')
++      return 'draft'
++    },
++    select,
++    missingConversationIds: missing,
++  }))
++  return <TooltipProvider>{children()}</TooltipProvider>
++}
++
++/** Load the page anew, with what each pane and the store remember. */
++async function reload(
++  remembered: Record<string, string>,
++  active = Object.values(remembered)[0],
++) {
++  for (const [pane, id] of Object.entries(remembered))
++    savePaneChat(chatPaneKey('tab-a', pane), id)
++  localStorage.setItem('active', active)
++  await showPanes(Object.keys(remembered))
++}
++const showPanes = (panes: string[]) =>
++  render(
++    <Booting>
++      {() =>
++        panes.map((pane) => (
++          <section key={pane} data-pane={`tab-a:${pane}`}>
++            <ChatPanel density="dock" paneKey={chatPaneKey('tab-a', pane)} />
++          </section>
++        ))
++      }
++    </Booting>,
++  )
++const inPane = (pane: string) =>
++  document.activeElement?.closest(`[data-pane="tab-a:${pane}"]`) != null
++const press = (pane: string) =>
++  act(async () => {
++    host
++      .querySelector(`[data-pane="tab-a:${pane}"] > *`)
++      ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
++  })
++/** What the view reports when somebody writes, attaches or sends in it. */
++const use = (pane: string) =>
++  act(async () =>
++    host
++      .querySelector<HTMLElement>(`[data-pane="tab-a:${pane}"] [data-use]`)
++      ?.click(),
++  )
++const arrive = (list = conversations, missing?: string[]) =>
++  act(async () => page.arrive(list, missing))
++
++describe('a reload', () => {
++  beforeEach(() => {
++    draftIs({ draft: true, messages: [] })
++    mocks.phone = false
++    mocks.caret = false
++  })
++
++  it('opens the chat again once the engine has listed it', async () => {
++    await reload({ 'pane-1': 'chat-c' })
++    // Nothing to wait in front of: the new chat can be used meanwhile.
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++    expect(globalActive).toBe('chat-c')
++  })
++
++  it('holds that chat all along, so that it is read once', async () => {
++    const holds = new Map<string, number>()
++    const letGo: string[] = []
++    const change = (id: string, by: number) => {
++      const now = (holds.get(id) ?? 0) + by
++      holds.set(id, now)
++      if (now === 0) letGo.push(id)
++    }
++    store.watchConversation.mockImplementation((id: string) => {
++      change(id, 1)
++      return vi.fn(() => change(id, -1))
++    })
++    try {
++      await reload({ 'pane-1': 'chat-c' })
++      await arrive()
++      expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++      expect(holds.get('chat-c')).toBeGreaterThan(0)
++      expect(letGo).not.toContain('chat-c')
++      await pick('tab-a:pane-1', 'chat-a')
++      expect(letGo).toContain('chat-c')
++      expect(holds.get('chat-a')).toBeGreaterThan(0)
++    } finally {
++      store.watchConversation.mockImplementation(() => vi.fn())
++    }
++  })
++
++  it('does so when another browser tab has used another chat since', async () => {
++    await reload({ 'pane-1': 'chat-c' }, 'chat-b')
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++    expect(globalActive).toBe('chat-c')
++  })
++
++  it('stays on the active chat when the old one is gone', async () => {
++    await reload({ 'pane-1': 'chat-gone' })
++    await arrive(conversations, ['chat-gone'])
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++    expect(host.textContent).not.toContain('No chat selected')
++    expect(loadPaneChat(chatPaneKey('tab-a', 'pane-1'))).toBe('draft')
++    // And follows it again.
++    await act(async () => page.select('chat-b'))
++    expect(shownIn('tab-a:pane-1')).toBe('chat-b')
++  })
++
++  it('leaves the person in the new chat they have used', async () => {
++    await reload({ 'pane-1': 'chat-c' })
++    const view = host.querySelector('[data-chat-conversation-id]')
++    await use('pane-1')
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++    expect(globalActive).toBe('draft')
++    // The very same view: a new one would lose the caret and an open menu.
++    expect(host.querySelector('[data-chat-conversation-id]')).toBe(view)
++    // What they sent makes it a chat of the list.
++    draftIs({ draft: false })
++    await arrive([...conversations])
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++  })
++
++  it('does so in the pane they used, wherever they go next', async () => {
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    await press('pane-1')
++    await use('pane-1')
++    await press('pane-2')
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++    expect(shownIn('tab-a:pane-2')).toBe('chat-b')
++    expect(globalActive).toBe('chat-b')
++  })
++
++  it('also when they come back to it', async () => {
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    await use('pane-1')
++    await press('pane-2')
++    await press('pane-1')
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++    expect(globalActive).toBe('draft')
++  })
++
++  it('leaves the person in a chat they picked before the list came', async () => {
++    await reload({ 'pane-1': 'chat-c' })
++    // The palette, or a link: the chat itself isn't listed yet either.
++    await act(async () => page.select('chat-b'))
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('chat-b')
++    expect(globalActive).toBe('chat-b')
++  })
++
++  it('also in one that the list does not hold', async () => {
++    await reload({ 'pane-1': 'chat-c' })
++    await act(async () => page.select('chat-far-back'))
++    await arrive()
++    expect(globalActive).toBe('chat-far-back')
++    await arrive([...conversations, conversation('chat-far-back')])
++    expect(shownIn('tab-a:pane-1')).toBe('chat-far-back')
++  })
++
++  it('so too in the pane they picked it in', async () => {
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    await press('pane-2')
++    await act(async () => page.select('chat-a'))
++    await arrive()
++    expect(shownIn('tab-a:pane-2')).toBe('chat-a')
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++  })
++
++  it('leaves the person in a new chat they asked for', async () => {
++    await reload({ 'pane-1': 'chat-c' })
++    await pick('tab-a:pane-1', 'draft')
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++  })
++
++  it('so too when a page asked for the chat that stood there', async () => {
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    await press('pane-1')
++    // As the store does it for every page: the active chat stays the same.
++    await act(async () => {
++      requestChatShown('draft')
++      page.select('draft')
++    })
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++    expect(shownIn('tab-a:pane-2')).toBe('chat-b')
++  })
++
++  it('gives two panes each their own chat back, also after a press', async () => {
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    await press('pane-2')
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++    expect(shownIn('tab-a:pane-2')).toBe('chat-b')
++    // The pane pressed last is the one the person is in.
++    expect(globalActive).toBe('chat-b')
++  })
++
++  it('leaves a phone on the list it was opened on meanwhile', async () => {
++    mocks.phone = true
++    await reload({ 'pane-1': 'chat-c' })
++    await act(async () =>
++      host.querySelector<HTMLElement>('[data-back]')?.click(),
++    )
++    expect(shownIn('tab-a:pane-1')).toBeUndefined()
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBeUndefined()
++    expect(globalActive).toBe('chat-c')
++    // A chat somebody asks for still leaves the list.
++    await act(async () => page.select('chat-b'))
++    expect(shownIn('tab-a:pane-1')).toBe('chat-b')
++  })
++
++  it('leaves the caret with somebody who is writing elsewhere', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c' })
++    const terminal = document.body.appendChild(
++      document.createElement('textarea'),
++    )
++    terminal.focus()
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++    expect(document.activeElement).toBe(terminal)
++    terminal.remove()
++    // A chat they pick there has it, as ever.
++    await pick('tab-a:pane-1', 'chat-b')
++    expect(inPane('pane-1')).toBe(true)
++  })
++
++  it('takes the caret along when it was in this pane, or nowhere', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c' })
++    expect(inPane('pane-1')).toBe(true)
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++    expect(inPane('pane-1')).toBe(true)
++  })
++
++  it('gives it to a chat somebody asks for later, the same one too', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c' })
++    const terminal = document.body.appendChild(
++      document.createElement('textarea'),
++    )
++    terminal.focus()
++    await arrive()
++    for (const id of ['chat-b', 'chat-c']) {
++      terminal.focus()
++      // The palette: outside the pane.
++      await act(async () => page.select(id))
++      expect(shownIn('tab-a:pane-1')).toBe(id)
++      expect(inPane('pane-1')).toBe(true)
++    }
++    terminal.remove()
++  })
++
++  it('leaves it in the other pane, whose draft somebody writes in', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    await act(async () =>
++      host
++        .querySelector<HTMLElement>('[data-pane="tab-a:pane-2"] textarea')
++        ?.focus(),
++    )
++    await use('pane-2')
++    await arrive()
++    expect(shownIn('tab-a:pane-2')).toBe('draft')
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++    expect(inPane('pane-2')).toBe(true)
++    expect(globalActive).toBe('draft')
++  })
++
++  it('is not taken by a pane that still waits', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    const first = '[data-pane="tab-a:pane-1"] textarea'
++    await act(async () => host.querySelector<HTMLElement>(first)?.focus())
++    // The second one's chat is further back than the list reaches.
++    await arrive([conversation('chat-c')])
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++    expect(inPane('pane-1')).toBe(true)
++    await arrive()
++    expect(shownIn('tab-a:pane-2')).toBe('chat-b')
++    expect(inPane('pane-1')).toBe(true)
++    expect(globalActive).toBe('chat-c')
++  })
++
++  it('nor when its chat turns out to be gone', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-gone' })
++    const first = '[data-pane="tab-a:pane-1"] textarea'
++    await act(async () => host.querySelector<HTMLElement>(first)?.focus())
++    await arrive()
++    await arrive(conversations, ['chat-gone'])
++    expect(inPane('pane-1')).toBe(true)
++    // The second one follows the first from here on, without the caret.
++    await pick('tab-a:pane-1', 'chat-a')
++    expect(shownIn('tab-a:pane-2')).toBe('chat-a')
++    expect(inPane('pane-1')).toBe(true)
++  })
++
++  it('nor when somebody asks for a new chat in the other one', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    const first = '[data-pane="tab-a:pane-1"] textarea'
++    await act(async () => host.querySelector<HTMLElement>(first)?.focus())
++    await arrive([conversation('chat-c')])
++    await pick('tab-a:pane-1', 'draft')
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++    expect(inPane('pane-1')).toBe(true)
++    await arrive()
++    expect(shownIn('tab-a:pane-2')).toBe('chat-b')
++  })
++
++  it('nor when both have their chats back in one go', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    const first = '[data-pane="tab-a:pane-1"] textarea'
++    await act(async () => host.querySelector<HTMLElement>(first)?.focus())
++    await act(async () => {
++      page.arrive([conversation('chat-c')])
++      page.arrive(conversations)
++    })
++    expect(shownIn('tab-a:pane-2')).toBe('chat-b')
++    expect(inPane('pane-1')).toBe(true)
++  })
++
++  it('stays out of the box when somebody only presses the pane', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    const first = '[data-pane="tab-a:pane-1"] textarea'
++    await act(async () => host.querySelector<HTMLElement>(first)?.focus())
++    await arrive()
++    await press('pane-2')
++    expect(globalActive).toBe('chat-b')
++    expect(inPane('pane-2')).toBe(false)
++  })
++
++  it('goes to the chat although a button was pressed for it', async () => {
++    mocks.caret = true
++    await reload({ 'pane-1': 'chat-c' })
++    const button = document.body.appendChild(document.createElement('button'))
++    button.focus()
++    await arrive()
++    expect(inPane('pane-1')).toBe(true)
++    button.remove()
++  })
++
++  it('goes to a chat that came back quietly, once it is picked', async () => {
++    mocks.caret = true
++    mocks.phone = true
++    await reload({ 'pane-1': 'chat-c' })
++    const terminal = document.body.appendChild(
++      document.createElement('textarea'),
++    )
++    terminal.focus()
++    await arrive()
++    expect(document.activeElement).toBe(terminal)
++    await act(async () =>
++      host.querySelector<HTMLElement>('[data-back]')?.click(),
++    )
++    await pick('tab-a:pane-1', 'chat-c')
++    expect(inPane('pane-1')).toBe(true)
++    terminal.remove()
++  })
++
++  it('waits on for its own chat when the other pane is closed', async () => {
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    await press('pane-2')
++    await arrive([conversation('chat-b')])
++    expect(globalActive).toBe('chat-b')
++    await showPanes(['pane-1'])
++    await arrive()
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++    expect(globalActive).toBe('chat-c')
++  })
++
++  it('waits on in one pane when the other has its chat already', async () => {
++    await reload({ 'pane-1': 'chat-c', 'pane-2': 'chat-b' })
++    await arrive([conversation('chat-c')])
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++    await press('pane-2')
++    await arrive()
++    expect(shownIn('tab-a:pane-2')).toBe('chat-b')
++    expect(shownIn('tab-a:pane-1')).toBe('chat-c')
++  })
++
++  it('has a chat to write in when the engine never answers', async () => {
++    await reload({ 'pane-1': 'chat-c' })
++    expect(shownIn('tab-a:pane-1')).toBe('draft')
++    // The next reload still knows the chat.
++    await act(async () => root?.unmount())
++    resetChatPanesForTest()
++    root = createRoot(host)
++    await reload({}, localStorage.getItem('active') ?? '')
++    expect(sessionStorage.getItem('console:chat:pane-chats')).toContain(
++      'chat-c',
++    )
++  })
++})
++
+ describe('ChatPanel in workspace panes', () => {
+   it('keeps each workspace tab on its own chat', async () => {
+     // One store across tab switches: re-rendering Workspace keeps its state.
+@@ -200,13 +689,16 @@ describe('ChatPanel in workspace panes', () => {
+   })
+ 
+   it('remembers a pane’s chat across a reload', async () => {
+-    await render(<Workspace tab="tab-a" />)
++    await reload({ 'pane-1': 'chat-a' })
++    await arrive()
+     await pick('tab-a:pane-1', 'chat-c')
+     await act(async () => root?.unmount())
+     resetChatPanesForTest()
+     root = createRoot(host)
+ 
+-    await render(<Workspace tab="tab-a" initial="chat-a" />)
++    // A list that is empty at first, as on every page that was just loaded.
++    await reload({ 'pane-1': 'chat-c' }, localStorage.getItem('active') ?? '')
++    await arrive()
+     expect(shownIn('tab-a:pane-1')).toBe('chat-c')
+     expect(globalActive).toBe('chat-c')
+   })
+diff --git a/ade/web/src/components/chat/ChatPanel.tsx b/ade/web/src/components/chat/ChatPanel.tsx
+index d27213ae4c..b490fc259e 100644
+--- a/ade/web/src/components/chat/ChatPanel.tsx
++++ b/ade/web/src/components/chat/ChatPanel.tsx
+@@ -42,6 +42,7 @@ import {
+   mountChatPane,
+   pendingShownChat,
+   savePaneChat,
++  useIsChatPaneLead,
+ } from '@/lib/chat-pane-selection'
+ import { onChatDialogRequest, onChatShownRequest } from '@/lib/chat-requests'
+ import { sendDraftWhenReady } from '@/lib/composer-insert'
+@@ -106,6 +107,15 @@ const SIDE_CHAT_IDLE_MS = 2 * 60 * 60 * 1000
+ const SIDE_CHAT_SWEEP_MS = 5 * 60 * 1000
+ const MOBILE_VIEWPORT_QUERY = '(max-width: 639px)'
+ 
++const FIELDS =
++  'input, textarea, select, iframe, [contenteditable="true"], [role="textbox"]'
++
++/** Whether somebody writes somewhere on the page, but not in this pane. */
++function writesOutside(pane: HTMLElement | null): boolean {
++  const at = document.activeElement
++  return at?.matches(FIELDS) === true && !pane?.contains(at)
++}
++
+ /**
+  * The chat surface: conversation sidebar + active chat.
+  *
+@@ -183,16 +193,36 @@ export function ChatPanel({
+     ownKey !== undefined && ownId
+       ? conversations.find((conversation) => conversation.id === ownId)
+       : undefined
++  // A pane that opens before its chat is listed waits for it and shows the
++  // active one meanwhile. After a reload that is an empty draft, all the list
++  // holds until the engine answers. It keeps showing that one until the effect
++  // below has decided: for one render the other chat would take the caret from
++  // somebody who has begun to write.
++  const [waiting, setWaiting] = useState(
++    () => ownKey !== undefined && ownId !== null && !ownConversation,
++  )
+   // A pinned column keeps showing its chat when another client archives it:
+   // the sidebar drops the conversation, the record stays (chat-archive §7).
+   const displayedConversation = pinned
+     ? ((conversationRecords ?? conversations).find(
+         (conversation) => conversation.id === conversationId,
+       ) ?? null)
+-    : (ownConversation ?? active)
++    : waiting
++      ? active
++      : (ownConversation ?? active)
+   const displayedId = pinned
+     ? conversationId
+     : (displayedConversation?.id ?? activeId)
++  // A chat that opens takes the caret in the pane the person is in, unless it
++  // comes back by itself while they write elsewhere. Decided once per chat: a
++  // press on the pane later must not pull the caret into the composer.
++  const leadsNow = useIsChatPaneLead(ownKey)
++  const [quietId, setQuietId] = useState<string | null>(null)
++  const [opened, setOpened] = useState({ id: displayedId, caret: true })
++  if (opened.id !== displayedId) {
++    setOpened({ id: displayedId, caret: leadsNow && displayedId !== quietId })
++    setQuietId(null)
++  }
+ 
+   useEffect(() => {
+     if (!displayedId) return
+@@ -210,14 +240,15 @@ export function ChatPanel({
+     if (pinnedMissing && conversationId !== undefined && draftSeed)
+       restoreDraft(conversationId, draftSeed)
+   }, [pinnedMissing, conversationId, draftSeed, restoreDraft])
+-  // A remembered chat outside the loaded list resolves through a watch, the
+-  // way a pinned pane's does.
+-  const unresolvedOwnId =
+-    ownKey !== undefined && !ownConversation ? ownId : null
++  // The pane's own chat is held for as long as it is this one. That finds a
++  // remembered chat outside the loaded list, the way a pinned pane's watch
++  // does. And it is never let go between waiting for it and showing it, or
++  // the store would read it a second time.
++  const heldId = ownKey === undefined ? null : ownId
+   useEffect(() => {
+-    if (!unresolvedOwnId) return
+-    return watchConversation(unresolvedOwnId)
+-  }, [unresolvedOwnId, watchConversation])
++    if (!heldId) return
++    return watchConversation(heldId)
++  }, [heldId, watchConversation])
+ 
+   // A remembered chat that no longer exists (an unsent draft from before a
+   // reload, a deleted chat, another stack's chat) is let go: the pane falls
+@@ -243,46 +274,74 @@ export function ChatPanel({
+   const ownIdRef = useRef(ownId)
+   ownIdRef.current = ownId
+   const handedBackRef = useRef(false)
++  /** The chat that just came back by itself: nobody asked to see it. */
++  const broughtBackRef = useRef<string | null>(null)
++  /** The active chat a waiting pane last had no part in. */
++  const givenIdRef = useRef<string | null>(null)
++  const surfaceRef = useRef<HTMLDivElement | null>(null)
+   useEffect(() => (ownKey ? mountChatPane(ownKey) : undefined), [ownKey])
+   useEffect(() => {
+-    if (ownKey === undefined || !isChatPaneLead(ownKey)) return
++    if (ownKey === undefined) return
++    const leads = isChatPaneLead(ownKey)
+     const own = ownIdRef.current
++    const known = conversations.some((c) => c.id === own)
++    if (waiting) {
++      // The first chat the store settles on is nobody's choice, and what
++      // becomes active while another pane leads is that pane's doing.
++      const settled = conversations.some((c) => c.id === activeId)
++      if (givenIdRef.current === null ? settled : !leads)
++        givenIdRef.current = activeId
++      const picked =
++        givenIdRef.current !== null &&
++        activeId !== own &&
++        activeId !== givenIdRef.current
++      if (own && !picked && !known && !missingConversationIds.has(own)) return
++      if (picked) handedBackRef.current = true
++      else if (known && own !== activeId && writesOutside(surfaceRef.current))
++        setQuietId(own)
++      setWaiting(false)
++    }
++    if (!leads) return
+     if (!handedBackRef.current) {
++      handedBackRef.current = true
+       // Only a chat the store knows is handed back: `select` holds an
+       // unknown id until it loads, and one that never will (gone since)
+-      // would leave the pane on "No chat selected". While the remembered
+-      // chat is still resolving the pane waits, showing the active chat.
+-      if (own && own !== activeId) {
+-        if (conversations.some((c) => c.id === own)) {
+-          handedBackRef.current = true
+-          select(own)
+-          return
+-        }
+-        if (!missingConversationIds.has(own)) return
++      // would leave the pane on "No chat selected".
++      if (own && own !== activeId && known) {
++        broughtBackRef.current = own
++        select(own)
++        return
+       }
+-      handedBackRef.current = true
+     }
+     if (activeId && activeId !== own) setOwnId(activeId)
+-  }, [ownKey, activeId, select, conversations, missingConversationIds])
++  }, [ownKey, activeId, select, conversations, missingConversationIds, waiting])
+   // Pressing or focusing the pane makes it the lead and its chat active.
+   const claimLead = useCallback(() => {
+     if (ownKey === undefined || isChatPaneLead(ownKey)) return
+     claimChatPaneLead(ownKey)
++    // A press alone is no choice: a pane that waits goes on waiting.
++    if (waiting) return
+     handedBackRef.current = true
+     const own = ownIdRef.current
+     if (own && conversationsRef.current.some((c) => c.id === own)) select(own)
+-  }, [ownKey, select])
++  }, [ownKey, select, waiting])
+   /** Show `id` in this pane (and make it the active chat). */
+   const showInPane = useCallback(
+     (id: string) => {
+       if (ownKey !== undefined) {
+         claimChatPaneLead(ownKey)
+         handedBackRef.current = true
++        setWaiting(false)
+         setOwnId(id)
++        setOpened({ id, caret: true })
+       }
+     },
+     [ownKey],
+   )
++  // Somebody uses the chat a waiting pane shows meanwhile: they stay in it.
++  const keepStandIn = useCallback(() => {
++    if (displayedId) showInPane(displayedId)
++  }, [displayedId, showInPane])
+ 
+   // With the engine's side chats, every ending below goes through
+   // `harness::side-chat::close`, which deletes a side chat only when nothing
+@@ -371,7 +430,6 @@ export function ChatPanel({
+   }, [listed, conversations, missingConversationIds, remove, engineSideChats])
+ 
+   const [rootRef, containerNarrow] = useContainerNarrow(NARROW_BELOW)
+-  const surfaceRef = useRef<HTMLDivElement | null>(null)
+   const mobileViewport = useMediaQuery(MOBILE_VIEWPORT_QUERY)
+   const narrow = containerNarrow || mobileViewport
+   // Which page the narrow flow shows. Only consulted while narrow; kept
+@@ -405,7 +463,9 @@ export function ChatPanel({
+   // Header-level actions can create/select a conversation outside this
+   // component. On phones, follow that new active id into the chat page.
+   useEffect(() => {
+-    if (mobileViewport && displayedId) setNarrowView('chat')
++    const byItself = broughtBackRef.current === displayedId
++    broughtBackRef.current = null
++    if (mobileViewport && displayedId && !byItself) setNarrowView('chat')
+   }, [displayedId, mobileViewport])
+ 
+   // An outside request to show a chat (a setup wizard example, a page that
+@@ -414,8 +474,14 @@ export function ChatPanel({
+   // keeps the list, and so does a resize.
+   useEffect(
+     () =>
+-      pinned ? undefined : onChatShownRequest(() => setNarrowView('chat')),
+-    [pinned],
++      pinned
++        ? undefined
++        : onChatShownRequest((id) => {
++            setNarrowView('chat')
++            // Asked for the chat that stands in: that is a choice too.
++            if (waiting && leadsNow && id === displayedId) keepStandIn()
++          }),
++    [pinned, waiting, leadsNow, displayedId, keepStandIn],
+   )
+ 
+   const handleSelect = useCallback(
+@@ -754,7 +820,10 @@ export function ChatPanel({
+               onCreate={openNewChat}
+               onClose={
+                 narrow && !pinned && displayedConversation
+-                  ? () => setNarrowView('chat')
++                  ? () => {
++                      setOpened(({ id }) => ({ id, caret: true }))
++                      setNarrowView('chat')
++                    }
+                   : undefined
+               }
+               onAddProject={() => setAddProjectOpen(true)}
+@@ -803,6 +872,8 @@ export function ChatPanel({
+             onPatchMessage={updateMessage}
+             onCompactConversation={compactConversation}
+             asideSide={panelSide === 'right' ? 'left' : 'right'}
++            takesCaret={opened.caret}
++            onUsed={waiting ? keepStandIn : undefined}
+           />
+         ) : !narrow || pinned ? (
+           <section className="flex-1 flex flex-col min-w-0 min-h-0">
+diff --git a/ade/web/src/components/chat/ChatView.not-sent.test.tsx b/ade/web/src/components/chat/ChatView.not-sent.test.tsx
+index 99f525908f..77bef164c1 100644
+--- a/ade/web/src/components/chat/ChatView.not-sent.test.tsx
++++ b/ade/web/src/components/chat/ChatView.not-sent.test.tsx
+@@ -114,7 +114,11 @@ const register: PageCommandsApi['register'] = (rows) => {
+   }
+ }
+ 
+-async function open(conversation: Conversation, backend: Partial<ChatBackend>) {
++async function open(
++  conversation: Conversation,
++  backend: Partial<ChatBackend>,
++  onUsed?: () => void,
++) {
+   const noop = vi.fn()
+   commands = []
+   await act(async () =>
+@@ -132,6 +136,7 @@ async function open(conversation: Conversation, backend: Partial<ChatBackend>) {
+           onAppendMessage={(_id, message) => said.push(message)}
+           onPatchMessage={noop}
+           onCompactConversation={noop}
++          onUsed={onUsed}
+         />
+       </TooltipProvider>,
+     ),
+@@ -185,6 +190,110 @@ it('without a model, the message is still in the composer', async () => {
+ 
+ const working = { ...chat, status: 'working' as const }
+ 
++describe('a chat says that somebody uses it', () => {
++  // The editor measures its caret, and its menu itself; jsdom does neither.
++  beforeEach(() => {
++    Range.prototype.getBoundingClientRect ??= () => new DOMRect()
++    vi.stubGlobal(
++      'ResizeObserver',
++      class {
++        observe() {}
++        unobserve() {}
++        disconnect() {}
++      },
++    )
++  })
++
++  it('not for what it was opened with', async () => {
++    draft = {
++      text: 'from yesterday\n\n- one\n- two  ',
++      attachments: [{ id: 'f', name: 'plan.txt', size: 1, type: 'text/plain' }],
++    } as typeof draft
++    const used = vi.fn()
++    await open(chat, {}, used)
++    await act(async () => editor().focus())
++    await settle()
++    expect(editor().textContent).toContain('from yesterday')
++    expect(used).not.toHaveBeenCalled()
++  })
++
++  it.each([
++    'steps\n1. a\n1. b',
++    'see\n* one\n* two',
++    '# A\n\n> *b* and __c__',
++    '```\nlet a = 1',
++  ])('nor when it comes back in other marks: %j', async (text) => {
++    draft = { text }
++    const used = vi.fn()
++    await open(chat, {}, used)
++    await act(async () => editor().focus())
++    await settle()
++    expect(used).not.toHaveBeenCalled()
++    await write('and more')
++    expect(used).toHaveBeenCalled()
++  })
++
++  it.each(['2', '?', '+', '-', '#', '192.168.1.10'])(
++    'but when they add %s to a restored one',
++    async (text) => {
++      draft = { text: '1. pears\n\nand plums' }
++      const used = vi.fn()
++      await open(chat, {}, used)
++      await act(async () => insertIntoComposer(text, { inline: true }))
++      await settle()
++      expect(used).toHaveBeenCalled()
++    },
++  )
++
++  it('nor when the same draft was changed in another pane', async () => {
++    draft = { text: 'from yesterday' }
++    const used = vi.fn()
++    await open(chat, {}, used)
++    draft.text = 'from yesterday, and today'
++    await act(async () => editor().focus())
++    await settle()
++    expect(used).not.toHaveBeenCalled()
++  })
++
++  it.each(['half a thought', '/', '2', '192.168.1.10'])(
++    'once they write or paste: %s',
++    async (text) => {
++      const used = vi.fn()
++      await open(chat, {}, used)
++      await write(text)
++      expect(used).toHaveBeenCalled()
++    },
++  )
++
++  it('once they attach a file', async () => {
++    const used = vi.fn()
++    await open(chat, {}, used)
++    await act(async () => attachToComposer([new File(['x'], 'plan.txt')]))
++    await act(async () =>
++      vi.waitFor(() => expect(files()).toContain('plan.txt')),
++    )
++    expect(used).toHaveBeenCalled()
++  })
++
++  it('before what they send is on its way', async () => {
++    draft = { text: 'from yesterday' }
++    const seen: string[] = []
++    await open(
++      working,
++      {
++        queueMessage: vi.fn(async () => {
++          seen.push('queued')
++        }) as never,
++      },
++      () => seen.push('used'),
++    )
++    expect(seen).toEqual([])
++    await send()
++    expect(seen[0]).toBe('used')
++    expect(seen).toContain('queued')
++  })
++})
++
+ it('a message the queue refuses is back in the composer, and says why', async () => {
+   // The browser SDK rejects with the wire error, not an Error.
+   const queueMessage = vi.fn().mockRejectedValue({
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index bd0accb8dc..94f2155052 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -486,8 +486,21 @@ interface ChatViewProps {
+   }
+   /** The pane edge the side panel hugs: opposite the conversation list. */
+   asideSide?: 'left' | 'right'
++  /** False for a chat that opens by itself while somebody writes elsewhere. */
++  takesCaret?: boolean
++  /** Somebody has written, attached or sent something here. */
++  onUsed?: () => void
+ }
+ 
++/**
++ * A draft without what the editor may write differently when nobody typed: the
++ * marks that begin a line, those around words, escapes and spaces.
++ */
++const withoutMarks = (markdown: string) =>
++  markdown
++    .replace(/^[\s>]*(?:(?:[-*+]|\d+[.)]|#+)\s)?/gm, '')
++    .replace(/[\s\\`*_~]+/g, '')
++
+ /** The Judge row while no judge worker's picker is registered. */
+ const JUDGE_SETUP_CONTROL: ComposerControlRegistration = {
+   id: 'judge-setup',
+@@ -557,6 +570,8 @@ export function ChatView({
+   onCompactConversation,
+   side,
+   asideSide = 'right',
++  takesCaret = true,
++  onUsed,
+ }: ChatViewProps) {
+   const readOnly = conversation.sessionMetadata?.read_only === true
+   // Beside the title in the header: read-only, or a non-default agent.
+@@ -1139,7 +1154,7 @@ export function ChatView({
+   ])
+   // This view is keyed by conversation, so mounting IS opening a session:
+   // the caret belongs in the composer, on the devices where that is free.
+-  const focusComposerOnOpen = useMediaQuery(DESKTOP_POINTER_QUERY)
++  const focusComposerOnOpen = useMediaQuery(DESKTOP_POINTER_QUERY) && takesCaret
+ 
+   /* What the model on the other end can do with a picture, read at send time
+  rather than closed over: the send and edit-queued callbacks are built
+@@ -2625,11 +2640,26 @@ export function ChatView({
+   const composerInitialText = conversationsCtx
+     ? conversationsCtx.getDraftText(conversation.id)
+     : conversation.draftText
++  // What the composer held last. It first reports a restored draft itself,
++  // maybe in other Markdown marks (`* a` as `- a`), which don't count there.
++  const heldTextRef = useRef({
++    text: composerInitialText ?? '',
++    restored: Boolean(composerInitialText),
++  })
+   const handleComposerTextChange = useCallback(
+     (text: string) => {
++      const { text: before, restored } = heldTextRef.current
++      heldTextRef.current = { text, restored: false }
++      if (
++        onUsed &&
++        (restored
++          ? withoutMarks(text) !== withoutMarks(before)
++          : text !== before)
++      )
++        onUsed()
+       conversationsCtx?.setDraftText(conversation.id, text)
+     },
+-    [conversationsCtx, conversation.id],
++    [conversationsCtx, conversation.id, onUsed],
+   )
+   const claimComposerSend = useCallback(
+     () => claimDraftSend(conversation.id),
+@@ -2645,13 +2675,14 @@ export function ChatView({
+     : conversation.draftAttachments
+   const handleComposerAttachmentsChange = useCallback(
+     (attachments: Attachment[], change: DraftAttachmentChange) => {
++      if (change.reason !== 'hydrate') onUsed?.()
+       conversationsCtx?.setDraftAttachments(
+         conversation.id,
+         attachments,
+         change,
+       )
+     },
+-    [conversationsCtx, conversation.id],
++    [conversationsCtx, conversation.id, onUsed],
+   )
+   // Chips restored from a parked draft arrive as name/type/size only. Fetch
+   // their bytes in the background and rebuild the `File` (and thumbnail) so a
+@@ -2741,6 +2772,8 @@ export function ChatView({
+   const handedOverRef = useRef<() => void>(() => {})
+   const submit = useCallback(
+     async (payload: ComposerSubmitPayload) => {
++      // Also for a send that is refused: its message comes back into this chat.
++      onUsed?.()
+       const handedOver = handedOverRef.current
+       handedOverRef.current = () => {}
+       if (submitBlockedRef.current) {
+@@ -3735,6 +3768,7 @@ export function ChatView({
+       sideLocked,
+       sideLockedModel,
+       harnessSwitch.followMove,
++      onUsed,
+     ],
+   )
+ 
+diff --git a/ade/web/src/lib/chat-pane-selection.ts b/ade/web/src/lib/chat-pane-selection.ts
+index f48456495f..6cbc718777 100644
+--- a/ade/web/src/lib/chat-pane-selection.ts
++++ b/ade/web/src/lib/chat-pane-selection.ts
+@@ -21,6 +21,7 @@
+  * it survives a reload); localStorage only seeds a tab opened fresh.
+  */
+ 
++import { useSyncExternalStore } from 'react'
+ import { onChatShownRequest } from '@/lib/chat-requests'
+ 
+ const STORAGE_KEY = 'console:chat:pane-chats'
+@@ -87,6 +88,12 @@ export function savePaneChat(paneKey: string, conversationId: string): void {
+ 
+ const mounted: string[] = []
+ let lead: string | null = null
++const onLead = new Set<() => void>()
++function setLead(paneKey: string | null): void {
++  if (lead === paneKey) return
++  lead = paneKey
++  for (const listener of onLead) listener()
++}
+ let pendingShown: string | null = null
+ 
+ onChatShownRequest((conversationId) => {
+@@ -103,22 +110,33 @@ export function mountChatPane(paneKey: string): () => void {
+   mounted.push(paneKey)
+   // The first pane to mount after the request was the one opened for it.
+   pendingShown = null
+-  if (lead === null || !mounted.includes(lead)) lead = paneKey
++  if (lead === null || !mounted.includes(lead)) setLead(paneKey)
+   return () => {
+     const index = mounted.indexOf(paneKey)
+     if (index !== -1) mounted.splice(index, 1)
+-    if (lead === paneKey) lead = mounted[0] ?? null
++    if (lead === paneKey) setLead(mounted[0] ?? null)
+   }
+ }
+ 
+ export function claimChatPaneLead(paneKey: string): void {
+-  lead = paneKey
++  setLead(paneKey)
+ }
+ 
+ export function isChatPaneLead(paneKey: string): boolean {
+   return lead === paneKey
+ }
+ 
++const watchLead = (listener: () => void) => {
++  onLead.add(listener)
++  return () => void onLead.delete(listener)
++}
++
++/** The same for a render; a chat outside the workspace's panes stands alone. */
++export function useIsChatPaneLead(paneKey: string | undefined): boolean {
++  const leads = () => paneKey === undefined || lead === paneKey
++  return useSyncExternalStore(watchLead, leads, leads)
++}
++
+ /**
+  * The chat an outside request asked for while no chat pane was mounted; the
+  * next pane to mount shows it (and clears it by mounting).
