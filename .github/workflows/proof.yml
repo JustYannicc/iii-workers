@@ -100,3 +100,74 @@ jobs:
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 92955905a339c8cbd5243447308695adc0b0621b && git checkout -q FETCH_HEAD
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && pnpm exec biome check e2e/harness-stack.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts e2e/ui-send.spec.ts src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/SentFromMark.tsx src/components/chat/conversation-design.css src/hooks/use-chat-settings.ts src/hooks/use-conversations.ts src/lib/backend/harness-send.ts src/lib/backend/real.ts src/lib/sent-from.test.ts src/lib/sent-from.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/types.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/MessageDeviceRows.test.tsx src/pages/Configuration/tabs/MessageDeviceRows.tsx src/types/chat.ts 
+  build:
+    name: programs · ${{ matrix.part }}
+    strategy:
+      matrix:
+        include:
+          - { part: harness, workers: harness }
+          - { part: sessions, workers: session-manager context-manager iii-directory }
+          - { part: model, workers: llm-router provider-anthropic fp }
+          - { part: rest, workers: database state queue cron }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.workers }}
+      - name: Build
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir bin
+          for w in ${{ matrix.workers }}; do cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w" && cp "target/all/debug/$w" bin/ || exit 1; done
+          tar --zstd -cf bin.tar.zst bin
+      - uses: actions/upload-artifact@v4
+        with: { name: "bin-${{ matrix.part }}", path: bin.tar.zst, compression-level: 0, retention-days: 1 }
+  record:
+    name: what the model is asked
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit and the scripts
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 "https://github.com/${{ github.repository }}.git" ${{ github.sha }}
+          mkdir -p "$RUNNER_TEMP/record" && git archive FETCH_HEAD record | tar x -C "$RUNNER_TEMP"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Send three messages
+        env:
+          HARNESS_E2E_PORT: "29134"
+          HARNESS_E2E_SCENARIO: recorded
+          HARNESS_E2E_MODEL: claude-haiku-5-5
+          HARNESS_E2E_PROVIDER: anthropic
+          HARNESS_E2E_JUDGE_MODEL: claude-haiku-5-5
+          HARNESS_E2E_JUDGE_PROVIDER: anthropic
+        run: |
+          for t in got/bin-*/bin.tar.zst; do tar --zstd -xf "$t"; done
+          for b in bin/*; do w=$(basename "$b"); mkdir -p "$w/target/release"; mv "$b" "$w/target/release/$w"; done
+          export REAL_PROVIDER=$PWD/provider-anthropic/target/release/real; mv provider-anthropic/target/release/provider-anthropic "$REAL_PROVIDER"
+          install -m 755 "$RUNNER_TEMP/record/provider.sh" provider-anthropic/target/release/provider-anthropic
+          printf '#!/usr/bin/env bash\nexec node "%s"\n' "$RUNNER_TEMP/record/send.mjs" > "$RUNNER_TEMP/send.sh"; chmod +x "$RUNNER_TEMP/send.sh"
+          export HARNESS_E2E_BIN=$RUNNER_TEMP/send.sh HARNESS_E2E_ARTIFACTS_DIR=$RUNNER_TEMP/stack RECORD_DIR=$RUNNER_TEMP/bodies REQUESTS_DIR=$PWD/requests
+          node "$RUNNER_TEMP/record/model.mjs" & sleep 1
+          bash harness/tests/e2e/run-ci.sh
+      - name: What the workers said
+        if: failure()
+        run: tail -n 30 "$RUNNER_TEMP"/stack/logs/*.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: requests, path: requests, retention-days: 3, if-no-files-found: ignore }
