@@ -4,67 +4,29 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env:
-  REPOSITORY: JustYannicc/workers
-  III_TELEMETRY_ENABLED: "false"
 jobs:
-  harness:
-    strategy:
-      fail-fast: false
-      matrix:
-        run:
-          - cargo test --locked --all-features --no-fail-fast
-          - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
-          - cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration && make integration-validate
-    env:
-      COMMIT: 9fba681c1c8bf0c531638ce4fe68736745a2fe09
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+  page:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
+    env:
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_URL: ws://127.0.0.1:9
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9fccaf794dbc68195df37c4677c71d401283ae23 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - name: Build the worker's page
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types
+        working-directory: ade/web
+        run: node --run typecheck
+      - name: The chat's tests
+        if: always()
+        working-directory: ade/web
+        run: node node_modules/vitest/vitest.mjs run --testTimeout=20000 src/components/chat src/lib/chat-aside
+      - name: The new tests fail without the change
+        working-directory: ade/web
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
-      - name: Run it
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cd harness && ${{ matrix.run }}
-  scenario:
-    env:
-      COMMIT: 9fba681c1c8bf0c531638ce4fe68736745a2fe09
-    runs-on: ubuntu-24.04
-    timeout-minutes: 100
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-      - name: It compiles
-        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
-        run: |
-          mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
-          rustup show active-toolchain || rustup toolchain install
-          cd harness && cargo check --locked -p harness-integration && cargo fmt -p harness-integration --check
-          cd .. && rm -r harness/ui/dist harness/target target 2>/dev/null || true
-      - name: Build the stack
-        run: |
-          npm install -g pnpm@11.13.1
-          rustup show active-toolchain || rustup toolchain install
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database harness harness-integration
-      - name: Run the scenarios
-        run: |
-          for scenario in INT-046; do
-            make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/bin" INTEGRATION_SCENARIO=$scenario || failed=1
-          done
-          exit ${failed:-0}
-      - name: What went wrong
-        if: failure()
-        run: find target/integration -name '*.err' -size +0 | head -20 | while read -r f; do echo "== $f"; tail -40 "$f"; done
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 74447764bb09033d3e0c3a26665e7e939c9be04d && git checkout -q FETCH_HEAD -- src/components/chat/ChatAside.tsx
+          if node node_modules/vitest/vitest.mjs run src/components/chat/ChatAside.side-chats.test.tsx > old.txt 2>&1; then echo "still green"; exit 1; fi
+          grep -E "×|Tests " old.txt
