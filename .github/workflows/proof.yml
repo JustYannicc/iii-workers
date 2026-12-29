@@ -1,7 +1,7 @@
 name: "Off covers iii's own notices"
 on:
   push:
-    branches: ["proof/notifications-5"]
+    branches: ["proof/notifications-6"]
 permissions:
   contents: read
 env:
@@ -16,17 +16,10 @@ jobs:
         include:
           - { folder: notifications, also: state, what: "all tests, with a real engine and State", run: "cargo test --locked --all-features --no-fail-fast 2>&1 | tee out.txt; r=${PIPESTATUS[0]}; if grep -q '\\[skip\\]' out.txt; then echo 'a test was skipped'; exit 1; fi; exit $r" }
           - { folder: notifications, also: "", what: "Clippy and format", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { folder: crates/console-token, also: "", what: "tests, Clippy and format", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked" }
-          - { folder: ade, also: "", what: "tests, Clippy and format", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { folder: harness, also: "", what: "Clippy", run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { folder: harness, also: "", what: "notices and schemas, with a real engine", run: "III_REQUIRE_ENGINE=1 cargo test --locked --all-features --no-fail-fast --test notices_engine --test schemas --test event_driven" }
-          - { folder: harness, also: "", what: "library tests", run: "cargo fmt --all -- --check && cargo test --locked --all-features --lib --no-fail-fast" }
-          - { folder: code-runner, also: "", what: "what an agent may call", run: "cargo fmt --all -- --check && cargo test --locked --test agent_dispatch" }
-          - { folder: fp, also: "", what: "library tests", run: "cargo fmt --all -- --check && cargo test --locked --lib" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      COMMIT: bed801b46efbaceaa181bca4d49a8c08c02c29b2
+      COMMIT: 9750be7d0248d7e8f848f83cf813fbb5fb6b66f2
       FOLDER: ${{ matrix.folder }}
       ALSO: ${{ matrix.also }}
       SKIP_UI_BUILD: "1"
@@ -70,26 +63,3 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-  console:
-    name: "console: ${{ matrix.what }}"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "all tests, part 1 of 3", run: "pnpm exec vitest run --shard=1/3" }
-          - { what: "all tests, part 2 of 3", run: "pnpm exec vitest run --shard=2/3" }
-          - { what: "all tests, part 3 of 3", run: "pnpm exec vitest run --shard=3/3" }
-          - { what: "iii's own word check", run: "sudo apt-get install -yq ripgrep >/dev/null; cd ../.. && bash scripts/check-terminology.sh" }
-          - { what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit; t=$?; node --run lint:design; l=$?; pnpm run build; exit $((t + l + $?))" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      COMMIT: bed801b46efbaceaa181bca4d49a8c08c02c29b2
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22.20.0, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - working-directory: ade/web
-        shell: bash {0}
-        run: ${{ matrix.run }}
