@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -79,6 +79,12 @@ const filled = (context: TestContext, count: number) => {
 
 const TARGET = 300 * 1024;
 const MAX = 1024 * 1024;
+
+test("a history in memory leaves no file of that name behind", () => {
+  const key = Redacted.make(Buffer.alloc(32, 1));
+  openHistory(DatabaseSync, ":memory:", key).close();
+  assert.ok(!existsSync(":memory:"));
+});
 
 test("the history file quota prunes and compacts the oldest event rows", (context) => {
   const { db, file, source, stored } = filled(context, 120);
