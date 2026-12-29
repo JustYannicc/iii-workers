@@ -682,7 +682,10 @@ export const xBrowser = async ({
               return Effect.succeed({ swapped: false });
             }
             held = given.value;
-            heldSince = new Date().toISOString();
+            // A later time for each write, however fast they come.
+            heldSince = new Date(
+              Math.max(Date.now(), Date.parse(heldSince) + 1)
+            ).toISOString();
             return Effect.succeed({ swapped: true });
           }
           if (functionId === "secrets::delete") {

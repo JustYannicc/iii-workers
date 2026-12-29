@@ -63,6 +63,15 @@ export const secretGet = defineFunction({
   ),
 });
 
+/**
+ * Which one waits: its value's fingerprint and when it was written, so that the same cookies handed
+ * over again are another one. Nothing of the cookies can be read from it.
+ */
+const markOf = (found: typeof secretGet.output.Type) =>
+  found?.fingerprint === undefined
+    ? undefined
+    : `${found.fingerprint}@${found.updated_at ?? ""}`;
+
 const about = (network: string) =>
   call(secretGet, { name: waitingName(network) });
 
@@ -95,7 +104,7 @@ export const waitingFor = (network: string) =>
     // Marked before it is read: one sent again in between has another mark, and is kept.
     // Swallowed on purpose: without a mark it is still used, and the sweep deletes it later.
     const found = yield* about(network).pipe(Effect.option);
-    const mark = Option.getOrNull(found)?.fingerprint;
+    const mark = markOf(Option.getOrNull(found));
     const value = yield* resolveSecret(`secret://${waitingName(network)}`);
     const held: Waiting = { kind: "held", mark, value };
     return held;
@@ -168,7 +177,7 @@ export const keepWaiting = (network: string, value: string) =>
     }
     // Swallowed on purpose: without its mark it is used all the same, and gone within the hour.
     const found = yield* about(network).pipe(Effect.option);
-    return Option.getOrNull(found)?.fingerprint;
+    return markOf(Option.getOrNull(found));
   });
 
 /** Looked at every few minutes (sign-in-registry.ts), so none is there for longer than an hour. */
@@ -209,7 +218,7 @@ export const dropWaiting = (network: string, mark: string | undefined) =>
   dropWhile(
     network,
     "after a sign-in",
-    (found) => mark !== undefined && found.fingerprint === mark
+    (found) => mark !== undefined && markOf(found) === mark
   );
 
 /** Deletes whichever waits: the sign-in it was brought for does not start. */

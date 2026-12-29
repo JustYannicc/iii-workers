@@ -6860,7 +6860,7 @@ export const stepsBring = defineFunction({
       mark: Schema.optionalKey(
         Schema.String.annotate({
           description:
-            "Which one it is, for connect::steps::drop-brought: a keyed fingerprint, nothing of the cookies.",
+            "Which one it is, for connect::steps::drop-brought: a keyed fingerprint and when it was kept, nothing of the cookies.",
         })
       ),
     }),
