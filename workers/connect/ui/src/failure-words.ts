@@ -11,6 +11,7 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { ranUnwritten } from "iii-effect/client";
 import { CallFailed } from "iii-effect/contract";
 
 import { blockedSiteWords } from "../../src/connection-status.ts";
@@ -66,6 +67,9 @@ export const NOT_FINISHED = "The sign-in was not finished.";
 /** What any failure the page has no sentence of its own for is said as. */
 export const GENERIC =
   "It didn't go through, and the reason can't be shown here. Try again.";
+/** The same where what was asked for ran and only its answer was lost: a second time may do it twice. */
+export const RAN =
+  "This may have gone through, but its answer couldn't be read. Look before you try again.";
 
 const Status = Schema.Int;
 const statusOf = (said: Saying | undefined): number | undefined =>
@@ -845,7 +849,9 @@ export const wordsFor = (failure: Failure, name?: string): string => {
     return failure.message;
   }
   if (!carriesSaid(failure)) {
-    return WITHOUT_PHRASE.get(failure._tag) ?? GENERIC;
+    return ranUnwritten(failure)
+      ? RAN
+      : (WITHOUT_PHRASE.get(failure._tag) ?? GENERIC);
   }
   const { said } = failure;
   const { count } = said.args;
