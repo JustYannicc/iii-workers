@@ -1,3 +1,4 @@
+e2e/workers-settings.spec.ts
 src/App.tsx
 src/components/chat/ChatContextPanel.tsx
 src/components/chat/ChatPanel.ask-project.test.tsx
@@ -10,9 +11,16 @@ src/components/chat/DirectoryPicker.keys.test.tsx
 src/components/chat/DirectoryPicker.tsx
 src/components/chat/MessageList.test.tsx
 src/components/chat/MessageList.tsx
+src/components/chat/SpeedControl.tsx
+src/components/CommandPalette.test.tsx
+src/components/CommandPalette.tsx
 src/components/PaletteHost.chat-search.test.tsx
 src/components/PaletteHost.tsx
 src/components/projects/add-project/use-add-project-host.ts
+src/components/shadcn/checkbox.tsx
+src/components/shadcn/disabled-controls.test.tsx
+src/components/shadcn/radio-group.tsx
+src/components/shadcn/switch.tsx
 src/components/sidebar/ConversationFilterMenu.tsx
 src/components/sidebar/ConversationGroupHeader.tsx
 src/components/sidebar/ConversationSidebar.chat-projects.test.tsx
@@ -24,6 +32,7 @@ src/lib/chat-list-arrangement.unsaved.test.tsx
 src/lib/conversation-view.test.ts
 src/lib/conversation-view.ts
 src/lib/keybindings/registry.ts
+src/lib/monaco.ts
 src/lib/started-by.test.ts
 src/lib/started-by.ts
 src/lib/storage.ts

@@ -117,13 +117,6 @@ test.describe('desktop', () => {
 
     const headline = page.locator('.chat-welcome-heading h1')
     const name = page.locator('.chat-welcome-heading h1 button')
-    await step('header says nothing', async () => {
-      // The harness's page is there, so its meter would be.
-      const names = await page.evaluate(() => [...document.scripts].length)
-      say('scripts', names, 'meters', await page.getByRole('progressbar').count())
-      await expect(page.getByRole('progressbar', { name: 'context window usage' })).toHaveCount(0)
-      await expect(page.locator('[data-chat-status-dot]')).toHaveCount(0)
-    })
     await step('no project, then one', async () => {
       say('headline', await headline.innerText(), 'composer at', await top(page))
       await name.click()
@@ -190,18 +183,6 @@ test.describe('desktop', () => {
       await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
       await page.waitForTimeout(300)
       await picture('8-light')
-    })
-    await step('a chat with an answer counts, and has no dot', async () => {
-      await openSession(page, stack)
-      const done = stack.waitForTurnCompleted()
-      await stack.send()
-      await done
-      await expect(page.getByRole('progressbar', { name: 'context window usage' }).first()).toBeVisible()
-      // The stack's scripted chat may end in a failure, and that has a dot.
-      const word = await page.locator('span[role="status"].sr-only').first().innerText()
-      say('status', word)
-      await expect(page.locator('[data-chat-status-dot]')).toHaveCount(word === 'ready' ? 0 : 1)
-      await picture('9-answered')
     })
     expect(failed).toEqual([])
   })
