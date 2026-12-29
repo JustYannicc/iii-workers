@@ -9,6 +9,7 @@ import type { Principal } from "../../../gateway/src/routing/router.ts";
 import { meter } from "../../../gateway/tests/routing-meter.ts";
 import { configFor } from "../../../gateway/tests/team-vault-fixture.ts";
 import { file, pool } from "./database.ts";
+import { current } from "./release.ts";
 import type { Release } from "./release.ts";
 import { secrets, vaultBackend } from "./vault.ts";
 
@@ -55,19 +56,16 @@ export const route = (account: string, now: number): Route => ({
   ],
 });
 
-const claudeLimits = [
-  ["five_hour", 5 * hour, 9000],
-  ["seven_day", 7 * 24 * hour, 9000],
-  ["seven_day_fable", 7 * 24 * hour, 100],
-] as const;
-/** A Claude subscription for Opus with 1% left in the week of Fable. */
-export const claude = { account: "claude", model: "claude-opus-5-6" };
-const claudeRoute = (now: number): Route => ({
-  ...route(claude.account, now),
-  provider: "claude",
-  model: claude.model,
-  windows: claudeLimits.map(([name, periodMs, remaining]) => ({
-    bucket: `${claude.account}-${name}`,
+/** The limits of a Claude subscription with 1% left in the week of Fable. */
+export const claudeLimits = (account: string, now: number): Route["windows"] =>
+  (
+    [
+      ["five_hour", 5 * hour, 9000],
+      ["seven_day", 7 * 24 * hour, 9000],
+      ["seven_day_fable", 7 * 24 * hour, 100],
+    ] as const
+  ).map(([name, periodMs, remaining]) => ({
+    bucket: `${account}-${name}`,
     unit: "basis_points",
     kind: "quota",
     cadence: "fixed",
@@ -77,15 +75,46 @@ const claudeRoute = (now: number): Route => ({
     observedAt: now,
     resetAt: now + hour,
     periodMs,
-  })),
+  }));
+/** A Claude subscription for Opus. */
+export const claude = { account: "claude", model: "claude-opus-5-6" };
+const claudeRoute = (now: number, account = claude.account): Route => ({
+  ...route(account, now),
+  provider: "claude",
+  model: claude.model,
+  windows: claudeLimits(account, now),
 });
+/** A Claude seat without a weekly limit for all models. */
+export const seat = { account: "seat", model: claude.model };
+// Only this release's proxy proves that the week is missing. The previous one's cannot read such a
+// seat and gives it no limits.
+const seatRoute = (release: Release, now: number): Route => {
+  const full = claudeRoute(now, seat.account);
+  return release === current
+    ? {
+        ...full,
+        noWeek: true,
+        windows: full.windows.filter(
+          ({ bucket }) => bucket !== `${seat.account}-seven_day`
+        ),
+      }
+    : { ...full, healthy: false, windows: [] };
+};
 
 // One key of a paid project, with limits of its own and of the project.
 export const metered = { account: "metered", provider: "gemini-api" };
-const routes = (accounts: readonly string[], now: number, readAt: number) =>
+const routes = (
+  release: Release,
+  accounts: readonly string[],
+  now: number,
+  readAt: number
+) =>
   accounts.map((account) => {
     if (account === metered.account) {
       return meter({ ...route(account, now), ...metered }, account, now);
+    }
+    if (account === seat.account) {
+      return seatRoute(release, readAt);
     }
     return account === claude.account
       ? claudeRoute(readAt)
@@ -148,7 +177,7 @@ export const openWriter = (
       inactiveAccounts: [],
       key,
       inventory: Clock.currentTimeMillis.pipe(
-        Effect.map((now) => routes(accounts, now, readAt(now)))
+        Effect.map((now) => routes(release, accounts, now, readAt(now)))
       ),
       maxQueue: 4,
       maxWaitMs: 1000,

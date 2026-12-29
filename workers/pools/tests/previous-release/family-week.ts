@@ -4,10 +4,12 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
+import type { SqlClient } from "effect/sql";
 
 import { checkForRestore, installed, takeOver } from "./pool.ts";
+import { current } from "./release.ts";
 import type { Release } from "./release.ts";
-import { ask, claude, openWriter } from "./writer.ts";
+import { ask, claude, openWriter, seat } from "./writer.ts";
 import type { Writer } from "./writer.ts";
 
 const estimate = 100;
@@ -94,4 +96,66 @@ export const runningAcross = async (writes: Release, reads: Release) => {
   );
   await takeOver(db, writes);
   await checkForRestore(db, writes);
+};
+
+// The previous release does not know a seat without a common week and sends it nothing. What this
+// release left running on one has to be settled all the same, and the seat serves again here.
+export const seatRunningBetween = async (previous: Release) => {
+  const db = await installed();
+  const booked = {
+    [`${seat.account}-five_hour`]: estimate,
+  };
+  const admit = ({ routing }: Writer, model: string) =>
+    routing.admit(
+      {
+        ...ask(db.now(), model),
+        provider: "claude",
+        estimate: { basis_points: estimate },
+      },
+      () => Effect.void
+    );
+  const generation = async (
+    release: Release,
+    accounts: readonly string[],
+    use: (writer: Writer) => Effect.Effect<void, unknown, SqlClient.SqlClient>
+  ) => {
+    await takeOver(db, release);
+    await db.as(
+      "pool_writer",
+      openWriter(release, accounts).pipe(
+        Effect.tap(use),
+        Effect.flatMap(({ close }) => close)
+      )
+    );
+  };
+  await generation(current, [seat.account], (writer) =>
+    Effect.gen(function* leaveRunning() {
+      assert.equal((yield* admit(writer, seat.model)).account, seat.account);
+      assert.deepEqual(yield* charges(writer), {
+        total: booked,
+        running: 1,
+        streams: [1],
+      });
+    })
+  );
+  await generation(previous, [seat.account, claude.account], (writer) =>
+    Effect.gen(function* goOn() {
+      assert.deepEqual(yield* charges(writer), {
+        total: booked,
+        running: 0,
+        streams: [],
+      });
+      const ticket = yield* admit(writer, claude.model);
+      assert.equal(ticket.account, claude.account);
+      yield* writer.routing.finish(ticket, { kind: "never_dispatched" });
+    })
+  );
+  await checkForRestore(db, previous);
+  await generation(current, [seat.account], (writer) =>
+    Effect.gen(function* serveAgain() {
+      const ticket = yield* admit(writer, seat.model);
+      assert.equal(ticket.account, seat.account);
+      yield* writer.routing.finish(ticket, { kind: "completed" });
+    })
+  );
 };

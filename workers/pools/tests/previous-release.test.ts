@@ -2,6 +2,7 @@ import "iii-effect/private";
 import { describe, test } from "vitest";
 
 import { accountsAcross } from "./previous-release/accounts.ts";
+import { answersAcross } from "./previous-release/claude-answers.ts";
 import {
   stopsKnown,
   otherStopsRefused,
@@ -10,7 +11,10 @@ import { declarationsAcross } from "./previous-release/declarations.ts";
 import { directoryAcross } from "./previous-release/directory.ts";
 import { documents, readAlike } from "./previous-release/documents.ts";
 import { emptiedAcross } from "./previous-release/emptied.ts";
-import { runningAcross } from "./previous-release/family-week.ts";
+import {
+  runningAcross,
+  seatRunningBetween,
+} from "./previous-release/family-week.ts";
 import { everyColumnRead } from "./previous-release/pool.ts";
 import { current, previous } from "./previous-release/release.ts";
 import { renewalAcross, stops } from "./previous-release/renewals.ts";
@@ -18,6 +22,7 @@ import { sameSchema } from "./previous-release/schema.ts";
 import { overlapAcross } from "./previous-release/settlements.ts";
 import {
   figuresAcross,
+  refusalsAcross,
   toolWeeksAcross,
   usageAcross,
 } from "./previous-release/usage.ts";
@@ -74,17 +79,29 @@ describe.each([
     await warningsAcross(writes, reads);
   });
 
-  test.each([
-    ["sent", "beside another one", true, false],
-    ["still queued", "beside another one", false, false],
-    ["sent", "that is the only one", true, true],
-    ["still queued", "that is the only one", false, true],
-  ])(
-    "with its message %s, an account left out because of paid use %s is told once",
-    async (_message, _which, sent, alone) => {
-      await paidUsageAcross(writes, reads, sent, alone);
+  test.each(
+    [false, true].flatMap((claude) =>
+      [false, true].flatMap((alone) =>
+        [true, false].map((sent) => ({
+          claude,
+          alone,
+          sent,
+          provider: claude ? "Claude" : "ChatGPT",
+          message: sent ? "sent" : "still queued",
+          which: alone ? "that is the only one" : "beside another one",
+        }))
+      )
+    )
+  )(
+    "with its message $message, a $provider account left out because of paid use $which is told once",
+    async (paid) => {
+      await paidUsageAcross(writes, reads, paid);
     }
   );
+
+  test("figures from a Claude account's answers read the same", async () => {
+    await answersAcross(writes, reads);
+  });
 
   test("the reading of a Claude seat without a weekly limit is kept", async () => {
     await seatAcross(writes, reads);
@@ -146,4 +163,12 @@ test("the previous release saw a value in every stored column", () => {
 
 test("an account that is used again under the previous release is not told days later", async () => {
   await paidUsageEndsBetween(previous);
+});
+
+test("a request left running on a seat without a common week is settled by the previous release", async () => {
+  await seatRunningBetween(previous);
+});
+
+test("requests refused together arrive once at the previous release", async () => {
+  await refusalsAcross(current, previous);
 });

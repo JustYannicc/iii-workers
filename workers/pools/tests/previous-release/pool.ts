@@ -73,7 +73,7 @@ export const directory = (release: Release, token: Generation) =>
 export const target = {
   channel: "CTEST",
   owner: "Operations",
-  providers: ["codex"],
+  providers: ["codex", "claude"],
   functionId: "slack::chat::post-message" as const,
   signInUrl: "https://example.org/sign-in",
   runbookUrl: "https://example.org/runbook",
