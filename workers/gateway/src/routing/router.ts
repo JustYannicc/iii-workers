@@ -617,6 +617,7 @@ export const routerWithStore = (
           }
         );
         running.add(chosen.id, principal.caller);
+        options.onSaved?.();
         return chosen;
       });
       return queue(request.principal, turn, request.signal, prepare);
@@ -668,9 +669,12 @@ export const routerWithStore = (
     }).pipe(
       // Only once the settlement has committed, and only for a whole answer.
       Effect.tap(({ hold, now }) =>
-        outcome.kind === "completed"
-          ? Effect.sync(() => options.costs?.answered(hold, now))
-          : Effect.void
+        Effect.sync(() => {
+          options.onSaved?.();
+          if (outcome.kind === "completed") {
+            options.costs?.answered(hold, now);
+          }
+        })
       ),
       Effect.asVoid
     );

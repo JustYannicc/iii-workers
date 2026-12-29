@@ -120,6 +120,8 @@ export interface RouterOptions {
   readonly maxWaitMs: number;
   readonly pinMs: number;
   readonly maxAgeMs: number;
+  /** Told each time a request was booked or settled for good. */
+  readonly onSaved?: () => void;
 }
 export class RoutingError extends Schema.TaggedError<RoutingError>()(
   "RoutingError",
