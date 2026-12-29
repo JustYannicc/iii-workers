@@ -863,15 +863,20 @@ index 0000000000..36dcdc407e
 +  expect(reader.state()).toBe('read')
 +})
 diff --git a/ade/web/src/lib/sessions/api.test.ts b/ade/web/src/lib/sessions/api.test.ts
-index 9f6430da1d..02dac1bbae 100644
+index 9f6430da1d..50264a0e1c 100644
 --- a/ade/web/src/lib/sessions/api.test.ts
 +++ b/ade/web/src/lib/sessions/api.test.ts
-@@ -24,7 +24,7 @@ describe('listSessions', () => {
+@@ -24,7 +24,12 @@ describe('listSessions', () => {
      await listSessions()
      expect(call).toHaveBeenCalledWith(
        'session::list',
 -      { limit: 200, order: 'updated_desc', archived: 'exclude' },
-+      { limit: 200, order: 'updated_desc', archived: 'exclude', chat_list: true },
++      {
++        limit: 200,
++        order: 'updated_desc',
++        archived: 'exclude',
++        chat_list: true,
++      },
        { timeoutMs: 10_000 },
      )
      expect(sessionListHasMore()).toBe(true)
