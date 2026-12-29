@@ -1,0 +1,119 @@
+name: A made-up pool with and without some minutes
+on:
+  push:
+    branches: ["proof/release-pass-short-gaps-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  suite:
+    name: Watch's own tests ${{ matrix.part }} of 3
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile --reporter=silent
+      - working-directory: workers/watch
+        env:
+          PART: ${{ matrix.part }}
+        run: ../../node_modules/.bin/vitest run --config ../../vitest.config.ts --shard "$PART/3"
+  red:
+    name: The new tests without the filling, which has to go red
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          sed -i 's/if (holes.length === 0) {/if (holes.length >= 0) {/' src/short-gaps.ts
+          git diff --stat
+          ../../node_modules/.bin/vitest run --config ../../vitest.config.ts tests/short-gaps.test.ts > "$RUNNER_TEMP/red" 2>&1 && exit 1
+          grep -E '✓|×|Tests ' "$RUNNER_TEMP/red"
+  evidence:
+    name: Quarters in which somebody was refused, ${{ matrix.kind }} ${{ matrix.load }} from ${{ matrix.from }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { from: 29101, kind: empty, load: "1.6" }
+          - { from: 29141, kind: empty, load: "1.6" }
+          - { from: 29201, kind: empty, load: "1.1" }
+          - { from: 29241, kind: emptybest, load: "1.1" }
+          - { from: 29301, kind: busy, load: "" }
+          - { from: 29341, kind: "", load: "" }
+          - { from: 29381, kind: "", load: "" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      FROM: ${{ matrix.from }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          set +e
+          [[ -n "${{ matrix.kind }}" ]] && export KIND="${{ matrix.kind }}"
+          [[ -n "${{ matrix.load }}" ]] && export LOAD="${{ matrix.load }}"
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/gap-refused.ts "$((FROM + n * 10))" 10 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 10 of 10')" == 4 ]]
+  trial:
+    name: Known pools from ${{ matrix.from }}, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [rule]
+        from: [20621, 20641, 20661, 20681]
+        include:
+          - { what: burst, from: 20621 }
+          - { what: burst, from: 20641 }
+          - { what: burst without the hidden use, from: 20621 }
+          - { what: burst without the hidden use, from: 20641 }
+          - { what: before, from: 20621 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      FROM: ${{ matrix.from }}
+      WHAT: ${{ matrix.what }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          set +e
+          [[ "$WHAT" == burst* ]] && export BURST=1
+          if [[ "$WHAT" == "burst without the hidden use" ]]; then
+            sed -i 's/return Math.min(own.last.remaining, Math.ceil(most));/return Math.min(0, most);/' src/gap-limits.ts
+            git diff --quiet src && exit 1
+          fi
+          [[ "$WHAT" == before ]] && git checkout 176af24b28 -- src && git rm -q --cached src/short-gaps.ts src/gap-limits.ts src/unsealed-quarters.ts && rm src/short-gaps.ts src/gap-limits.ts src/unsealed-quarters.ts
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/gap-pools.ts "$((FROM + n * 5))" 5 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 5 of 5')" == 4 ]]
