@@ -193,7 +193,7 @@ jobs:
             dir: .
             run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" session-manager && cd session-manager && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
           - name: "saved chats"
-            commit: 717ff12de8fd3b1e91aa20ae337e24e5cd67e84e
+            commit: 82ea4f7688e449eb3707673870cd567b4d599457
             dir: .
             run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run src/hooks src/lib"
           - name: "again first"
