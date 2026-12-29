@@ -283,6 +283,8 @@ Unknown top-level fields are omitted for compatibility. See the [field policy](s
 
 **Refusal counts.** Compare `pools.fieldRefusals` on successive private `pools::status` wide events for the same writer. Each named 400 written to HTTP or WebSocket increments one field, including `generate` and `compaction`. Counts saturate at 65,535 per field and reset with the writer. Only nonzero counts appear. The snapshot excludes values, unknown field names, generic errors and authorization failures. It never appears in the status reply or readiness checks.
 
+**Too much from one person.** The writer has 128 places for requests that wait for an account. One person can hold at most twice as many as are free, and the last 16 are only for people who have nothing waiting yet. So one person alone can have 75 waiting, and however many some of them send, up to 16 others still get their first request in. All keys of a person count together. A request beyond that gets `429 rate_limited` with `Retry-After: 5`, or that error on a WebSocket. Usually nothing has been asked by then: not Access, not the database, not a provider. Such a refusal is no usage. It is in no report, no error rate and no alarm, only in `pools.ownRefusals` of the private `pools::status` wide event, which counts since the writer started and names nobody. Which keys it was is in `ownRefusals` of the [private writer report](../../examples/pool-runtime/managed/supervisor.md) on the host.
+
 ### Which refusals count as blocked demand
 
 Ledger counts only the final attempt of a request. If another account serves it, the earlier refusal contributes no blocked demand. A provider throttle still counts as a throttle on that attempt.
@@ -290,6 +292,7 @@ Ledger counts only the final attempt of a request. If another account serves it,
 | How the request ends | Recorded outcome | Blocked demand |
 | --- | --- | --- |
 | No verified attribution or no committed admission or refusal | No turn | No |
+| One person has too many requests waiting | No turn, only [counted](#team-request-fields) | No |
 | Gateway queue full or timed out, or caller concurrency limit reached | Failed, zero usage | No |
 | Before sending, a pause, stop, cancellation, failed verification, model change, stale inventory or failed hold check prevents dispatch | Failed, zero usage | No |
 | Account quota, provider cooldown or full account stream slots prevent dispatch | Denied, zero usage | Yes |

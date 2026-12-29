@@ -25,6 +25,9 @@ import { controlRoutes } from "./managed-control.ts";
 import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { startService } from "./managed-service.ts";
 import type { PoolService } from "./managed-service.ts";
+import { ownRefusals } from "./own-refusals.ts";
+import type { OwnRefusals } from "./own-refusals.ts";
+import { queueShare } from "./queue-share.ts";
 import { serviceProbe } from "./readiness.ts";
 import { fieldRefusals } from "./request-fields.ts";
 import { toolGate } from "./tool-gate.ts";
@@ -113,6 +116,8 @@ export interface StatusHolder {
   restartTracking?: boolean;
   claudeFallbackObserved?: true;
   fieldRefusals?: ReturnType<typeof fieldRefusals>;
+  /** Only how many. Whose they were is in the operator's private report. */
+  ownRefusals?: Pick<OwnRefusals, "total">;
 }
 export const statusHolder = (): StatusHolder => ({
   probe: async () => await Promise.resolve("starting"),
@@ -338,8 +343,12 @@ export const runTeam = (
     const wait = runtime.waitForConfirmation;
     const next = runtime.waitForNextConfirmation;
     status.fieldRefusals = fieldRefusals();
+    const refusals = ownRefusals();
+    status.ownRefusals = refusals;
+    signals?.ownRefusals?.(refusals.rows);
     const options: DoorOptions = {
       onFieldRefusal: status.fieldRefusals.record,
+      share: queueShare(config.maxQueue, refusals),
       access: controls.count(control.access),
       console: controls.count(control.console),
       refusal: () => (status.draining ? draining : undefined),
