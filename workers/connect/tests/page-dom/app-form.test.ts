@@ -344,3 +344,30 @@ test("a client for agents goes only by its tick, whatever else was typed for it"
   });
   assert.equal(tickOf(container), undefined);
 });
+
+test("a Client ID typed for a new app goes when the console goes on a stream, and is asked for again", async () => {
+  const { field, save, saved } = draw(undefined);
+  type(field("Client ID"), "ada@exam");
+  type(field("Client Secret"), "pasted-once");
+  await broadcast();
+  assert.equal(heldNow().includes("ada@exam"), false);
+  assert.equal(field("Client ID").placeholder, "Type it again");
+  save();
+  assert.deepEqual(saved, []);
+  assert.equal(field("Client Secret").value, "pasted-once");
+});
+
+test("a Client ID for agents that went with the switch is asked for again, not left out", async () => {
+  const { container, field, save, saved } = draw({
+    ...app,
+    agents: { how: "Mark it for agents.", secretSet: false },
+  });
+  const folded = container.querySelector("details");
+  assert.ok(folded);
+  folded.open = true;
+  type(field("Client ID for agents"), "ada@exam");
+  await broadcast();
+  assert.equal(heldNow().includes("ada@exam"), false);
+  save();
+  assert.deepEqual(saved, []);
+});

@@ -3,11 +3,16 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 
+import { Schema } from "effect";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { onTestFinished, vi } from "vitest";
 
-import { linkNewKey, replaceConsent } from "../../src/contracts.ts";
+import {
+  linkNewKey,
+  replaceConsent,
+  updateClient,
+} from "../../src/contracts.ts";
 import type { StepRow } from "../../ui/src/steps.ts";
 import type {
   Account,
@@ -81,22 +86,39 @@ const APP: ClientEntry = {
   suite: "music",
 };
 
+/** Another app of the same service, by the name it was saved under. */
+export const appNamed = (
+  name: string,
+  more: Partial<ClientEntry> = {}
+): ClientEntry => ({
+  ...APP,
+  accounts_bound: [],
+  client_id: `client-${name.length}`,
+  client_ref: crypto.randomUUID().replaceAll("-", ""),
+  default: false,
+  name,
+  ...more,
+});
+
 const REMOVE = "connect::accounts::remove";
 export const CONSENT = "00000000-0000-4000-8000-000000000001";
 
 export const show = async ({
   accounts = [ADA, BO],
+  clients = [APP],
   cloud = "connected",
   phones = PHONES.accounts,
   services = [MUSIC],
 }: {
   readonly accounts?: readonly Account[];
+  readonly clients?: readonly ClientEntry[];
   /** How the MCP server's account stands. */
   readonly cloud?: "connected" | "sign_in_again";
   readonly phones?: StepRow["accounts"];
   readonly services?: readonly ServiceEntry[];
 } = {}) => {
   const reply = answers([]);
+  let apps = clients;
   const client = fakeConsole(
     withReadiness((id, payload) => {
       switch (id) {
@@ -109,7 +131,18 @@ export const show = async ({
           return { accounts };
         }
         case "connect::clients::list": {
-          return { clients: [APP] };
+          return { clients: apps };
+        }
+        case updateClient.id: {
+          const { client_ref: ref, name } = Schema.decodeUnknownSync(
+            updateClient.input
+          )(payload);
+          apps = apps.map((each) =>
+            each.client_ref === ref && name !== undefined
+              ? { ...each, name }
+              : each
+          );
+          return apps.find((each) => each.client_ref === ref);
         }
         case "connect::steps::list": {
           return { services: [{ ...PHONES, accounts: phones }] };

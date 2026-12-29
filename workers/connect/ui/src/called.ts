@@ -36,8 +36,13 @@ export interface Called {
   readonly details: readonly string[];
   /** Live: the tag stands for its name, which is one of these details or was made from one. */
   readonly hidden?: true;
-  /** Live: its names that were made from one of them, connect's fixed one among them: covered too. */
+  /**
+   * Live: its names that were made from one of them, connect's fixed one among them: covered too.
+   * Where its email is known, so is a fixed one made from its login.
+   */
   readonly made?: readonly string[];
+  /** Live: those of them made from a login, which can be as short as ada: covered as a word alone. */
+  readonly words?: readonly string[];
   /** The person gave it this name; what it would go by without. Not said where another does live. */
   readonly given?: OwnName;
   /** The tag is its service's name: alone, or with a number, for the second and later ones. */
@@ -49,17 +54,38 @@ const ALONE = "Account";
 
 const NONE: readonly string[] = [];
 
-const partsOf = ({ appNames = NONE, email, id, name, who }: Listed) => {
+const partsOf = ({
+  appNames = NONE,
+  email,
+  id,
+  isGiven,
+  name,
+  who,
+}: Listed) => {
   const details = [...new Set([name, who ?? ""])].filter(isPersonal);
   const sources = [...details, email ?? "", ...appNames].filter(isPersonal);
-  const made = [...new Set([id, name])].filter((each) =>
+  // No login is readable where the email is known, so neither is connect's own name made from it. One
+  // the person chose is, and main is made from none.
+  const logins =
+    (email === undefined && details.length === 0) ||
+    isOwnLabel(id) ||
+    (isGiven === true && id === name)
+      ? NONE
+      : [who ?? "", ...appNames];
+  const fromDetails = [...new Set([id, name])].filter((each) =>
     sources.some((detail) => isMadeFrom(each, detail))
   );
+  const words =
+    !fromDetails.includes(id) && logins.some((login) => isMadeFrom(id, login))
+      ? [id]
+      : NONE;
+  const made = [...fromDetails, ...words];
   return {
     details,
     isHidden: isPersonal(name) || made.includes(name),
     // The longer first: it can hold the other.
     made: made.toSorted((a, b) => b.length - a.length),
+    words,
   };
 };
 
@@ -102,13 +128,14 @@ const amongLive = (listed: readonly Listed[]): ReadonlyMap<string, Called> => {
     return `${ALONE} ${number}`;
   };
   return new Map(
-    all.map(({ details, isHidden, listed: each, made }) => [
+    all.map(({ details, isHidden, listed: each, made, words }) => [
       each.id,
       {
         details,
         tag: isHidden ? next() : each.name,
         ...(isHidden && { hidden: true as const }),
         ...(made.length > 0 && { made }),
+        ...(words.length > 0 && { words }),
         ...givenOf(each, !isHidden),
       },
     ])

@@ -13,7 +13,7 @@ interface CoveredText {
 }
 
 const UnderCovers = ({ called, text }: CoveredText) => {
-  const parts = personalParts(text, called?.made);
+  const parts = personalParts(text, called?.made, called?.words);
   // A sentence that ends on a cover needs no full stop: it would stand alone behind the box.
   const shown =
     parts.at(-1)?.text === "." && parts.at(-2)?.what !== undefined

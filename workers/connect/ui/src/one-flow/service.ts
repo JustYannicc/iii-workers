@@ -145,8 +145,13 @@ export interface Service {
 export interface App {
   readonly ref: string;
   readonly service: string;
+  /** What it goes by on the page. */
   readonly name: string;
+  /** Its own name, where the page's only stands for it: never drawn, and kept unless another is typed. */
+  readonly saved?: string;
   readonly clientId: string;
+  /** Nobody may read it now: it is kept unless another is typed. */
+  readonly hidesClientId?: true;
   /** The site it was made at, for a service whose apps belong to one. */
   readonly site?: string;
   /** The address it has to allow. */

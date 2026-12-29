@@ -66,9 +66,10 @@ export const whyNotRename = (
   if (other === undefined) {
     return null;
   }
-  // An email typed as a name is ada-example-com by now: it's said as the other's row says it.
-  const called = isMadeFrom(to, other.email ?? "")
-    ? calledIn(suite, other).tag
-    : to;
+  // An email typed as a name is ada-example-com by now: it's said as the other's row says it, and on
+  // a shared screen so is every name that is covered there.
+  const { made, tag } = calledIn(suite, other);
+  const called =
+    isMadeFrom(to, other.email ?? "") || made?.includes(to) === true ? tag : to;
   return `${suite.name} has an account called ${called} already.`;
 };

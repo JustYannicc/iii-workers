@@ -420,11 +420,17 @@ const appFrom = (suite: SuiteRow, client: OAuthApp): App => {
       .filter(({ account }) => client.accounts.includes(account))
       .map((row) => ({ ...calledIn(suite, row), id: row.account })),
     clientId: client.clientId,
-    name: client.name,
+    name: client.standIn ?? client.name,
     redirect: client.redirects.redirect,
     ref: client.ref,
     service: suite.id,
   };
+  if (client.hidesClientId === true) {
+    app.hidesClientId = true;
+  }
+  if (client.standIn !== undefined) {
+    app.saved = client.name;
+  }
   if (client.isDefault) {
     app.isDefault = true;
   }
@@ -493,7 +499,7 @@ const aboutOf = (
     suite.live !== true ||
     row.appAccount !== undefined ||
     row.email !== undefined ||
-    called.details.includes(accountTitle(row).who ?? "")
+    called.details.length > 0
       ? undefined
       : accountTitle(row).who,
     saysFixedName(suite, row, called)

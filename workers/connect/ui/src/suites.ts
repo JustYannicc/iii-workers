@@ -539,13 +539,18 @@ export interface OAuthApp {
   readonly site?: string | undefined;
   readonly ref: string;
   readonly clientId: string;
+  /** On a stream or a shared screen: it is an email or a phone number, and nobody may read it. */
+  readonly hidesClientId?: true;
   readonly name: string;
+  /** On a stream or a shared screen: what stands for a name nobody may read there (app-names.ts). */
+  readonly standIn?: string;
   readonly isDefault: boolean;
   readonly accounts: readonly string[];
   readonly secretSet: boolean;
   /** Its second client, for agents, where it may have one: how that is made, and what is set. */
   readonly agents?: {
     readonly clientId?: string;
+    readonly hidesClientId?: true;
     readonly how: string;
     readonly secretSet: boolean;
   };
