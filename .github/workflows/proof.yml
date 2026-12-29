@@ -1,0 +1,90 @@
+name: Proof of two public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  rust:
+    name: "${{ matrix.folder }}: ${{ matrix.what }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { folder: notifications, also: state, what: "all tests, with a real engine and State", run: "cargo test --locked --all-features --no-fail-fast 2>&1 | tee out.txt; r=${PIPESTATUS[0]}; if grep -q '\\[skip\\]' out.txt; then echo 'a test was skipped'; exit 1; fi; exit $r" }
+          - { folder: notifications, also: "", what: "Clippy and format", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { folder: harness, also: "", what: "library tests", run: "cargo fmt --all -- --check && cargo test --locked --all-features --lib --no-fail-fast" }
+          - { folder: code-runner, also: "", what: "what an agent may call", run: "cargo fmt --all -- --check && cargo test --locked --test agent_dispatch" }
+          - { folder: fp, also: "", what: "library tests", run: "cargo fmt --all -- --check && cargo test --locked --lib" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: a69431dd13d73cf69b4f5adcbfb5aecc64741a3c
+      FOLDER: ${{ matrix.folder }}
+      ALSO: ${{ matrix.also }}
+      SKIP_UI_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+          echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"; echo "III_E2E_REQUIRE=1" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  console:
+    name: "console: ${{ matrix.what }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all tests, part 1 of 3", run: "pnpm exec vitest run --shard=1/3" }
+          - { what: "all tests, part 2 of 3", run: "pnpm exec vitest run --shard=2/3" }
+          - { what: "all tests, part 3 of 3", run: "pnpm exec vitest run --shard=3/3" }
+          - { what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit; t=$?; node --run lint:design; l=$?; pnpm run build; exit $((t + l + $?))" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 4c88ff9abc424bc290ab3e6df69892388e9bb661
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22.20.0, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - working-directory: ade/web
+        shell: bash {0}
+        run: ${{ matrix.run }}
