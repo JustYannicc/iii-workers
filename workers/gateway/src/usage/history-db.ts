@@ -326,19 +326,16 @@ export const usedBytes = (db: DatabaseSync, path: string) =>
   Number(db.prepare("PRAGMA freelist_count").get()?.freelist_count ?? 0) *
     Number(db.prepare("PRAGMA page_size").get()?.page_size ?? 0);
 
-/** Not those of another source that is still being imported: its older rows come last, behind a hole. */
-const deleteOldestEvents = (db: DatabaseSync, source: string, limit: number) =>
+const deleteOldestEvents = (db: DatabaseSync, limit: number) =>
   Number(
     transaction(db, () => {
       const { changes } = db
         .prepare(`
           DELETE FROM events WHERE (source, id) IN (
-            SELECT source, id FROM events
-            WHERE source = ? OR source NOT IN (SELECT source FROM progress WHERE range_to IS NOT NULL)
-            ORDER BY at, source, id LIMIT ?
+            SELECT source, id FROM events ORDER BY at, source, id LIMIT ?
           )
         `)
-        .run(source, limit);
+        .run(limit);
       // The days before that are no longer known, for every source that lost some.
       db.exec(
         "UPDATE progress SET started = (SELECT min(at) FROM events WHERE source = progress.source)"
@@ -381,20 +378,30 @@ const compact = (db: DatabaseSync): string | undefined => {
  * much room lasts for about sixty syncs that each add a thousandth of the history.
  */
 const ROOM = 0.15;
+/** SQLite's own largest file. */
+const NO_LIMIT = 4_294_967_294;
 
 /**
  * Shrink the history file by dropping its oldest events until it fits the configured quota. It is
  * compacted before the first of them goes: where that fails, as on a full disk, no try drops more.
+ *
+ * `fetched` are the sources another process fetches. Such a fetch saves its oldest requests last, so what
+ * goes meanwhile would leave a hole in it, or be all of another source: the limit waits until it is through.
  */
 export const pruneToSize = (
   db: DatabaseSync,
   path: string,
-  source: string,
   targetBytes: number,
-  maxBytes: number
+  maxBytes: number,
+  fetched: readonly string[] = []
 ): HistoryQuotaResult => {
   if (path === ":memory:") {
     return { bytesBefore: 0, bytesAfter: 0, rowsPruned: 0 };
+  }
+  if (fetched.some((source) => checkpointOf(progressOf(db, source)) !== null)) {
+    db.exec(`PRAGMA max_page_count = ${NO_LIMIT}`);
+    const bytes = fileBytes(path);
+    return { bytesAfter: bytes, bytesBefore: bytes, rowsPruned: 0 };
   }
   const isHeld = !emptyJournal(db);
   const bytesBefore = fileBytes(path);
@@ -423,7 +430,6 @@ export const pruneToSize = (
       );
       const removed = deleteOldestEvents(
         db,
-        source,
         Math.max(1, Math.ceil(eventCount * proportion))
       );
       if (removed === 0) {
