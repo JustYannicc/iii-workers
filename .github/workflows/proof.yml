@@ -1,0 +1,30 @@
+name: The ide says when the list of a turn is not complete
+on:
+  push:
+    branches: ["proof/n37-full-list-1"]
+permissions:
+  contents: read
+env: { COMMIT: 3bf39b8333b374b3b2abe2354aea730fe1d990bb, SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+jobs:
+  check:
+    name: "${{ matrix.what }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all ide tests, format", run: "cd ide && cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "Clippy", run: "cd ide && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "the page's types and tests", run: "cd ide/ui && pnpm exec tsc --noEmit && pnpm test" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          sudo apt-get install -y -q tmux ripgrep > /dev/null
+      - run: ${{ matrix.run }}
