@@ -112,6 +112,7 @@ STARTING = {"pools": {"protocol": 1, "ready": False, "reason": "starting"}}
 AWAY = {**STARTING, "outside": "office_route"}
 REFUSED = {"pools": {"protocol": 1, "ready": False, "reason": "ledger_unavailable"}}
 RECORDS = {**REFUSED, "outside": "usage_record"}
+BUSY = {"pools": {"protocol": 1, "ready": False, "reason": "busy"}, "each": 0.3}
 # What the lease check answers when the database's name is not found: the same as for a wrong address.
 NAME_NOT_FOUND = {"generation": 1}
 
@@ -171,6 +172,9 @@ class Looks:
     def outside(self):
         return self.look.get("outside")
 
+    def undisturbed(self):
+        return self.look.get("undisturbed", True)
+
     def suspend_admission(self):
         pass
 
@@ -194,6 +198,52 @@ class Looks:
 LEDGER = {"ledger": {"state": "unavailable"}}
 AWAY_DATABASE = {"generation": docker_task.GenerationUnavailable(True)}
 AGAIN = "Every serving check answers again."
+
+
+class OnlyBusy(unittest.TestCase):
+    """A writer with too much to do gets a minute before the ordinary 20 seconds begin. Nothing else does."""
+    ENDED = "ended: readiness grace expired"
+
+    def ends(self, looks):
+        driver = Looks(looks)
+        said = driver.check()
+        self.assertEqual(said[-1], self.ENDED)
+        return driver.now
+
+    def test_a_busy_writer_ends_after_eighty_seconds_not_twenty(self):
+        now = self.ends([BUSY] * 200)
+        self.assertGreaterEqual(now, 79)
+        self.assertLess(now, 85)
+
+    def test_a_busy_writer_that_is_ready_again_opens(self):
+        driver = Looks([BUSY] * 26 + [{}])
+        said = driver.check()
+        self.assertGreater(driver.now, 60)
+        self.assertEqual(driver.opened, 1)
+        self.assertIn("Admission is closed: Pools is not ready (busy)", said[0])
+
+    def test_the_minute_comes_back_only_once_the_pool_is_open_again(self):
+        # Another word for one look gives nothing back.
+        broken = {**STARTING, "each": 0.3}
+        self.assertLess(self.ends(([BUSY] * 15 + [broken]) * 20), 85)
+        driver = Looks([BUSY] * 20 + [{}] + [BUSY] * 200)
+        driver.check()
+        opened = driver.now
+        self.assertEqual(driver.check()[-1], self.ENDED)
+        self.assertGreaterEqual(driver.now - opened, 79)
+
+    def test_the_word_excuses_nothing_else(self):
+        for beside in ({"undisturbed": False}, LEDGER, {"access": {"ready": False}}, AWAY_DATABASE, {"generation": "timeout"}):
+            with self.subTest(beside=beside):
+                driver = Looks([{**BUSY, **beside}] * 200)
+                self.assertTrue(driver.check()[-1].startswith("ended: "))
+                self.assertLess(driver.now, 28)
+
+    def test_a_lost_lease_and_a_dead_container_act_at_once_in_the_middle(self):
+        for look, end in (({**BUSY, "generation": 8}, "lost the task generation"), ({**BUSY, "live": False}, "a managed service exited")):
+            with self.subTest(end=end):
+                driver = Looks([BUSY] * 10 + [look])
+                self.assertEqual(driver.check()[-1], f"ended: {end}")
 
 
 class TwoLooks(unittest.TestCase):

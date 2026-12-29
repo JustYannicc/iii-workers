@@ -26,6 +26,7 @@ import { controlRoutes } from "./managed-control.ts";
 import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { startService } from "./managed-service.ts";
 import type { PoolService } from "./managed-service.ts";
+import { onlyBusy } from "./only-busy.ts";
 import { ownRefusals } from "./own-refusals.ts";
 import type { OwnRefusals } from "./own-refusals.ts";
 import { serviceProbe } from "./readiness.ts";
@@ -108,10 +109,13 @@ export type ManagedReason =
   | "starting"
   | "access_unavailable"
   | "ledger_unavailable"
+  | "busy"
   | "draining"
   | "stopped";
 export interface StatusHolder {
   probe: () => Promise<ManagedReason | undefined>;
+  /** Whether a check that takes too long has no other cause than the load. */
+  busy?: () => boolean;
   draining: boolean;
   restartTracking?: boolean;
   claudeFallbackObserved?: true;
@@ -385,6 +389,7 @@ export const runTeam = (
     });
     // This runs outside the iii invocation, with the private client and
     // tracing disabled. The caller gets only the fixed status reason.
+    status.busy = () => onlyBusy(runtime, state.ledger, state.savedAt());
     status.probe = async () => {
       const found = await admissionStatus(
         status,

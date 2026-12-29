@@ -663,6 +663,11 @@ class DockerTask:
     def outside(self):
         return self.writer_evidence.outside() if self.writer_evidence else None
 
+    def undisturbed(self):
+        """Whether the writer of this launch reports now, without a fault and without having been told to stop."""
+        current = self.writer_evidence.observe(serving=False) if self.writer_evidence else None
+        return bool(current) and current["firstFault"] is None and not current["stopRequested"]
+
     def grant(self, action):
         role = ROLES[action]
         try:

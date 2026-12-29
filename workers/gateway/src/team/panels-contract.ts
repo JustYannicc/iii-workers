@@ -102,6 +102,7 @@ const Reason = Schema.Literals([
   "starting",
   "access_unavailable",
   "ledger_unavailable",
+  "busy",
   "draining",
   "stopped",
 ]);
