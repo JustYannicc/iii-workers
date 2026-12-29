@@ -1,0 +1,64 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env: { COMMIT: "d8599314fef233087c30665b797f607888e2def4", HARNESS: "29a5be04a4e22a9806bb4085b2575923cf41cca0", III_TELEMETRY_ENABLED: "false" }
+jobs:
+  page:
+    name: build the page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - &commit
+        name: Get the commit
+        run: git init -q w && cd w && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - &install
+        run: cd w && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd w/ade/web && node scripts/generate-vendor-shims.mjs && node node_modules/vite/bin/vite.js build && tar czf "$GITHUB_WORKSPACE/dist.tgz" dist
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: page, path: dist.tgz, retention-days: 1 }
+  try:
+    name: ${{ matrix.browser }} ${{ matrix.size }}
+    needs: page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, size: desktop }
+          - { browser: chromium, size: phone }
+          - { browser: webkit, size: desktop }
+          - { browser: webkit, size: phone }
+          - { browser: firefox, size: desktop }
+          - { browser: firefox, size: phone }
+    steps:
+      - *commit
+      - *node
+      - *install
+      - run: cd w/ade/web && pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: page, path: page }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: "harness-29a5be04a4e22a9806bb4085b2575923cf41cca0", path: harness, run-id: "52451370343", github-token: "${{ github.token }}" }
+      - name: Get the engine
+        run: |
+          tar xzf page/dist.tgz -C w/ade/web && chmod +x harness/harness
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Get the script
+        run: git init -q script && cd script && git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY.git $GITHUB_SHA && git checkout -q FETCH_HEAD
+      - name: Try it
+        run: mkdir -p script/try/out && set -o pipefail && script/try/up.sh harness/harness w/ade/web ${{ matrix.browser }} ${{ matrix.size }} 2>&1 | tee script/try/out/log.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: "out-${{ matrix.browser }}-${{ matrix.size }}", path: script/try/out, retention-days: 3 }
