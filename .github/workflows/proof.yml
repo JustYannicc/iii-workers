@@ -5,18 +5,26 @@ on:
 permissions:
   contents: read
 jobs:
-  viewed:
+  part:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: hide-viewed, sha: 02308848b4f849075bbcd1cc75596036a32f5c4e }
+          - { part: who-reads, sha: cf6b4f988fb80e86f8ab4c1f48d2b245589586f1 }
+          - { part: artifacts, sha: 6e94a6a0e56c077ef5dc379632a1034dd51896fd }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9cc34de54f27a352b48e1b120e380a84be4595d6 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: types
         run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
         working-directory: ade/web
       - name: lint
         if: always()
-        run: pnpm exec biome check src/pages/Items/detail/files && pnpm lint:design
+        run: pnpm exec biome check src/pages/Items && pnpm lint:design
         working-directory: ade/web
       - name: tests
         if: always()
@@ -26,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 84ec81192218b681486ed7b1c5a43ef50e60e7b4 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ba70d6f981405ab30ca16c23d393722e6e26d702 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir tailscale/ui build
       - name: no name of a tailnet outside of a cover
