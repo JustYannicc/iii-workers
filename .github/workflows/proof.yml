@@ -6,41 +6,69 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: bbdcceb263b46e07f44b0aae623f0c2e1dbcb873
+  COMMIT: 514a583a4918e2218a20259ca17f13991926901a
   BASE: ef8df086860dfdba93e99179e3cdb0e6a75bb604
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
 jobs:
-  web:
-    name: "console, ${{ matrix.part.name }}"
+  list:
+    name: "the list in a browser, ${{ matrix.of }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        part:
-          - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
-          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
-          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
-          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
-          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
-          - name: the new tests fail without the change
-            run: |
-              OLD=818339a12b12b86f8f3cefc41b5003c335587607
-              git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $OLD
-              git show $OLD:ade/web/src/lib/sessions/held-calls.ts > src/lib/sessions/held-calls.ts
-              if pnpm exec vitest run src/lib/sessions/held-calls.test.ts > out.txt 2>&1; then cat out.txt; echo "they pass without the change"; exit 1; fi
-              grep -E "×|FAIL|Tests " out.txt; grep -E "(×|FAIL).*is on the row when the gate speaks after the reply" out.txt
-          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
+        of: [ours, iii main]
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q "${{ matrix.of == 'ours' && env.COMMIT || env.BASE }}"
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: ${{ matrix.part.run }}
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
         working-directory: ade/web
-  words:
-    name: iii's own check of the words
+      - name: Run them and keep the list of what failed
+        working-directory: ade/web
+        run: |
+          set +e
+          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts > out.txt 2>&1; code=$?
+          cat out.txt; grep -E "^ +(✘|x|✓|ok) " out.txt | sed -E 's/ \([0-9.]+m?s?\)$//; s/^ +(✘|x|✓|ok) +[0-9]+ //' | sort -u > all.txt
+          grep -E "^ +(✘|x) " out.txt | sed -E 's/ \([0-9.]+m?s?\)$//; s/^ +(✘|x) +[0-9]+ //; s/spec\.ts:[0-9]+:[0-9]+/spec.ts/' | sort -u > failed.txt
+          echo "exit $code, $(wc -l < all.txt) tests, $(wc -l < failed.txt) failed"; [ -s all.txt ]
+      - uses: actions/upload-artifact@v4
+        with: { name: "list-${{ matrix.of == 'ours' && 'ours' || 'main' }}", path: ade/web/failed.txt }
+  compare:
+    name: nothing fails in the list that doesn't fail on iii's main
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          echo "ours:"; cat list-ours/failed.txt; echo "iii main:"; cat list-main/failed.txt
+          new=$(comm -23 list-ours/failed.txt list-main/failed.txt); [ -z "$new" ] || { echo "NEW: $new"; exit 1; }
+  cost:
+    name: a burst and a fast scroll, five times on each
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: |
+          git init -q ours && cd ours && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT && git worktree add -q ../main $BASE
+          cp ade/web/e2e/stress/transcript-window.spec.ts ../main/ade/web/e2e/stress/
+      - run: npm install -g pnpm@11.13.1 && for d in ours main; do (cd $d && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs); done
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: ours/ade/web
+      - run: |
+          red=0
+          for round in 1 2 3 4 5; do for d in main ours; do
+            (cd $d/ade/web && pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "mount no more rows") > out.txt 2>&1; code=$?
+            echo "$round $d exit $code $(grep -E '^ *burst:' out.txt)"
+            if [ $code != 0 ]; then tail -n 40 out.txt; [ $d = ours ] && red=1; fi
+          done; done; exit $red
+        shell: bash
+  format:
+    name: format
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
-      - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm exec biome check e2e/stress/transcript-window.spec.ts
+        working-directory: ade/web
