@@ -65,8 +65,8 @@ import {
   usageReadLive,
 } from "../src/handlers.ts";
 import { ManagementKeys } from "../src/management.ts";
-import { ResetNotes } from "../src/resets-note.ts";
-import type { NoteFile, ResetNote } from "../src/resets-note.ts";
+import { GivenNotes } from "../src/resets-note.ts";
+import type { OwnFile, ResetNotes } from "../src/resets-note.ts";
 import {
   ResetLooks,
   resetsAllowLive,
@@ -110,17 +110,21 @@ const PRIVATE = [
   KEY,
 ];
 
-/** The gateway's own note for its resets, kept in memory. */
-export const noteInMemory = (allowed = false): NoteFile => {
-  let note: ResetNote = { allowed, days: {} };
+const inMemory = <A>(first: A): OwnFile<A> => {
+  let kept = first;
   return {
-    read: Effect.sync(() => note),
+    read: Effect.sync(() => kept),
     write: (next) =>
       Effect.sync(() => {
-        note = next;
+        kept = next;
       }),
   };
 };
+/** The gateway's own notes for its resets, kept in memory. */
+export const noteInMemory = (allowed = false): ResetNotes => ({
+  allowed: inMemory(allowed),
+  days: inMemory({}),
+});
 
 export const assertNothingPrivate = (text: string) => {
   for (const fragment of PRIVATE) {
@@ -209,7 +213,7 @@ export const harness = (
     readonly startHistory?: boolean;
     readonly now?: () => number;
     /** The gateway's own note for its resets; without it one that allows none. */
-    readonly resetNote?: NoteFile;
+    readonly resetNote?: ResetNotes;
     /** iii's notify worker, where the test has one. */
     readonly notify?: ReturnType<typeof deviceQueue>["layer"];
   } = {}
@@ -398,7 +402,7 @@ export const harness = (
       Layer.mergeAll(
         balanceStoreLayer,
         Layer.succeed(ResetLooks)(new Map()),
-        Layer.succeed(ResetNotes)(
+        Layer.succeed(GivenNotes)(
           Option.some(options.resetNote ?? noteInMemory())
         )
       )

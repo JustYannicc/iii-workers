@@ -1,12 +1,13 @@
 // gateway::resets::use-when-empty: one test for each thing that has to hold before a saved reset is sent,
 // since a used one is gone. Claude is a stand-in throughout.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Effect, Option, Predicate, Schema } from "effect";
-import { call, CallFailed, memoryState } from "iii-effect";
+import { Effect, Fiber, Option, Predicate, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { call, CallFailed, memoryState, waitFor } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
 import { stateKeys, stateSet } from "iii-effect/state";
@@ -18,7 +19,7 @@ import {
   resetsUsed,
   resetUseWhenEmpty,
 } from "../src/contracts.ts";
-import { noteFile } from "../src/resets-note.ts";
+import { notesIn } from "../src/resets-note.ts";
 import { claudeActive, FIXTURE_NOW } from "./fixtures.ts";
 import { assertNothingPrivate, noteInMemory } from "./harness.ts";
 import type { Answer } from "./harness.ts";
@@ -191,21 +192,51 @@ test("the person switches it on and off on the page, and off holds for everybody
 test("switched off while the accounts are read, nothing is sent any more", async () => {
   const note = noteInMemory(true);
   let reads = 0;
+  const allowed = {
+    ...note.allowed,
+    read: Effect.sync(() => {
+      reads += 1;
+      return reads === 1;
+    }),
+  };
+  const from = empty({}, { resetNote: { ...note, allowed } });
+  assert.equal(await nothing(from), "switched_off");
+});
+
+test("switched off while a reset is on its way, the person is told of that one", async () => {
   const from = empty(
     {},
     {
-      resetNote: {
-        ...note,
-        read: Effect.suspend(() => {
-          reads += 1;
-          return reads === 1
-            ? note.read
-            : Effect.succeed({ allowed: false, days: {} });
-        }),
-      },
+      answers: { [CLAIM_URL]: said({ result: "reset" }, 200, 20) },
+      caller: "browser:models",
     }
   );
-  assert.equal(await nothing(from), "switched_off");
+  const result = await from.run(
+    Effect.gen(function* offMeanwhile() {
+      const using = yield* Effect.forkChild(call(resetUseWhenEmpty, {}));
+      yield* waitFor("the reset on its way", () => from.spends().length === 1);
+      const off = yield* call(resetsAllow, { on: false });
+      yield* TestClock.adjust("20 seconds");
+      const { used } = yield* Fiber.join(using);
+      return { again: yield* call(resetsAllow, { on: false }), off, used };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.off, { on: false, underway: true });
+  assert.equal(result.success.used?.outcome, "reset");
+  assert.deepEqual(result.success.again, { on: false });
+});
+
+test("noting a use never writes the switch, so another gateway cannot turn it on again", async () => {
+  const note = noteInMemory(true);
+  const days = {
+    ...note.days,
+    // Turned off through the other gateway right before this one notes the use.
+    write: (next: Readonly<Record<string, number>>) =>
+      note.allowed.write(false).pipe(Effect.andThen(note.days.write(next))),
+  };
+  await answered(empty({}, { resetNote: { ...note, days } }));
+  assert.equal(await Effect.runPromise(note.allowed.read), false);
 });
 
 test("99 percent is used up, 98 is not", async () => {
@@ -467,7 +498,10 @@ test("without a note of its own nothing is sent", async () => {
     {
       resetNote: {
         ...noteInMemory(true),
-        write: () => Effect.fail("no_record" as const),
+        days: {
+          ...noteInMemory().days,
+          write: () => Effect.fail("no_record" as const),
+        },
       },
     }
   );
@@ -478,24 +512,27 @@ test("without a note of its own nothing is sent", async () => {
   assert.deepEqual(from.spends(), []);
 });
 
-test("the note is a file of its own: none yet allows nothing, a damaged one stops it", async () => {
+test("the notes are files of their own: none yet allows nothing, a damaged one stops it", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "gateway-resets-"));
   onTestFinished(() => {
     rmSync(directory, { force: true, recursive: true });
   });
-  const file = path.join(directory, "data", "resets.json");
-  const note = noteFile(file);
-  assert.deepEqual(await Effect.runPromise(note.read), {
-    allowed: false,
-    days: {},
-  });
-  const kept = { allowed: true, days: { account: 1 } };
-  await Effect.runPromise(note.write(kept));
-  assert.deepEqual(await Effect.runPromise(noteFile(file).read), kept);
-  writeFileSync(file, '{"allowed":"yes","days":{}}');
-  assert.equal(await Effect.runPromise(Effect.flip(note.read)), "no_record");
-  writeFileSync(file, "{");
-  assert.equal(await Effect.runPromise(Effect.flip(note.read)), "no_record");
+  const beside = path.join(directory, "data");
+  const { allowed, days } = notesIn(beside);
+  assert.equal(await Effect.runPromise(allowed.read), false);
+  assert.deepEqual(await Effect.runPromise(days.read), {});
+  await Effect.runPromise(allowed.write(true));
+  await Effect.runPromise(days.write({ account: 1 }));
+  const again = notesIn(beside);
+  assert.equal(await Effect.runPromise(again.allowed.read), true);
+  assert.deepEqual(await Effect.runPromise(again.days.read), { account: 1 });
+  for (const file of readdirSync(beside)) {
+    writeFileSync(path.join(beside, file), '"yes"');
+  }
+  const damaged = await Effect.runPromise(
+    Effect.all([Effect.flip(allowed.read), Effect.flip(days.read)])
+  );
+  assert.deepEqual(damaged, ["no_record", "no_record"]);
 });
 
 test("an account Claude says nothing of resets for counts by its week all the same", async () => {

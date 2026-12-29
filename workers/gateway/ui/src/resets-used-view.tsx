@@ -3,6 +3,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf, visit } from "iii-effect-ui";
 import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { useState } from "react";
 
 // The saved resets the gateway used by itself (gateway::resets::use-when-empty): one line each, the latest
 // few, under the switch that lets it.
@@ -38,18 +39,20 @@ const Switch = ({
   announce,
   confirm,
   isOn,
-  locked,
+  isUnknown,
 }: {
   announce: Announce;
   confirm: Confirm;
   isOn: boolean;
-  /** What is set was not read just now. */
-  locked: boolean;
+  /** How it stands was not read just now: it can be switched off, and not on. */
+  isUnknown: boolean;
 }) => {
   const [result, allow] = useAtom(State.allowResets, { mode: "promise" });
+  const [underway, setUnderway] = useState(false);
+  const stops = isOn || isUnknown;
   const press = async () => {
     const sure =
-      isOn ||
+      stops ||
       (await confirm({
         confirmLabel: "Switch it on",
         description: <Said lines={QUESTION} />,
@@ -59,8 +62,9 @@ const Switch = ({
       return;
     }
     try {
-      await allow(!isOn);
-      announce(`Using saved resets by itself is ${isOn ? "off" : "on"}.`);
+      const answer = await allow(!stops);
+      setUnderway(answer.underway === true);
+      announce(`Using saved resets by itself is ${stops ? "off" : "on"}.`);
     } catch {
       // The line words the failure itself.
       announce("The switch was not changed.", "assertive");
@@ -70,19 +74,20 @@ const Switch = ({
     <>
       <Button
         aria-label={
-          isOn
+          stops
             ? "Stop using saved Claude resets by itself"
             : "Let the gateway use saved Claude resets by itself"
         }
-        disabled={locked || result.waiting}
+        disabled={result.waiting}
         onClick={() => {
           void press();
         }}
         size="sm"
         variant="secondary"
       >
-        {isOn ? "Switch off" : "Switch on"}
+        {stops ? "Switch off" : "Switch on"}
       </Button>
+      {underway && <p>A reset was already on its way and may still be used.</p>}
       {!result.waiting && failureOf(result) !== undefined && (
         <InlineError message="The gateway did not confirm the switch. Read the page again to see how it stands." />
       )}
@@ -101,6 +106,7 @@ export const UsedByGateway = ({
   const old = fromBefore(read, useAtomValue(visit));
   const known = Option.getOrUndefined(AsyncResult.value(read));
   const failed = AsyncResult.isFailure(read) && !read.waiting;
+  const isUnknown = old || AsyncResult.isFailure(read);
   if (known === undefined) {
     return failed ? (
       <p className="gateway-ui-quiet">
@@ -108,17 +114,18 @@ export const UsedByGateway = ({
       </p>
     ) : null;
   }
+  const onOrOff = known.on ? "on" : "off";
   return (
     <div className="gateway-ui-quiet">
       <span>
         Uses saved Claude resets by itself when everything is used up:{" "}
-        {known.on ? "on" : "off"}{" "}
+        {isUnknown ? "not read just now" : onOrOff}{" "}
       </span>
       <Switch
         announce={announce}
         confirm={confirm}
         isOn={known.on}
-        locked={old || failed || read.waiting}
+        isUnknown={isUnknown}
       />
       {known.uses.length > 0 && (
         <ul aria-label="Saved resets the gateway used">
