@@ -31,10 +31,12 @@ jobs:
         run: |
           red=0
           # Set, even to a dead address, it would be asked instead of the engine the test starts.
-          unset III_ENGINE_WS_URL III_URL; export III_E2E_REQUIRE=1
+          unset III_ENGINE_WS_URL III_URL
           cargo fmt --all -- --check || red=1
           cargo clippy --locked --all-targets --all-features -- -D warnings || red=1
           cargo test --locked --all-features --no-fail-fast || red=1
+          # The engine is here, so this one may not skip; the http routes want an http worker too.
+          III_E2E_REQUIRE=1 cargo test --locked --all-features --test integration || red=1
           exit $red
       - name: Without the fix the new test has to fail
         working-directory: worktree
