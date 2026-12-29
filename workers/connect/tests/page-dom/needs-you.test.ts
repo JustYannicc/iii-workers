@@ -1178,3 +1178,52 @@ test("a line comes back when its sign-in ended without working", async () => {
     { timeout: 5000 }
   );
 });
+
+test("an end that can be done away with is on the row and at the top from the first day, with one link each", async () => {
+  const url = "https://console.cloud.google.com/auth/audience?project=1234567";
+  const curable = {
+    ends: {
+      at: ENDS.at,
+      for_good: {
+        at: url,
+        because: "Mail ends it after 7 days",
+        fix: "Press Publish app on that page, then sign in here once more",
+      },
+      latest: false,
+      soon: false,
+    },
+    status: "connected",
+  } as const;
+  const reply = answers([]);
+  const client = fakeConsole((id, payload) => {
+    if (id === "connect::services::list") {
+      return { services: [service("mail", "Mail", "sign_in")] };
+    }
+    return id === "connect::accounts::list"
+      ? { accounts: [home("mail", curable)] }
+      : reply(id, payload);
+  });
+  const { container } = await mountConnections(client);
+  await vi.waitFor(() => {
+    assert.match(container.textContent, /Needs you/u);
+  });
+  const links = [...container.querySelectorAll("a")].filter(
+    ({ textContent }) => textContent === "Open Mail's page"
+  );
+  assert.deepEqual(
+    links.map(({ href, rel, target }) => [href, rel, target]),
+    [
+      [url, "noopener noreferrer", "_blank"],
+      [url, "noopener noreferrer", "_blank"],
+    ]
+  );
+  const row = [...container.querySelectorAll("section")].find(
+    (each) => each.querySelector("h3")?.textContent === "Mail"
+  );
+  assert.match(row?.textContent ?? "", /Connected/u);
+  assert.match(
+    row?.textContent ?? "",
+    /Ends on 25 December 2099\. Mail ends it after 7 days\. Press Publish app/u
+  );
+  assert.match(row?.textContent ?? "", /Sign in again/u);
+});

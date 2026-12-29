@@ -543,6 +543,19 @@ export const AccountLine = ({
             isPart={isPart}
             now={now}
           />
+          {account.cure !== undefined && (
+            <span className="py-1">
+              <PageButton
+                called={account.called}
+                label={`${account.cure.button}: ${called}`}
+                size="sm"
+                url={account.cure.url}
+                variant="outline"
+              >
+                {account.cure.button}
+              </PageButton>
+            </span>
+          )}
           <KeptLine account={account} called={called} onCheck={onKept} />
           <AheadLines
             asked={account.asked}

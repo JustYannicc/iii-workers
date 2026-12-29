@@ -256,3 +256,92 @@ test("nothing is asked of an account that works on, or whose sign-in is open", (
     []
   );
 });
+
+const FOR_GOOD = {
+  at: "https://console.cloud.google.com/auth/audience?project=1234567",
+  because: "Google ends it after 7 days while your app there is set to Testing",
+  fix: "Press Publish app on that page, then sign in here once more. After that it has no such end",
+} as const;
+const CURE = `${FOR_GOOD.because}. ${FOR_GOOD.fix}.`;
+const OPEN = " [Open Google's page]";
+const curable = { ...ends, for_good: FOR_GOOD, soon: false };
+const google = (over: Partial<EndsAccount> = {}) =>
+  account({ service: "google", serviceName: "Google", ...over });
+
+test("an end the person can do away with says why and how, from the first day and never as a chore", () => {
+  for (const soon of [false, true]) {
+    const one = { ...curable, soon };
+    assert.equal(
+      endsLine(one, "Google", now),
+      `Ends on 23 March. ${CURE}`,
+      String(soon)
+    );
+    assert.deepEqual(said([google({ ends: one })]), [
+      `Google ends on 23 March. ${CURE}${OPEN}`,
+    ]);
+  }
+  // Once it is over, its day says nothing any more.
+  const over = { ...curable, at: "2027-03-01T00:00:00.000Z" };
+  assert.equal(endsLine(over, "Google", now), CURE);
+});
+
+test("accounts whose end one page does away with are named in one line, which says why once", () => {
+  const lines = endsLines(
+    [
+      google({ account: "bo", ends: curable, title: "bo@example.com" }),
+      google({ ends: { ...curable, at: later.at } }),
+      google({ account: "cy", ends: curable, title: "cy@example.com" }),
+      google({
+        account: "di",
+        ends: { ...curable, for_good: { ...FOR_GOOD, at: `${FOR_GOOD.at}8` } },
+        title: "di@example.com",
+      }),
+    ],
+    now
+  );
+  assert.deepEqual(
+    lines.map(({ text, who }) => `${who}${text}`),
+    [
+      `Google (ada@example.com, bo@example.com and cy@example.com): ${CURE}`,
+      `Google (di@example.com) ends on 23 March. ${CURE}`,
+    ]
+  );
+  assert.deepEqual(
+    lines.map(({ url }) => url),
+    [FOR_GOOD.at, `${FOR_GOOD.at}8`]
+  );
+});
+
+test("an account that stopped says so first, and what does away with it stands right after", () => {
+  const over = { ...curable, at: "2027-03-01T00:00:00.000Z" };
+  assert.deepEqual(
+    said([
+      google({ account: "bo", ends: curable, title: "bo@example.com" }),
+      google({ ends: over, needsPerson: true }),
+      account({ how: "key", needsPerson: true, serviceName: "Zed" }),
+    ]),
+    [
+      "Google (ada@example.com) needs you to sign in again. [Sign in again]",
+      `Google (ada@example.com and bo@example.com): ${CURE}${OPEN}`,
+      "Zed needs a new key. [Sign in again]",
+    ]
+  );
+});
+
+test("only a page over https is opened, and no other address is said", () => {
+  for (const at of [
+    "http://example.com/",
+    "ftp://example.com/",
+    "example.com",
+    "",
+  ]) {
+    const [line, ...more] = endsLines(
+      [google({ ends: { ...curable, for_good: { ...FOR_GOOD, at } } })],
+      now
+    );
+    assert.deepEqual(more, []);
+    assert.equal(line?.url, undefined, at);
+    assert.equal(line?.button, undefined, at);
+    assert.equal(line?.text, ` ends on 23 March. ${CURE}`);
+  }
+});

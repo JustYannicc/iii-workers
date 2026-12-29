@@ -26,7 +26,7 @@ export const PageButton = ({
   readonly children: ReactNode;
   /** What a screen reader hears, where that is more than its text. */
   readonly label?: string;
-  readonly onOpen: () => void;
+  readonly onOpen?: (() => void) | undefined;
   readonly size?: "sm";
   readonly url: string;
   readonly variant?: "outline";
@@ -35,7 +35,7 @@ export const PageButton = ({
     <Button
       aria-label={label}
       onClick={() => {
-        onOpen();
+        onOpen?.();
         window.open(url, "_blank", "noopener,noreferrer");
       }}
       size={size}

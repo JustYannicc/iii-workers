@@ -1021,6 +1021,8 @@ A renewal writes the grant to the store when the refresh token changes or when t
 
 ## Telling the person
 
+Where the person can do away with an end once and for all, an account's `ends` has `for_good`: why it ends, what to do, and the page to open. The Connections page then says that from the first day, on the account's row and once at the top for all accounts that page is for, with a button to it.
+
 When a connection ends soon, stopped working and only a person can renew it, is a website's that could not be checked for a day, or isn't used by the worker it is for, connect sends them a notice through [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) (`notify::send`), one for each account and reason: the service, the day, and what to do. Whose account it is and why it stopped are in the notice's `details`, which `notify` keeps off a device. It looks every ten minutes, with the scheduled check.
 
 - **Soon** is the last 14 days, or the last quarter of a sign-in that lasts less than eight weeks.
