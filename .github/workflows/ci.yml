@@ -251,9 +251,17 @@ jobs:
               echo "Running $script"
               POSTGRES_PASSWORD=$(openssl rand -hex 32)
               export POSTGRES_PASSWORD
-              pg=$(docker run -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD \
-                postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35)
+              pg="usage-$(basename "$script" .ts)"
               trap 'docker rm -fv "$pg" >/dev/null' EXIT
+              # Docker picks the port, and now and then one that is taken by then: three tries at a start.
+              tries=1
+              until docker run -d --name "$pg" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD \
+                postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35; do
+                docker rm -fv "$pg" >/dev/null 2>&1 || true
+                [ "$tries" -lt 3 ] || exit 1
+                tries=$((tries + 1))
+                sleep 2
+              done
               address=$(docker port "$pg" 5432/tcp)
               timeout 60 bash -c 'until docker exec "$1" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done' _ "$pg"
               OUTBOX_TEST_PORT="${address##*:}" OUTBOX_TEST_PASSWORD="$POSTGRES_PASSWORD" node "$script"
