@@ -1,33 +1,44 @@
-name: Schedules that check first and stay quiet, to try in a console
+name: A quiet run and a check before the agent, tried in a console
 on:
   push:
-    branches: ["proof/schedules-28"]
+    branches: ["proof/schedules-30"]
 permissions:
   contents: read
+  actions: read
 jobs:
-  build:
-    name: build ${{ matrix.worker }}
-    strategy:
-      fail-fast: false
-      matrix: { worker: [cron, harness, session-manager] }
+  look:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { WORKER: "${{ matrix.worker }}", SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false" }
+    timeout-minutes: 40
+    env: { III_TELEMETRY_ENABLED: "false", SKIP_UI_BUILD: "1" }
     steps:
-      - name: The base and the patch
+      - name: The scripts, the base and the patch
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1705d05c046a3bf817df36bb912ac5bdf312a2a3 && git checkout -q FETCH_HEAD
-          git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat | tail -1
+          git init -q try && cd try && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD && cd ..
+          git init -q tree && cd tree && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1705d05c046a3bf817df36bb912ac5bdf312a2a3 && git checkout -q FETCH_HEAD
+          git apply --index ../try/run.patch && git diff --cached --stat | tail -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { run-id: 52533370995, github-token: "${{ github.token }}", path: programs }
+      - name: Packages and a browser
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" "$WORKER"
-      - name: Build
+          cd tree && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+          cd ade/web && for n in 1 2 3; do timeout 300 node_modules/.bin/playwright install --with-deps chromium && break; echo again; done
+      - name: iii
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          cd "$WORKER" && cargo build --locked --release --bin "$WORKER" && ls -la "target/release/$WORKER"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+          command -v lsof || sudo apt-get install -y lsof
+      - name: Try it
+        run: |
+          W=$PWD/try/look; export TREE=$PWD/tree; chmod +x programs/*/* "$W/scratch"; mkdir -p "$W/shots3" out
+          export BUILT="cron=$PWD/programs/cron/cron harness=$PWD/programs/harness/harness session-manager=$PWD/programs/session-manager/session-manager"
+          O=$PWD/out; D=$HOME/.t3/scratch/chat-scratch/tree
+          trap 'cp $D/*.log $W/shots3/*.png $W/scene3.json $O/ 2>/dev/null || true' EXIT
+          cd "$TREE"; "$W/scratch" up; . "$D/ports"
+          timeout 400 python3 "$W/scene3.py"
+          cp "$W/page3.mjs" ade/web/node_modules/.look.mjs; "$W/scratch" web cron
+          timeout 500 node ade/web/node_modules/.look.mjs "http://localhost:$WEB_PORT/" "$W"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "${{ matrix.worker }}", path: "${{ matrix.worker }}/target/release/${{ matrix.worker }}", retention-days: 3, if-no-files-found: error }
+        if: always()
+        with: { name: look, path: out, retention-days: 3 }

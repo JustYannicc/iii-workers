@@ -1,18 +1,18 @@
 #!/bin/bash
-# A scratch stack: iii's released workers and a made-up model, with the console's page from source.
+# A scratch stack of iii with made-up data.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tree=$(git rev-parse --show-toplevel)
 [[ -f $tree/ade/web/vite.config.ts ]] || { echo "run this inside your worktree of iii-hq-workers" >&2; exit 2; }
 name=$(basename "$tree")
-root=$HOME/chat-scratch
+root=$HOME/.t3/scratch/chat-scratch
 dir=$root/${name:?}
 iii=${III_BIN:-$HOME/Library/Caches/iii-workers/iii/${III_VERSION:-0.27.1}/iii}
-listening() { ss -ltnH "sport = :$1" | grep -q .; }
+listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 
 ports() { # a free block of four, kept until `reset`; the folder claims it, so two stacks starting at once can't share one
   if [[ ! -f $dir/ports ]]; then
-    local n=49300
+    local n=21300
     while listening $n || listening $((n + 1)) || listening $((n + 2)) || listening $((n + 3)) ||
       ! mkdir "$root/.block-$n" 2>/dev/null; do n=$((n + 10)); done
     printf 'ENGINE_PORT=%s\nCONSOLE_PORT=%s\nMODEL_PORT=%s\nWEB_PORT=%s\n' $n $((n + 1)) $((n + 2)) $((n + 3)) >"$dir/ports"
@@ -45,7 +45,7 @@ up)
   ln -sfn "$HOME/.iii/compose/packages" "$dir/home/.iii/compose/packages"
   sed -e "s/@ENGINE_PORT@/$ENGINE_PORT/; s/@CONSOLE_PORT@/$CONSOLE_PORT/; s/@MODEL_PORT@/$MODEL_PORT/; s/@WIZARD@/${WIZARD:-false}/" \
     "$here/worker-compose.yaml" >"$dir/worker-compose.yaml"
-  for built in ${BUILT:-}; do # NAME=BINARY: your build in place of iii's release, declared as the server declares a fork
+  for built in ${BUILT:-}; do # NAME=BINARY: your build in place of iii's release
     worker=${built%%=*} binary=${built#*=}
     mkdir -p "$dir/workers/$worker"; cp "$binary" "$dir/workers/$worker/$worker"
     W=$worker perl -0pi -e 's{(\n  \Q$ENV{W}\E:\n    worker: )package://\S+\n    version: \S+\n}{$1path://./workers/$ENV{W}\n    working_dir: .\n    scripts:\n      run: workers/$ENV{W}/$ENV{W}\n}' "$dir/worker-compose.yaml"
@@ -96,6 +96,6 @@ reset)
   [[ -d $dir ]] || { echo "nothing to reset"; exit 0; }
   ports; halt harnesses; halt web; halt compose; halt model
   rmdir "$root/.block-$ENGINE_PORT" 2>/dev/null || true
-  rm -rf "${HOME:?}/chat-scratch/${name:?}"; echo "stopped, and its made-up data deleted" ;;
+  rm -rf "${HOME:?}/.t3/scratch/chat-scratch/${name:?}"; echo "stopped, and its made-up data deleted" ;;
 *) echo "usage: scratch up | web [worker…] | harnesses | check [URL] | call FUNCTION [JSON] | status | down | reset" >&2; exit 2 ;;
 esac

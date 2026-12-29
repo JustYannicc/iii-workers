@@ -1,5 +1,5 @@
 # A scratch stack for iii's chat: iii's released workers, made-up data, no account.
-# `scratch` renders the @…@ values. Versions are the ones the server gets; change them together.
+# `scratch` renders the @…@ values.
 namespace: default
 startup_timeout: 180s
 stop_timeout: 10s

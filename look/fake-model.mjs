@@ -4,6 +4,7 @@
 // paragraphs, "code" and "table" write those, "error" fails with a 500, "limit" with a 429.
 // It calls functions too: "ask me" asks a question, "run it" runs `date` in the shell, "subagent" starts
 // one, and `call FUNCTION {JSON}` calls whatever you name. After the result it says what came back.
+import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 
 const port = Number(process.argv[2])
@@ -14,6 +15,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const textOf = (c) => (typeof c === 'string' ? c : (c ?? []).map((p) => p.text ?? '').join(' '))
 
 function answer(ask) {
+  // A quiet run: it finds something only while the file `alarm` is there.
+  if (/the alarm/i.test(ask)) return existsSync(new URL('./alarm', import.meta.url)) ? 'The alarm is on in the greenhouse since 9:12.' : 'Nothing to report.'
   if (/\bcode\b/i.test(ask)) return 'Here is a small function:\n\n```ts\nexport const add = (a: number, b: number) => a + b\n```\n\nIt adds two numbers.'
   if (/\btable\b/i.test(ask)) return '| Fruit | Count |\n| --- | --- |\n| Apples | 3 |\n| Pears | 5 |\n\nThat is all of it.'
   if (/\blong\b/i.test(ask)) return Array.from({ length: 60 }, (_, i) => `**Part ${i + 1}.** The garden has a red gate, a stone path and an old pear tree that somebody planted a long time ago.`).join('\n\n')
@@ -78,6 +81,8 @@ createServer(async (req, res) => {
   const title = ask.replace(/\s+/g, ' ').trim()
   if (naming === undefined && /\berror\b/i.test(ask)) return json(500, { error: { message: 'made-up failure', type: 'server_error' } })
   if (naming === undefined && /\blimit\b/i.test(ask)) return json(429, { error: { message: 'made-up limit', type: 'usage_limit_reached', resets_in_seconds: 3600 } })
+  if (naming === undefined && ask.trim().startsWith('away')) return json(503, { error: { message: 'made-up provider is away', type: 'server_error' } })
+  if (naming === undefined && ask.trim().startsWith('signed-out') && !existsSync(new URL('./signed-in', import.meta.url))) return json(401, { error: { message: 'made-up sign-in ran out', type: 'invalid_request_error', code: 'invalid_api_key' } })
   const last = messages.findLastIndex((m) => m.role === 'tool')
   const returned = last > messages.findLastIndex((m) => m.role === 'user' && textOf(m.content).includes(ask)) ? textOf(messages[last].content) : undefined
   let call
