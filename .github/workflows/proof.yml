@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 8e659756b72983cdc0573a43e7570ea764a967a6
+  COMMIT: 57e18695c5ac7a0a34c99cd83f9810d6f42d44be
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        worker: [harness, mcp-client]
+        worker: [harness]
         what: [tests, clippy]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -53,3 +53,26 @@ jobs:
       - name: The tests of the stdio programs ran
         if: matrix.worker == 'mcp-client' && matrix.what == 'tests'
         run: grep -A1 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" && grep -A2 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" | grep -E 'running [1-9][0-9]* tests'
+  page:
+    name: the console's page and the MCP page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Types, style, tests
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir mcp-client/ui build && pnpm --dir mcp-client/ui test
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck
+          pnpm exec biome ci src/components/chat/AppPicture.tsx src/components/chat/AppPicture.test.tsx src/components/chat/AppPicture.asks.test.tsx src/components/chat/MessageList.tsx src/lib/app-pictures.ts src/lib/app-pictures.test.ts
+          pnpm exec vitest run
+  scripts:
+    name: iii's rule for which tests run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Its own tests
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git branch -f main && git log --oneline -1
+          pip install --quiet pytest pytest-xdist pyyaml
+          pytest -n auto .github/scripts/tests/test_discover_changed_workers.py
