@@ -79,7 +79,13 @@ test("only the decision notice may open a page", () => {
   for (const other of ["unknown", "harness", "automation"]) {
     assert.equal(prepare(other, message, origin), undefined);
   }
-  for (const producer of ["gateway", "connect", "google-cloud", "gmail"]) {
+  for (const producer of [
+    "gateway",
+    "connect",
+    "google-cloud",
+    "gmail",
+    "onepassword",
+  ]) {
     assert.deepEqual(prepare(producer, message, origin), {
       title: message.title,
       message: message.body,

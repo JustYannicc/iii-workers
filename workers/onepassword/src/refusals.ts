@@ -68,9 +68,17 @@ export const PROBLEMS = {
     "LOGIN_NOT_FOR_PAGE",
     "No login of the logins vault is at that id for that page.",
   ],
+  login_not_told: [
+    "LOGIN_NOT_TOLD",
+    "iii could not tell you about this sign-in first, so it did not use the login. Type it yourself.",
+  ],
   login_part_missing: [
     "LOGIN_PART_MISSING",
     "That login does not hold what was asked for.",
+  ],
+  logins_held_back: [
+    "LOGINS_HELD_BACK",
+    "Five other logins were used within the last hour, so iii holds back every further one for now. Wait a while, or type it yourself.",
   ],
   logins_forbidden: [
     "LOGINS_FORBIDDEN",

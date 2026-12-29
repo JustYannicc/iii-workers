@@ -37,6 +37,7 @@ const PRODUCERS = new Set([
   "connect",
   "google-cloud",
   "gmail",
+  "onepassword",
   "apps",
 ]);
 const TITLE_BYTES = 240;
