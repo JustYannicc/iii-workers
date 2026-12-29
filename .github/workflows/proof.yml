@@ -1,0 +1,96 @@
+name: Files keep their names in the sentence
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: af9c1b110b0f9c1055dba4fd1790548b95fd30ac
+  BASE: f1a9a5e8fb37092d9595876560d8b4599a9e21a7
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  look:
+    name: What the message shows and what the agent gets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Get the commit and the look
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          for f in look.mjs model.mjs; do git show "$GITHUB_SHA:$f" > ade/web/$f; done
+          mkdir -p "$RUNNER_TEMP/stack/agents" "$RUNNER_TEMP/stack/workers/harness" "$RUNNER_TEMP/pictures" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: This commit's harness
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+          cd harness && cargo build --locked && cp target/debug/harness "$RUNNER_TEMP/stack/workers/harness/harness"
+      - name: iii's engine, the other released workers, the stand-in model
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"
+          nohup node ade/web/model.mjs 27632 "$RUNNER_TEMP/requests.jsonl" > "$RUNNER_TEMP/model.log" 2>&1 &
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: A browser
+        run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
+      - name: The stack and the console from this commit
+        working-directory: ade/web
+        run: |
+          up=; for i in $(seq 150); do $III call --engine ws://127.0.0.1:27630 router::models::list --json '{}' 2>/dev/null | grep -q claude-opus-5-6 && $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && up=1 && break; sleep 2; done
+          [ -n "$up" ] || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+          $III call --engine ws://127.0.0.1:27630 harness::harnesses::list --json '{}' | grep attachment_mentions
+          III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/vite.log"; exit 1
+      - name: Look
+        working-directory: ade/web
+        run: timeout 900 node look.mjs "$RUNNER_TEMP/pictures" http://127.0.0.1:27633/ "$RUNNER_TEMP/requests.jsonl"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
+  web:
+    name: "console, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  rust:
+    name: "${{ matrix.part.worker }}, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { worker: harness, name: library tests, run: "cargo test --locked --all-features --lib --no-fail-fast" }
+          - { worker: harness, name: "clippy, format, schemas", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --test schemas" }
+          - { worker: provider-claude-code, name: "clippy, format, tests", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { worker: acp-client, name: "clippy, format, tests", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.part.worker }}
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - run: ${{ matrix.part.run }}
+        working-directory: ${{ matrix.part.worker }}
