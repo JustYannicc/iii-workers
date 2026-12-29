@@ -814,10 +814,10 @@ test("rows: a filtered list says what the person wrote", async ({ page, stack })
   const rows = (list.traces ?? []).map(({ name, service_name, status, trace_tags }) => ({ name, service_name, status, message: trace_tags?.['iii.tag.message'] }))
   console.log('TRY traces', JSON.stringify(rows).slice(0, 1500))
   await openSession(page, stack)
-  await stack.invoke('ade::workspace::open', { screen: 'traces', belongs_to: 'chat', conversation_id: root })
   const filter = async (id: string, traces: Record<string, unknown>) => {
     const got = (await stack.invoke('ade::workspace::get', {})) as { value: Record<string, any> }
-    for (const panel of got.value.chatPanels[root].panels) panel.asks = { id, traces }
+    // As the worker leaves it with the chat's own panel (`chat_panels::ask`).
+    got.value.chatPanels = { [root]: { at: Date.now(), panels: [{ id: 'try-traces', screen: 'traces', size: 0.5, side: 'right', asks: { id, traces } }] } }
     await stack.invoke('ade::workspace::set', { value: got.value, expected_revision: got.value.revision ?? 0 })
   }
   await step('1 the row carries the message, not the function', async () => {
