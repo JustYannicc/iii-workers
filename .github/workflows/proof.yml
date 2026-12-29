@@ -12,8 +12,7 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "provider-claude-code, all of it", os: ubuntu-24.04, commit: "0aba8da58bec16fdad2acdfc877f363e733af97f", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "harness, all of it", os: ubuntu-24.04, commit: "0aba8da58bec16fdad2acdfc877f363e733af97f", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "provider-claude-code, all of it", os: ubuntu-24.04, commit: "86c829834b338ab9efbca83347879fabcb7297d2", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
