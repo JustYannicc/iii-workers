@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-hosts-names"]
+    branches: ["proof/n22-topics"]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,14 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "8ce4c9515b9effd0367a91864b8809a6fe752dcd", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, its worktrees in one: all tests, clippy, format", os: ubuntu-24.04, commit: "235868e17b691b5abe36c06d07b9bb4a5a272cc4", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, its worktrees in one: on Btrfs", os: ubuntu-24.04, commit: "235868e17b691b5abe36c06d07b9bb4a5a272cc4", folder: ide, run: "red=0; export III_TEST_MUST_CLONE=1; on_btrfs cargo test --locked --no-fail-fast --test worktree_fast_checkout || red=1; TMPDIR=/mnt/cow cargo test --locked --all-features --lib -- worktree:: || red=1; [ $red = 0 ]" }
+          - { name: "ide, its worktrees in one: through a real engine", os: ubuntu-24.04, commit: "235868e17b691b5abe36c06d07b9bb4a5a272cc4", folder: ide, run: "e2e worktree_create" }
+          - { name: "ide page: all tests, types", os: ubuntu-24.04, commit: "235868e17b691b5abe36c06d07b9bb4a5a272cc4", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; [ $red = 0 ]" }
+          - { name: "what reads iii-permissions.yaml", os: ubuntu-24.04, commit: "235868e17b691b5abe36c06d07b9bb4a5a272cc4", folder: ., run: "curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/policy.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && npm install -g pnpm@11.13.1 && bash \"$RUNNER_TEMP/policy.sh\"" }
+          - { name: "harness, its worktrees in one: all of it", os: ubuntu-24.04, commit: "57adaf6aecc6e37d98ad3acc889a7a3f140dc215", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "provider-claude-code, the folder of a turn", os: ubuntu-24.04, commit: "57adaf6aecc6e37d98ad3acc889a7a3f140dc215", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "home, what an agent may call", os: ubuntu-24.04, commit: "57adaf6aecc6e37d98ad3acc889a7a3f140dc215", folder: home, run: "cargo test --locked --no-fail-fast" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -32,6 +39,9 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff
           if git apply --reverse --check "$RUNNER_TEMP/2933.diff" 2>/dev/null; then echo "it has it already"; else git apply "$RUNNER_TEMP/2933.diff" && git diff --stat; fi
+      - uses: actions/setup-node@v4
+        if: matrix.folder == '.'
+        with: { node-version: 22 }
       - name: Build the worker's pages, if it has any
         if: matrix.folder != 'ade/web'
         run: |
