@@ -76,7 +76,7 @@ export const settings = defineSettings({
         description:
           "The folder agents make their own notes in, marked as unchecked until you move them out, or empty to let agents make notes anywhere without a mark.",
       })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed("Agents"))),
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     agentName: Schema.NonEmptyString.annotate({
       title: "Agent name in history",
       description:

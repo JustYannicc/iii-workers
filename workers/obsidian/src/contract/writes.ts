@@ -37,7 +37,7 @@ export const append = defineFunction({
 
 export const appendDaily = defineFunction({
   description:
-    "Writes: adds text to the end of the agents' own note for a day, today's when no date is given, creating it when it does not exist. It is in the agents' folder: the person's daily note stays as it is.",
+    "Writes: adds text to the end of a day's note, today's when no date is given, creating it when it does not exist. With an agents' folder set it is the agents' own note for the day, and the person's stays as it is.",
   error: Schema.Union([...VaultFailures, BadPath]),
   id: "obsidian::daily::append",
   onBehalf: "nobody_else",
@@ -98,7 +98,7 @@ export const edit = defineFunction({
 
 export const move = defineFunction({
   description:
-    "Writes: renames or moves a note, never into the agents' folder or out of it. Links to it are not rewritten. Fails when a note is at the new path.",
+    "Writes: renames or moves a note, never into an agents' folder or out of it, where one is set. Links to it are not rewritten. Fails when a note is at the new path.",
   error: Schema.Union([
     ...VaultFailures,
     BadPath,
