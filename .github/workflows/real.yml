@@ -1,0 +1,78 @@
+name: New chats in real git worktrees
+on:
+  push:
+    branches: ["proof/real-worktrees-1"]
+permissions:
+  contents: read
+  actions: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { worker: harness, commit: b5126f8be9ba47c992f1a393d2e9d5fcfd0c1a10 }
+          - { worker: ide, commit: e4264910ea510fb8cab62510aebdd00c82f53b69 }
+    name: build ${{ matrix.worker }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $(ls -d ${{ matrix.worker }}/ui ${{ matrix.worker }}/native-ui ${{ matrix.worker }}/web 2>/dev/null); do pnpm --dir "$p" build; done
+          cd ${{ matrix.worker }} && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin ${{ matrix.worker }}
+          mkdir -p "$GITHUB_WORKSPACE/out" && cp target/debug/${{ matrix.worker }} "$GITHUB_WORKSPACE/out/"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "bin-${{ matrix.worker }}", path: out/, retention-days: 5 }
+  try:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      III_ENGINE_URL: ws://127.0.0.1:49500
+      III_CONSOLE_URL: http://127.0.0.1:49501
+    steps:
+      - name: Get the page's commit and the scripts
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c9bf03d96397011d542c8d1224d1054ddc18e025 && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q "$RUNNER_TEMP/scripts" && git -C "$RUNNER_TEMP/scripts" fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git -C "$RUNNER_TEMP/scripts" checkout -q FETCH_HEAD
+          mkdir -p "$RUNNER_TEMP/stack/home" "$RUNNER_TEMP/stack/agents"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin-harness, path: "${{ runner.temp }}/stack/workers/harness" }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin-ide, path: "${{ runner.temp }}/stack/workers/ide" }
+      - name: Get the engine
+        run: |
+          cd "$RUNNER_TEMP"; at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          mkdir engine && tar xzf engine.tar.gz -C engine && cp "$(find engine -name iii -type f | head -1)" iii && chmod +x iii && ./iii --version
+      - name: Install and build the console
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs >/dev/null && node node_modules/vite/bin/vite.js build --outDir node_modules/.dist --emptyOutDir --logLevel error
+          { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium
+      - name: Start the stack
+        run: |
+          S=$RUNNER_TEMP/stack; chmod +x "$S"/workers/*/*; cp "$RUNNER_TEMP/scripts/try/stack.yaml" "$S/worker-compose.yaml"
+          nohup node "$RUNNER_TEMP/scripts/try/model.mjs" 49502 > "$S/model.log" 2>&1 &
+          cd "$S"; HOME=$S/home nohup "$RUNNER_TEMP/iii" compose --up -f worker-compose.yaml > compose.log 2>&1 &
+          call() { "$RUNNER_TEMP/iii" call --engine "$III_ENGINE_URL" "$1" --json "${2:-{\}}"; }
+          for _ in $(seq 300); do
+            call router::models::list 2>/dev/null | grep -q claude-sonnet && call harness::chat-settings::get 2>/dev/null | grep -q new_chats && call engine::functions::list '{"prefix":"shell::","include_internal":true}' 2>/dev/null | grep -q shell::worktree::create && up=1 && break; sleep 1
+          done
+          [ -n "$up" ] || { tail -80 "$S/compose.log"; exit 1; }
+          cd "$GITHUB_WORKSPACE/ade/web"; nohup node node_modules/vite/bin/vite.js preview --outDir node_modules/.dist --host 127.0.0.1 --port 49503 --strictPort > "$S/web.log" 2>&1 &
+          for _ in $(seq 60); do curl -sf -o /dev/null http://localhost:49503/ && exit 0; sleep 0.5; done; cat "$S/web.log"; exit 1
+      - name: Try
+        run: |
+          mkdir -p pics "$RUNNER_TEMP/repos" && cp "$RUNNER_TEMP/scripts/try/real.mjs" ade/web/node_modules/.try.mjs
+          PAGE_URL=http://localhost:49503/ SHOTS=$GITHUB_WORKSPACE/pics REPOS=$RUNNER_TEMP/repos III=$RUNNER_TEMP/iii timeout 2100 node ade/web/node_modules/.try.mjs
+      - name: Keep the logs
+        if: always()
+        run: mkdir -p pics && cp "$RUNNER_TEMP"/stack/*.log pics/ || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics, path: pics/, retention-days: 5 }

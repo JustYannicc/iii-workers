@@ -1,0 +1,44 @@
+# iii's released workers, the harness and the ide of their pull requests, and a made-up model: no account, no key.
+namespace: default
+startup_timeout: 300s
+engine:
+  url: ws://127.0.0.1:49500
+containers:
+  state: { worker: "package://state", version: "0.24.6" }
+  queue: { worker: "package://queue", version: "0.22.11" }
+  cron: { worker: "package://cron", version: "0.23.5" }
+  iii-directory:
+    worker: package://iii-directory
+    version: "1.5.4"
+    config_override: { skills_folder: data/skills, agents_folder: agents, claude_skills_folder: "", registry_search: false, auto_download: false }
+  ade:
+    worker: package://ade
+    version: "1.18.3"
+    start_after: [state, queue, cron, iii-directory]
+    config_override: { http_host: 127.0.0.1, http_port: 49501, http_port_up_to: 49501 }
+    environment: { III_CONSOLE_ONBOARDING_AUTO_OPEN: "false", III_TELEMETRY_ENABLED: "false" }
+  fp: { worker: "package://fp", version: "0.4.20" }
+  document: { worker: "package://document", version: "0.2.5" }
+  judge: { worker: "package://judge", version: "0.3.12" }
+  session-manager: { worker: "package://session-manager", version: "1.7.6" }
+  llm-router:
+    worker: package://llm-router
+    version: "1.8.0"
+    start_after: [state]
+    config_override:
+      providers:
+        anthropic: { api_key: not-a-key, api_url: "http://127.0.0.1:49502/v1/messages" }
+  context-manager: { worker: "package://context-manager", version: "1.4.3", start_after: [llm-router] }
+  provider-anthropic: { worker: "package://provider-anthropic", version: "1.4.7", start_after: [llm-router, state] }
+  harness:
+    worker: path://./workers/harness
+    working_dir: .
+    scripts:
+      run: workers/harness/harness
+    start_after: [ade, context-manager, cron, document, fp, ide, iii-directory, judge, llm-router, provider-anthropic, queue, session-manager, state]
+  approval-gate: { worker: "package://approval-gate", version: "1.3.0", start_after: [harness, session-manager] }
+  ide:
+    worker: path://./workers/ide
+    working_dir: .
+    scripts:
+      run: workers/ide/ide
