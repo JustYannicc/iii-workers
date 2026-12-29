@@ -1,39 +1,28 @@
-name: A pause ends the wait of a scheduled run
+name: A scheduled run ends when its chat is deleted
 on:
   push:
-    branches: ["proof/schedules-22"]
+    branches: ["proof/schedules-23"]
 permissions:
   contents: read
 jobs:
-  signin:
-    name: the sign-in scenario
+  cron:
+    name: cron
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env: { COMMIT: 16c068875a588fa2ea1832eb40cc2cd623c5fadf, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - name: Get the commit
+      - name: iii's main and the patch
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
+          git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 74447764bb09033d3e0c3a26665e7e939c9be04d && git checkout -q FETCH_HEAD
+          git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" queue iii-directory session-manager context-manager cron state database harness
-      - name: Engine
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
-      - name: The scenarios' own tests, and the three that wait
+          bash "$RUNNER_TEMP/pages.sh" cron
+      - name: Format, Clippy and tests
         run: |
           rustup show active-toolchain || rustup toolchain install
-          (cd harness && cargo fmt --all -- --check && cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration)
-          make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
-          for s in INT-097 INT-090; do make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s; done
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: failure()
-        with: { name: evidence, path: target/integration, retention-days: 3 }
+          cd cron && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --lib --bins
