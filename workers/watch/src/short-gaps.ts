@@ -1,8 +1,7 @@
 import { filledMinute, includesProvider, statesIn } from "./capture-format.ts";
 import type { LayoutCache } from "./capture-layout.ts";
-import { limit as whole, session } from "./claude-inventory.ts";
-import { limitsAcross, routesOf } from "./gap-limits.ts";
-import type { Limit } from "./gap-limits.ts";
+import { limit as whole } from "./claude-inventory.ts";
+import { endsAcross, routesOf } from "./gap-limits.ts";
 import type { EpochRange } from "./history.ts";
 import { minute } from "./page-quarters.ts";
 import { reserveUnits } from "./projection.ts";
@@ -14,9 +13,6 @@ import { unreadAccounts } from "./unread-accounts.ts";
 // One or two lost captures, or a database that was away for a moment. A pool that
 // stopped comes back later than that.
 const longestGap = LONGEST_CARRIED_MS;
-// A tenth of five hours. If the work of that time never came, it is half of a
-// reserve of a fifth, at an even pace.
-const mostTogether = 30 * minute;
 // How old a carried balance looks. The plan estimates the end of a period from
 // there, as it does from a real answer.
 const carriedAge = 2 * minute;
@@ -38,7 +34,8 @@ interface Proof extends Edges {
   readonly provider: string;
   readonly before: Reading;
   readonly after: Reading;
-  readonly limits: ReadonlyMap<string, Limit>;
+  /** When each limit ended whose period was over in the gap. */
+  readonly ends: ReadonlyMap<string, number>;
 }
 
 // Every account of the provider was read, and nobody holds one back.
@@ -80,28 +77,6 @@ const edgesOf = (
   return [...edges.values()];
 };
 
-const lengthOf = (rows: readonly Reading[], { from, to }: Edges) =>
-  (rows[to]?.at ?? Infinity) - (rows[from]?.at ?? -Infinity);
-
-// Many gaps can hide as much together as one that is too long.
-const shortEnough = (rows: readonly Reading[], all: readonly Edges[]) => {
-  const long = new Set(all.filter((own) => lengthOf(rows, own) >= longestGap));
-  for (const first of all) {
-    const at = rows[first.from]?.at ?? -Infinity;
-    const near = all.filter(({ from }) => {
-      const start = rows[from]?.at ?? -Infinity;
-      return start >= at && start - at < session;
-    });
-    const together = near.reduce((sum, own) => sum + lengthOf(rows, own), 0);
-    if (together > mostTogether) {
-      for (const own of near) {
-        long.add(own);
-      }
-    }
-  }
-  return all.filter((own) => !long.has(own));
-};
-
 const prove = (
   rows: readonly Reading[],
   provider: string,
@@ -112,42 +87,38 @@ const prove = (
   if (
     !before ||
     !after ||
+    after.at - before.at >= longestGap ||
     !weeks.some((week) => before.at >= week.from && after.at < week.to)
   ) {
     return;
   }
   const most = whole - reserveUnits(whole, reserve);
-  const limits = limitsAcross(provider, before, after, most);
-  return limits && { after, before, from, limits, provider, to };
+  const ends = endsAcross(provider, before, after, most);
+  return ends && { after, before, ends, from, provider, to };
 };
 
-const carriedTo = (at: number, w: WindowReading, own: Limit | undefined) => {
-  const answered = Math.min(at, own?.next.observedAt ?? at);
-  return own?.end !== undefined && at >= own.end
-    ? {
-        ...w,
-        observedAt: answered,
-        remaining: whole,
-        reserved: 0,
-        resetAt: null,
-      }
+// A limit is whole from its end on, until the first reading after the gap.
+const carriedTo = (
+  at: number,
+  w: WindowReading,
+  end = Infinity
+): WindowReading =>
+  at >= end
+    ? { ...w, observedAt: end, remaining: whole, reserved: 0, resetAt: null }
     : {
         ...w,
-        observedAt: Math.max(w.observedAt, answered - carriedAge),
+        observedAt: Math.max(w.observedAt, at - carriedAge),
         reserved: 0,
       };
-};
 
-const carriedAt = (at: number, { before, limits, provider }: Proof) =>
+const carriedAt = (at: number, { before, ends, provider }: Proof) =>
   routesOf(before, provider).map((route) =>
     withPosition(
       {
         ...route,
         observedAt: at,
         streams: 0,
-        windows: route.windows.map((w) =>
-          carriedTo(at, w, limits.get(w.bucket))
-        ),
+        windows: route.windows.map((w) => carriedTo(at, w, ends.get(w.bucket))),
       },
       replayPosition(route) ?? 0
     )
@@ -179,7 +150,7 @@ export const fillShortGaps = (
 ): readonly Reading[] => {
   const holes = holesIn(rows);
   const proofs = [...options.counted].flatMap((provider) =>
-    shortEnough(rows, edgesOf(rows, provider, holes)).flatMap(
+    edgesOf(rows, provider, holes).flatMap(
       (edges) => prove(rows, provider, edges, options) ?? []
     )
   );

@@ -370,7 +370,7 @@ This needs a gap of less than four minutes between two readings that both have e
 - no limit ended more than a minute after the last reading, unless it was empty. It could have been used until then, and no reading shows that. A limit that ended sooner would not have been read again without the gap either
 - no limit lost more than the reserve leaves on an account
 
-Otherwise the week stays incomplete, as after a stop. So it does if the gap lies over the end of a calendar week, if gaps within five hours together last more than half an hour, or if a quarter hour in it has no sealed record. A stop of the pool always leaves one of those, so **a stop still costs the exact count for four to five weeks**, however short it is.
+Otherwise the week stays incomplete, as after a stop. So it does if the gap lies over the end of a calendar week, or if a quarter hour has no sealed record. A stop of the pool always leaves such a quarter, so **a stop still costs the exact count for four to five weeks**, however short it is.
 
 ### An account that was not read
 

@@ -321,17 +321,15 @@ test("a gap over the end of a week keeps the bound", () => {
   staysBound(lost);
 });
 
-test("many short gaps within five hours keep the bound", () => {
-  const { history } = evidenceOf(pools.Claude);
-  const first = history.findIndex((row) => row.at >= noon);
-  // Every gap lasts three minutes.
-  const lose3 = (many: number) =>
-    history.filter((_, i) => {
-      const place = i - first;
-      return place < 0 || place >= many * 20 || ![1, 2].includes(place % 20);
-    });
-  assert.equal(filledIn(lose3(10)).length, 20);
-  assert.equal(filledIn(lose3(11)).length, 0);
+test("each of many short gaps counts by itself", () => {
+  const twin = evidenceOf(pools.Claude);
+  const first = twin.history.findIndex((row) => row.at >= noon);
+  const history = twin.history.filter(
+    (_, i) =>
+      i < first || i >= first + 300 || ![1, 2].includes((i - first) % 20)
+  );
+  assert.ok(filledIn(history).length > 20);
+  same({ ...twin, history }, twin);
 });
 
 const datedAfter = (end: number) =>

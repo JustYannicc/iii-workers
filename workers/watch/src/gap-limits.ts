@@ -7,9 +7,7 @@ import { routeKey } from "./replay.ts";
 import { renewed } from "./subscription-cycle.ts";
 
 /** How one limit goes on across a gap. */
-export interface Limit {
-  readonly last: WindowReading;
-  readonly next: WindowReading;
+interface Limit {
   /** What it lost, since the gap began or since its new period did. */
   readonly fell: number;
   /** When its period ended in the gap. */
@@ -31,8 +29,6 @@ const follow = (
     return {
       end: Math.min(resetAt, next.observedAt),
       fell: whole - next.remaining,
-      last,
-      next,
     };
   }
   // Use without a date yet belongs to the first one that comes.
@@ -43,15 +39,15 @@ const follow = (
         next.resetAt - periodMs <= last.observedAt + RESET_LEAD_MS
       : next.resetAt === resetAt;
   return goesOn && next.remaining <= last.remaining
-    ? { fell: last.remaining - next.remaining, last, next }
+    ? { fell: last.remaining - next.remaining }
     : undefined;
 };
 
 // The next capture would have come a minute after the last one. A limit that ended
 // before that would not have been read again, gap or not. One that ended later can
 // have been used after its last reading, and nobody saw it.
-const lostNothing = ({ end, last }: Limit, readAt: number) =>
-  end === undefined || end - readAt <= minute || last.remaining === 0;
+const lostNothing = (end: number, last: WindowReading, readAt: number) =>
+  end - readAt <= minute || last.remaining === 0;
 
 const samePlans = (
   before: readonly RouteReading[],
@@ -65,10 +61,11 @@ const samePlans = (
   );
 };
 
-/** How each limit of a provider goes on across a gap, by its bucket. Nothing if
- * one of them doesn't, if one can have been used unseen, or if more was used at
- * once than `most`, which is what the reserve leaves on an account. */
-export const limitsAcross = (
+/** When each limit of a provider ended whose period was over in a gap, by its
+ * bucket. Nothing if a limit doesn't go on across the gap, if one can have been
+ * used unseen, or if more was used at once than `most`, which is what the reserve
+ * leaves on an account. */
+export const endsAcross = (
   provider: string,
   before: Reading,
   after: Reading,
@@ -79,17 +76,22 @@ export const limitsAcross = (
   if (!samePlans(own, later)) {
     return;
   }
-  const limits = new Map<string, Limit>();
+  const ends = new Map<string, number>();
   for (const { account, windows } of own) {
     const now = later.find((r) => r.account === account);
     for (const last of windows) {
       const next = now?.windows.find((w) => w.bucket === last.bucket);
       const limit = next && follow(last, next);
-      if (!limit || limit.fell > most || !lostNothing(limit, before.at)) {
+      if (!limit || limit.fell > most) {
         return;
       }
-      limits.set(last.bucket, limit);
+      if (limit.end !== undefined) {
+        if (!lostNothing(limit.end, last, before.at)) {
+          return;
+        }
+        ends.set(last.bucket, limit.end);
+      }
     }
   }
-  return limits;
+  return ends;
 };
