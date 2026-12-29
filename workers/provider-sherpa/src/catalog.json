@@ -194,10 +194,42 @@
     "licence": "CC-BY-4.0",
     "notes": "Speech to text. Moondream's Parakeet Ultra, int8: 25 languages, recognised by itself, with punctuation.",
     "title": "Parakeet Ultra",
-    "bytes": 487805193,
+    "bytes": 671730152,
+    "files": [
+      {
+        "bytes": 5303,
+        "path": "README.md",
+        "sha256": "a71c034be8a4809dbd68500be96e9ba5a263a5dd384a1736337f19b44d0b439e"
+      },
+      {
+        "bytes": 117408,
+        "path": "bpe.vocab",
+        "sha256": "41d5e71b3591642eff088151efd7acd4e750124cc0054c8ba9fa3245187a4804"
+      },
+      {
+        "bytes": 11845274,
+        "path": "decoder.int8.onnx",
+        "sha256": "1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922"
+      },
+      {
+        "bytes": 653312951,
+        "path": "encoder.int8.onnx",
+        "sha256": "11c856ea0e80397aeff33bdb14ff80e7adf67d331da1797626a9c57b16aa1250"
+      },
+      {
+        "bytes": 6355277,
+        "path": "joiner.int8.onnx",
+        "sha256": "8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2"
+      },
+      {
+        "bytes": 93939,
+        "path": "tokens.txt",
+        "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
+      }
+    ],
     "id": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8",
-    "sha256": "f03416091122ba869dde7858e519fc01a3abe1e0b4e0caedc1a188462dd52796",
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2"
+    "sha256": "e6c3683f5049ef36a4385d2d0d650cae5fb4de4b3459c944e8b00725d442054a",
+    "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d"
   },
   {
     "family": "supertonic",

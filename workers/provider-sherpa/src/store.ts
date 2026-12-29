@@ -27,6 +27,15 @@ const Entry = Schema.Struct({
     "piper",
     "parakeet",
   ]),
+  files: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        bytes: Schema.Int,
+        path: Schema.String,
+        sha256: Schema.String,
+      })
+    )
+  ),
   id: Schema.String,
   languages: Schema.Array(Schema.String),
   licence: Schema.String,

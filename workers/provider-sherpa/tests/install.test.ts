@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 
@@ -11,7 +11,7 @@ import { test } from "vitest";
 
 import { modelsInstall, speak } from "../src/contracts.ts";
 import type { CatalogEntry } from "../src/families.ts";
-import { isInstalled } from "../src/store.ts";
+import { CATALOG, isInstalled } from "../src/store.ts";
 import type { EngineCall, RouterSeen } from "./harness.ts";
 import { KITTEN, modelFolder, run } from "./harness.ts";
 
@@ -177,4 +177,111 @@ test("an install that takes longer than wait_seconds answers working, and a seco
   assert.equal(result.success.first.status, "working");
   assert.equal(result.success.second.status, "done");
   assert.equal(ranges.length, 1);
+});
+
+/** A folder of files at an address that cannot change, standing in on loopback. */
+const folderOf = async (
+  files: Readonly<Record<string, Buffer>>,
+  onFinished: (cleanup: () => void) => void
+) => {
+  const asked: string[] = [];
+  const server = createServer((request, response) => {
+    asked.push(request.url ?? "");
+    const body = files[(request.url ?? "").slice("/at/".length)];
+    response.writeHead(body === undefined ? 404 : 200);
+    response.end(body);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  onFinished(() => {
+    server.close();
+  });
+  const { port } = Schema.decodeUnknownSync(Address)(server.address());
+  return { asked, url: `http://127.0.0.1:${port}/at` };
+};
+
+const FILES = {
+  "model.onnx": Buffer.alloc(90_000, 5),
+  "more/tokens.txt": Buffer.from("a 0\nb 1\n"),
+};
+
+const byFiles = (url: string, wrong?: string): CatalogEntry => {
+  const files = Object.entries(FILES).map(([name, body]) => ({
+    bytes: body.length,
+    path: name,
+    sha256:
+      name === wrong
+        ? "f".repeat(64)
+        : createHash("sha256").update(body).digest("hex"),
+  }));
+  return {
+    ...KITTEN,
+    bytes: files.reduce((sum, file) => sum + file.bytes, 0),
+    files,
+    url,
+  };
+};
+
+test("a model with its files at a fixed address is fetched file by file, and nothing is unpacked", async ({
+  onTestFinished,
+}) => {
+  const folder = modelFolder(onTestFinished);
+  const { asked, url } = await folderOf(FILES, onTestFinished);
+  const calls: EngineCall[] = [];
+  const entry = byFiles(url);
+  const result = await run(
+    call(modelsInstall, { model: KITTEN.id, wait_seconds: 30 }),
+    { calls, catalog: [entry], folder }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.stage, "installed");
+  assert.equal(result.success.received_bytes, entry.bytes);
+  assert.deepEqual(asked, ["/at/model.onnx", "/at/more/tokens.txt"]);
+  assert.deepEqual(
+    readFileSync(path.join(folder, KITTEN.id, "more/tokens.txt")),
+    FILES["more/tokens.txt"]
+  );
+  assert.equal(isInstalled(folder, KITTEN.id), true);
+  assert.equal(
+    calls.some((one) => one.op === "unpack"),
+    false
+  );
+  assert.equal(existsSync(path.join(folder, ".downloads", KITTEN.id)), false);
+});
+
+test("a file that is another one is deleted and refused, and the next try keeps the good ones", async ({
+  onTestFinished,
+}) => {
+  const folder = modelFolder(onTestFinished);
+  const { asked, url } = await folderOf(FILES, onTestFinished);
+  const refused = await run(
+    call(modelsInstall, { model: KITTEN.id, wait_seconds: 30 }),
+    { catalog: [byFiles(url, "more/tokens.txt")], folder }
+  );
+  assert.ok(refused._tag === "Failure");
+  assert.equal(
+    Schema.decodeUnknownSync(Refused)(refused.failure).reason,
+    "checksum_mismatch"
+  );
+  assert.equal(isInstalled(folder, KITTEN.id), false);
+  const waiting = path.join(folder, ".downloads", KITTEN.id);
+  assert.equal(existsSync(path.join(waiting, "more/tokens.txt")), false);
+  const again = await run(
+    call(modelsInstall, { model: KITTEN.id, wait_seconds: 30 }),
+    { catalog: [byFiles(url)], folder }
+  );
+  assert.ok(again._tag === "Success", JSON.stringify(again));
+  assert.equal(asked.filter((file) => file === "/at/model.onnx").length, 1);
+});
+
+test("the catalog's files add up to the model, each at an address with a commit in it", () => {
+  const byFile = CATALOG.filter((entry) => entry.files !== undefined);
+  assert.ok(byFile.length > 0);
+  for (const { bytes, files = [], url } of byFile) {
+    assert.match(url, /\/resolve\/[0-9a-f]{40}$/u);
+    assert.equal(
+      files.reduce((sum, file) => sum + file.bytes, 0),
+      bytes
+    );
+  }
 });
