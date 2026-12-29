@@ -1,0 +1,167 @@
+name: A made-up pool with and without some minutes
+on:
+  push:
+    branches: ["proof/release-pass-short-gaps-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  suite:
+    name: Watch's own tests ${{ matrix.part }} of 3
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile --reporter=silent
+      - working-directory: workers/watch
+        env:
+          PART: ${{ matrix.part }}
+        run: ../../node_modules/.bin/vitest run --config ../../vitest.config.ts --shard "$PART/3"
+  red:
+    name: The new tests without the filling, which has to go red
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          sed -i 's/if (proofs.length === 0) {/if (proofs.length >= 0) {/' src/short-gaps.ts
+          git diff --stat
+          ../../node_modules/.bin/vitest run --config ../../vitest.config.ts tests/short-gaps.test.ts > "$RUNNER_TEMP/red" 2>&1 && exit 1
+          grep -E '✓|×|Tests ' "$RUNNER_TEMP/red"
+  totals:
+    name: Ended five hours, ${{ matrix.what }}, from ${{ matrix.from }}
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [20621, 20661]
+        what: ["as drawn", "burst", "burst without the rule"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FROM: ${{ matrix.from }}
+      WHAT: ${{ matrix.what }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          set +e
+          [[ "$WHAT" == *burst* ]] && export BURST=1
+          if [[ "$WHAT" == *"without the rule"* ]]; then
+            sed -i 's/end - readAt <= minute/end - readAt <= Infinity/' src/gap-limits.ts
+            git diff --quiet src && exit 1
+          fi
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/gap-totals.ts "$((FROM + n * 10))" 10 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 10 of 10')" == 4 ]] || exit 1
+          under="$(cat "$RUNNER_TEMP"/part-* | grep -c ' UNDER ')"
+          echo "UNDER $under in: $WHAT"
+          if [[ "$WHAT" == *"without the rule"* ]]; then [[ "$under" -gt 0 ]]; else [[ "$under" == 0 ]]; fi
+  pools:
+    name: Known pools from ${{ matrix.from }}, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [20621, 20641, 20661, 20681]
+        what: [rule]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      FROM: ${{ matrix.from }}
+      WHAT: ${{ matrix.what }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          set +e
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/gap-pools.ts "$((FROM + n * 5))" 5 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 5 of 5')" == 4 ]] || exit 1
+  evidence:
+    name: Quarters in which somebody was refused, ${{ matrix.what }} from ${{ matrix.from }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { from: 29101, what: "empty 1.6" }
+          - { from: 29141, what: "empty 1.6" }
+          - { from: 29201, what: "empty 1.1" }
+          - { from: 29241, what: "emptybest 1.1" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      FROM: ${{ matrix.from }}
+      WHAT: ${{ matrix.what }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          set +e
+          export KIND="${WHAT% *}" LOAD="${WHAT#* }"
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/gap-refused.ts "$((FROM + n * 10))" 10 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 10 of 10')" == 4 ]] || exit 1
+  look:
+    name: The missed refusals, minute by minute
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          set +e
+          for s in 29111 29112 29120 29130 29137 29144 29146 29151 29155 29161 29174; do KIND=empty LOAD=1.6 node --max-old-space-size=3500 tests/gap-look.ts "$s"; done
+          for s in 29205 29217 29224; do KIND=empty LOAD=1.1 node --max-old-space-size=3500 tests/gap-look.ts "$s"; done
+          for s in 29242 29268; do KIND=emptybest LOAD=1.1 node --max-old-space-size=3500 tests/gap-look.ts "$s"; done
+          true
+  codex:
+    name: Four ChatGPT pools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FROM: "31901"
+      COUNT: "4"
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          ../../node_modules/.bin/vitest run --config ../../vitest.config.ts --testTimeout 600000 tests/gap-codex.test.ts
