@@ -9,69 +9,12 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  rust:
-    name: iii-directory reads the skills of Claude Code too, tests, scenarios, Clippy, page
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 530cd6c1e5053c38371fe5398e314b82a7ed2429 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" iii-directory
-      - name: An engine beside the tests
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin"
-          printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 49234 }\n' > config.yaml
-          nohup "$bin" --no-update-check --config config.yaml > engine.log 2>&1 &
-          for i in $(seq 40); do (echo > /dev/tcp/127.0.0.1/49234) 2>/dev/null && break; sleep 0.5; done
-          (echo > /dev/tcp/127.0.0.1/49234) || { cat engine.log; exit 1; }
-          echo "III_ENGINE_WS_URL=ws://127.0.0.1:49234" >> "$GITHUB_ENV"
-      - working-directory: iii-directory
-        shell: bash {0}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          grep -q 'engine not reachable' "$RUNNER_TEMP/tests.log" && { echo "the scenarios ran without an engine"; b=1; }
-          grep -q 'a_skill_kept_for_two_agents_is_served_once ... ok' "$RUNNER_TEMP/tests.log" || { echo "the new test did not run"; b=1; }
-          (cd ui && pnpm exec tsc --noEmit); d=$?
-          (cd ui && npx --yes @biomejs/biome@2.4.10 check src/configuration/index.tsx); e=$?
-          echo "formatting $a, tests $b, Clippy $c, page's types $d, page's style $e"
-          exit $((a + b + c + d + e))
-  codex:
-    name: Codex gets Claude Code's skills, all tests of acp-client, Clippy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fbd4fe45d327f4df43274dc1082598915fbe7035 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
-      - working-directory: acp-client
-        shell: bash {0}
-        env: { SKIP_UI_BUILD: "1" }
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          for t in codex_gets_the_skills_of_one_more_folder a_double_leaves_codexs_own_skills; do
-            grep -q "$t ... ok" "$RUNNER_TEMP/tests.log" || { echo "$t did not run"; b=1; }
-          done
-          echo "formatting $a, tests $b, Clippy $c"
-          exit $((a + b + c))
   web:
     name: Escape closes the usage limits first, tests of the chat and types
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c8639936901510c935cdd26968bbb0a28e6621f4 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 21476d8e0dc926bba271e42c18f62fde90c68142 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -86,33 +29,3 @@ jobs:
           pnpm exec vitest run --reporter=json --outputFile="$RUNNER_TEMP/without.json" src/components/chat/ChatView.usage-escape; node -e "const r=require(process.argv[1]);process.exit(r.numFailedTests===1&&r.numTotalTests===1?0:1)" "$RUNNER_TEMP/without.json"; c=$?
           echo "types $t, tests $a, style $b, counter-check $c"
           exit $((t + a + b + c))
-  harness:
-    name: harness, ${{ matrix.what }}, all tests, Clippy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 80
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: only a person's own message clears a chat, commit: 9e56bc83070f695a18d2c053b51d15220d251936, test: only_a_persons_own_message_clears_a_chat }
-          - { what: only the person says what a summary keeps, commit: 6219b35857d3bbf4c019422f01f5d7f97ada735b, test: only_the_person_says_what_a_summary_keeps }
-    env: { SKIP_UI_BUILD: "1" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
-      - name: The engine
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - working-directory: harness
-        shell: bash {0}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          grep -q "${{ matrix.test }} ... ok" "$RUNNER_TEMP/tests.log" || { echo "the new test did not run"; b=1; }
-          echo "formatting $a, tests $b, Clippy $c"
-          exit $((a + b + c))
