@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ["0.0.17", "latest"]
+        version: ["0.0.12", "0.0.17", "latest"]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -53,7 +53,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q .
-          git fetch -q https://github.com/JustYannicc/workers.git 492a773896cdac1c31375f63b2a3e5cb211aecd2
+          git fetch -q https://github.com/JustYannicc/workers.git 75ee9d6cafe63e84f5212b5f229b44614267aaa1
           git checkout -q FETCH_HEAD
           git log --oneline -1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client

@@ -10,10 +10,12 @@ import { createInterface } from 'node:readline'
 import { setTimeout as wait } from 'node:timers/promises'
 
 const [binary, version] = process.argv.slice(2)
-const modern = version !== '0.0.17'
+const modern = version !== '0.0.12'
 const first = 'List the weekdays.'
 const second = 'Only name Tuesday.'
 const final = 'Tuesday only.'
+const lateText = 'Start a separate reply.'
+let sawLate = 0
 const ready = Promise.withResolvers()
 const release = Promise.withResolvers()
 let sawSecond = 0
@@ -26,13 +28,18 @@ const server = createServer(async (request, response) => {
   for await (const chunk of request) raw += chunk
   const { messages, stream } = JSON.parse(raw)
   const people = messages.filter(m => m.role === 'user').map(m => JSON.stringify(m.content))
-  const corrected = people.some(m => m.includes(second))
+  const late = people.some(m => m.includes(lateText))
+  const corrected = !late && people.some(m => m.includes(second))
+  if (late) {
+    assert.equal(people.join('').split(lateText).length - 1, 1)
+    sawLate++
+  }
   if (corrected) {
     assert.equal(people.join('').split(second).length - 1, 1)
     sawSecond++
   }
-  console.log('model', { stream, corrected, sawSecond })
-  const message = { role: 'assistant', content: corrected ? final : 'Starting the list.' }
+  console.log('model', { stream, corrected, sawSecond, sawLate })
+  const message = { role: 'assistant', content: late ? 'Separate reply.' : corrected ? final : 'Starting the list.' }
   const base = { id: 'test', created: 1, model: 'm' }
   const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
   const data = (choices, extra) => 'data: ' + JSON.stringify({ ...base, object: 'chat.completion.chunk', choices, ...extra }) + '\n\n'
@@ -108,10 +115,19 @@ try {
   assert.equal(sawSecond, 1)
   assert.ok(text.includes(final), text)
   if (offered) {
-    const late = await prompt('Too late.', true)
-    assert.equal(late.error?.code, -32600)
+    assert.equal(two.result?._meta?.fx?.steering, 'absorbed')
+    // After the turn, fx can take the request as its next prompt itself.
+    // Retry only when fx explicitly says it did not take it.
+    const late = await prompt(lateText, true)
+    if (late.error) {
+      assert.equal(late.error.code, -32600)
+      assert.ok((await prompt(lateText, false)).result)
+    }
+    assert.equal(sawLate, 1)
+    assert.ok(text.includes('Separate reply.'))
+    assert.equal(sawSecond, 1)
   }
-  console.log(offered ? 'Steered once. A late steer was refused.' : 'No steering. The next plain prompt got the message once.')
+  console.log(offered ? 'Steered once. A late message started the next prompt once.' : 'No steering. The next plain prompt got the message once.')
 } finally {
   clearTimeout(timer)
   release.resolve()
