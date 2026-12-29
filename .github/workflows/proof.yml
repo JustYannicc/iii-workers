@@ -1,0 +1,21 @@
+name: The items pages ask only for the functions they need
+on:
+  push:
+    branches: ["proof/n36-list"]
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 83d3e22562eb50a3176fd800aaeca078bb8b9b1e && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+        working-directory: ade/web
+      - if: always()
+        run: pnpm exec biome check src/pages/Items src/lib/functions-catalog.ts && pnpm lint:design
+        working-directory: ade/web
+      - if: always()
+        run: pnpm exec vitest run src/pages/Items src/lib
+        working-directory: ade/web
