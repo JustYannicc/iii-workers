@@ -80,7 +80,7 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target/all"; mkdir -p out; red=""
           for w in ${{ matrix.workers }}; do
-            (cd "$w" && cargo check --all-targets --all-features --keep-going --message-format short) > "out/$w.txt" 2>&1 || red="$red $w"
+            (cd "$w" && cargo check --workspace --all-targets --all-features --keep-going --message-format short) > "out/$w.txt" 2>&1 || red="$red $w"
             git diff --quiet -- "$w/Cargo.lock" || cp "$w/Cargo.lock" "out/$w.Cargo.lock"
             (cd "$w" && cargo fmt --all -- --check -l) > "out/$w.fmt" 2>&1 || true
             echo "$w: $(grep -cE ': error' "out/$w.txt") errors, $(grep -cE ': warning' "out/$w.txt") warnings"
