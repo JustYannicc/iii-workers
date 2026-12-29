@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/route-lock-rebase-3"]
+    branches: ["proof/route-lock-rebase-4"]
 permissions:
   contents: read
 jobs:
@@ -12,29 +12,19 @@ jobs:
       matrix:
         include:
           - name: "locked routes"
-            commit: 9fd825c764675edcda48232f58bded8c78cb7c21
+            commit: 661c8e4106fc0bd9197281c3ab4c6a3501063ebf
             run: |
               set -e
               # iii's own check of the version, against its main as it is now.
               (cd .. && { python3 -c 'import yaml' || pip install --quiet --break-system-packages pyyaml; } && git fetch -q --depth 1 https://github.com/iii-hq/workers.git main:refs/remotes/origin/main &&
                 python3 .github/scripts/validate_worker.py --worker tailscale --base-ref origin/main --source-changed '["tailscale"]')
+              (cd .. && sudo apt-get install -y -qq ripgrep > /dev/null && scripts/check-terminology.sh)
               cargo fmt --check
               III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast
               cargo clippy --locked --all-targets --all-features -- -D warnings
               # Nothing about the lock may have been skipped here.
               cargo test --locked --all-features lock -- --nocapture > lock.txt 2>&1; tail -n 40 lock.txt
               if grep -n 'skipped:' lock.txt; then exit 1; fi
-          - name: "port that is named, with main"
-            commit: ddedf31e88986c87259f21a5e32369db2fe9a0b2
-            run: |
-              set -e
-              # iii's own check of the version, against its main as it is now.
-              (cd .. && { python3 -c 'import yaml' || pip install --quiet --break-system-packages pyyaml; } && git fetch -q --depth 1 https://github.com/iii-hq/workers.git main:refs/remotes/origin/main &&
-                python3 .github/scripts/validate_worker.py --worker tailscale --base-ref origin/main --source-changed '["tailscale"]')
-              cargo fmt --check
-              III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast
-              cargo clippy --locked --all-targets --all-features -- -D warnings
-              cd .. && pnpm --dir tailscale/ui test && pnpm --dir ade/ui test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
