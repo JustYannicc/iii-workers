@@ -16,6 +16,7 @@ jobs:
           - { name: "web: tests 2 of 3", dir: ade/web, run: "pnpm exec vitest run --shard=2/3 --maxWorkers=4" }
           - { name: "web: tests 3 of 3", dir: ade/web, run: "pnpm exec vitest run --shard=3/3 --maxWorkers=4" }
           - { name: "ade: fmt, clippy, tests", dir: ade, rust: true, run: "pnpm --dir web build && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "pictures", dir: ade/web, pictures: true, run: "pnpm exec playwright install --with-deps --only-shell chromium && NODE_WEB=$PWD node $RUNNER_TEMP/shots.mjs $RUNNER_TEMP/out" }
           - { name: "icons and words", dir: ., run: "python3 .github/scripts/iii_mark.py check && pip install -q pytest && python3 -m pytest -q .github/scripts/tests/test_iii_mark.py && sudo apt-get install -y -qq ripgrep && scripts/check-terminology.sh" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -34,6 +35,13 @@ jobs:
       - name: Rust
         if: matrix.rust
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: The picture script
+        if: matrix.pictures
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/shots.mjs" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/shots.mjs"
       - name: Run it
         working-directory: ${{ matrix.dir }}
         run: ${{ matrix.run }}
+      - name: Keep the pictures
+        if: always() && matrix.pictures
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: pictures, path: "${{ runner.temp }}/out", retention-days: 1 }
