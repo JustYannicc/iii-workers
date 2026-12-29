@@ -2,11 +2,11 @@
 // every way a note can change leaves a version, whoever did it and however, and each one comes back
 // as it was, from the page.
 import assert from "node:assert/strict";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
-import { call } from "iii-effect";
+import { call, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
@@ -17,6 +17,7 @@ import {
   conflicts,
   create,
   edit,
+  hello,
   history,
   list,
   move,
@@ -30,7 +31,15 @@ import {
 import { settings } from "../src/settings.ts";
 import { lookAtFolder } from "../src/watching.ts";
 import { erased, forgotten, main, pushed } from "./erase-run.ts";
-import { gitIn, no, ok, onPage, valuesFor, vault } from "./vault-run.ts";
+import {
+  gitIn,
+  hinted,
+  no,
+  ok,
+  onPage,
+  valuesFor,
+  vault,
+} from "./vault-run.ts";
 
 /** What the page is answered. */
 const page = async <A, E>(
@@ -162,6 +171,41 @@ test("a worker stopped halfway goes on, and what changed meanwhile is a version 
   assert.equal(await inFolder(root, "A.md"), "a3\na4\n");
   const { conflicts: waiting } = await ok(root, call(conflicts, {}));
   assert.deepEqual(waiting, []);
+});
+
+test("a change recorded and not landed stays a version when the folder is back at what it was", async () => {
+  const root = await vault({ "A.md": "a1\n" });
+  await look(root);
+  const first = main(root);
+  await writeFile(nodePath.join(root, "A.md"), "a2\n");
+  await look(root);
+  gitIn(root, "update-ref", "refs/heads/main", first);
+  await writeFile(nodePath.join(root, "A.md"), "a1\n");
+  await look(root);
+  assert.deepEqual(await said(root, "A.md"), ["a1\n", "a2\n", "a1\n"]);
+  assert.equal(await inFolder(root, "A.md"), "a1\n");
+});
+
+test("a worker that starts tells the devices where the vault is, whatever changed while none ran", async () => {
+  const before = await vault({ "A.md": "a1\n" });
+  await ok(before, call(hello, { device: "laptop", name: "Laptop" }));
+  // The same vault, which no worker of this process has opened, with a change made meanwhile.
+  const root = await vault();
+  await cp(before, root, { recursive: true });
+  await writeFile(nodePath.join(root, "A.md"), "a2\n");
+  await ok(
+    root,
+    lookAtFolder.pipe(
+      Effect.provide(settings.of(valuesFor(root))),
+      Effect.andThen(
+        waitFor("the laptop to be told", () => hinted.length > 0, {
+          within: "5 seconds",
+        })
+      )
+    )
+  );
+  assert.deepEqual(hinted, [{ device: "laptop", head: main(root) }]);
+  assert.deepEqual(await said(root, "A.md"), ["a1\n", "a2\n"]);
 });
 
 test("a look at a folder nobody touched makes no version, and the worker's own writes make one each", async () => {

@@ -72,7 +72,7 @@ Reach for it before asking the person to paste a note. Notes are private: quote 
 
 ## Observing events
 
-`obsidian::on-change` is raised each time the vault moves to a new revision, whoever changed it, with the new `head` and nothing else. Ask `obsidian::changes` what changed since the revision you know; ask again after a reconnect too, since an observer that was away misses the event.
+`obsidian::on-change` is raised each time the vault moves to a new revision, whoever changed it, and once after each start of the worker, with the `head` and nothing else. Ask `obsidian::changes` what changed since the revision you know; ask again after a reconnect too, since an observer that was away misses the event.
 
 ```ts
 worker.registerFunction("digest::on-notes", async ({ input }) => {

@@ -82,6 +82,24 @@ const busy = (code: string, path?: string, landed?: string) => {
 const HAND = "Changes made in the folder";
 
 /**
+ * Lands the change a worker had recorded for the folder and was stopped before landing: also when
+ * the folder is back at what main has, so that the version in between stays in the history.
+ */
+const landRecorded = (dir: string) =>
+  Effect.gen(function* landRecordedEffect() {
+    const recorded = yield* refOf(dir, FOLDER);
+    const head = yield* headOf(dir);
+    if (
+      recorded !== undefined &&
+      head !== undefined &&
+      recorded !== head &&
+      !(yield* isAncestor(dir, recorded, head))
+    ) {
+      yield* landCommit(dir, recorded, SERVER);
+    }
+  });
+
+/**
  * Lands the folder's hand changes, as a commit that says `what`, and brings the folder to main. Run
  * it inside `exclusively`. Returns main's commit.
  */
@@ -91,6 +109,7 @@ export const absorbFolder = (dir: string, what = HAND) =>
     let inTheWay: string | undefined;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const tree = yield* folderTree(dir);
+      yield* landRecorded(dir);
       const head = yield* headOf(dir);
       if (head === undefined) {
         const first = yield* commitTree(
