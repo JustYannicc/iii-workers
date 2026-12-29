@@ -7,6 +7,7 @@ import nodePath from "node:path";
 
 import { Effect, Result } from "effect";
 
+import type { Agents } from "./agents-folder.ts";
 import {
   BadPath,
   FolderNotSet,
@@ -23,6 +24,8 @@ export interface Folder {
   readonly root: string;
   /** Excluded folders, compared as `same` does. */
   readonly excluded: readonly string[];
+  /** Where agents make their notes. */
+  readonly agents: Agents;
 }
 
 /** Whether a note is in an excluded folder, so list, search and backlinks leave it out. */
@@ -81,7 +84,11 @@ const unlessMissing = <A>(effect: Effect.Effect<A, string>) =>
   );
 
 /** The folder from the settings, checked to exist. */
-export const openFolder = (folder: string, excluded: readonly string[]) =>
+export const openFolder = (
+  folder: string,
+  excluded: readonly string[],
+  agentsFolder: string
+) =>
   Effect.gen(function* openFolderEffect() {
     if (folder.trim() === "") {
       return yield* new FolderNotSet({ setting: "folder" });
@@ -104,7 +111,11 @@ export const openFolder = (folder: string, excluded: readonly string[]) =>
       )
       .filter((entry) => entry !== "." && entry !== "")
       .map(same);
-    return { excluded: cleaned, root } satisfies Folder;
+    return {
+      agents: { name: agentsFolder.normalize("NFC") },
+      excluded: cleaned,
+      root,
+    } satisfies Folder;
   });
 
 /**

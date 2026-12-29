@@ -3,6 +3,7 @@
 // contract/notes.ts, the writes, history and conflicts in contract/writes.ts, and what a device's
 // plugin calls in contract/sync.ts.
 export {
+  AgentsFolder,
   BadPath,
   ChoicesIncomplete,
   Commit,

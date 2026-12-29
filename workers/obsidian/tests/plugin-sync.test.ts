@@ -63,6 +63,7 @@ const onEngine = async <A, E>(
     Layer.provide(
       settings.of({
         agentName: "Agent",
+        agentsFolder: "",
         dailyFolder: "",
         dailyFormat: "YYYY-MM-DD",
         excluded: [],

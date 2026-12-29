@@ -60,6 +60,28 @@ export class NoteExists extends Schema.TaggedError<NoteExists>()("NoteExists", {
   }
 }
 
+const ACROSS = {
+  in: "a note of the person's stays out of it",
+  new: "a new note by an agent goes in it",
+  out: "only the person takes a note out of it, once they have checked it",
+} as const;
+
+export class AgentsFolder extends Schema.TaggedError<AgentsFolder>()(
+  "AgentsFolder",
+  {
+    folder: Schema.String.annotate({ description: "The agents' folder" }),
+    path: Schema.String,
+    reason: Schema.Literals(["new", "in", "out"]).annotate({
+      description:
+        "new: a new note outside the folder; in, out: a move into it or out of it",
+    }),
+  }
+) {
+  override get message() {
+    return `${JSON.stringify(this.path)} is refused: ${JSON.stringify(this.folder)} is the agents' folder, and ${ACROSS[this.reason]}`;
+  }
+}
+
 export class RevisionNotFound extends Schema.TaggedError<RevisionNotFound>()(
   "RevisionNotFound",
   { revision: Schema.String }
@@ -162,6 +184,10 @@ export const Summary = Schema.Struct({
   }),
   size: Schema.Int.annotate({ description: "Size in bytes" }),
   title: Schema.String.annotate({ description: "The file name without .md" }),
+  unchecked: Schema.Boolean.annotate({
+    description:
+      "In the agents' folder: an agent wrote it and the person has not taken it over. Never take it for what the person knows or thinks.",
+  }),
 });
 
 export const Written = Schema.Struct({
