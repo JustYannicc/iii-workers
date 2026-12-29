@@ -22,6 +22,7 @@ jobs:
           - { name: "harness: its tests", commit: 6c4f474b153cee7a46eaa36ada1bbdd26e642151, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "harness: Clippy, formatting", commit: 6c4f474b153cee7a46eaa36ada1bbdd26e642151, dir: harness, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
           - { name: "console: tests, types, style of what changed", commit: 6c4f474b153cee7a46eaa36ada1bbdd26e642151, dir: ade/web, run: "pnpm exec vitest run src/lib/skip-permissions.test.ts src/lib/icon-size-conformance.test.ts; t=$?; pnpm typecheck; y=$?; pnpm exec biome check $CHANGED; exit $((t + y + $?))" }
+          - { name: "ide: its events on a real engine", commit: 5ca55eca141cbd473e64e43d9c366aa3a4aa6a71, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
