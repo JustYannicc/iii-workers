@@ -162,6 +162,8 @@ interface Compact {
    * plan sets it. It is no part of the layout, since almost every such minute
    * would have a layout of its own. */
   readonly waits?: ReadonlySet<string> | undefined;
+  /** Nobody read this minute. The plan fills it in a short gap. */
+  readonly filled?: { readonly stored: Reading | undefined } | undefined;
 }
 const remember = (
   { at, regular, unavailable, unmeasured }: Omit<Reading, "routes">,
@@ -289,6 +291,44 @@ export const recapture = (
     cache
   );
 };
+
+/** A minute that nobody read, or not in full, as the plan fills it. */
+export const filledMinute = (
+  at: number,
+  routes: readonly RouteReading[],
+  stored: Reading | undefined,
+  cache: LayoutCache
+): Reading => {
+  const minute = openCapture(
+    packCapture(
+      decodeMinute({
+        at,
+        regular: true,
+        routes: routes.map(({ waits: _waits, ...route }) => route),
+      })
+    ),
+    routes.map((route) => replayPosition(route) ?? 0),
+    cache
+  );
+  const source = patterns.get(minute);
+  return source
+    ? remember(minute, {
+        ...source,
+        filled: { stored },
+        waits: stored && patterns.get(stored)?.waits,
+      })
+    : minute;
+};
+export const isFilled = (row: Reading) =>
+  patterns.get(row)?.filled !== undefined;
+/** The minutes as they were stored, without those that the plan filled. */
+export const asStored = (rows: readonly Reading[]) =>
+  rows.some(isFilled)
+    ? rows.flatMap((row) => {
+        const filled = patterns.get(row)?.filled;
+        return filled ? (filled.stored ?? []) : [row];
+      })
+    : rows;
 
 /** The same minute with other reset dates. A compact capture stays one. */
 export const withResets = (

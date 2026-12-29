@@ -5,6 +5,7 @@ import { boundaryUsage } from "./boundary-usage.ts";
 import type { BoundaryUsage } from "./boundary-usage.ts";
 import { cycleStart, dateStart } from "./calendar.ts";
 import {
+  asStored,
   compactFresh,
   compactWindows,
   providersOf,
@@ -86,6 +87,8 @@ export interface AggregateHistoryOptions {
   readonly readings: readonly Reading[];
   readonly enrollment: EnrollmentTimeline;
   readonly operations: readonly OperationalBucket[];
+  /** Quarters without a record that the plan of a provider may do without. */
+  readonly vouched?: ReadonlyMap<string, ReadonlySet<number>>;
   readonly providers: readonly ProviderTerms[];
   readonly timezone?: string;
   /** JavaScript weekday numbering, with Sunday as zero. Defaults to Monday. */
@@ -344,6 +347,14 @@ const weekRanges = (
   }
   return { current: { from: currentStart, to: currentEnd }, completed };
 };
+
+/** The last full weeks before now, oldest first. */
+export const completedWeeks = (
+  now: number,
+  count: number,
+  timezone: string,
+  weekStartsOn: number
+) => weekRanges(now, count, timezone, weekStartsOn).completed;
 
 const finiteInteger = (value: number): boolean => Number.isSafeInteger(value);
 
@@ -974,7 +985,7 @@ const deferredBy = ({ deferred = nobody }: AggregateHistoryOptions) => deferred;
 
 const collectDeltas = (
   weeks: readonly EpochRange[],
-  readings: readonly Reading[],
+  all: readonly Reading[],
   providers: readonly string[],
   maxSampleGapMs: number,
   sinceLastGap: boolean,
@@ -983,6 +994,8 @@ const collectDeltas = (
 ) => {
   const boundaries = new Map<string, BoundaryUsage[]>();
   const cutoff = weeks.at(-1)?.to ?? 0;
+  // A minute that the plan filled holds nothing of any other provider.
+  const readings = asStored(all);
   const crossings = crossingIndices(weeks, readings);
   const samples: Samples = new Map();
   const deltasByProvider = new Map<string, ReturnType<typeof deltaHistory>>();
@@ -1377,10 +1390,13 @@ const operationsForPeriod = (
 const operationsComplete = (
   operations: readonly OperationalBucket[],
   from: number,
-  to: number
+  to: number,
+  vouched?: ReadonlySet<number>
 ): boolean => {
   const observed = new Set(operations.map((operation) => operation.bucket));
-  return expectedBuckets(from, to).every((bucket) => observed.has(bucket));
+  return expectedBuckets(from, to).every(
+    (bucket) => observed.has(bucket) || vouched?.has(bucket) === true
+  );
 };
 
 const sampleFresh = (
@@ -1468,7 +1484,12 @@ const gaugeStart = (
   let next = weeks.at(-1)?.to ?? input.now;
   for (const { from, to } of weeks.toReversed()) {
     if (
-      !operationsComplete(input.operations, from, to) ||
+      !operationsComplete(
+        input.operations,
+        from,
+        to,
+        input.vouched?.get(provider)
+      ) ||
       !enrollmentExposure(input.enrollment, from, to, input.timezone).covered ||
       !routeCoverage(readings, provider, from, to, gap, true)
     ) {
@@ -1962,14 +1983,17 @@ const aggregate = (
       range.from,
       range.to
     );
-    const opsComplete = operationsComplete(
-      input.operations,
-      range.from,
-      range.to
-    );
     const providerRows: Record<string, ProviderPeriod> = {};
+    const recorded = (provider = "") =>
+      operationsComplete(
+        input.operations,
+        range.from,
+        range.to,
+        input.vouched?.get(provider)
+      );
     let allProvidersCovered = true;
     for (const provider of providers) {
+      const opsComplete = recorded(provider);
       const providerReadings = readings.filter(
         (reading) =>
           reading.at >= range.from &&
@@ -2047,7 +2071,7 @@ const aggregate = (
     const complete =
       range.to <= input.now &&
       enrollment.covered &&
-      opsComplete &&
+      recorded() &&
       allProvidersCovered;
     return {
       ...range,

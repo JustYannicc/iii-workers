@@ -11,6 +11,7 @@ import { punctualCodex } from "./codex-dates.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import {
   aggregateHistory,
+  completedWeeks,
   currentHistory,
   operationHasBlocked,
 } from "./history.ts";
@@ -29,6 +30,7 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 import { makeReplay } from "./replay.ts";
 import { settleBalances } from "./settled-balances.ts";
+import { fillShortGaps } from "./short-gaps.ts";
 import { totalsOnly, unbrokenRuns } from "./unbroken-runs.ts";
 import type { UnbrokenRun } from "./unbroken-runs.ts";
 import {
@@ -143,17 +145,26 @@ export const prepareCapacity = (
   const { rows: settled } = settleBalances(captured);
   const { rows: balances } = keepApart(settled);
   // Where each limit is counted by itself, every period already has one date.
-  const history = countsCodex ? balances : punctualCodex(balances);
+  const balanced = countsCodex ? balances : punctualCodex(balances);
   // Percentages of different ceilings share no amount. The plan counts each of
   // these limits by itself.
   const counted = new Set<string>();
-  if (history.some((row) => patternOf(row)?.providers.has("claude") === true)) {
+  if (
+    balanced.some((row) => patternOf(row)?.providers.has("claude") === true)
+  ) {
     counted.add("claude");
   }
   if (countsCodex) {
     counted.add("codex");
   }
+  const { rows: history, vouched } = fillShortGaps(balanced, {
+    counted,
+    counters,
+    reserve: policy.reserve,
+    weeks: completedWeeks(now, 4, policy.zone, policy.weekStartsOn),
+  });
   const options = {
+    vouched,
     deferred: counted,
     now,
     periodCount: 4,
