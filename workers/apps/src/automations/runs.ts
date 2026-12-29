@@ -108,7 +108,11 @@ const send = (run: Run, message: string, key: string) => {
       provider: PROVIDER,
       session: {
         kind: "automation",
-        metadata: { started_by: { id: run.automation, name: run.name } },
+        metadata: {
+          // What its steps read stands in it, such as a stranger's mail: for whoever reads chats.
+          holds_text_of_others: true,
+          started_by: { id: run.automation, name: run.name },
+        },
         // On an approval card this is what tells a run from a chat.
         title: `Automation: ${run.name}`,
       },

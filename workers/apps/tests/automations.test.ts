@@ -1663,7 +1663,7 @@ test("a call of the harness's question is judged as any other call, a question s
   );
   assert.deepEqual(
     kinds.map(({ kind }) => kind),
-    ["unknown", "fine"]
+    ["refused", "fine"]
   );
 });
 

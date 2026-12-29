@@ -55,6 +55,8 @@ export const THINK = "apps::think";
 export const START_CHAT = "apps::start-chat";
 /** The function an `ask` step calls: the harness's own question card. */
 export const ASK = "harness::ask";
+/** Why something waits that the settings decide. */
+export const NOT_READ = "This worker's settings are not read yet.";
 
 /** iii's word for telling the person something, as a step has it. */
 export const NOTIFY = "notify::send";
