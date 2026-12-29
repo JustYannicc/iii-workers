@@ -24,6 +24,8 @@ test('several files picked in the explorer', async ({ page, stack }) => {
   put('c-third.txt', 'the third\n')
   put('d-fourth.txt', 'the fourth\n')
   put('sub/inner.txt', 'inside\n')
+  // The worker makes this folder itself a moment later, and the rows move under the pointer.
+  put('data/kept.txt', 'x\n')
   const log = openSync(path.join(PICS, 'ide-several.log'), 'a')
   const ide = spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], { cwd: shop, stdio: ['ignore', log, log] })
   const failed: string[] = []
