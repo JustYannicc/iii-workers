@@ -1,0 +1,6 @@
+{
+  "size": { "dial": [42, 10], "forecast": [10], "least": [2], "more": [10, 56], "more least": [2, 15] },
+  "dial": { "dial": [42, 10], "forecast": [10], "least": [2], "more": [10, 56], "more least": [2, 15] },
+  "waits": { "dial": [40, 10], "forecast": [10], "least": [2], "more": [10, 57], "more least": [2, 15] },
+  "unused": { "dial": [48, 10], "forecast": [10], "least": [2], "more": [10, 50], "more least": [2, 15] }
+}
