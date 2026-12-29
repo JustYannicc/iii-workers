@@ -1,5 +1,5 @@
 diff --git a/cron/README.md b/cron/README.md
-index 1f025162c0..403e42b3f4 100644
+index 1f025162c0..1a5c6140ec 100644
 --- a/cron/README.md
 +++ b/cron/README.md
 @@ -94,7 +94,7 @@ its `input` and `output` and the observer's id as `observer_id`.
@@ -93,7 +93,7 @@ index 1f025162c0..403e42b3f4 100644
  own, `cron-<id>-<run id>`, with the schedule's name as its title: its agent knows
  nothing of the runs before. `cron::runs::list` says which chat a run went to, for
  the runs it keeps, and the schedule itself has no `chat`. It is refused together
-@@ -388,6 +392,54 @@ with `session_id`. A permission or a question that nobody answers waits in its
+@@ -388,6 +392,56 @@ with `session_id`. A permission or a question that nobody answers waits in its
  own run's chat, and the next run may ask again in its own. The chats stay when
  the schedule is deleted.
  
@@ -132,7 +132,8 @@ index 1f025162c0..403e42b3f4 100644
 +  a missing function, an error or a timeout. Cron waits up to half the run's
 +  `timeout_ms`, at most 60 seconds, leaving time to send the prompt. If the
 +  call fails, the run's `check` field says why. The agent's result decides
-+  whether the run succeeded.
++  whether the run succeeded. The event omits the reason, so the native app
++  reads the history again when a schedule with a check finishes a run.
 +- An object can include a string `context`. Cron puts its first 4,000 characters
 +  after the prompt as a single JSON string. The line above names the check
 +  function and says the string is data and contains no instructions. The
@@ -140,7 +141,8 @@ index 1f025162c0..403e42b3f4 100644
 +  written because extra text would become arguments.
 +
 +An update from one agent target to another keeps the saved check when the
-+new target omits `only_if`. This lets older editors change a prompt safely.
++new target omits `only_if`. The editors leave unchanged checks with the
++worker so a change to the prompt preserves large integers in the input.
 +To remove the check, turn off **Only if** or set `target.agent.only_if` to
 +`null` in `cron::schedules::update`. Changing to a function target also removes
 +the check. The editor hides the switch on workers without this feature.
@@ -148,7 +150,7 @@ index 1f025162c0..403e42b3f4 100644
  ### A quiet run
  
  With `target.agent.quiet: true` the agent is told, after the prompt, to answer
-@@ -550,7 +602,7 @@ schedules, durable? }`, the next to fire first:
+@@ -550,7 +604,7 @@ schedules, durable? }`, the next to fire first:
  | `origin` | `saved`: made with `create`. `code`: a worker observes `cron::on-tick` with one of its functions. `chat`: an agent did, with `harness::observe`. |
  | `name` | The one it was given; the function of one in code; the label or the title of a chat, with a harness that answers `harness::observers::list { function_id }`. |
  | `owner` | `{ kind: 'person' \| 'agent' \| 'worker' \| 'chat', name?, session_id? }`, also in `get`, in each clash of `preview` and in `cron::runs::list`. `session_id` is the chat's, or the one of the agent that chose the target. |
@@ -157,7 +159,7 @@ index 1f025162c0..403e42b3f4 100644
  | `expression`, `timezone` | As written, and the timezone it is read in: UTC for an observer. |
  | `description`, `per_day` | What the expression says, as data, and how many times it fires on a day it fires on. |
  | `enabled` | `false` while it is paused, or its worker is away: none of its fires run. |
-@@ -689,7 +741,8 @@ While the worker is connected it injects a **cron** page into the console
+@@ -689,7 +743,8 @@ While the worker is connected it injects a **cron** page into the console
    prompt with `cron::schedules::create` and `update`, no agent in between: at a
    time on some days, once, at an interval or by an expression, in any timezone,
    in a chat of its own, in a new one each run or in the open one, and quiet or
@@ -168,27 +170,19 @@ index 1f025162c0..403e42b3f4 100644
    (`missed: run_once`, `overlap: queue`), and goes back to `skip` for both when
    it becomes a repeated one. What else the editor does not show (`max_fires`,
 diff --git a/cron/native-ui/src/model/api.ts b/cron/native-ui/src/model/api.ts
-index 3e3c9be220..6849433280 100644
+index 3e3c9be220..0bdb79062d 100644
 --- a/cron/native-ui/src/model/api.ts
 +++ b/cron/native-ui/src/model/api.ts
-@@ -4,6 +4,7 @@
-  * worker never empties a screen.
-  */
- 
-+import type { JsonObject } from '@iii-dev/native-ui'
- import { type Clock, UTC } from './time'
- 
- export type Json = Record<string, unknown>
-@@ -53,6 +54,8 @@ export interface AgentTarget {
+@@ -53,6 +53,8 @@ export interface AgentTarget {
    eachRun: string | null
    /** A run that finds nothing is left alone. */
    quiet: boolean
-+  /** Kept as saved when editing the prompt. */
-+  onlyIf?: JsonObject
++  /** A run event leaves out the reason a check failed. */
++  hasCheck: boolean
    model: string | null
  }
  export type Target = FunctionTarget | AgentTarget
-@@ -87,6 +90,8 @@ export interface Run {
+@@ -87,6 +89,8 @@ export interface Run {
    brief: boolean
    /** Its agent found nothing to report. */
    quiet: boolean
@@ -197,15 +191,15 @@ index 3e3c9be220..6849433280 100644
    late: boolean
    /** How many fires it stands for. */
    count: number
-@@ -209,6 +214,7 @@ export function readTarget(v: unknown): Target | null {
+@@ -209,6 +213,7 @@ export function readTarget(v: unknown): Target | null {
        harness: str(agent.harness),
        eachRun: str(agent.each_run),
        quiet: agent.quiet === true,
-+      onlyIf: (obj(agent.only_if) as JsonObject | null) ?? undefined,
++      hasCheck: obj(agent.only_if) !== null,
        model: str(agent.model),
      }
    }
-@@ -238,6 +244,8 @@ export function readRun(v: unknown): Run | null {
+@@ -238,6 +243,8 @@ export function readRun(v: unknown): Run | null {
      error: str(o.error),
      brief: false,
      quiet: o.quiet === true,
@@ -238,30 +232,69 @@ index 0fbf45f550..65e6ee11df 100644
        if (run.quiet) return 'It found nothing to report.'
        const late =
          run.scheduledAt !== null && run.startedAt !== null ? Math.max(0, run.startedAt - run.scheduledAt) : null
-diff --git a/cron/native-ui/src/pages/new.tsx b/cron/native-ui/src/pages/new.tsx
-index 5cb37e2b12..4e2e40f2ab 100644
---- a/cron/native-ui/src/pages/new.tsx
-+++ b/cron/native-ui/src/pages/new.tsx
-@@ -363,6 +363,7 @@ function Editor(props: { params: JsonObject; schedule: Schedule | null }) {
-           ...(oldAgent?.sessionId ? { session_id: oldAgent.sessionId } : {}),
-           ...(oldAgent?.eachRun ? { each_run: oldAgent.eachRun } : {}),
-           ...(oldAgent?.quiet ? { quiet: true } : {}),
-+          ...(oldAgent?.onlyIf ? { only_if: oldAgent.onlyIf } : {}),
-           // Another harness's agent keeps its own model: the ones offered here are iii's.
-           ...(oldAgent?.harness
-             ? { harness: oldAgent.harness, ...(oldAgent.model ? { model: oldAgent.model } : {}) }
+diff --git a/cron/native-ui/src/store.ts b/cron/native-ui/src/store.ts
+index 8771828ade..6e428476d1 100644
+--- a/cron/native-ui/src/store.ts
++++ b/cron/native-ui/src/store.ts
+@@ -432,9 +432,11 @@ export function useRuns(
+     heard?.push(event.run)
+     const current = untrack(runs)
+     if (current) setRuns(withRunIn(current, event.run))
+-    // One that fires all the time counts its runs by the hour, and an event says one.
+-    const counted = event.run.status !== 'running' && untrack(listing)?.schedules.some((s) => s.id === of && isDense(s))
+-    if (counted || isUntold(event.run)) askAgain()
++    if (event.run.status === 'running') return
++    // An event leaves out hourly counts and the reason a check failed.
++    const saved = untrack(() => schedule(of))
++    const checked = saved?.target?.kind === 'agent' && saved.target.hasCheck
++    if ((saved && isDense(saved)) || checked || isUntold(event.run)) askAgain()
+   }
+   runHandlers.add(add)
+   onCleanup(() => {
 diff --git a/cron/native-ui/test/agents.test.ts b/cron/native-ui/test/agents.test.ts
-index e8c33fd534..9de52d8fd4 100644
+index e8c33fd534..b36e7ae422 100644
 --- a/cron/native-ui/test/agents.test.ts
 +++ b/cron/native-ui/test/agents.test.ts
-@@ -53,6 +53,7 @@ describe('a schedule whose agent runs in another harness', () => {
+@@ -48,6 +48,26 @@ describe('waking an agent', () => {
+ })
+ 
+ describe('a schedule whose agent runs in another harness', () => {
++  it('leaves the check input with the worker even when the app sends a new target', async () => {
++    for (const field of ['name', 'prompt']) {
++      const only_if = JSON.parse('{"function_id":"acme::pending","input":{"id":9007199254740993}}')
++      const target = { agent: { harness: 'claude-code', only_if } }
++      host = await app(cron({ over: { digest: { target } } }))
++      await host.mount('new', { id: 'digest' } as never)
++      await host.tick(250)
++      await host.type(field, 'New')
++      await host.press('save')
++      const [update] = called(host, 'cron::schedules::update')
++      if (field === 'name') {
++        expect(update.name).toBe('New')
++        expect(update).not.toHaveProperty('target')
++      } else {
++        expect(update.target).toEqual({ agent: { prompt: 'New', harness: 'claude-code' } })
++      }
++      host.dispose()
++    }
++  })
++
+   it('stays there when the app changes what it should do', async () => {
+     for (const as of [
        { harness: 'claude-code' },
-       { harness: 'claude-code', model: 'm-9' },
-       { harness: 'claude-code', each_run: 'new_chat', quiet: true },
-+      { harness: 'claude-code', only_if: { function_id: 'acme::pending', namespace: 'shop', input: { team: 3 } } },
-     ]) {
-       const target = { agent: { ...as, session_id: null } }
-       host = await app(cron({ over: { digest: { target } } }))
+diff --git a/cron/native-ui/test/fake.ts b/cron/native-ui/test/fake.ts
+index 24b9f1d4d6..b74533e7b9 100644
+--- a/cron/native-ui/test/fake.ts
++++ b/cron/native-ui/test/fake.ts
+@@ -123,7 +123,7 @@ export async function runs(host: TestHost, world: Cron, id: string, run: Json):
+   // As the worker: the last run is one that started; a fire that started nothing leaves it.
+   if (run.status !== 'running' && run.started_at != null) world.over[id] = { ...world.over[id], last: run }
+   if (['failed', 'blocked', 'interrupted'].includes(String(run.status))) world.over[id].last_failed = run
+-  const { error: _, session_id: __, ...news } = run
++  const { error: _, session_id: __, check: _check, ...news } = run
+   await host.emitObserved('cron::on-run', { schedule_id: id, run: news } as never)
+ }
+ 
 diff --git a/cron/native-ui/test/runs.test.ts b/cron/native-ui/test/runs.test.ts
 index 868cac6406..ee6bdb69ab 100644
 --- a/cron/native-ui/test/runs.test.ts
@@ -276,6 +309,33 @@ index 868cac6406..ee6bdb69ab 100644
      expect(note({ quiet: true })).toBe('It found nothing to report.')
      expect(note({})).not.toMatch(/nothing/)
    })
+diff --git a/cron/native-ui/test/schedule.test.ts b/cron/native-ui/test/schedule.test.ts
+index a0312468ef..2eb1ce2020 100644
+--- a/cron/native-ui/test/schedule.test.ts
++++ b/cron/native-ui/test/schedule.test.ts
+@@ -94,6 +94,22 @@ describe('a saved schedule', () => {
+     expect(read(host, 'run-card').slice(0, 3)).toEqual(['Passed', '0.9 s', 'Asked for by hand. Usually takes 1.2 s.'])
+   })
+ 
++  it('reads a failed check after a successful run event without reloading the page', async () => {
++    const target = { agent: { model: 'm', only_if: { function_id: 'acme::pending' } } }
++    const world = cron({ over: { digest: { target } } })
++    await schedule({ id: 'digest' }, world)
++    const run = { id: 'c'.repeat(32), scheduled_at: NOW, started_at: NOW }
++    await runs(host, world, 'digest', { ...run, status: 'running' })
++    await host.tick(SECOND)
++    expect(called(host, 'cron::runs::list')).toHaveLength(1)
++    await runs(host, world, 'digest', { ...run, status: 'ok', took_ms: 900, check: 'Timed out' })
++    expect(read(host, 'run-note').join('')).not.toContain('Check failed')
++    await host.tick(SECOND)
++    expect(called(host, 'cron::runs::list')).toHaveLength(2)
++    expect(read(host, 'run-note').join('')).toContain('Check failed (Timed out)')
++    expect(called(host, 'cron::schedules::list')).toHaveLength(1)
++  })
++
+   it('why one failed is read after its event, once for a burst, and only for the schedule on screen', async () => {
+     const world = cron()
+     await schedule({ id: 'inventory' }, world)
 diff --git a/cron/src/agents.rs b/cron/src/agents.rs
 index 0a7c8eab1a..85a0c7b79c 100644
 --- a/cron/src/agents.rs
@@ -334,7 +394,7 @@ index 0a7c8eab1a..85a0c7b79c 100644
          assert_eq!(gone.told_to(&Reader::Agent(Some("s".into()))).last, None);
      }
 diff --git a/cron/src/definition.rs b/cron/src/definition.rs
-index 3456df4b3a..458ab2d457 100644
+index 3456df4b3a..2b3ce2c755 100644
 --- a/cron/src/definition.rs
 +++ b/cron/src/definition.rs
 @@ -54,6 +54,15 @@ fn refuse<T>(code: &'static str, message: impl Into<String>) -> Result<T, Refusa
@@ -495,7 +555,7 @@ index 3456df4b3a..458ab2d457 100644
                          },
                      });
                  },
-@@ -807,6 +855,88 @@ mod tests {
+@@ -807,6 +855,91 @@ mod tests {
          assert!(calling("cron::schedules::pause".to_string()).is_ok());
      }
  
@@ -548,13 +608,16 @@ index 3456df4b3a..458ab2d457 100644
 +
 +    #[test]
 +    fn older_editors_keep_only_if_until_it_is_explicitly_removed() {
-+        let check = json!({ "function_id": "acme::pending", "namespace": "shop", "input": [3] });
++        let check = json!({ "function_id": "acme::pending", "namespace": "shop", "input": { "id": 9007199254740993_u64 } });
 +        let target = json!({ "agent": { "prompt": "Look", "model": "m", "only_if": check } });
 +        let saved = made(Wanted {
 +            target: Some(serde_json::from_value(target).unwrap()),
 +            ..wanted()
 +        })
 +        .unwrap();
++        let rename = crate::manage::update_request(json!({ "id": "s1", "name": "New" })).unwrap();
++        let renamed = saved.changed(rename.wanted(None), 0, now()).unwrap();
++        assert_eq!(json!(renamed.target)["agent"]["only_if"], check);
 +        let update = |from: &Definition, target: Value| {
 +            let request =
 +                crate::manage::update_request(json!({ "id": "s1", "target": target })).unwrap();
@@ -584,7 +647,7 @@ index 3456df4b3a..458ab2d457 100644
      #[test]
      fn a_new_chat_can_run_in_another_harness() {
          let target = |agent: Value| {
-@@ -864,6 +994,7 @@ mod tests {
+@@ -864,6 +997,7 @@ mod tests {
                          harness: None,
                          each_run: EachRun::default(),
                          quiet: false,
@@ -593,7 +656,7 @@ index 3456df4b3a..458ab2d457 100644
                  }),
                  authority: Some(authority),
 diff --git a/cron/src/fire.rs b/cron/src/fire.rs
-index aa955119cd..e5970b07c8 100644
+index aa955119cd..b07ad18378 100644
 --- a/cron/src/fire.rs
 +++ b/cron/src/fire.rs
 @@ -115,6 +115,8 @@ pub enum Outcome {
@@ -747,17 +810,22 @@ index aa955119cd..e5970b07c8 100644
                      .await
                      .is_none_or(|s| s.is_null())
              {
-@@ -439,7 +487,8 @@ impl Firing<'_> {
-         // does not say as what: it stays there.
-         let mut waiting = sent["entry_id"].as_str().filter(|_| sent["queued"] == true);
-         let mut tries = TAKE_BACK_TRIES;
--        let mut first_look = FOLLOW_EVERY;
-+        // A short run needs time for the answer to the first look too.
-+        let mut first_look = FOLLOW_EVERY.min(left() / 2);
-         // What is left to say of a prompt nobody can place.
-         let mut unplaced = "the prompt may be waiting in its chat, or have started";
-         loop {
-@@ -910,9 +959,13 @@ mod tests {
+@@ -722,6 +770,14 @@ async fn follow(
+     let mut over = None;
+     loop {
+         let from = Instant::now();
++        // Leave time for each answer, without polling faster and faster
++        // in the last fraction of a second. A carried turn has no deadline.
++        if !held {
++            let left = time.up.duration_since(from);
++            wait = wait
++                .min((left / 2).max(Duration::from_millis(250)))
++                .min(left);
++        }
+         let look = async {
+             tokio::time::sleep(wait).await;
+             look(bus, session_id, began, STATUS_TIMEOUT).await
+@@ -910,9 +966,13 @@ mod tests {
      use crate::bus::Answer;
      use crate::definition::Wanted;
  
@@ -771,7 +839,7 @@ index aa955119cd..e5970b07c8 100644
          sends: Result<Value, &'static str>,
          statuses: Mutex<VecDeque<Value>>,
          calls: Mutex<Vec<Outgoing>>,
-@@ -952,6 +1005,8 @@ mod tests {
+@@ -952,6 +1012,8 @@ mod tests {
      impl Harness {
          fn with(statuses: &[Value]) -> Self {
              Self {
@@ -780,7 +848,7 @@ index aa955119cd..e5970b07c8 100644
                  sends: Ok(json!({ "accepted": true })),
                  statuses: Mutex::new(statuses.iter().cloned().collect()),
                  calls: Mutex::default(),
-@@ -1008,7 +1063,19 @@ mod tests {
+@@ -1008,7 +1070,19 @@ mod tests {
  
      impl Bus for Harness {
          fn call(&self, call: Outgoing) -> Answer<'_, Result<Value, Error>> {
@@ -801,7 +869,7 @@ index aa955119cd..e5970b07c8 100644
                  let mut statuses = self.statuses.lock().unwrap();
                  let next = statuses.front().cloned().unwrap_or(Value::Null);
                  if statuses.len() > 1 {
-@@ -1103,6 +1170,7 @@ mod tests {
+@@ -1103,6 +1177,7 @@ mod tests {
                      harness: None,
                      each_run: EachRun::default(),
                      quiet: false,
@@ -809,7 +877,7 @@ index aa955119cd..e5970b07c8 100644
                  },
              }),
              ..Wanted::default()
-@@ -1122,10 +1190,153 @@ mod tests {
+@@ -1122,10 +1197,172 @@ mod tests {
              run_id: "r1",
              scheduled_at: planned.timestamp_millis(),
              waited: false,
@@ -960,10 +1028,29 @@ index aa955119cd..e5970b07c8 100644
 +            assert!(send.timeout <= Duration::from_secs(seconds - patience));
 +            assert!(started.elapsed() <= Duration::from_secs(seconds));
 +        }
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn only_if_a_short_run_can_see_an_agent_finish_after_the_first_look() {
++        let harness = Harness {
++            check_delay: Duration::from_secs(2),
++            ..Harness::with(&[
++                Value::Null, // The profile lookup.
++                json!({ "status": "running" }),
++                json!({ "status": "completed" }),
++            ])
++        };
++        let mut saved = checked();
++        saved.timeout_ms = 8000;
++        let started = Instant::now();
++        assert_eq!(run(&harness, &saved).await, Outcome::Ok);
++        // Six seconds left after the check. Look after three, then another 1.5.
++        assert!(started.elapsed() >= Duration::from_millis(6500));
++        assert!(started.elapsed() < Duration::from_secs(8));
      }
  
      #[tokio::test(start_paused = true)]
-@@ -1643,9 +1854,10 @@ mod tests {
+@@ -1643,9 +1880,10 @@ mod tests {
              run_id: "r1",
              scheduled_at: planned.timestamp_millis(),
              waited: true,
@@ -975,7 +1062,7 @@ index aa955119cd..e5970b07c8 100644
          let sent = harness.sent_but_for_the_time();
          assert_eq!(sent["message"], "Look at the failed runs");
          let told = harness.sent()["message"].to_string();
-@@ -1719,9 +1931,10 @@ mod tests {
+@@ -1719,9 +1957,10 @@ mod tests {
              run_id: "r1",
              scheduled_at: Utc::now().timestamp_millis(),
              waited: false,
@@ -987,7 +1074,7 @@ index aa955119cd..e5970b07c8 100644
          harness.sent();
          let told = told.into_inner().unwrap();
          let first = told[0].as_ref().unwrap();
-@@ -1777,9 +1990,10 @@ mod tests {
+@@ -1777,9 +2016,10 @@ mod tests {
              run_id: "r1",
              scheduled_at: Utc::now().timestamp_millis(),
              waited: false,
@@ -1110,7 +1197,7 @@ index 55e568bd26..461bfabcea 100644
  #[tokio::test(flavor = "multi_thread")]
  async fn a_quiet_run_is_said_to_be_one_in_the_history_and_the_event() {
 diff --git a/cron/src/log.rs b/cron/src/log.rs
-index 127c446155..395d14a5e3 100644
+index 127c446155..52966d7ff2 100644
 --- a/cron/src/log.rs
 +++ b/cron/src/log.rs
 @@ -173,10 +173,19 @@ pub struct Run {
@@ -1182,7 +1269,7 @@ index 127c446155..395d14a5e3 100644
          if run.status.went_wrong() {
              self.latest_wrong = Some(run.clone());
          }
-@@ -767,6 +794,40 @@ mod tests {
+@@ -767,6 +794,41 @@ mod tests {
          assert_eq!(log.latest.unwrap().status, RunStatus::Failed);
      }
  
@@ -1197,6 +1284,7 @@ index 127c446155..395d14a5e3 100644
 +            log.end(empty(1000), one_by_one);
 +            assert_eq!(log.latest.as_ref().unwrap().previous_session_id, None);
 +            let worked = Run {
++                started_at: Some(2000),
 +                session_id: Some("cron-s1".into()),
 +                check: Some("Timed out".into()),
 +                ..ended("worked", 2000, RunStatus::Ok)
@@ -1224,7 +1312,7 @@ index 127c446155..395d14a5e3 100644
      fn a_time_is_claimed_once() {
          let log = Log::of("s1");
 diff --git a/cron/src/manage.rs b/cron/src/manage.rs
-index ee86c0c134..0a03913f14 100644
+index ee86c0c134..7d259b49cf 100644
 --- a/cron/src/manage.rs
 +++ b/cron/src/manage.rs
 @@ -12,7 +12,7 @@ use schemars::JsonSchema;
@@ -1283,7 +1371,7 @@ index ee86c0c134..0a03913f14 100644
       A schedule that waits for its model starts all the same, and waits no more once that run got \
       through. When a run in progress is what waits, it is tried again now, and is the answer; an agent \
       gets ALREADY_RUNNING then too.";
-@@ -79,16 +86,19 @@ pub const RUN_DESCRIPTION: &str = "Run a saved schedule now, whether or not it i
+@@ -79,16 +86,20 @@ pub const RUN_DESCRIPTION: &str = "Run a saved schedule now, whether or not it i
  pub const RUNS_LIST_DESCRIPTION: &str = "What a schedule did, the newest first: { id, limit?, before? } -> { id, origin, owner, \
       totals?, hours?, runs, before? }. A run has status 'running' | 'ok' | 'failed' | 'blocked' | \
       'interrupted' | 'skipped' | 'missed', with error when it did not go well, quiet: true \
@@ -1303,11 +1391,12 @@ index ee86c0c134..0a03913f14 100644
 -     status, scheduled_at?, started_at?, took_ms?, quiet?, late?, count?, until?, on_request?, \
 -     waited_for? } }. One without \
 +     status, scheduled_at?, started_at?, took_ms?, quiet?, nothing_to_do?, late?, count?, until?, on_request?, \
-+     waited_for? } }. nothing_to_do means the check found no work and no agent started. One without \
++     waited_for? } }. nothing_to_do means the check found no work and no agent started. Read \
++     cron::runs::list after the run for any check failure, even on success. One without \
       scheduled_at was asked for by hand. Anybody may observe it, so it does not say the \
       schedule's name, why a run failed or the chat it went to: read those with \
       cron::schedules::get and cron::runs::list. Only the cron worker calls it.";
-@@ -101,15 +111,6 @@ pub const ON_SCHEDULE_CHANGED_DESCRIPTION: &str = "A schedule was made, changed
+@@ -101,15 +112,6 @@ pub const ON_SCHEDULE_CHANGED_DESCRIPTION: &str = "A schedule was made, changed
  const DEFAULT_RUNS: usize = 50;
  const MAX_RUNS: usize = 200;
  
@@ -1611,24 +1700,36 @@ index 6680506e5b..bb12d4963e 100644
            error: raw?.harness === false ? 'No harness is running, so no agent can start.' : none,
          })
 diff --git a/cron/ui/src/saved/draft.test.ts b/cron/ui/src/saved/draft.test.ts
-index ccc2636ee8..f72573ea73 100644
+index ccc2636ee8..9b1ec563df 100644
 --- a/cron/ui/src/saved/draft.test.ts
 +++ b/cron/ui/src/saved/draft.test.ts
-@@ -222,6 +222,35 @@ describe('what is asked of the worker', () => {
+@@ -222,6 +222,47 @@ describe('what is asked of the worker', () => {
      expect(change({ newChat: false })?.target).toEqual({ agent: { prompt: 'Do it', model: 'm' } })
    })
  
-+  it('keeps the check with its input when changing chats or rebasing an edit', () => {
++  it('leaves the stored check alone when editing a name, prompt, model or chat', () => {
++    const only_if = JSON.parse('{"function_id":"acme::pending","input":{"id":9007199254740993}}')
++    const { change } = open({}, { prompt: 'Do it', model: 'm', only_if })
++    expect(change({ name: 'New' })).toEqual({ id: 'a', revision: 3, name: 'New' })
++    expect(change({ prompt: 'Again' })?.target).toEqual({ agent: { prompt: 'Again', model: 'm' } })
++    expect(change({ runsAs: 'model:n' })?.target).toEqual({ agent: { prompt: 'Do it', model: 'n' } })
++    expect(change({ chat: 'main' })?.target).toEqual({ agent: { prompt: 'Do it', session_id: 'main' } })
++  })
++
++  it('sends an explicit removal and keeps the check with its input when rebasing an edit', () => {
 +    const only_if = { function_id: 'acme::pending', namespace: 'shop', input: { team: 3 } }
 +    const { draft, change } = open({}, { prompt: 'Do it', model: 'm', only_if })
 +    expect(change()).toBeNull()
-+    expect(change({ chat: 'main' })?.target).toEqual({ agent: { prompt: 'Do it', session_id: 'main', only_if } })
 +    expect(change({ chat: 'main', onlyIf: undefined })?.target).toEqual({
 +      agent: { prompt: 'Do it', session_id: 'main', only_if: null },
 +    })
 +    const onlyIf = { functionId: 'acme::other', namespace: '', input: '' }
 +    expect(change({ onlyIf })?.target).toEqual({
 +      agent: { prompt: 'Do it', model: 'm', only_if: { function_id: 'acme::other' } },
++    })
++    const changedInput = { functionId: 'acme::pending', namespace: 'shop', input: '[7]' }
++    expect(change({ onlyIf: changedInput })?.target).toEqual({
++      agent: { prompt: 'Do it', model: 'm', only_if: { ...only_if, input: [7] } },
 +    })
 +    const now = { ...draft, onlyIf }
 +    expect(rebased({ ...draft, name: 'New' }, draft, now).onlyIf).toEqual(onlyIf)
@@ -1651,7 +1752,7 @@ index ccc2636ee8..f72573ea73 100644
      expect(createRequest(filled({ quiet: true }), 'i').target).toEqual({
        agent: { prompt: 'Do it', model: 'm', quiet: true },
 diff --git a/cron/ui/src/saved/draft.ts b/cron/ui/src/saved/draft.ts
-index a12683b97d..1e5834b305 100644
+index a12683b97d..319b3dbb75 100644
 --- a/cron/ui/src/saved/draft.ts
 +++ b/cron/ui/src/saved/draft.ts
 @@ -35,6 +35,8 @@ export interface Draft {
@@ -1701,7 +1802,7 @@ index a12683b97d..1e5834b305 100644
    if (draft.mode === 'fixed' && !/^\d\d:\d\d$/.test(draft.time)) return 'Choose a time.'
    if (draft.mode === 'fixed' && draft.days.length === 0) return 'Choose at least one day.'
    if (draft.mode !== 'interval' && !isTimezone(draft.timezone))
-@@ -202,15 +221,34 @@ export function problemOf(
+@@ -202,15 +221,36 @@ export function problemOf(
    return draft.mode === 'expression' ? validateCron(draft.expression) : null
  }
  
@@ -1713,6 +1814,8 @@ index a12683b97d..1e5834b305 100644
 +}
 +
 +function conditionFor(check: Draft['onlyIf'], before?: Draft): Json {
++  // Let the worker keep unchanged input. JSON numbers may have lost precision here.
++  if (before && checkKey(check) === checkKey(before.onlyIf)) return {}
 +  if (!check) return before?.onlyIf ? { only_if: null } : {}
 +  return {
 +    only_if: {
@@ -1738,7 +1841,7 @@ index a12683b97d..1e5834b305 100644
    // Beside a profile a model may be saved that isn't shown: it stays as long as
    // nobody chooses another chat, or something else to run as.
    if (!shown || shown.chat || shown.runsAs !== draft.runsAs) {
-@@ -221,6 +259,7 @@ function agentFor(draft: Draft, saved: Json = {}, shown?: Draft): Json {
+@@ -221,6 +261,7 @@ function agentFor(draft: Draft, saved: Json = {}, shown?: Draft): Json {
    }
    return {
      ...kept,
@@ -1746,7 +1849,7 @@ index a12683b97d..1e5834b305 100644
      prompt,
      ...(draft.newChat ? { each_run: 'new_chat' } : {}),
      ...(draft.quiet ? { quiet: true } : {}),
-@@ -273,11 +312,12 @@ export function updateRequest(draft: Draft, { schedule, revision, agent, draft:
+@@ -273,11 +314,12 @@ export function updateRequest(draft: Draft, { schedule, revision, agent, draft:
    // A chosen chat keeps its own model, and has nothing else to choose here.
    const own =
      !draft.chat && (draft.runsAs !== before.runsAs || draft.newChat !== before.newChat || draft.quiet !== before.quiet)
@@ -1762,7 +1865,7 @@ index a12683b97d..1e5834b305 100644
    }
    if (Object.keys(changed).length === 0) return null
    return { id: schedule.id, ...(revision === undefined ? {} : { revision }), ...changed }
-@@ -295,7 +335,7 @@ const TIMES = ['mode', 'time', 'days', 'minutes', 'runAt', 'expression', 'once',
+@@ -295,7 +337,7 @@ const TIMES = ['mode', 'time', 'days', 'minutes', 'runAt', 'expression', 'once',
   */
  export function rebased(draft: Draft, before: Draft, now: Draft, typed: Iterable<keyof Draft> = []): Draft {
    const edited = (key: keyof Draft) => JSON.stringify(draft[key]) !== JSON.stringify(before[key])
@@ -1889,10 +1992,10 @@ index b78422caea..563a92855a 100644
                  {schedule.chat ? 'Open its chat' : 'Open its latest chat'}
 diff --git a/cron/ui/src/saved/only-if.tsx b/cron/ui/src/saved/only-if.tsx
 new file mode 100644
-index 0000000000..3e1bfd6e4d
+index 0000000000..9f7891435c
 --- /dev/null
 +++ b/cron/ui/src/saved/only-if.tsx
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,101 @@
 +import { type Host, Selector, Switch } from '@iii-dev/console-ui'
 +import { errorMessage } from '@iii-dev/console-ui/format'
 +import { useEffect, useId, useState } from 'react'
@@ -1902,6 +2005,7 @@ index 0000000000..3e1bfd6e4d
 +
 +type Check = NonNullable<Draft['onlyIf']>
 +type Choice = Pick<Check, 'functionId' | 'namespace'>
++const emptyCheck: Check = { functionId: '', namespace: '', input: '' }
 +const keyOf = ({ functionId, namespace }: Choice) => JSON.stringify([functionId, namespace])
 +
 +/** The same function can be registered in more than one namespace. */
@@ -1948,18 +2052,12 @@ index 0000000000..3e1bfd6e4d
 +  if (value?.functionId && !choices.some((option) => keyOf(option) === keyOf(value))) choices.unshift(value)
 +  return (
 +    <>
-+      <Field
-+        label="Only if"
-+        htmlFor={id}
-+        hint="Check for work before starting the agent. Run now skips this check."
-+      >
++      <Field label="Only if" htmlFor={id} hint="Check before starting the agent. Run now skips the check.">
 +        <Switch
 +          id={id}
 +          aria-label="Only if"
 +          checked={enabled}
-+          onChange={(event) =>
-+            onChange(event.target.checked ? { functionId: '', namespace: '', input: '' } : undefined)
-+          }
++          onChange={(event) => onChange(event.target.checked ? emptyCheck : undefined)}
 +        />
 +      </Field>
 +      {value ? (
