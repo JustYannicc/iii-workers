@@ -79,7 +79,7 @@ test('a short path opens the file it means', async ({ page, stack }) => {
     })
     await step('5 none fits', async () => {
       await link('gone.ts').click()
-      await expect(page.getByText(/no longer exists/i).first()).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText('This file is no longer here').first()).toBeVisible({ timeout: 30_000 })
     })
     await step('6 nobody says where home is', async () => {
       await link('~/plum.md').click()
@@ -87,6 +87,17 @@ test('a short path opens the file it means', async ({ page, stack }) => {
       await expect(alert).toBeVisible({ timeout: 20_000 })
       say('alert', await alert.textContent())
       await page.screenshot({ path: `${PICS}/6-no-home.png` })
+      // Asked again while nobody knows: the notice goes and comes back.
+      await page.evaluate(() => {
+        const seen = { gone: false }
+        ;(window as unknown as { seen: typeof seen }).seen = seen
+        new MutationObserver(() => {
+          if (!document.body.textContent?.includes('~/plum.md could not be opened')) seen.gone = true
+        }).observe(document.body, { childList: true, subtree: true })
+      })
+      await alert.getByRole('button', { name: 'Retry' }).click()
+      await expect.poll(() => page.evaluate(() => (window as unknown as { seen: { gone: boolean } }).seen.gone)).toBe(true)
+      await expect(alert).toBeVisible({ timeout: 20_000 })
       ide.kill()
       await page.waitForTimeout(2_000)
       ide = start({ ...process.env, HOME: home })
@@ -95,7 +106,7 @@ test('a short path opens the file it means', async ({ page, stack }) => {
         if (got.home) break
         await page.waitForTimeout(1_000)
       }
-      await alert.getByRole('button', { name: 'Retry' }).click()
+      // The page starts anew with the worker, and asks by itself.
       await expect(page.getByText('plums are at home').first()).toBeVisible({ timeout: 30_000 })
       await expect(alert).toHaveCount(0)
     })
