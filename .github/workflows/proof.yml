@@ -6,38 +6,102 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 4c36f96ff4b8912fbb262e4ad047c2a3681c4158
+  QUIET: 0e550183a65c1e023629269eacb9f06e221a4df5
+  FOLD: 628b677dc6a6f1e455493081049e1033903a5ad8
   BASE: ef8df086860dfdba93e99179e3cdb0e6a75bb604
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
 jobs:
   covered:
-    name: "scrolling both ways, 10 times in two chats, ${{ matrix.of }}"
+    name: "scrolling both ways, 5 times, ${{ matrix.of }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        of: [main, "6", "9", "12"]
+        of: [main, quiet, fold, fold as it is]
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
-      - if: matrix.of == 'main'
-        run: git checkout -q $BASE -- ade packages && git checkout -q $COMMIT -- ade/web/e2e/stress/transcript-window.spec.ts ade/web/src/stress/transcript-main.tsx
-      - if: matrix.of != 'main'
-        run: sed -i "s/^export const WINDOW_OVERSCAN_ROWS = 6$/export const WINDOW_OVERSCAN_ROWS = $OF/" ade/web/src/components/chat/transcript-window.ts
-        env: { OF: "${{ matrix.of }}" }
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $QUIET $FOLD $BASE && git checkout -q ${{ startsWith(matrix.of, 'fold') && env.FOLD || env.QUIET }}
+      - if: startsWith(matrix.of, 'main')
+        run: git checkout -q $BASE -- ade packages && git checkout -q $QUIET -- ade/web/e2e/stress/transcript-window.spec.ts ade/web/src/stress/transcript-main.tsx
+      - if: matrix.of == 'fold as it is'
+        run: |
+          sed -i 's/^export const WINDOW_OVERSCAN_ROWS = 6$/export const WINDOW_OVERSCAN_ROWS = 12/' ade/web/src/components/chat/transcript-window.ts
+          sed -i 's/estimateSize: (index) => estimateRowSlot(flatRows\[index\])/estimateSize: () => 320/' ade/web/src/components/chat/MessageList.tsx
+          git diff | grep '^[+-]'
       - run: |
-          git diff --stat $COMMIT | tail -1; grep -n "WINDOW_OVERSCAN_ROWS =" ade/web/src/components/chat/transcript-window.ts
           python3 - <<'P'
           p='ade/web/e2e/stress/transcript-window.spec.ts'; s=open(p).read()
           for way, d in (('up','-400'),('down','400')):
               a='expect(await worstCoverage(page, wheel(%s))).toBeGreaterThan(0.5)' % d
               assert s.count(a)==1
-              s=s.replace(a,'const %s = await worstCoverage(page, wheel(%s))\n    console.log(`COVERED ${query} %s ${%s.toFixed(2)} rows ${(await metrics(page)).rows}`)\n    expect.soft(%s).toBeGreaterThan(0.5)' % (way,d,way,way,way))
+              s=s.replace(a,'const %s = await worstCoverage(page, wheel(%s))\n    console.log(`COVERED ${query} %s ${%s.toFixed(2)}`)\n    expect.soft(%s).toBeGreaterThan(0.5)' % (way,d,way,way,way))
           open(p,'w').write(s)
           P
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium > /dev/null
       - working-directory: ade/web
         run: |
-          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "stays covered scrolling both ways" --repeat-each=10 > out.txt 2>&1 || true
-          grep -oE "COVERED .*" out.txt | sort | uniq -c; grep -E "^ +[0-9]+ (passed|failed)|Error:" out.txt | sort | uniq -c; grep -m1 -A12 "Error:" out.txt || true
+          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "stays covered scrolling both ways" --repeat-each=5 > $RUNNER_TEMP/out.txt 2>&1 || true
+          grep -oE "COVERED .*" $RUNNER_TEMP/out.txt | sort | uniq -c; grep -E "^ +[0-9]+ (passed|failed)|Error:" $RUNNER_TEMP/out.txt | sort | uniq -c
+  list:
+    name: "the list in a browser, ${{ matrix.of }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        of: [main, quiet, fold]
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $QUIET $FOLD $BASE && git checkout -q ${{ startsWith(matrix.of, 'fold') && env.FOLD || env.QUIET }}
+      - if: startsWith(matrix.of, 'main')
+        run: git checkout -q $BASE -- ade packages
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium > /dev/null
+      - name: Run them and keep the list of what failed
+        working-directory: ade/web
+        run: |
+          set +e; o=$RUNNER_TEMP
+          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts > $o/out.txt 2>&1; code=$?
+          cat $o/out.txt; grep -E "^ +(✘|x) " $o/out.txt | sed -E 's/ \([0-9.]+m?s?\)$//; s/^ +(✘|x) +[0-9]+ //; s/spec\.ts:[0-9]+:[0-9]+/spec.ts/' | sort -u > $o/failed.txt
+          echo "exit $code, $(wc -l < $o/failed.txt) failed"; grep -qE "^ +[0-9]+ passed" $o/out.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: "list-${{ matrix.of }}", path: "${{ runner.temp }}/failed.txt" }
+  compare:
+    name: nothing fails in the list that doesn't fail on iii's main
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          red=0; echo "iii main:"; cat list-main/failed.txt
+          for d in quiet fold; do echo "$d:"; cat list-$d/failed.txt; new=$(comm -23 list-$d/failed.txt list-main/failed.txt); [ -z "$new" ] || { echo "NEW in $d: $new"; red=1; }; done; exit $red
+  cost:
+    name: a burst and a fast scroll, five times on each
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - run: |
+          git init -q quiet && cd quiet && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $QUIET $BASE && git checkout -q $QUIET && git worktree add -q ../main $BASE
+          cp ade/web/e2e/stress/transcript-window.spec.ts ../main/ade/web/e2e/stress/; cp ade/web/src/stress/transcript-main.tsx ../main/ade/web/src/stress/
+      - run: npm install -g pnpm@11.13.1 && for d in quiet main; do (cd $d && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium > /dev/null); done
+      - run: |
+          for round in 1 2 3 4 5; do for d in main quiet; do
+            (cd $d/ade/web && pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "mount no more rows") > out.txt 2>&1; code=$?
+            echo "$round $d exit $code $(grep -E '^ *burst:' out.txt)"
+          done; done
+        shell: bash
+  unit:
+    name: "the console's tests, types and format, ${{ matrix.of }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        of: [quiet, fold]
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $QUIET $FOLD $BASE && git checkout -q ${{ startsWith(matrix.of, 'fold') && env.FOLD || env.QUIET }}
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          pnpm exec biome check e2e/stress/transcript-window.spec.ts src/stress/transcript-main.tsx src/components/chat/transcript-window.ts src/components/chat/transcript-window.test.ts src/components/chat/MessageList.tsx
+          node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm exec vitest run
