@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 
 import { Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
+import type { WideEvent } from "evlog";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { register, signIn } from "../src/contracts.ts";
+import { endSignIn, register, signIn } from "../src/contracts.ts";
 import type { Site } from "../src/contracts.ts";
 import { firstWords } from "../src/sign-in-banner.ts";
 import { endedAs } from "../src/sign-in-notice.ts";
@@ -51,13 +52,16 @@ const shopAt = (answers: (path: string, host: string) => string) => {
   return { browser, h, visit };
 };
 
+/** What the sign-in says of itself, apart from the call that opened it. */
+const isOwnEvent = (event: WideEvent) => event.action === `${signIn.id}#person`;
+
 /** Signs in to `site` by walking the open tab along `paths`, ten seconds on each. */
 const walk = async (
   site: Site,
   answers: (path: string, host: string) => string,
   paths: readonly string[],
   /** What the person does at the end of the walk. */
-  last: "closes" | "nothing" = "nothing",
+  last: "cancels" | "closes" | "nothing" | "starts again" = "nothing",
   /** How often iii looks at a page before they go on. */
   looks = 5
 ) => {
@@ -90,6 +94,23 @@ const walk = async (
           "the sign-in to end",
           w.row,
           (found) => found?.active_sign_in === null
+        );
+        yield* row;
+      }
+      if (last === "cancels") {
+        const open = (yield* w.row)?.active_sign_in ?? undefined;
+        assert.ok(open !== undefined, "the sign-in is open");
+        const ended = yield* call(endSignIn, { ...who, sign_in: open });
+        assert.deepEqual(ended, { ended: true });
+      }
+      if (last === "starts again") {
+        yield* w.passing("the second tab", call(signIn, who));
+      }
+      if (last === "cancels" || last === "starts again") {
+        yield* w.wait(
+          "the sign-in's own event",
+          Effect.sync(() => h.events.some(isOwnEvent)),
+          (said) => said
         );
         yield* row;
       }
@@ -517,7 +538,7 @@ const on = (page: string) => (path: string) =>
 
 /** What the sign-in's own wide event says of the page it ended on. */
 const lastPage = ({ events }: Awaited<ReturnType<typeof walk>>["h"]) => {
-  const own = events.find(({ action }) => action === `${signIn.id}#person`);
+  const own = events.find(isOwnEvent);
   assert.ok(own !== undefined, "the sign-in has an event of its own");
   assert.doesNotMatch(
     JSON.stringify(own),
@@ -701,6 +722,23 @@ test("a sign-in whose time runs out says what page it waited on", async () => {
     shows: "security_check",
   });
 });
+
+test.each(["cancels", "starts again"] as const)(
+  "a person who %s at a security check leaves its kind behind",
+  async (last) => {
+    const { h } = await walk(
+      plain,
+      () => WALL,
+      [`${provider}/authorize`],
+      last
+    );
+    assert.deepEqual(lastPage(h), {
+      at: "elsewhere",
+      captcha: false,
+      shows: "security_check",
+    });
+  }
+);
 
 test("a tab closed on a sign-in that then connects says nothing of a last page", async () => {
   const { h, states } = await walk(
