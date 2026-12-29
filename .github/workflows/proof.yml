@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/chat-traffic-1"]
+    branches: ["proof/chat-traffic-2"]
 permissions:
   contents: read
 env:
@@ -16,8 +16,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "what a chat costs on the line, three times", cold: true, at: f3db87c5e89b803ea0efd3605ce20909c88c315c, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3; r=$?; tail -n 15 ../../target/console-stress/cold-start-logs/traffic/*.log; exit $r)" }
-          - { name: "the saved list still runs with it", cold: true, at: f3db87c5e89b803ea0efd3605ce20909c88c315c, folder: ade, run: "(cd web && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec playwright test --config e2e/stress/cold-start.config.ts saved-chat-list)" }
+          - { name: "chat traffic: as it is", cold: true, at: f3db87c5e89b803ea0efd3605ce20909c88c315c, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
+          - { name: "chat traffic: with 2685", cold: true, at: db1e9012e4135f4ba5acad09cca1ca3b768d729b, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
+          - { name: "chat traffic: with 2870", cold: true, at: 6f3c1b4da28d61c0bf0fe1261f084534f6380178, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
+          - { name: "chat traffic: with 3009", cold: true, at: 394872cd970d247eab2700782ab43a555bef2fa1, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
+          - { name: "chat traffic: with all three", cold: true, at: , folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
