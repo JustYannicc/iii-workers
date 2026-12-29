@@ -1,4 +1,4 @@
-name: The settled event follows what the list counts
+name: The end of a snooze is told of
 on:
   push:
     branches: ["proof/**"]
@@ -10,8 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: 3426, at: d312b94130c80b12b8819e8f227af24b724af154, crate: session-manager, what: clippy }
-          - { pr: 3426, at: d312b94130c80b12b8819e8f227af24b724af154, crate: session-manager, what: tests }
+          - { pr: 2902, at: cef421ef928bff5155083d5b00c6576201dac245, crate: session-manager, what: clippy }
+          - { pr: 2902, at: cef421ef928bff5155083d5b00c6576201dac245, crate: session-manager, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -33,7 +33,34 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
-      - name: Keep the schema files it wrote
-        if: always() && matrix.pr == 'settle' && matrix.what == 'tests'
+  scenario:
+    name: "2902: the wake twenty times, and snoozed-wakes"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", INTEGRATION_PROFILE: debug }
+    steps:
+      - name: Get the commit and the engine
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cef421ef928bff5155083d5b00c6576201dac245 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+          for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: The wake's own tests, twenty times
+        working-directory: session-manager
+        run: |
+          cargo test --locked --lib --no-run
+          for i in $(seq 20); do cargo test --locked --lib wakes; done
+      - name: Build the workers
+        run: make -C harness integration-build
+      - name: The question still wakes it
+        run: |
+          for i in $(seq 3); do make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/run-$i; done
+      - name: Keep what it saw
+        if: always()
         uses: actions/upload-artifact@v4
-        with: { name: goldens, path: /tmp/goldens.patch }
+        with: { name: evidence, path: "${{ runner.temp }}/*/ir*", if-no-files-found: ignore }
