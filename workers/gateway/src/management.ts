@@ -1,6 +1,6 @@
 // Calls to an instance's management API: reads (GET), and the few writes the accounts page makes
 // (enable, disable, remove, sign in, use a limit reset), each one explicit at its call site.
-import { createHash, createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import {
   Clock,
@@ -340,16 +340,7 @@ export const connect = (name: string | undefined) =>
       options: RequestOptions = {}
     ) => request(method, path, schema, options);
 
-    /**
-     * A mark only a holder of this proxy's management key can make, for what the gateway keeps where
-     * others can write. Whoever has the key can do anything at the proxy already.
-     */
-    const mark = (text: string) =>
-      createHmac("sha256", value)
-        .update(`gateway mark\u0000${text}`)
-        .digest("hex");
-
-    return { instance, mark, read, write };
+    return { instance, read, write };
   });
 
 /** An instance connected for one invocation. */

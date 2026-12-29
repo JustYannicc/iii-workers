@@ -9,18 +9,21 @@ import {
   noticeToDevice,
 } from "iii-effect-adapters/device-notice";
 
-import { labelOf } from "./accounts.ts";
+import { labelOf, readAccounts, toAccount } from "./accounts.ts";
+import { needsPerson } from "./capacity-quota.ts";
 import { present } from "./fields.ts";
 import { open } from "./handlers.ts";
 import type { Connection } from "./management.ts";
-import { ResetFiles } from "./resets-ask.ts";
+import { asking, ResetFiles } from "./resets-ask.ts";
 import type { ResetFile } from "./resets-ask.ts";
+import { claude } from "./resets-claude.ts";
 import {
   ResetRefused,
   resetsUsed,
   resetUseWhenEmpty,
 } from "./resets-contract.ts";
-import { heldUntil, pressesOf } from "./resets-record.ts";
+import { resetDays } from "./resets-days.ts";
+import { heldUntil, HOLD_MS, pressesOf } from "./resets-record.ts";
 import { DAY_MS, resetToUse } from "./resets-rule.ts";
 import type { Asked } from "./resets-rule.ts";
 import { changeUses, usesOf } from "./resets-used.ts";
@@ -49,20 +52,43 @@ const MAY_BE_USED = new Set(["already_used", "no_answer", "reset"]);
 
 const isToday = (use: SavedUse, now: number) => now - use.at < DAY_MS;
 
+/** What is known before Claude is asked: the day's uses, and whom only its person can bring back. */
+interface Known {
+  readonly days: Readonly<Record<string, number>>;
+  readonly now: number;
+  readonly out: ReadonlySet<string>;
+  readonly uses: readonly SavedUse[];
+}
+
+/** An account of which nothing is known counts as having room, and nothing is used for it. */
+const UNREAD: Asked = {
+  busy: false,
+  grants: [],
+  spent: true,
+  windows: undefined,
+};
+
+/** An account whose limits Claude states without a word on resets: used up or not, it has none. */
+const withoutResets = (connection: Connection, file: ResetFile) =>
+  claude.limits(asking(connection, file, claude)).pipe(
+    Effect.map((windows): Asked => ({ ...UNREAD, windows })),
+    Effect.orElseSucceed(() => UNREAD)
+  );
+
 /** An account as Claude describes it now; none for one nobody can use until its person acts. */
 const askOne = (
   connection: Connection,
   file: ResetFile,
-  uses: readonly SavedUse[],
-  now: number
+  { days, now, out, uses }: Known
 ) =>
   Effect.gen(function* askClaude() {
     const reading = yield* readResets(connection, file, "claude", now);
     const account = accountOf("claude", reading);
     const last = yield* pressesOf(account);
+    const busy = heldUntil(last, now) !== undefined;
     const spent =
-      heldUntil(last, now) !== undefined ||
       stillOpen(last, reading, now).length > 0 ||
+      now - (days[account] ?? -Infinity) < DAY_MS ||
       uses.some(
         (use) =>
           isToday(use, now) &&
@@ -70,6 +96,7 @@ const askOne = (
       );
     return [
       {
+        busy,
         grants: reading.grants,
         ready: { account, file, last, provider: "claude" as const, reading },
         spent,
@@ -77,17 +104,19 @@ const askOne = (
       },
     ];
   }).pipe(
-    // One that was not read counts as having room, and nothing is used for it.
+    Effect.catchIf(
+      (reason) => reason === "not_in_answer",
+      () => withoutResets(connection, file).pipe(Effect.map((one) => [one]))
+    ),
+    // Refused by Claude alone may be a token about to be renewed. The proxy knows who is signed out.
     Effect.matchEager({
       onFailure: (reason) =>
-        reason === "signed_out" || reason === "turned_off"
-          ? []
-          : [{ grants: [], spent: true, windows: undefined }],
+        reason === "turned_off" || out.has(file.auth_index) ? [] : [UNREAD],
       onSuccess: (read) => read,
     })
   );
 
-type Ready = Effect.Success<ReturnType<typeof askOne>>[number] & Asked;
+type Ready = Asked & Effect.Success<ReturnType<typeof askOne>>[number];
 
 /** A use as it is told. One that used nothing took none away. */
 const sentOf = (
@@ -121,7 +150,15 @@ const useOne = (
       left: Math.max(0, listed - 1),
       told: false,
     };
-    // Written before anything is sent, and only when no other gateway was faster.
+    // Written before anything is sent, first where only this gateway writes, then where another one sees it.
+    const dayFile = yield* resetDays;
+    const days = yield* dayFile.read.pipe(Effect.mapError(refused));
+    if (at - (days[account] ?? -Infinity) < DAY_MS) {
+      return yield* refused("busy");
+    }
+    yield* dayFile
+      .write({ ...days, [account]: at })
+      .pipe(Effect.mapError(refused));
     const isMine = yield* changeUses(connection, (uses) =>
       uses.some((other) => other.account === account && isToday(other, at))
         ? undefined
@@ -143,7 +180,7 @@ const useOne = (
         Effect.catch(() => Effect.logWarning("a used reset was not settled"))
       );
     const { outcome } = yield* useReady(connection, { ...ready, grant }).pipe(
-      // Refused before anything was sent: the day's one is still there.
+      // Refused before anything was sent. The day's one counts as used all the same.
       Effect.tapErrorTag("ResetRefused", () => keep(undefined))
     );
     yield* keep(outcome);
@@ -172,8 +209,13 @@ const wordsOf = ({ left, outcome }: ReturnType<typeof sentOf>) => {
 /** One notice for each use, also for one that a restart or a queue in trouble kept back. */
 const tell = (connection: Connection) =>
   Effect.gen(function* tellUses() {
-    const { uses } = yield* usesOf(connection);
-    const untold = uses.filter(({ told }) => !told);
+    const uses = (yield* usesOf(connection)) ?? [];
+    const now = yield* Clock.currentTimeMillis;
+    // One without an answer may still be on its way in another gateway.
+    const untold = uses.filter(
+      ({ at, outcome, told }) =>
+        !told && (outcome !== undefined || now - at >= HOLD_MS)
+    );
     if (untold.length === 0 || !(yield* deviceTakesNotices)) {
       return;
     }
@@ -188,8 +230,8 @@ const tell = (connection: Connection) =>
       if (!isTaken) {
         return;
       }
-      yield* changeUses(connection, (now) =>
-        now.map((one) => (one.id === use.id ? { ...one, told: true } : one))
+      yield* changeUses(connection, (kept) =>
+        kept.map((one) => (one.id === use.id ? { ...one, told: true } : one))
       );
     }
   }).pipe(
@@ -202,7 +244,8 @@ const tell = (connection: Connection) =>
 export const resetsUsedLive = implement(resetsUsed, ({ instance: name }) =>
   Effect.gen(function* listUses() {
     const { connection } = yield* open(name);
-    const { uses } = yield* usesOf(connection).pipe(Effect.mapError(refused));
+    const uses =
+      (yield* usesOf(connection).pipe(Effect.mapError(refused))) ?? [];
     return {
       instance: connection.instance.name,
       uses: uses.toReversed().map((use) => sentOf(connection, use)),
@@ -222,7 +265,8 @@ export const resetUseWhenEmptyLive = implement(
       };
       const now = yield* Clock.currentTimeMillis;
       const looked = yield* ResetLooks;
-      const { uses } = yield* usesOf(connection).pipe(Effect.mapError(refused));
+      const uses =
+        (yield* usesOf(connection).pipe(Effect.mapError(refused))) ?? [];
       if (now - (looked.get(connection.instance.url) ?? -Infinity) < LOOK_MS) {
         const latest = uses.findLast((use) => now - use.at < LOOK_MS);
         return {
@@ -232,12 +276,23 @@ export const resetUseWhenEmptyLive = implement(
           }),
         };
       }
+      const days = yield* (yield* resetDays).read.pipe(
+        Effect.mapError(refused)
+      );
+      const { entries } = yield* readAccounts(connection, false);
+      const out = new Set(
+        entries.flatMap((entry) =>
+          needsPerson(toAccount(connection.instance, entry))
+            ? [entry.auth_index]
+            : []
+        )
+      );
+      const { body } = yield* connection.read("auth-files", ResetFiles);
       looked.set(connection.instance.url, now);
       yield* tell(connection);
-      const { body } = yield* connection.read("auth-files", ResetFiles);
       const asked: readonly Ready[] = (yield* Effect.forEach(
         body.files.filter((file) => providerOf(file) === "claude"),
-        (file) => askOne(connection, file, uses, now)
+        (file) => askOne(connection, file, { days, now, out, uses })
       )).flat();
       const chosen = resetToUse(asked, now);
       if ("nothing" in chosen) {

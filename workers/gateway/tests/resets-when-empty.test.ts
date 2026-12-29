@@ -1,22 +1,27 @@
 // gateway::resets::use-when-empty: one test for each thing that has to hold before a saved reset is sent,
 // since a used one is gone. Claude is a stand-in throughout.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import type { Schema } from "effect";
 import { call, memoryState } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
-import { stateKeys, stateSet } from "iii-effect/state";
-import { test } from "vitest";
+import { stateKeys } from "iii-effect/state";
+import { onTestFinished, test, vi } from "vitest";
 
 import {
   ResetRefused,
   resetsUsed,
   resetUseWhenEmpty,
 } from "../src/contracts.ts";
+import { daysFile } from "../src/resets-days.ts";
 import { claudeActive, FIXTURE_NOW } from "./fixtures.ts";
-import { assertNothingPrivate } from "./harness.ts";
+import { assertNothingPrivate, daysInMemory } from "./harness.ts";
+import type { Answer } from "./harness.ts";
 import {
   CLAIM_URL,
   CLAUDE,
@@ -164,28 +169,42 @@ const second = {
   id: "claude-second.json",
   name: "claude-second.json",
 };
+/** What Claude's sign-in check answers for an account that is not read, and how the proxy lists it. */
+const UNREAD = {
+  refused: { listed: {}, status: 401 },
+  "signed-out": { listed: { unavailable: true }, status: 401 },
+  silent: { listed: {}, status: 500 },
+} as const;
+
 /** Two Claude accounts, each with an answer of its own. */
-const both = (one: Told, other: Told | "silent" | "signed-out") => {
+const both = (
+  one: Told,
+  other: Told | keyof typeof UNREAD | { readonly raw: Answer },
+  given: NonNullable<Parameters<typeof world>[0]> = {}
+) => {
   const organization = "22222222-2222-4333-8444-555555555555";
+  const unread = Predicate.isString(other) ? UNREAD[other] : undefined;
+  const told = Predicate.isString(other) ? {} : other;
   return world({
+    ...given,
     answersOf: {
       [CLAUDE]: { [USAGE_URL]: usage(one) },
       [second.auth_index]:
-        other === "silent" || other === "signed-out"
-          ? { [PROFILE_URL]: said({}, other === "silent" ? 500 : 401) }
-          : {
+        unread === undefined
+          ? {
               [PROFILE_URL]: said({
                 account: { uuid: "88888888-8888-4777-8666-555555555555" },
                 organization: { name: "Second", uuid: organization },
               }),
-              [USAGE_URL]: usage(other),
+              [USAGE_URL]: "raw" in told ? told.raw : usage(told),
               [CLAIM_URL.replace(
                 /organizations\/[^/]+/u,
                 `organizations/${organization}`
               )]: said({ result: "reset" }),
-            },
+            }
+          : { [PROFILE_URL]: said({}, unread.status) },
     },
-    files: [claudeActive, second],
+    files: [claudeActive, { ...second, ...unread?.listed }],
   });
 };
 
@@ -201,8 +220,10 @@ test("a reset that ends within a day is used although another account has room",
   assert.equal(used?.outcome, "reset");
 });
 
-test("an account that cannot be read counts as having room, a signed-out one does not count", async () => {
+test("an account that cannot be read counts as having room, one the proxy lists as signed out does not count", async () => {
   assert.equal(await nothing(both({}, "silent")), "others_have_room");
+  // Its token may just be about to be renewed.
+  assert.equal(await nothing(both({}, "refused")), "others_have_room");
   const { used } = await answered(both({}, "signed-out"));
   assert.equal(used?.outcome, "reset");
 });
@@ -301,30 +322,91 @@ test("called again and again it asks Claude once in five minutes, and two calls 
   );
 });
 
-test("a record somebody else changed stops it, instead of making room for a second use", async () => {
+test("a list that somebody deleted or damaged makes no room for a second use", async () => {
   const state = memoryState();
-  const from = empty({}, { state });
+  const resetDays = daysInMemory();
+  const from = empty({}, { resetDays, state });
   await answered(from);
   const listed = await from.run(call(stateKeys, { scope: "gateway.resets" }));
   assert.ok(listed._tag === "Success");
-  const key = listed.success.keys.find((name) =>
-    name.startsWith("when-empty/")
+  const put = async (value: string | null) => {
+    for (const key of listed.success.keys) {
+      state("state::set", { key, scope: "gateway.resets", value });
+    }
+    return await look(empty({ now: FIXTURE_NOW + HOUR }, { resetDays, state }));
+  };
+  const deleted = await put(null);
+  assert.ok(deleted._tag === "Success");
+  assert.equal(deleted.success.nothing, "used_today");
+  const damaged = await put("not a list");
+  assert.ok(
+    damaged._tag === "Failure" && damaged.failure instanceof ResetRefused
   );
-  assert.ok(key !== undefined);
-  const forged = later(1, state);
-  await forged.run(
-    call(stateSet, {
-      key,
-      scope: "gateway.resets",
-      value: { mark: "0".repeat(64), uses: [] },
-    })
+  assert.equal(damaged.failure.reason, "no_record");
+});
+
+test("one subscription behind two instances still gets one a day", async () => {
+  const resetDays = daysInMemory();
+  const first = await answered(empty({}, { resetDays }));
+  assert.equal(first.used?.outcome, "reset");
+  // Another proxy: another list in iii's state, and the same account at Claude.
+  assert.equal(
+    await nothing(empty({ now: FIXTURE_NOW + HOUR }, { resetDays })),
+    "used_today"
   );
-  const refused = await look(forged);
+});
+
+test("while a reset may be on its way for one account, no other gets one", async () => {
+  const state = memoryState();
+  const page = both({}, {}, { answers: { [CLAIM_URL]: "silent" }, state });
+  const input = await page.press(CLAUDE);
+  void page.use(input);
+  await vi.waitFor(() => {
+    assert.equal(page.spends().length, 1);
+  });
+  assert.equal(await nothing(both({}, {}, { state })), "one_on_its_way");
+});
+
+test("without a note of its own nothing is sent", async () => {
+  const from = empty(
+    {},
+    {
+      resetDays: {
+        ...daysInMemory(),
+        write: () => Effect.fail("no_record" as const),
+      },
+    }
+  );
+  const refused = await look(from);
   assert.ok(
     refused._tag === "Failure" && refused.failure instanceof ResetRefused
   );
-  assert.equal(refused.failure.reason, "no_record");
-  assert.deepEqual(forged.spends(), []);
+  assert.deepEqual(from.spends(), []);
+});
+
+test("the note is a file of its own: none yet is none, a damaged one stops it", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "gateway-resets-"));
+  onTestFinished(() => {
+    rmSync(directory, { force: true, recursive: true });
+  });
+  const file = path.join(directory, "data", "resets.json");
+  const days = daysFile(file);
+  assert.deepEqual(await Effect.runPromise(days.read), {});
+  await Effect.runPromise(days.write({ account: 1 }));
+  assert.deepEqual(await Effect.runPromise(daysFile(file).read), {
+    account: 1,
+  });
+  writeFileSync(file, "{");
+  assert.equal(await Effect.runPromise(Effect.flip(days.read)), "no_record");
+});
+
+test("an account Claude says nothing of resets for counts by its week all the same", async () => {
+  const silent = said({
+    five_hour: { resets_at: inHours(1), utilization: 0 },
+    seven_day: { resets_at: inHours(48), utilization: 100 },
+  });
+  const { used } = await answered(both({}, { raw: silent }));
+  assert.equal(used?.outcome, "reset");
 });
 
 test("a thread may call it, and learns no address and no id", async () => {

@@ -227,13 +227,15 @@ export const resetUseWhenEmpty = defineFunction({
   error: Schema.Union([...ReadFailure.members, ResetRefused]),
   id: "gateway::resets::use-when-empty",
   input: Schema.Struct({ instance: Instance }),
-  // What it uses becomes the person's own usage, as with the button on the page.
+  keeps:
+    "It deletes nothing: the saved reset turns into the week's limit it refills, which is all it is for, and only where that is used up.",
   onBehalf: "nobody_else",
   output: Schema.Struct({
     instance: Schema.String,
     nothing: Schema.optionalKey(
       Schema.Literals([
         "looked_just_now",
+        "one_on_its_way",
         "none_used_up",
         "renews_soon",
         "used_today",

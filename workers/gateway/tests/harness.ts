@@ -2,7 +2,7 @@
 // client that answers from a table instead of a proxy. Every request it sees is recorded.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import type { Mutable } from "effect/Types";
@@ -65,6 +65,8 @@ import {
   usageReadLive,
 } from "../src/handlers.ts";
 import { ManagementKeys } from "../src/management.ts";
+import { ResetDays } from "../src/resets-days.ts";
+import type { DaysFile } from "../src/resets-days.ts";
 import {
   ResetLooks,
   resetsUsedLive,
@@ -106,6 +108,18 @@ const PRIVATE = [
   "/data/auths/",
   KEY,
 ];
+
+/** The day's resets as the gateway notes them in its own file, kept in memory. */
+export const daysInMemory = (): DaysFile => {
+  let days: Readonly<Record<string, number>> = {};
+  return {
+    read: Effect.sync(() => days),
+    write: (next) =>
+      Effect.sync(() => {
+        days = next;
+      }),
+  };
+};
 
 export const assertNothingPrivate = (text: string) => {
   for (const fragment of PRIVATE) {
@@ -193,6 +207,8 @@ export const harness = (
     readonly balanceRules?: readonly string[];
     readonly startHistory?: boolean;
     readonly now?: () => number;
+    /** The gateway's own note of the day's resets; one of its own without it. */
+    readonly resetDays?: DaysFile;
     /** iii's notify worker, where the test has one. */
     readonly notify?: ReturnType<typeof deviceQueue>["layer"];
   } = {}
@@ -377,7 +393,13 @@ export const harness = (
       )
     ),
     Layer.provide(
-      Layer.merge(balanceStoreLayer, Layer.succeed(ResetLooks)(new Map()))
+      Layer.mergeAll(
+        balanceStoreLayer,
+        Layer.succeed(ResetLooks)(new Map()),
+        Layer.succeed(ResetDays)(
+          Option.some(options.resetDays ?? daysInMemory())
+        )
+      )
     ),
     Layer.provide(
       Layer.merge(DialReadings.layer, Layer.succeed(AccountChanges)(changes))

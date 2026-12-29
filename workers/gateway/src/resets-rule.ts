@@ -15,6 +15,8 @@ const ENDS_SOON_MS = DAY_MS;
 
 /** One Claude account as Claude itself describes it now. */
 export interface Asked {
+  /** A reset was sent for it and may still be on its way: it may have room in a moment. */
+  readonly busy: boolean;
   readonly grants: readonly Grant[];
   /** Its one of the day was used, or an earlier use of it is still open. */
   readonly spent: boolean;
@@ -43,6 +45,7 @@ const fits = ({ blocked, refills }: Grant) =>
   blocked === undefined && (refills === "week" || refills === "both");
 
 export type WhyNothing =
+  | "one_on_its_way"
   | "no_reset"
   | "none_used_up"
   | "others_have_room"
@@ -59,6 +62,9 @@ export const resetToUse = <Account extends Asked>(
 ):
   | { readonly account: Account; readonly grant: Grant }
   | { readonly nothing: WhyNothing } => {
+  if (accounts.some(({ busy }) => busy)) {
+    return { nothing: "one_on_its_way" };
+  }
   const empty = accounts.filter(isUsedUp);
   if (empty.length === 0) {
     return { nothing: "none_used_up" };
