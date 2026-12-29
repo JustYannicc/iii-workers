@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-six"]
+    branches: ["proof/n22-button"]
 permissions:
   contents: read
 jobs:
@@ -12,13 +12,7 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "ide, a private repository over ssh", os: ubuntu-24.04, commit: "080252f06d670b7e7e3493daf12da5e5a4e15f5f", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, a private repository over ssh, through a real engine", os: ubuntu-24.04, commit: "080252f06d670b7e7e3493daf12da5e5a4e15f5f", folder: ide, run: "e2e repository_clone" }
-          - { name: "ide, giving back the space of builds", os: ubuntu-24.04, commit: "6d2bca7b1bee6741c42bb13de52131f9ca372503", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, a branch gets a name", os: ubuntu-24.04, commit: "672db688ea47abea0f026175c8077568eb808d37", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "harness, the clean-up gives back the space of builds", os: ubuntu-24.04, commit: "ebc19ab76bd41aeb30bc6db8e84240e3e7724ac2", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "harness, a branch gets its chat title", os: ubuntu-24.04, commit: "5c5ffc2e414cd365e21ea8781a52b568f06cd3b1", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "console, the worktree is made while a message is written", os: ubuntu-24.04, commit: "a47c9ba8ffbce15009d47da082cffe4f098ef9dc", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
+          - { name: "console, a chat moves into a worktree", os: ubuntu-24.04, commit: "7103c23f18dee9730dae3ef5dd4b38e67f6b340b", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
