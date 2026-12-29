@@ -14,7 +14,7 @@ import type { IIIWorker } from "iii-effect";
 import { afterAll, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { KEEP_ALIVE } from "../src/account-functions.ts";
+import { KEEP_ALIVE, RENEW_ENDING } from "../src/account-functions.ts";
 import * as browserContracts from "../src/browser-contracts.ts";
 import * as contracts from "../src/contracts.ts";
 import {
@@ -47,7 +47,7 @@ import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import type { Saved } from "../src/store.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
-import { defaults, harness, sweepNow } from "./harness.ts";
+import { defaults, harness, sweepEndingNow, sweepNow } from "./harness.ts";
 import {
   describeStandIn,
   PASSWORD,
@@ -543,6 +543,7 @@ const reaches = {
   [run.id]: call(run, reading),
   [signIn.id]: call(signIn, as),
   [KEEP_ALIVE]: call(sweepNow, {}),
+  [RENEW_ENDING]: call(sweepEndingNow, {}),
 } satisfies Readonly<Record<string, Called>>;
 
 /** Each function that sends nothing to a site, whatever it is called with. */
@@ -567,8 +568,9 @@ const sendsNothing = new Set([
 test("every function the worker registers is either one that reaches a site or one that sends nothing", () => {
   const registered = [
     ...contractsIn(contracts, "web-sessions::").map((c) => c.id),
-    // The hourly job: a schedule, not a contract.
+    // The jobs: schedules, not contracts.
     KEEP_ALIVE,
+    RENEW_ENDING,
   ];
   const known = new Set([...Object.keys(reaches), ...sendsNothing]);
   assert.deepEqual(
@@ -649,6 +651,8 @@ for (const { described, routes, why } of unroutable) {
       ),
       "from the vault": "RouteUnavailable",
       [KEEP_ALIVE]: JSON.stringify({ checked: 0, unroutable: 1 }),
+      // The stand-in's sign-in is not renewed before an end.
+      [RENEW_ENDING]: JSON.stringify({ checked: 0, unroutable: 0 }),
     });
     assert.equal(h.browser.opened.count, 0, "no tab opened");
     assert.equal(site.requests.length - sent, 0, "nothing reached the site");

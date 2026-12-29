@@ -9,6 +9,7 @@ import {
   checkLive,
   forgetLive,
   keepAlive,
+  renewEnding,
   listAccountsLive,
   signInLive,
 } from "./account-functions.ts";
@@ -71,6 +72,7 @@ runMain(
       handOverOnDoneLive
     ),
     keepAlive.layer,
+    renewEnding.layer,
     keptAtStart,
     movedToConnect
   ).pipe(

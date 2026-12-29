@@ -9,10 +9,11 @@ import { call } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
+import { BrowserFailed } from "../src/browser.ts";
 import { check, CONTRACT, listAccounts, register } from "../src/contracts.ts";
 import { saveAccount } from "../src/records.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
-import { harness, sweepNow, until } from "./harness.ts";
+import { harness, sweepEndingNow, sweepNow, until } from "./harness.ts";
 
 const app = "https://app.example.com";
 const login = "https://login.example.com";
@@ -64,6 +65,10 @@ type Provider =
   | "refused";
 
 interface Scenario {
+  /** How many times the browser has no tab to give. */
+  readonly busy?: number;
+  /** When the account's last check finished; just now when left out. */
+  readonly checkedAgo?: number;
   /** Whether the provider's login goes on when the app gets a new token. */
   readonly extends?: boolean;
   /** The account was said to end with its token. */
@@ -73,12 +78,15 @@ interface Scenario {
   readonly loginLeft?: number;
   /** Four checks in a row could not finish, the last of them just now. */
   readonly missed?: boolean;
-  readonly operation?: "check" | "sweep";
+  /** `between` is the job between the hours, run three times. */
+  readonly operation?: "between" | "check" | "sweep";
   readonly provider?: Provider;
   readonly site?: typeof register.input.Type;
 }
 
 const run = async ({
+  busy = 0,
+  checkedAgo = 0,
   endsSaid = false,
   extends: goesOn = false,
   hoursLeft,
@@ -93,7 +101,16 @@ const run = async ({
   let freshUntil = 0;
   let asked = 0;
   const checks: string[] = [];
+  let refusedTabs = 0;
   const browser = fakeBrowser({
+    beforeOpen: () =>
+      Effect.suspend(() => {
+        if (refusedTabs >= busy) {
+          return Effect.void;
+        }
+        refusedTabs += 1;
+        return Effect.fail(new BrowserFailed({ reason: "every tab in use" }));
+      }),
     beforeProbe: async (url, tab) => {
       if (url.origin !== app) {
         return;
@@ -164,7 +181,7 @@ const run = async ({
         storage: { [app]: { theme: "dark", token: old } },
       });
       // Just looked at: only the token's end can make the hourly job look again.
-      const checkedAt = new Date(now).toISOString();
+      const checkedAt = new Date(now - checkedAgo * HOUR).toISOString();
       const works = {
         ...who,
         checked_at: checkedAt,
@@ -189,10 +206,14 @@ const run = async ({
           },
         });
       }
-      const action =
-        operation === "sweep"
-          ? call(sweepNow, {}).pipe(Effect.asVoid)
-          : call(check, who).pipe(Effect.asVoid);
+      const action = {
+        between: call(sweepEndingNow, {}).pipe(
+          Effect.repeat({ times: 2 }),
+          Effect.asVoid
+        ),
+        check: call(check, who).pipe(Effect.asVoid),
+        sweep: call(sweepNow, {}).pipe(Effect.asVoid),
+      }[operation];
       const task = yield* Effect.forkChild(Effect.result(action));
       yield* until(
         "the account check",
@@ -318,4 +339,41 @@ test("an end told from the login cookies stays until one is seen to go on", asyn
 test("an end the login page told stays, whatever its cookies do", async () => {
   const r = await run({ endsSaid: true, extends: true, hoursLeft: 3 });
   assert.equal(r.ends, -9 * HOUR);
+});
+
+test("a renewal the browser was too busy for is made between the hours, once", async () => {
+  for (const owed of [
+    { checkedAgo: 3 },
+    { busy: 2, checkedAgo: 3 },
+    { missed: true },
+  ]) {
+    const r = await run({ ...owed, hoursLeft: 1, operation: "between" });
+    assert.deepEqual(
+      { asked: r.asked, said: r.said, state: r.state, token: r.token },
+      { asked: 1, said: [true], state: "connected", token: "new" }
+    );
+  }
+});
+
+test("between the hours nothing is opened where no renewal is owed", async () => {
+  const between = { operation: "between" } as const;
+  for (const settled of [
+    { hoursLeft: 1 },
+    { checkedAgo: 3, hoursLeft: 3 },
+    { checkedAgo: 3, hoursLeft: -1 },
+    { hoursLeft: -1, missed: true },
+  ]) {
+    const r = await run({ ...between, ...settled });
+    assert.deepEqual([r.checks, r.token], [[], "old"]);
+  }
+});
+
+test("a renewal the site refused is not asked for again between the hours", async () => {
+  const r = await run({
+    checkedAgo: 3,
+    hoursLeft: 1,
+    operation: "between",
+    provider: "over",
+  });
+  assert.deepEqual([r.said, r.state, r.token], [[false], "connected", "old"]);
 });
