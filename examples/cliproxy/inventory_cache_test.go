@@ -196,12 +196,23 @@ func TestQuotaCacheRecovery(t *testing.T) {
 			fmt.Fprint(w, quotaBody("codex", 20))
 		})
 		checkCapability(t, f, "codex", "unavailable", "unavailable")
-		for range 4 {
+		for want := int32(2); want <= 5; want++ {
+			// Asked again only after the pause of the look before.
+			if want == 2 {
+				checkCapability(t, f, "codex", "unavailable", "unavailable")
+			} else {
+				checkCapability(t, f, "codex", "loopback", "unknown_quota")
+			}
+			if probes.Load() != want-1 {
+				t.Fatalf("asked during a pause, %d probes", probes.Load())
+			}
+			time.Sleep(time.Minute)
 			checkCapability(t, f, "codex", "loopback", "unknown_quota")
-			if a.reading.usable() {
+			if probes.Load() != want || a.reading.usable() {
 				t.Fatal("unknown quota admitted")
 			}
 		}
+		time.Sleep(time.Minute)
 		checkCapability(t, f, "codex", "loopback", "connected")
 		if probes.Load() != 6 || a.reading.usable() {
 			t.Fatal("exhaustion lost")

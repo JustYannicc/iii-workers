@@ -158,11 +158,11 @@ func TestPaidUsageReplacesOlderReading(t *testing.T) {
 	now := time.Now().UnixMilli()
 	had := reading{version: "one", Connected: true, Healthy: true, ObservedAt: now - 1000, Windows: []window{{Remaining: 9000}}}
 	next := reading{version: "one", Connected: true, paidAt: now, blocked: usageBlocks{flags: creditsAvailable}, Windows: []window{}}
-	if got := settle(had, next); got.Healthy || got.paidAt != now {
+	if got := new(slot).settle(had, next); got.Healthy || got.paidAt != now {
 		t.Fatalf("kept %+v", got)
 	}
 	next.paidAt, next.blocked = 0, usageBlocks{}
-	if got := settle(had, next); !got.Healthy {
+	if got := new(slot).settle(had, next); !got.Healthy {
 		t.Fatalf("a failed read replaced %+v", got)
 	}
 }

@@ -61,6 +61,9 @@ func (b usageBlocks) heldFor(model string) heldLimit {
 	return last
 }
 
+// said reports whether an answer said anything at all, usable or not.
+func (b usageBlocks) said() bool { return b.flags != 0 || b.all }
+
 // after leaves out what held limits refused that have ended since.
 func (b usageBlocks) after(now int64) usageBlocks {
 	var over usageBlocks

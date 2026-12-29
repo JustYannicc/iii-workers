@@ -125,7 +125,9 @@ func (a *slot) readNamed(ctx context.Context, q question, vacantMark bool) (stri
 	// A refresh claim proves nothing about a previous sign-in.
 	if pending != nil && mark != "" && a.vault.mark(pending.record) == mark {
 		a.quota.fence(pending.order, pending.withdraw)
-		a.unconfirmedReplacement.CompareAndSwap(pending, nil)
+		if a.unconfirmedReplacement.CompareAndSwap(pending, nil) && pending.withdraw {
+			a.forgetFailedLooks()
+		}
 	}
 	a.stopObservationUnless(mark)
 	return raw, err

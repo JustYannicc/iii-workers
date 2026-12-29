@@ -291,6 +291,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 		a.quota.fence(a.quota.begin(), operation == signIn)
 	}
 	if operation == signIn {
+		a.forgetFailedLooks()
 		a.claimAfter, a.tries, a.looks = time.Time{}, 0, 0
 		a.renewals.forget(a.Account)
 		a.trouble.Store(nil)
@@ -386,8 +387,10 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	} else {
 		order := a.beginObservation()
 		next := a.observeActive(detached, raw, c, a.refused == raw, order)
-		a.rememberDuring(next, nil, order)
-		a.reading = settle(a.reading, next)
+		if !a.outlasts(a.reading, next) {
+			a.rememberDuring(next, nil, order)
+		}
+		a.reading = a.settle(a.reading, next)
 	}
 	view := newRotation(raw, c, a.reading)
 	if blank {
