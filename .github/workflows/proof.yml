@@ -1,0 +1,67 @@
+name: Three small public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  pages:
+    name: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: address, commit: fe7a52d4be0f6e11ef6dbc3c1e01320c47fb22ee }
+          - { what: typing, commit: 1d5590b000d2765f3c6c030e76e6fef91fe415d7 }
+          - { what: overlay, commit: 1d44dea4df7bd821fc79d63c69ee2aa4250c3d52 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: proof }
+      - name: Get the commit
+        run: |
+          mkdir code && cd code && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --format='%H %s' -1
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ripgrep
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Words
+        working-directory: code
+        run: scripts/check-terminology.sh
+      - name: Install
+        working-directory: code
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Browser page, tests
+        if: ${{ !cancelled() && matrix.what != 'overlay' }}
+        working-directory: code
+        run: pnpm --dir browser/ui test
+      - name: Browser page, types and build
+        if: ${{ !cancelled() && matrix.what != 'overlay' }}
+        working-directory: code
+        run: pnpm --dir browser/ui build
+      - name: Phone page
+        if: ${{ !cancelled() && matrix.what == 'address' }}
+        working-directory: code
+        run: pnpm --dir browser/native-ui typecheck && pnpm --dir browser/native-ui test
+      - name: Typing in a real Chromium
+        if: ${{ !cancelled() && matrix.what == 'typing' }}
+        working-directory: code
+        run: |
+          (cd ade/web && npx playwright install --with-deps chromium)
+          mkdir try && cp ../proof/try/* try/ && sed -i "s#ROOT/#$PWD/#" try/page.tsx && ROOT="$PWD" node try/try.mjs
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && matrix.what == 'typing' }}
+        with: { name: pictures, path: code/try/*.png }
+      - name: Design scans of the console
+        if: ${{ !cancelled() }}
+        working-directory: code
+        run: pnpm --filter chat-app lint:design
+      - name: Tests of the console
+        if: ${{ !cancelled() && matrix.what == 'overlay' }}
+        working-directory: code
+        run: pnpm --filter chat-app test
+      - name: Types and style of the console
+        if: ${{ !cancelled() && matrix.what == 'overlay' }}
+        working-directory: code/ade/web
+        run: npx tsc --noEmit -p . ; a=$?; npx biome check src/components/ExtOverlays.tsx src/components/ExtOverlays.test.tsx src/index.css; exit $((a + $?))
