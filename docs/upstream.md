@@ -1247,7 +1247,7 @@ A gateway has to let those signals through. CLIProxyAPI (read at v8.1.20) forwar
 
 Status: **filed** [iii-hq/workers#3360](https://github.com/iii-hq/workers/pull/3360), open.
 
-`email`, `tailscale`, `provider-claude-code` and `provider-openai-codex` ask `auth::get_token` for logins, and no stock worker answers it. The proposed `oauth` worker does: a person signs in to a provider once, or an app uses its client credentials, and the worker keeps the token fresh for the workers its settings name. Only the short-lived access token leaves it; the renewal token and the app's secret stay in `secrets`. Related: #2112.
+`email`, `tailscale`, `provider-claude-code` and `provider-openai-codex` ask `auth::get_token` for logins, and no stock worker answers it. The proposed `oauth` worker does: a person signs in to a provider once, or an app uses its client credentials, and the worker keeps the token fresh for the workers its settings name. Another worker can also have a person sign in with `auth::sign_in_for` and learn who it is from the ID token `auth::get_id_token` answers. Only short-lived tokens leave the worker; the renewal token and the app's secret stay in `secrets`. Related: #2112.
 
 ### `browser`: a proxy per private tab
 
@@ -1311,13 +1311,13 @@ Nothing in iii searches the web as a function: `web` fetches, `browser` drives a
 
 ### Clarify scan coverage, Rust path dependencies and read grants
 
-Status: **filed** [iii-hq/iii#2824](https://github.com/iii-hq/iii/pull/2824), merged into `feat/effects` as `3b0c61113`, in no release yet.
+Status: **filed** [iii-hq/iii#2824](https://github.com/iii-hq/iii/pull/2824), merged into `feat/effects` as `3b0c61113` and with [iii-hq/iii#2688](https://github.com/iii-hq/iii/pull/2688) into `0.29.0`, in no release yet.
 
 The reference explains which local Rust dependencies the scanner follows and when incomplete coverage yields `unknown` or `declared`. A credential example shows why permission to read a resource does not by itself grant permission to receive the result.
 
 ### Show a workspace registration the scan cannot resolve
 
-Status: **filed** [iii-hq/iii#2904](https://github.com/iii-hq/iii/pull/2904), open against `feat/effects`.
+Status: **filed** [iii-hq/iii#2904](https://github.com/iii-hq/iii/pull/2904), closed without a merge when its base `feat/effects` was deleted, after [iii-hq/iii#2688](https://github.com/iii-hq/iii/pull/2688) merged that branch into `0.29.0`.
 
 An `fx::check` replay and a reference example for a TypeScript worker that registers one function directly and another through a workspace package with an id the scan cannot read. Only the second gets a missing-registration error and the grade `unknown`.
 
