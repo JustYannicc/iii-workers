@@ -1,0 +1,52 @@
+name: The chosen chat list, on a real engine
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", COMMIT: 63b40aec127850a145572f16a43c961b6a02393b }
+jobs:
+  rust:
+    name: ade, format, clippy and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
+      - run: cargo fmt --all -- --check
+        working-directory: ade
+      - if: always()
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: ade
+      - if: always()
+        run: cargo test --locked --all-features
+        working-directory: ade
+      - if: always()
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+      - name: with a real engine, and red without one
+        if: always()
+        run: |
+          export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) III_E2E_REQUIRE=1; $III_ENGINE_BIN --version
+          cargo test --locked --all-features --test integration the_chosen_chat_list_outlives_a_restart_of_the_worker -- --nocapture 2>&1 | tee out; grep -q "1 passed" out; ! grep -q skipping out
+          cargo test --locked --all-features --test integration
+        working-directory: ade
+  page:
+    name: the page's side
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/part-entries.ts src/lib/part-entries.test.ts src/pages/Configuration/lib/configuration-catalog.ts
+        working-directory: ade/web
+      - if: always()
+        run: pnpm exec vitest run src/lib/part-entries.test.ts src/pages/Configuration
+        working-directory: ade/web
+      - if: always()
+        run: sudo apt-get install -y -q ripgrep > /dev/null && bash scripts/check-terminology.sh
