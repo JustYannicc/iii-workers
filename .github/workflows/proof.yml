@@ -6,7 +6,8 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 514a583a4918e2218a20259ca17f13991926901a
+  COMMIT: 21b4fc43d30575717227fb3406d3278ab5b8f5a0
+  BEFORE: 514a583a4918e2218a20259ca17f13991926901a
   BASE: ef8df086860dfdba93e99179e3cdb0e6a75bb604
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
@@ -45,24 +46,45 @@ jobs:
           echo "ours:"; cat list-ours/failed.txt; echo "iii main:"; cat list-main/failed.txt
           new=$(comm -23 list-ours/failed.txt list-main/failed.txt); [ -z "$new" ] || { echo "NEW: $new"; exit 1; }
   cost:
-    name: a burst and a fast scroll, five times on each
+    name: a burst and a fast scroll, five times on each of four versions
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - run: |
-          git init -q ours && cd ours && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT && git worktree add -q ../main $BASE
-          cp ade/web/e2e/stress/transcript-window.spec.ts ../main/ade/web/e2e/stress/
-      - run: npm install -g pnpm@11.13.1 && for d in ours main; do (cd $d && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs); done
+          git init -q ours && cd ours && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BEFORE $BASE && git checkout -q $COMMIT
+          git worktree add -q ../main $BASE; git worktree add -q ../twelve $BEFORE; git worktree add -q ../six $BEFORE
+          sed -i 's/^export const WINDOW_OVERSCAN_ROWS = 12$/export const WINDOW_OVERSCAN_ROWS = 6/' ../six/ade/web/src/components/chat/transcript-window.ts
+          grep -n "WINDOW_OVERSCAN_ROWS = " ../*/ade/web/src/components/chat/transcript-window.ts
+          for d in main twelve six; do cp ade/web/e2e/stress/transcript-window.spec.ts ../$d/ade/web/e2e/stress/; done
+      - run: npm install -g pnpm@11.13.1 && for d in ours main twelve six; do (cd $d && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs); done
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: ours/ade/web
       - run: |
           red=0
-          for round in 1 2 3 4 5; do for d in main ours; do
+          for round in 1 2 3 4 5; do for d in main six twelve ours; do
             (cd $d/ade/web && pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "mount no more rows") > out.txt 2>&1; code=$?
             echo "$round $d exit $code $(grep -E '^ *burst:' out.txt)"
             if [ $code != 0 ]; then tail -n 40 out.txt; [ $d = ours ] && red=1; fi
           done; done; exit $red
         shell: bash
+  covered:
+    name: with six rows ahead, which frames are empty
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $BEFORE && git checkout -q $BEFORE && sed -i 's/^export const WINDOW_OVERSCAN_ROWS = 12$/export const WINDOW_OVERSCAN_ROWS = 6/' ade/web/src/components/chat/transcript-window.ts
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium && (pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "transcript window|quiet tool rows" || true)
+        working-directory: ade/web
+  unit:
+    name: the chat's tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/components/chat src/components/sidebar
+        working-directory: ade/web
   format:
     name: format
     runs-on: ubuntu-24.04
@@ -70,5 +92,5 @@ jobs:
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm exec biome check e2e/stress/transcript-window.spec.ts
+      - run: pnpm exec biome check e2e/stress/transcript-window.spec.ts src/components/chat/transcript-window.ts src/components/chat/transcript-window.test.ts src/components/chat/MessageList.tsx
         working-directory: ade/web
