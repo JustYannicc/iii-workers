@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - { what: "before (counts only)", commit: 645893fbf9dcb46ca015f26f44fe9a62618b6448, red: "any" }
-          - { what: "after, has to be 0 red", commit: ada3f9213b36802c6d6b4c57ce009875fb23d0e8, red: "none" }
-          - { what: "after, gone folders keep counting, has to be all red", commit: ada3f9213b36802c6d6b4c57ce009875fb23d0e8, red: "all" }
+          - { what: "pull request 2933, has to be 0 red", commit: b6db36952ed9a5026d557db3bc9431d909400f5c, red: "none" }
+          - { what: "pull request 2933, gone folders keep counting, has to be all red", commit: b6db36952ed9a5026d557db3bc9431d909400f5c, red: "all" }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
