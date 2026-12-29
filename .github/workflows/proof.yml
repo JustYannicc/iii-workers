@@ -1,11 +1,11 @@
 name: Several files fit a link
 on:
   push:
-    branches: ["proof/choose-the-file-2"]
+    branches: ["proof/choose-the-file-3"]
 permissions:
   contents: read
 env:
-  COMMIT: d05145425592302dc99243918fdf1314449039ed
+  COMMIT: b30ead51285c6e76588cd0c64b05471875fa3440
 jobs:
   check:
     name: console types and link tests
