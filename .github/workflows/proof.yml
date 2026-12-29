@@ -1,4 +1,4 @@
-name: Proof of public commits of acp-client
+name: Proof of public commits of acp-client, Codex in a linked folder
 on:
   push:
     branches: ["proof/**"]
@@ -8,85 +8,52 @@ env:
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  SKIP_UI_BUILD: "1"
+  COMMIT: 855d5ff77db63232a43d31dcce99566a1f18298e
 jobs:
-  worker:
-    name: ${{ matrix.what }}, tests and Clippy
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        include:
-          - { what: "read and lost, on main", worker: acp-client, commit: 4b99a02e798bed998a9222970377797201491fe2 }
-          - { what: "the bridge, on 2989", worker: acp-client, commit: aa7032e2eec0bcaf4c70bb22467b3e846790627f }
-          - { what: "both together", worker: acp-client, commit: 769f4cd79fdd27ff0225fb40a8a23d8bbb5663c6 }
+  linux:
+    name: All tests and Clippy on Linux
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Build the worker's pages
-        run: |
-          [ -d ${{ matrix.worker }}/ui ] || [ ${{ matrix.worker }} = approval-gate ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          if [ -d ${{ matrix.worker }}/ui ]; then pnpm --dir ${{ matrix.worker }}/ui build; fi
-      - name: Get the engine for the gate's own tests
-        if: matrix.worker == 'approval-gate'
-        run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
-          [ -d "$GITHUB_WORKSPACE/state/ui" ] && pnpm --dir "$GITHUB_WORKSPACE/state/ui" build
-          cd "$GITHUB_WORKSPACE/state" && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked --bin state
-          echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state" >> "$GITHUB_ENV"
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
       - name: Tests, format and Clippy
-        working-directory: ${{ matrix.worker }}
+        working-directory: acp-client
         run: |
           rustup show active-toolchain || rustup toolchain install
           f=0; cargo fmt --check || f=1
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
-      - name: Build the program for a try
-        if: always() && matrix.what == 'both together'
-        working-directory: acp-client
-        run: cargo build --locked --bin acp-client && ls -la target/debug/acp-client
-      - name: Keep the program
-        if: always() && matrix.what == 'both together'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: acp-client-read-both
-          path: acp-client/target/debug/acp-client
-          retention-days: 3
-  real-codex:
-    name: ${{ matrix.what }} through a real Codex
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "the bridge, on 2989", commit: aa7032e2eec0bcaf4c70bb22467b3e846790627f }
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  mac:
+    name: A real Codex and the changed tests on macOS
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Install Codex
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install Codex and its adapter
         run: |
-          for version in 0.156.0 0.180.0 latest; do
-            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version" &
-          done
-          wait
-          for version in 0.156.0 0.180.0 latest; do "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version; done
-      - name: Run it with each Codex
+          for v in 0.156.0 0.180.0 latest; do npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$v" "@openai/codex@$v"; done
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/adapter" @agentclientprotocol/codex-acp@2.13.0
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/probe.mjs" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/linked-probe.mjs"
+      - name: A sandboxed command through a link and in the folder itself
+        run: |
+          f=0; for v in 0.156.0 0.180.0 latest; do
+            codex="$RUNNER_TEMP/codex/$v/node_modules/.bin/codex"; "$codex" --version
+            node "$RUNNER_TEMP/probe.mjs" "$codex" || f=1
+            node "$RUNNER_TEMP/probe.mjs" "$codex" "$RUNNER_TEMP/adapter/node_modules/@agentclientprotocol/codex-acp/dist/index.js" || f=1
+          done; exit $f
+      - name: The changed tests
+        if: always()
         working-directory: acp-client
         run: |
           rustup show active-toolchain || rustup toolchain install
           mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
-          failed=0
-          for codex in "$RUNNER_TEMP"/codex/*; do
-            echo "Codex $(basename "$codex")"
-            REAL_CODEX="$codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1
-          done
-          exit "$failed"
+          cargo test --locked --all-features --test recheck --test follow_up
