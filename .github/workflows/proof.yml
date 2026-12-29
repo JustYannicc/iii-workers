@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-button"]
+    branches: ["proof/n22-move"]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,8 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "console, a chat moves into a worktree", os: ubuntu-24.04, commit: "7103c23f18dee9730dae3ef5dd4b38e67f6b340b", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
+          - { name: "harness, all of it", os: ubuntu-24.04, commit: "ef78317df57b1db66f4e1f8aa555e41e2e48f955", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "home, what an agent may call", os: ubuntu-24.04, commit: "ef78317df57b1db66f4e1f8aa555e41e2e48f955", folder: home, run: "cargo test --locked --no-fail-fast" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
