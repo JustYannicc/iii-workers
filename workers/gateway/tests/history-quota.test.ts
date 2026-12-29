@@ -12,6 +12,7 @@ import type { TestContext } from "vitest";
 
 import { historyStatus, historySync } from "../src/history-contract.ts";
 import {
+  beginRun,
   openHistory,
   progressOf,
   pruneToSize,
@@ -81,7 +82,7 @@ const MAX = 1024 * 1024;
 test("the history file quota prunes and compacts the oldest event rows", (context) => {
   const { db, file, source, stored } = filled(context, 120);
   const start = progressOf(db, source)?.started ?? 0;
-  const limited = pruneToSize(db, file, TARGET, MAX);
+  const limited = pruneToSize(db, file, source, TARGET, MAX);
   assert.ok(limited.rowsPruned > 0);
   // The time before the oldest row left is no longer known.
   assert.equal(progressOf(db, source)?.started, start + limited.rowsPruned);
@@ -91,26 +92,39 @@ test("the history file quota prunes and compacts the oldest event rows", (contex
   assert.equal(stored(), 120 - limited.rowsPruned);
 });
 
+test("no other source takes the rows of one that is still being imported", (context) => {
+  const { db, file, source, stored } = filled(context, 120);
+  beginRun(db, source, { from: 1, position: null, to: 2 });
+  assert.throws(
+    () => pruneToSize(db, file, "another-source", TARGET, MAX),
+    /could not prune enough/u
+  );
+  assert.equal(stored(), 120);
+  assert.ok(pruneToSize(db, file, source, TARGET, MAX).rowsPruned > 0);
+});
+
 test("the space of rows already deleted is given back before another row goes", (context) => {
-  const { db, file, stored } = filled(context, 120);
+  const { db, file, source, stored } = filled(context, 120);
   db.exec("DELETE FROM events WHERE CAST(substr(id, 7) AS INTEGER) >= 10");
   assert.equal(stored(), 10);
   // Nor does that space count as full before it is given back.
-  assert.ok(usedBytes(db, file) < pruneToSize(db, file, MAX, MAX).bytesAfter);
-  const limited = pruneToSize(db, file, TARGET, MAX);
+  assert.ok(
+    usedBytes(db, file) < pruneToSize(db, file, source, MAX, MAX).bytesAfter
+  );
+  const limited = pruneToSize(db, file, source, TARGET, MAX);
   assert.equal(limited.rowsPruned, 0);
   assert.ok(limited.bytesAfter <= TARGET);
   assert.equal(stored(), 10);
 });
 
 test("a file that cannot be compacted loses no row, however often it is tried", (context) => {
-  const { db, file, stored } = filled(context, 120);
+  const { db, file, source, stored } = filled(context, 120);
   db.exec("PRAGMA busy_timeout = 1");
   const reader = openReader(DatabaseSync, file);
   reader.exec("BEGIN");
   reader.prepare("SELECT count(*) FROM events").get();
   const sizes = [1, 2, 3].map(() => {
-    const held = pruneToSize(db, file, TARGET, MAX);
+    const held = pruneToSize(db, file, source, TARGET, MAX);
     assert.match(held.unfinished ?? "", /while another program uses it/u);
     assert.equal(held.rowsPruned, 0);
     assert.equal(stored(), 120);
@@ -119,15 +133,15 @@ test("a file that cannot be compacted loses no row, however often it is tried", 
   // Nor does each try leave another copy of the file behind.
   assert.equal(sizes.at(-1), sizes[1]);
   reader.close();
-  assert.ok(pruneToSize(db, file, TARGET, MAX).bytesAfter <= TARGET);
+  assert.ok(pruneToSize(db, file, source, TARGET, MAX).bytesAfter <= TARGET);
 });
 
 test("a file another program has locked loses no row either, and says so", (context) => {
-  const { db, file, stored } = filled(context, 120);
+  const { db, file, source, stored } = filled(context, 120);
   db.exec("PRAGMA busy_timeout = 1");
   const writer = new DatabaseSync(file);
   writer.exec("BEGIN IMMEDIATE");
-  const locked = pruneToSize(db, file, TARGET, MAX);
+  const locked = pruneToSize(db, file, source, TARGET, MAX);
   assert.match(locked.unfinished ?? "", /while another program uses it/u);
   assert.equal(stored(), 120);
   writer.close();
@@ -157,6 +171,7 @@ test("rows pruned before a run is cut off are counted for the warning", async ()
           rowsPruned: 7,
           unfinished: "held",
         }),
+      "source",
       50,
       60,
       summary

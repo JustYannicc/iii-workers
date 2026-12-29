@@ -211,6 +211,7 @@ const syncSource = <R>(input: {
     const fit = (targetBytes: number) =>
       pruneHistoryToSize(
         store,
+        source,
         targetBytes,
         config.historyMaxFileBytes,
         quota
@@ -247,7 +248,7 @@ const syncSource = <R>(input: {
               maxPagesPerSync: config.historyMaxPagesPerSync,
               maxFileBytes: config.historyMaxFileBytes,
               makeRoom: (targetBytes, maxBytes) =>
-                pruneHistoryToSize(store, targetBytes, maxBytes, quota),
+                pruneHistoryToSize(store, source, targetBytes, maxBytes, quota),
               timeout: config.requestSeconds,
               now,
               cutoff,

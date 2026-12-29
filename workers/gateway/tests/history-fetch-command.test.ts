@@ -56,13 +56,16 @@ const manager = createServer((request, response) => {
   })();
 });
 
-const command = async (directory: string, origin: string, stdin: string) => {
+const directory = mkdtempSync(path.join(tmpdir(), "gateway-fetch-"));
+
+/** One run of the command, with a data folder of its own. */
+const command = async (name: string, origin: string, stdin: string) => {
   const child = spawn(
     process.execPath,
     [path.join(import.meta.dirname, "../src/index.ts"), "history", "fetch"],
     {
       env: {
-        GATEWAY_DATA_DIR: directory,
+        GATEWAY_DATA_DIR: path.join(directory, name),
         GATEWAY_HISTORY_ID_KEY: "ab".repeat(32),
         GATEWAY_INSTANCES: JSON.stringify({
           main: { history: { origin, secrets: [] } },
@@ -82,7 +85,6 @@ const command = async (directory: string, origin: string, stdin: string) => {
   return { code: child.exitCode, error, out };
 };
 
-const directory = mkdtempSync(path.join(tmpdir(), "gateway-fetch-"));
 type Said = Awaited<ReturnType<typeof command>>;
 const said: Partial<Record<"fetched" | "refused" | "incomplete", Said>> = {};
 
@@ -99,16 +101,16 @@ beforeAll(async () => {
     timeZone: "UTC",
     url,
   };
-  said.fetched = await command(directory, url, JSON.stringify(given));
-  const [refused, incomplete] = await Promise.all([
+  const [fetched, refused, incomplete] = await Promise.all([
+    command("fetched", url, JSON.stringify(given)),
     command(
-      directory,
+      "refused",
       url,
       JSON.stringify({ ...given, adminKey: "another-key" })
     ),
-    command(directory, url, `{"adminKey":"${historyKey}"`),
+    command("incomplete", url, `{"adminKey":"${historyKey}"`),
   ]);
-  Object.assign(said, { incomplete, refused });
+  Object.assign(said, { fetched, incomplete, refused });
 });
 afterAll(() => {
   manager.close();
@@ -132,9 +134,11 @@ test("the key is in nothing it says and in no file", () => {
   for (const one of Object.values(said)) {
     assert.ok(!`${one.out}${one.error}`.includes(historyKey));
   }
-  const files = readdirSync(directory);
+  const files = readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name));
   assert.ok(files.length > 0);
   for (const file of files) {
-    assert.ok(!readFileSync(path.join(directory, file)).includes(historyKey));
+    assert.ok(!readFileSync(file).includes(historyKey));
   }
 });
