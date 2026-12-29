@@ -12,8 +12,8 @@ env:
   III_URL: ws://127.0.0.1:9
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_ENGINE_URL: ws://127.0.0.1:9
-  WORKER: 6d701fe26e942dfeeb4e3492022f1c1bd911eb21
-  PAGE: 6d701fe26e942dfeeb4e3492022f1c1bd911eb21
+  WORKER: eafd6170205d4cffb6378ae6e493a2e6139257b6
+  PAGE: f637e78255c405af269b8ba6d2e66c87e9f90262
 jobs:
   worker:
     name: acp-client
