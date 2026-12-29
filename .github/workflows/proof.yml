@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: de5195863a274b5e5e7b0c3923e4ad01ad82c6d1
+  COMMIT: 39f6dffdd534817b45b35f9b189c45b17674ca6a
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -26,6 +26,10 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: The worker's pages
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" system
+      - name: The phone page's tests, types and format
+        if: runner.os == 'Linux'
+        run: |
+          (cd system/native-ui && pnpm test && pnpm typecheck) && npx --yes @biomejs/biome@2.4.10 ci system/native-ui
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: system
       - name: Format and clippy
@@ -62,4 +66,4 @@ jobs:
         run: |
           sed -i '' 's/total.saturating_sub(self.sys.used_memory())/self.sys.available_memory()/' src/macos/mod.rs; git diff --stat
           if cargo test -q --locked --all-features --lib memory_in_use_is_not_available > "$RUNNER_TEMP/t" 2>&1; then echo "green without the fix: the test proves nothing"; exit 1; fi
-          grep 'available before taking' "$RUNNER_TEMP/t"
+          grep 'available fell by' "$RUNNER_TEMP/t"
