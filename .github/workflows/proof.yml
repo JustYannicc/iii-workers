@@ -12,14 +12,22 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - name: "cloud page"
-            commit: d74000eda3414846f3ce774719df83b484d99869
+          - name: "page tmux"
+            commit: e8a7b0f3d0d3b196f1cda55b6543cd879bc49ef8
             dir: .
-            run: "cd iii-cloud/ui && pnpm exec tsc --noEmit && pnpm exec vitest run && pnpm build"
-          - name: "cloud rust"
-            commit: d74000eda3414846f3ce774719df83b484d99869
+            run: "sizes() { for f in tmux/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir tmux/ui exec tsc --noEmit || { echo \"RED types tmux\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint tmux/ui/build.mjs tmux/ui/page-body.tsx tmux/ui/page.tsx tmux/ui/src/lib/__tests__/model.test.ts tmux/ui/src/lib/live.ts tmux/ui/src/lib/model.ts tmux/ui/src/page/PortsView.tsx tmux/ui/src/page/SessionTree.tsx tmux/ui/src/page/TerminalView.tsx tmux/ui/src/page/dialogs.tsx tmux/ui/src/page/index.test.tsx tmux/ui/src/page/index.tsx tmux/ui/src/page/use-terminal.ts || echo \"style hints tmux\"; pnpm --dir tmux/ui exec vitest run --passWithNoTests || { echo \"RED tests tmux\"; code=1; }; pnpm --dir tmux/ui run --if-present test || { echo \"RED own tests tmux\"; code=1; }; pnpm --dir tmux/ui build && sizes after || { echo \"RED build tmux\"; code=1; }; bash scripts/check-terminology.sh tmux || { echo \"RED words tmux\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf tmux/ui/dist; pnpm --dir tmux/ui build >/dev/null && sizes before; exit $code"
+          - name: "page iii-directory"
+            commit: 5f4abe11b4c77cf1227abba01425c96aed10e1fe
             dir: .
-            run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" iii-cloud && cd iii-cloud && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
+            run: "sizes() { for f in iii-directory/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir iii-directory/ui exec tsc --noEmit || { echo \"RED types iii-directory\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint iii-directory/ui/build.mjs iii-directory/ui/page-body.tsx iii-directory/ui/page.tsx iii-directory/ui/src/composer/setup.test.ts iii-directory/ui/src/function-call/KitsViews.test.tsx iii-directory/ui/src/kits/Catalog.test.tsx iii-directory/ui/src/kits/Catalog.tsx iii-directory/ui/src/kits/InstallReview.test.tsx iii-directory/ui/src/kits/InstallReview.tsx iii-directory/ui/src/kits/KitDetail.tsx iii-directory/ui/src/kits/KitsView.tsx iii-directory/ui/src/kits/Release.tsx iii-directory/ui/src/kits/RemoveReview.tsx iii-directory/ui/src/kits/UpdateReview.tsx iii-directory/ui/src/kits/parts.tsx iii-directory/ui/src/kits/run.tsx iii-directory/ui/src/page/agent-fields.test.tsx iii-directory/ui/src/page/agent-fields.tsx iii-directory/ui/src/page/browser.tsx iii-directory/ui/src/page/index.tsx iii-directory/ui/src/page/library.tsx iii-directory/ui/src/page/resume.test.tsx iii-directory/ui/src/page/token-icon.tsx || echo \"style hints iii-directory\"; pnpm --dir iii-directory/ui exec vitest run --passWithNoTests || { echo \"RED tests iii-directory\"; code=1; }; pnpm --dir iii-directory/ui run --if-present test || { echo \"RED own tests iii-directory\"; code=1; }; pnpm --dir iii-directory/ui build && sizes after || { echo \"RED build iii-directory\"; code=1; }; bash scripts/check-terminology.sh iii-directory || { echo \"RED words iii-directory\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf iii-directory/ui/dist; pnpm --dir iii-directory/ui build >/dev/null && sizes before; exit $code"
+          - name: "go whatsapp"
+            commit: d51fc00be779d30eda98282c0320e3cd0b92d268
+            dir: .
+            run: "make -C whatsapp ui && tar czf made.tgz whatsapp/assets && cd whatsapp && go vet ./... && go test ./..."
+          - name: "briefs session-manager"
+            commit: b63153690a43ec6dea29901ebf3f4bf9b83e0968
+            dir: .
+            run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" session-manager && cd session-manager && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
