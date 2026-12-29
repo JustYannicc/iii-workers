@@ -81,7 +81,7 @@ const about = (rows: readonly ForecastProviderView[]) =>
   rows.some(estimated) ? "about " : "";
 
 const estimateNote =
-  "The number for more people is an estimate, so count at least one account more and look again once they are there.";
+  "The number for more people is an estimate, so count at least one account more and look again when half of them are there.";
 
 const apartNote = (now: ForecastProviderView, added?: ForecastProviderView) => {
   if (now.apart === undefined) {

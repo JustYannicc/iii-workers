@@ -606,16 +606,20 @@ An unavailable gauge can carry an optional fixed `reason`. The forecast reports 
 
 #### Claude's number for a larger team
 
-**For more people the page says "about", and to count at least one account more.** Look again once they are there. In 178 made-up Claude pools of 3 to 40 accounts, the number was held against what the pool's own order of using accounts needs:
+**For more people the page says "about", and to count at least one account more.** Look again when half of them are there. In 496 made-up Claude pools of 3 to 40 accounts, the number was held against what the pool's own order of using accounts needs:
 
 | Team                          | Numbers | Right | Too low | Too high |
 | ----------------------------- | ------: | ----: | ------: | -------: |
-| Today's                       |     178 |   169 |       4 |        5 |
-| Twice or three times as large |     316 |   231 |      50 |       35 |
+| Today's                       |     496 |   466 |       8 |       22 |
+| Twice or three times as large |     879 |   665 |     100 |      114 |
 
-For today's team it was never off by more than one. For the larger ones, one account more was enough in 299 of 316. The worst was seven short, for three times the team. In many of these pools the accounts they already have are enough, which is easy to get right. Where more were needed or named, today's number was right in 20 of 29 and the larger one in 175 of 260.
+For today's team it was never too low by more than one, and too high by two to four in 4 pools. In most of these pools the accounts they already have are enough, which is easy to get right. Where more were needed or named, today's number was right in 80 of 110 and the larger one in 461 of 675.
 
-These pools were read every minute, with at most single failed reads, and had steady reset times and accounts of one plan size. Another 142 pools drawn the same way got no number. With longer gaps, moving times or two plan sizes the numbers can be worse. `watch::forecast` gives the count itself, without "about".
+**The estimate for larger teams missed the bar set for it.** One account more was to be enough in at least 95 of 100 pools. It wasn't in 25 of 464, and the worst was sixteen short, for three times the team. In 520 other pools of the same kind it wasn't in 37 of 463, so expect about one in fifteen. Large requests are the reason: 12% of the pools that have them miss it, 1% of the others. Nobody has measured how large real requests are. In those 25 pools no request was refused at the full limits. What isn't kept there is the reserve, for single requests.
+
+**The gauge** was right to two points in 444 of 494 pools. With three or four accounts be more careful with it: once it showed 14% free although a request found no account.
+
+In half of these pools the figures came from Claude's answers and twice an hour from its usage page, in the other half from the page every minute. Accounts waited after refusals, and all had one plan size. Another 24 pools drawn the same way got no number. With two plan sizes the numbers can be far worse. `watch::forecast` gives the count itself, without "about".
 
 ## PostgreSQL check
 

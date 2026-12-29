@@ -233,7 +233,7 @@ test("the panel's model draws no figure derived from measured usage, whatever th
 });
 
 const estimate =
-  "The number for more people is an estimate, so count at least one account more and look again once they are there.";
+  "The number for more people is an estimate, so count at least one account more and look again when half of them are there.";
 
 const pair = (
   now: ForecastProviderView,
