@@ -57,6 +57,27 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
   j2:
+    name: iii-directory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 3807be1e9e5edb789f96dea222dd2105e2215045 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" iii-directory
+      - name: Run it
+        working-directory: iii-directory
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-fail-fast
+  j3:
     name: Claude Code
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -77,7 +98,7 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-  j3:
+  j4:
     name: the console
     runs-on: ubuntu-24.04
     timeout-minutes: 60
