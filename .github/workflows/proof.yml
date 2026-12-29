@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", COMMIT: 63b40aec127850a145572f16a43c961b6a02393b }
+env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", COMMIT: 5a7130dfececa38e1242749e9c565cb611b736eb }
 jobs:
   rust:
     name: ade, format, clippy and tests
