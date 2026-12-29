@@ -1,0 +1,32 @@
+name: Two refusals that say what to do
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  phone:
+    name: phone recordings page tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 31b77cbd241fa1ac7c93dedfad092c3a4c3b5f8f && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - run: pnpm --dir voice/ui test
+      - if: always()
+        run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh
+  memo:
+    name: a recording in a message, console tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 522d69d8f8aaff326b14f0ecfe4f36e8bd21d93e && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web exec vitest run src/lib/attachments src/components/chat/AttachmentChip.test.tsx
+      - if: always()
+        run: pnpm --dir ade/web typecheck
+      - if: always()
+        run: pnpm --dir ade/web exec biome check src/lib/attachments/wav.ts src/lib/attachments/audio.test.ts src/lib/attachments/audio.ts
+      - if: always()
+        run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh
