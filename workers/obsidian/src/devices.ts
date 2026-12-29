@@ -3,9 +3,10 @@
 import nodePath from "node:path";
 
 import { Effect, Schema, Semaphore } from "effect";
-import { call } from "iii-effect";
+import { call, raise } from "iii-effect";
 
 import { FolderUnavailable } from "./contract/failures.ts";
+import { onChange } from "./contract/page.ts";
 import { onHead } from "./contract/sync.ts";
 import { ownText, replaceFile } from "./whole-file.ts";
 
@@ -84,14 +85,17 @@ export const sawDevice = (
   );
 
 /**
- * Tells every known device, except the one that made the change, that the vault moved: in the
- * background, a few seconds each, failures ignored. A hint only; a device that misses it pulls on
+ * Tells every known device, except the one that made the change, and whoever observes
+ * obsidian::on-change, that the vault moved: in the background, a few seconds each, failures ignored. A hint only; a device that misses it pulls on
  * its next connect or resume.
  */
 export const announce = (dir: string, head: string, except?: string) =>
   Effect.gen(function* announceEffect() {
     const others = (yield* devicesOf(dir)).filter(
       (record) => record.device !== except
+    );
+    yield* Effect.forkDetach(
+      raise(onChange, { head }, { timeout: "3 seconds" }).pipe(Effect.ignore)
     );
     yield* Effect.forkDetach(
       Effect.forEach(

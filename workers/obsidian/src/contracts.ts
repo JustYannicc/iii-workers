@@ -29,6 +29,14 @@ export {
   versions,
 } from "./contract/bin.ts";
 export {
+  bringBack,
+  onChange,
+  pageNotes,
+  pageText,
+  pageVersions,
+} from "./contract/page.ts";
+export type { Known, Version } from "./contract/page.ts";
+export {
   backlinks,
   graph,
   list,

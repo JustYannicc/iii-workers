@@ -2,6 +2,7 @@
 import { binned } from "../src/bin.ts";
 import { explore } from "../src/explore.ts";
 import { reads } from "../src/functions.ts";
+import { paged } from "../src/page.ts";
 import { records } from "../src/records.ts";
 import { sync } from "../src/sync.ts";
 import { writes } from "../src/writes.ts";
@@ -12,5 +13,6 @@ export const all = [
   ...writes,
   ...records,
   ...binned,
+  ...paged,
   ...sync,
 ] as const;
