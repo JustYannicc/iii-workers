@@ -251,27 +251,32 @@ const callerByName = Layer.succeed(CallingWorker, {
 
 const FIRST_MADE = Date.parse("2026-12-26T12:00:00.000Z");
 
-/** What the store holds, each with when it was made: another each time, as nothing keeps its time. */
-class Kept extends Map<string, string> {
-  readonly madeAt = new Map<string, string>();
-  #made = 0;
-
-  override set(name: string, value: string) {
-    if (!this.has(name)) {
-      this.#made += 1;
-      this.madeAt.set(
-        name,
-        new Date(FIRST_MADE + this.#made * 1000).toISOString()
-      );
-    }
-    return super.set(name, value);
-  }
-}
+/**
+ * What the store holds, and when each was made: another time each, as nothing keeps its time. It stays a
+ * plain map for a test that compares it: what notes the time is no part of it.
+ */
+const keptSecrets = () => {
+  const secrets = new Map<string, string>();
+  const madeAt = new Map<string, string>();
+  const keep = secrets.set.bind(secrets);
+  let made = 0;
+  Object.defineProperty(secrets, "set", {
+    value: (name: string, value: string) => {
+      if (!secrets.has(name)) {
+        made += 1;
+        madeAt.set(name, new Date(FIRST_MADE + made * 1000).toISOString());
+      }
+      return keep(name, value);
+    },
+  });
+  return { madeAt, secrets };
+};
+type Kept = ReturnType<typeof keptSecrets>;
 
 const makeLayer = (
   world: StoreWorld,
   changes: PubSub.PubSub<string>,
-  secrets: Kept,
+  { madeAt, secrets }: Kept,
   state: MemoryState,
   events: AccountEvent[],
   changed: WorldOptions,
@@ -412,7 +417,7 @@ const makeLayer = (
               value === undefined
                 ? Option.none<StoredMark>()
                 : Option.some({
-                    created_at: secrets.madeAt.get(name) ?? "",
+                    created_at: madeAt.get(name) ?? "",
                     fingerprint: createHash("sha256")
                       .update(value)
                       .digest("hex")
@@ -647,7 +652,8 @@ export const makeWorld = (
   intercept?: Intercept,
   state = memoryState()
 ): World => {
-  const secrets = new Kept();
+  const kept = keptSecrets();
+  const { secrets } = kept;
   const events: AccountEvent[] = [];
   const world: StoreWorld = {
     whileRemoving: undefined,
@@ -679,15 +685,7 @@ export const makeWorld = (
     state(functionId, payload)?.value;
   return Object.assign(world, {
     events,
-    layer: makeLayer(
-      world,
-      changes,
-      secrets,
-      state,
-      events,
-      changed,
-      intercept
-    ),
+    layer: makeLayer(world, changes, kept, state, events, changed, intercept),
     changeAccount: (
       service: string,
       account: string,
