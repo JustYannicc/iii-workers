@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Option } from "effect";
+import { Clock, Context, Effect, Layer, Option, Schedule } from "effect";
 import { call, saidOnce } from "iii-effect";
 import { status } from "managed-contract/status";
 import type { Reason, Status } from "managed-contract/status";
@@ -40,48 +40,23 @@ export const poolReadings = () => {
   };
 };
 
-const roundMs = 5000;
-const soonMs = 500;
-const maxSoon = 120;
-
-/**
- * How long to wait for the next question. A pool that says it is not ready can
- * be back a moment later, and nothing gets through until it is asked again. A
- * full check of a pool reads its database, so soon questions are counted: a
- * ready answer gives two back, and a pool that stays away uses them up once.
- */
-const nextQuestion = () => {
-  let soon = maxSoon;
-  return (ready: boolean, tookMs: number) => {
-    if (ready) {
-      soon = Math.min(maxSoon, soon + 2);
-    } else if (soon > 0) {
-      soon -= 1;
-      // The worker can still be busy with a check that was too slow to answer.
-      return Math.max(soonMs, tookMs);
-    }
-    return Math.max(0, roundMs - tookMs);
-  };
-};
-
 export const managedPool = Layer.effect(TeamPool)(
   Effect.gen(function* pollStatus() {
     const readings = poolReadings();
-    const waitMs = nextQuestion();
     const poll = Effect.gen(function* readStatus() {
-      const asked = yield* Clock.monotonicTimeNanos;
       const result = yield* call(status, {}, { timeout: "2 seconds" }).pipe(
         Effect.timeout("2 seconds"),
         saidOnce("Managed worker status poll", { say: "kind" })
       );
-      const answered = yield* Clock.monotonicTimeNanos;
-      const value = Option.getOrUndefined(result);
-      readings.update(answered, value);
-      yield* Effect.sleep(
-        waitMs(value?.ready === true, Number(answered - asked) / 1_000_000)
+      readings.update(
+        yield* Clock.monotonicTimeNanos,
+        Option.getOrUndefined(result)
       );
     });
-    yield* poll.pipe(Effect.forever, Effect.forkScoped);
+    yield* poll.pipe(
+      Effect.repeat(Schedule.fixed("5 seconds")),
+      Effect.forkScoped
+    );
     return {
       current: Clock.monotonicTimeNanos.pipe(
         Effect.map((now) => readings.at(now))

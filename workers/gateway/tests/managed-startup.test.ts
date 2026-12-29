@@ -137,13 +137,13 @@ test("the status poll rejects mismatched and late responses, retaining only clos
       assert.equal(calls, 1);
       yield* TestClock.adjust(2001);
       assert.deepEqual(yield* pool.current, down);
-      yield* TestClock.adjust(2000);
+      yield* TestClock.adjust(3000);
       assert.deepEqual(yield* pool.current, down);
-      yield* TestClock.adjust(500);
+      yield* TestClock.adjust(5000);
       assert.deepEqual(yield* pool.current, { ...down, reason: "draining" });
-      yield* TestClock.adjust(500);
+      yield* TestClock.adjust(5000);
       assert.deepEqual(yield* pool.current, down);
-      yield* TestClock.adjust(500);
+      yield* TestClock.adjust(5000);
       assert.deepEqual(yield* pool.current, up);
     }).pipe(
       Effect.provide(

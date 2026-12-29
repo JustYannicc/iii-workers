@@ -20,7 +20,7 @@ export interface Target extends Limits {
 // trying again cannot pay for a turn twice.
 export const unavailable = '{"error":{"code":"managed_unavailable"}}';
 // The wait the worker gives for unavailable inventory, and the interval at
-// which the Gateway reads the readiness of a pool that is ready.
+// which the Gateway reads the pool's readiness.
 export const retrySeconds = 5;
 export const unconfirmed = "Gateway could not confirm the outcome.";
 
