@@ -4,6 +4,13 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
+env:
+  COMMIT: c60d04bb5061e1b0e55440f17b9a1a99439b3bd6
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  TOOLS: https://raw.githubusercontent.com/JustYannicc/workers/proof-tools
 jobs:
   prove:
     name: ${{ matrix.name }}
@@ -11,35 +18,55 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "build web of #2755", commit: 21eec19379712626495f51b66e7971985746e2c9, dir: web }
+          - { name: "harness", what: worker, dir: harness }
+          - { name: "code-runner", what: worker, dir: code-runner }
+          - { name: "workflow, format and Clippy", what: lint, dir: workflow }
+          - { name: "fp, format and Clippy", what: lint, dir: fp }
+          - { name: "Everything that reads iii-permissions.yaml (fp, approval-gate, workflow, opengantry)", what: policy }
+          - { name: "The page's tests, types, build and style", what: page }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      III_E2E_REQUIRE: "1"
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ${{ matrix.commit }} && git log --oneline -1
-      - name: Install the packages and build the page the worker embeds
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = $COMMIT && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Rust
+        if: matrix.what != 'page'
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Build the pages the worker embeds
+        if: matrix.what == 'worker' || matrix.what == 'lint'
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" $TOOLS/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
+      - name: Get the engine the tests start
+        if: matrix.dir == 'harness'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Format and Clippy
+        if: matrix.what == 'worker' || matrix.what == 'lint'
+        working-directory: ${{ matrix.dir }}
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Every test of the worker
+        if: matrix.what == 'worker'
+        working-directory: ${{ matrix.dir }}
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+          grep -E '^test result' "$RUNNER_TEMP/tests.txt"
+      - name: The tests that read the permissions
+        if: matrix.what == 'policy'
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" $TOOLS/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+      - name: The page
+        if: matrix.what == 'page'
+        shell: bash
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for ui in ui native-ui; do if [ -f ${{ matrix.dir }}/$ui/package.json ]; then pnpm --dir ${{ matrix.dir }}/$ui build; fi; done
-      - name: Rust
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - name: Build it
-        working-directory: ${{ matrix.dir }}
-        run: |
-          cargo build --release --locked --bin ${{ matrix.dir }}
-          mkdir -p "$RUNNER_TEMP/out" && cp target/release/${{ matrix.dir }} "$RUNNER_TEMP/out/"
-          cd "$RUNNER_TEMP/out" && echo ${{ matrix.commit }} > COMMIT && sha256sum ${{ matrix.dir }} | tee SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.dir }}-build
-          path: ${{ runner.temp }}/out
-          retention-days: 7
-          if-no-files-found: error
+          red=0
+          pnpm --dir workflow/ui test || red=1
+          pnpm --dir workflow/ui build || red=1
+          npx --yes @biomejs/biome@2.4.10 check workflow/ui/page.tsx workflow/ui/src/context-section workflow/ui/src/page workflow/ui/src/lib/run-view.ts || red=1
+          sudo apt-get install -y -q ripgrep > /dev/null && bash scripts/check-terminology.sh || red=1
+          exit $red
