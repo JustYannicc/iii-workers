@@ -190,28 +190,12 @@ const timesIn = (rows: readonly Reading[], proof: Proof) => {
   return times;
 };
 
-/** Fills a short gap for the plan, for each provider whose readings before and
- * after it belong together on every account. What the balances lost then counts
- * in the first minute after it. Any other gap stays, and what is stored does not
- * change. `vouched` names the quarters without a sealed record that the plan of
- * a provider may take as if nobody lacked room in them. */
-export const fillShortGaps = (rows: readonly Reading[], options: Options) => {
-  const vouched = new Map<string, ReadonlySet<number>>();
-  const holes = holesIn(rows);
-  if (holes.length === 0) {
-    return { rows, vouched };
-  }
-  const sealed = new Set(options.counters.map((row) => row.bucket));
-  const proofs = [...options.counted].flatMap((provider) => {
-    const own = shortEnough(rows, edgesOf(rows, provider, holes)).flatMap(
-      (edges) => prove(rows, provider, edges, options, sealed) ?? []
-    );
-    vouched.set(provider, new Set(own.flatMap((proof) => proof.unsealed)));
-    return own;
-  });
-  if (proofs.length === 0) {
-    return { rows, vouched };
-  }
+const fillWith = (
+  rows: readonly Reading[],
+  holes: readonly Edges[],
+  counted: ReadonlySet<string>,
+  proofs: readonly Proof[]
+): readonly Reading[] => {
   const cache: LayoutCache = new Map();
   const stored = new Map(rows.map((row, i) => [row.at, i]));
   const times = new Set(proofs.flatMap((proof) => [...timesIn(rows, proof)]));
@@ -252,7 +236,7 @@ export const fillShortGaps = (rows: readonly Reading[], options: Options) => {
     const row = index === undefined ? undefined : rows[index];
     const before = row ?? rows.findLast((own) => own.at < at);
     const providers = new Set([
-      ...options.counted,
+      ...counted,
       ...(row?.routes.map((r) => r.provider) ?? []),
     ]);
     return filledMinute(
@@ -264,10 +248,54 @@ export const fillShortGaps = (rows: readonly Reading[], options: Options) => {
       cache
     );
   });
+  return [...rows.filter((row) => !times.has(row.at)), ...filled].toSorted(
+    (a, b) => a.at - b.at
+  );
+};
+
+const withoutUnseen = (proof: Proof): Proof => ({
+  ...proof,
+  limits: new Map(
+    [...proof.limits].map(([bucket, own]) => [bucket, { ...own, unseen: 0 }])
+  ),
+});
+
+/** Fills a short gap for the plan, for each provider whose readings before and
+ * after it belong together on every account. What the balances lost then counts
+ * in the first minute after it. Any other gap stays, and what is stored does not
+ * change.
+ *
+ * What a period took unseen is an upper estimate, so `least` leaves it out, for a
+ * plan that promises "at least". `vouched` names the quarters without a sealed
+ * record that the plan of a provider may take as if nobody lacked room in
+ * them. */
+export const fillShortGaps = (rows: readonly Reading[], options: Options) => {
+  const vouched = new Map<string, ReadonlySet<number>>();
+  const holes = holesIn(rows);
+  if (holes.length === 0) {
+    return { least: rows, rows, vouched };
+  }
+  const { counted, counters } = options;
+  const sealed = new Set(counters.map((row) => row.bucket));
+  const proofs = [...counted].flatMap((provider) => {
+    const own = shortEnough(rows, edgesOf(rows, provider, holes)).flatMap(
+      (edges) => prove(rows, provider, edges, options, sealed) ?? []
+    );
+    vouched.set(provider, new Set(own.flatMap((proof) => proof.unsealed)));
+    return own;
+  });
+  if (proofs.length === 0) {
+    return { least: rows, rows, vouched };
+  }
+  const filled = fillWith(rows, holes, counted, proofs);
+  const converts = proofs.some(({ limits }) =>
+    [...limits.values()].some(({ unseen }) => unseen > 0)
+  );
   return {
-    rows: [...rows.filter((row) => !times.has(row.at)), ...filled].toSorted(
-      (a, b) => a.at - b.at
-    ),
+    least: converts
+      ? fillWith(rows, holes, counted, proofs.map(withoutUnseen))
+      : filled,
+    rows: filled,
     vouched,
   };
 };

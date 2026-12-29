@@ -862,3 +862,48 @@ test("a provider in another unit gets exactly what it got without Claude", () =>
   );
   assert.deepEqual(mixed.row, alone.row);
 });
+
+test("what a period took unseen never goes into a plan that says at least", () => {
+  const rows = two({ after: [500, 800], end: 35 });
+  const { least, rows: own } = fillShortGaps(rows, {
+    counted: new Set(["claude"]),
+    counters: sealsFor(6),
+    reserve: 0.2,
+    seen: rows,
+    weeks: [{ from: start, to: start + week }],
+  });
+  const instant = start + 35 * minute - 1;
+  assert.ok(own.some((row) => row.at === instant));
+  assert.ok(!least.some((row) => row.at === instant));
+  assert.equal(least.filter(isFilled).length, 10);
+  assert.ok(leftOf(least).every((left) => left === 7000 || left === 10_000));
+});
+
+test("beside another gap, a filled one asks for no more than the whole pool", () => {
+  const twin = evidenceOf({ ...pools.Claude, busy: 0.8, weeks: 4 });
+  const ends = twin.history
+    .find((row) => row.at >= noon)
+    ?.routes.flatMap((r) => r.windows)
+    .find((w) => w.periodMs === five && w.resetAt !== null)?.resetAt;
+  // People work on through the first gap, so its end hides some use.
+  const filled = { from: (ends ?? 0) - 90_000, minutes: 3 };
+  const other = { from: noon + 14 * day, minutes: 40 };
+  const lost = lose(lose(twin, filled, false), other, false);
+  assert.ok(
+    fillShortGaps(lost.history, {
+      counted: new Set(["claude"]),
+      counters: lost.counters,
+      reserve: 0.2,
+      seen: lost.history,
+      weeks: [{ from: start + week, to: start + 2 * week }],
+    }).rows.some(isFilled)
+  );
+  const [own, whole] = [read(lost), read(twin)];
+  assert.equal(own.now?.required, null);
+  for (const size of ["now", "twice"] as const) {
+    const [least, exact] = [own[size]?.minimumAccounts, whole[size]?.required];
+    assert.ok(least !== undefined && least !== null);
+    assert.ok(exact !== undefined && exact !== null);
+    assert.ok(least <= exact);
+  }
+});
