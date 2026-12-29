@@ -63,7 +63,7 @@ test('a link finds the file where the agent worked', async ({ page, stack }) => 
     await ran('call-b', { command: 'ls', args: [], cwd: path.join(shop, 'packages/api') })
     await ran('call-c', { command: 'pwd' })
     await ran('call-d', { command: 'date' })
-    await said([{ type: 'text', text: 'I fixed `src/press.ts:12`. The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, and `gone.ts` is no more.' }], 'end')
+    await said([{ type: 'text', text: 'I fixed [the press](src/press.ts:12). The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, and `gone.ts` is no more.' }], 'end')
     const page1 = await call('session::messages-tail', { session_id })
     say('left out', JSON.stringify(page1).split('"elided":true').length - 1)
     const asked: string[] = []
@@ -72,7 +72,7 @@ test('a link finds the file where the agent worked', async ({ page, stack }) => 
     const link = (name: string) => page.getByRole('button', { name, exact: true }).first()
     await step('1 a path in the other checkout', async () => {
       const before = asked.length
-      await link('src/press.ts:12').click()
+      await link('the press').click()
       await expect(page.getByText('// press line 12').first()).toBeVisible({ timeout: 30_000 })
       say('asked for the calls', asked.length - before)
     })
