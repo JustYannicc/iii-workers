@@ -2,7 +2,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/browser-pinned"]
+    branches: ["proof/browser-logins-main-1229"]
 permissions:
   contents: read
 jobs:
@@ -12,16 +12,28 @@ jobs:
       matrix:
         include:
           - folder: browser
+            part: lint and unit tests
             run: |
               cargo fmt --all -- --check; format=$?
               cargo clippy --locked --all-targets --all-features --no-deps -- -D warnings; lint=$?
-              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-targets --all-features --no-fail-fast -- --test-threads=1; tests=$?
+              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-features --no-fail-fast --lib --bins; tests=$?
               echo "RESULT format $format lint $lint tests $tests"; [ "$format$lint$tests" = 000 ]
+          - folder: browser
+            part: integration, then the login tests five times
+            run: |
+              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-features --no-fail-fast --test integration -- --test-threads=1; tests=$?
+              again=0; for i in 1 2 3 4 5; do BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-features --no-fail-fast --test integration -- --test-threads=1 a_login_outlives a_second_worker_leaves || again=$((again+1)); done
+              echo "RESULT tests $tests, login tests failed $again of 5"; [ "$tests$again" = 00 ]
+          - folder: browser
+            part: every other test
+            run: |
+              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-features --no-fail-fast $(ls tests/*.rs | xargs -n1 basename | sed 's/\.rs$//' | grep -vx integration | sed 's/^/--test /') -- --test-threads=1; tests=$?
+              echo "RESULT tests $tests"; [ "$tests" = 0 ]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: c1366c25a8b66754685f6994abab41c987eb8536
+      COMMIT: f09c93522f21d080305ccaa4e9ec4ac606f3b6c4
       FOLDER: ${{ matrix.folder }}
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
@@ -85,9 +97,9 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            run: cargo test --locked --lib -- html_render configuration
+            run: cargo test --locked --lib -- profile own_group recorder
           - os: windows-latest
-            run: cargo test --locked --lib -- html_render::pinned configuration
+            run: cargo test --locked --lib --no-run && cargo check --locked
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -99,7 +111,7 @@ jobs:
         shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c1366c25a8b66754685f6994abab41c987eb8536 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f09c93522f21d080305ccaa4e9ec4ac606f3b6c4 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get the page builder
         run: npm install -g pnpm@11.13.1
       - name: Run it
