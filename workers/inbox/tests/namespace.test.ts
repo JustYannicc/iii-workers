@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
+import { claimNamespace, privateAccessors } from "iii-effect/private-state";
 import { test } from "vitest";
 
-import { checkNamespace, claim, read, scan, swap } from "../src/store.ts";
+import { checkNamespace } from "../src/store.ts";
 
 const scopes = ["inbox.questions", "inbox.delivery"];
-const functions = [read.id, scan.id, swap.id];
+const functions = Object.values(privateAccessors("inbox", Schema.Unknown)).map(
+  ({ id }) => id
+);
 
-const install = (name: string, result: typeof claim.output.Type) => {
-  const calls: (typeof claim.input.Type)[] = [];
+const install = (name: string, result: typeof claimNamespace.output.Type) => {
+  const calls: (typeof claimNamespace.input.Type)[] = [];
   const state = serve(
-    implement(claim, (input) => {
+    implement(claimNamespace, (input) => {
       calls.push(input);
       return Effect.succeed(result);
     })

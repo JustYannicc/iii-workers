@@ -15,6 +15,7 @@
     "./example-calls": "./src/example-calls.ts",
     "./payloads-off": "./src/payloads-off.ts",
     "./private": "./src/private.ts",
+    "./private-state": "./src/private-state.ts",
     "./refusing-mark": "./src/refusing-mark-entry.ts",
     "./state": "./src/state.ts"
   },

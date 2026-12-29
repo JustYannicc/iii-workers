@@ -1,7 +1,7 @@
-// The state worker's private accessors flush to disk before acknowledging a durable swap.
-import { Config, Effect, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
-import type { CallFailed, IIIWorker } from "iii-effect";
+// What Inbox keeps, in its own scopes of iii's state worker, on disk before a write is answered.
+import { Effect, Schema } from "effect";
+import type { CallFailed } from "iii-effect/contract";
+import { privateState, WORKER_RENAMED } from "iii-effect/private-state";
 
 import manifest from "../package.json" with { type: "json" };
 import { InboxError, ItemSchema } from "./contracts.ts";
@@ -9,100 +9,21 @@ import type { Item } from "./contracts.ts";
 
 const QUESTIONS = "inbox.questions";
 const DELIVERY = "inbox.delivery";
-export const claim = defineFunction({
-  id: "state::claim-namespace",
-  description: "Reserve the question and delivery scopes for Inbox.",
-  input: Schema.Struct({
-    functions_prefix: Schema.String,
-    scopes: Schema.Array(Schema.String),
-  }),
-  output: Schema.Struct({
-    claimed: Schema.Boolean,
-    scopes: Schema.Array(Schema.String),
-    functions: Schema.Array(Schema.String),
-  }),
-});
-
-const slot = { scope: Schema.String, key: Schema.String };
-export const read = defineFunction({
-  id: `${manifest.name}::state::get`,
-  description: "Look up one question or delivery.",
-  input: Schema.Struct(slot),
-  output: Schema.Unknown,
-});
-export const scan = defineFunction({
-  id: `${manifest.name}::state::list`,
-  description: "Read a private scope.",
-  input: Schema.Struct({ scope: Schema.String }),
-  output: Schema.Array(Schema.Unknown),
-});
-export const swap = defineFunction({
-  id: `${manifest.name}::state::compare-and-set`,
-  description: "Commit a transition and flush it to disk.",
-  input: Schema.Struct({
-    ...slot,
-    durable: Schema.Boolean,
-    expected: Schema.optional(Schema.Unknown),
-    value: Schema.Unknown,
-  }),
-  output: Schema.Struct({
-    swapped: Schema.Boolean,
-    durable: Schema.Literal(true),
-  }),
-});
-
+const state = privateState(manifest.name, [QUESTIONS, DELIVERY]);
+const failed = ({ code }: CallFailed) =>
+  new InboxError({
+    reason: code === WORKER_RENAMED ? "forbidden" : "unavailable",
+  });
 const unavailable = () => new InboxError({ reason: "unavailable" });
 
-// A worker name override must never inherit the original worker's already registered accessors.
-export const checkNamespace = Effect.gen(function* reserve() {
-  const name = yield* Config.String("III_WORKER_NAME").pipe(
-    Config.withDefault(""),
-    Effect.mapError(unavailable)
-  );
-  if (name.trim() !== "" && name.trim() !== manifest.name) {
-    return yield* new InboxError({ reason: "forbidden" });
-  }
-  const scopes = [QUESTIONS, DELIVERY];
-  const result = yield* call(claim, {
-    functions_prefix: manifest.name,
-    scopes,
-  }).pipe(Effect.mapError(unavailable));
-  if (
-    !scopes.every((scope) => result.scopes.includes(scope)) ||
-    ![read.id, scan.id, swap.id].every((id) => result.functions.includes(id))
-  ) {
-    return yield* unavailable();
-  }
-});
-const claimed = <A>(request: Effect.Effect<A, CallFailed, IIIWorker>) =>
-  request.pipe(
-    Effect.catchIf(
-      (failure) => failure.code === "function_not_found",
-      () => checkNamespace.pipe(Effect.andThen(request))
-    ),
-    Effect.mapError(unavailable)
-  );
+export const checkNamespace = state.claim.pipe(Effect.mapError(failed));
 
+const items = state.scope(QUESTIONS, ItemSchema);
 export const find = (key: string) =>
-  claimed(call(read, { scope: QUESTIONS, key })).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.NullishOr(ItemSchema))),
-    Effect.mapError(unavailable)
-  );
-export const questions = claimed(call(scan, { scope: QUESTIONS })).pipe(
-  Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(ItemSchema))),
-  Effect.mapError(unavailable)
-);
-
-const commit = (input: typeof swap.input.Type) =>
-  claimed(call(swap, input)).pipe(Effect.map((result) => result.swapped));
+  items.get(key).pipe(Effect.mapError(unavailable));
+export const questions = items.list.pipe(Effect.mapError(unavailable));
 export const save = (value: Item, expected?: Item) =>
-  commit({
-    durable: true,
-    scope: QUESTIONS,
-    key: value.id,
-    value,
-    expected,
-  });
+  items.swap(value.id, value, expected).pipe(Effect.mapError(unavailable));
 
 const HeldSchema = Schema.Struct({
   functionCallId: Schema.String,
@@ -142,22 +63,13 @@ const ReceiptSchema = Schema.Struct({
   status: Schema.Literals(["sent", "unknown", "waiting", "taken"]),
 });
 export type Receipt = typeof ReceiptSchema.Type;
+const delivery = state.scope(DELIVERY, ReceiptSchema);
 export const receipt = (key: string) =>
-  claimed(call(read, { scope: DELIVERY, key })).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.NullishOr(ReceiptSchema))),
-    Effect.mapError(unavailable)
-  );
-export const receipts = claimed(call(scan, { scope: DELIVERY })).pipe(
-  Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(ReceiptSchema))),
+  delivery.get(key).pipe(Effect.mapError(unavailable));
+export const receipts = delivery.list.pipe(
   Effect.map((rows) => new Map(rows.map((row) => [row.key, row]))),
   Effect.mapError(unavailable)
 );
 /** Writes one receipt, only if what is stored is still `was` (nothing, when left out). */
 export const mark = (next: Receipt, was?: Receipt) =>
-  commit({
-    scope: DELIVERY,
-    key: next.key,
-    durable: true,
-    value: next,
-    expected: was,
-  });
+  delivery.swap(next.key, next, was).pipe(Effect.mapError(unavailable));

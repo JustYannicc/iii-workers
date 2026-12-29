@@ -7,17 +7,13 @@ import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Layer, Schema } from "effect";
 import { CallFailed, implement, serve, testLayer } from "iii-effect";
+import { claimNamespace, privateAccessors } from "iii-effect/private-state";
 
 import { transcriptionMoved } from "../src/contracts.ts";
 import { transcriptionMovedLive } from "../src/handlers.ts";
 import { deleteObject, presignUrl } from "../src/store-objects.ts";
+import { StoredCapture } from "../src/store-record.ts";
 import type { CaptureRecord } from "../src/store-record.ts";
-import {
-  claimNamespace,
-  privateGet,
-  privateList,
-  privateSwap,
-} from "../src/store-state.ts";
 
 export interface Sent {
   readonly functionId: string;
@@ -73,6 +69,12 @@ export const storageServer = async () => {
 };
 
 const PRIVATE = "capture::state::";
+export const privateState = privateAccessors("capture", StoredCapture);
+const stored = Schema.decodeUnknownSync(StoredCapture);
+
+/** The record a swap writes. */
+export const writtenBy = ({ payload }: Sent) =>
+  stored(Schema.decodeUnknownSync(privateState.swap.input)(payload).value);
 
 const notFound = (functionId: string) =>
   Effect.fail(
@@ -139,22 +141,28 @@ export const storeWorld = (
         for (const scope of fresh) {
           claims.add(scope);
         }
-        return { claimed: fresh.length > 0 };
+        return {
+          claimed: fresh.length > 0,
+          functions: Object.values(privateState).map(({ id }) => id),
+          scopes: [...claims],
+        };
       })
     ),
-    implement(privateGet, ({ key }) =>
+    implement(privateState.get, ({ key }) =>
       Effect.sync(() => records.get(key) ?? null)
     ),
-    implement(privateList, () => Effect.sync(() => [...records.values()])),
+    implement(privateState.list, () =>
+      Effect.sync(() => [...records.values()])
+    ),
     // Without `expected`, as the store sends it: written only when the key is absent.
-    implement(privateSwap, ({ key, value, expected }) =>
+    implement(privateState.swap, ({ key, value, expected }) =>
       Effect.sync(() => {
         const current = records.get(key);
         if (!isDeepStrictEqual(current, expected)) {
-          return { current: current ?? null, swapped: false };
+          return { durable: true, swapped: false } as const;
         }
-        records.set(key, value);
-        return { durable: true, swapped: true };
+        records.set(key, stored(value));
+        return { durable: true, swapped: true } as const;
       })
     ),
     implement(presignUrl, ({ key }) =>
@@ -174,10 +182,9 @@ export const storeWorld = (
         intercept: ({ functionId, payload }, proceed) => {
           sent.push({ functionId, payload });
           if (
-            functionId === privateSwap.id &&
+            functionId === privateState.swap.id &&
             transcriptWrite.timeout !== "none" &&
-            Schema.decodeUnknownSync(privateSwap.input)(payload).value
-              .transcript !== undefined
+            writtenBy({ functionId, payload }).transcript !== undefined
           ) {
             const lostReply = transcriptWrite.timeout === "after";
             transcriptWrite.timeout = "none";
@@ -195,7 +202,7 @@ export const storeWorld = (
                 )
               : timeout;
           }
-          if (functionId === privateSwap.id && disk.full) {
+          if (functionId === privateState.swap.id && disk.full) {
             return proceed.pipe(
               Effect.andThen(
                 Effect.fail(
