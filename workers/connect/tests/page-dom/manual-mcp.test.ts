@@ -589,6 +589,31 @@ test("a sign-in nobody finished goes from the row when it ends, though nothing t
   assert.doesNotMatch(line(), /A sign-in is open in another tab/u);
 });
 
+test("a browser whose clock is behind still reads again once no sign-in can be open", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const minutes = 60_000;
+  const page = await draw([
+    {
+      ...work,
+      actions: ["sign_out"],
+      pending: true,
+      pending_until: new Date(Date.now() + 70 * minutes).toISOString(),
+    },
+  ]);
+  page.find("notes-");
+  page.update([work]);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(11 * minutes + 1000);
+  });
+  assert.doesNotMatch(
+    lineOf(page.container, "notes-work").textContent,
+    /A sign-in is open in another tab/u
+  );
+});
+
 test("a server set up without a sign-in that wants one is never said to need none", async () => {
   const page = await draw([
     { ...work, actions: ["reconnect"], auth: "none" },

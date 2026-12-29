@@ -77,9 +77,8 @@ export const mcpAccountsManageLive = implement(
       if (!current || current.row.revision !== revision) {
         return yield* refused("changed");
       }
-      const { row, fingerprint } = current;
+      const { fingerprint, held: reason, row } = current;
       if (fingerprint === undefined || !row.actions.includes(action)) {
-        const reason = row.blocked;
         return yield* refused(
           reason === undefined || reason === "conflict" ? "refused" : reason
         );
