@@ -16,11 +16,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "an open chat keeps its limits, three times", cold: true, at: c4dfacd0bffd3f1d6cb038d6ecd651fe2d3e714b, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
-          - { name: "everything the cold start step runs", cold: true, at: c4dfacd0bffd3f1d6cb038d6ecd651fe2d3e714b, folder: ade, run: "(cd web && pnpm test:cold-start)" }
-          - { name: "everything the cold start step runs, with 3435", cold: true, at: f5d85c384e0525021d787557729f850fe7404ae9, folder: ade, run: "(cd web && pnpm test:cold-start)" }
-          - { name: "types, style and page tests of 3217 and 3550", at: c4dfacd0bffd3f1d6cb038d6ecd651fe2d3e714b, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx e2e/stress/chat-traffic.spec.ts e2e/stress/address.ts && pnpm exec vitest run)" }
-          - { name: "types, style and page tests of 3435", at: f5d85c384e0525021d787557729f850fe7404ae9, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chats.ts src/hooks/use-saved-chats.test.tsx && pnpm exec vitest run)" }
+          - { name: "an open chat keeps its limits, three times", cold: true, at: 37103af5c2aeb177fc09bf4ba75cbdc0620057d3, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
+          - { name: "everything the cold start step runs", cold: true, at: 37103af5c2aeb177fc09bf4ba75cbdc0620057d3, folder: ade, run: "(cd web && pnpm test:cold-start)" }
+          - { name: "everything the cold start step runs, with 3435", cold: true, at: 4b64734b1fe5222fbbf2590054de00033fdc29bb, folder: ade, run: "(cd web && pnpm test:cold-start)" }
+          - { name: "types, style and page tests of 3217 and 3550", at: 37103af5c2aeb177fc09bf4ba75cbdc0620057d3, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx e2e/stress/chat-traffic.spec.ts e2e/stress/address.ts && pnpm exec vitest run)" }
+          - { name: "types, style and page tests of 3435", at: 4b64734b1fe5222fbbf2590054de00033fdc29bb, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chats.ts src/hooks/use-saved-chats.test.tsx && pnpm exec vitest run)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
