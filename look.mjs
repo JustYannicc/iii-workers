@@ -11,7 +11,7 @@ let bad = 0
 for (const [what, size, shrinks, noise, want] of [
   ['shrunk, as before', [4000, 2250], true, false, (r) => r.width === 2576 && r.mime === 'image/png'],
   ['its own size', [4000, 2250], false, false, (r) => r.width === 4000 && r.mime === 'image/png' && !/resized/.test(r.label)],
-  ['its own size, too many bytes for a PNG', [3000, 2000], false, true, (r) => r.width >= 2576 && r.mime === 'image/jpeg' && r.mb <= 3.7],
+  ['its own size, too many bytes for a PNG', [3000, 2000], false, true, (r) => r.mime === 'image/jpeg' && r.mb <= 3.7 && r.width >= 2576],
   ['over 8,000 px', [9000, 1000], false, false, (r) => r.width === 8000],
 ]) { const r = await page.evaluate((args) => window.send(...args), [...size, shrinks, noise]); const ok = want(r) && r.failures.length === 0; if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', what, JSON.stringify(r)) }
 await page.context().browser().close(); process.exit(bad ? 1 : 0)

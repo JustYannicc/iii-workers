@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 745b1cae35b88b7da048c5b6ab96a29c40bc23fc
+  COMMIT: be72691582dbd184d63d22d15510b3b2fd861146
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
