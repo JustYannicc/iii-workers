@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git a8df0817aef11e9ac2ee2dc0252277ff22af98ba && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 6728ec13da3141330ae9af4ef6631f6c24dcccad && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
@@ -32,7 +32,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git a8df0817aef11e9ac2ee2dc0252277ff22af98ba && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 6728ec13da3141330ae9af4ef6631f6c24dcccad && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
