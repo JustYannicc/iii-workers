@@ -7,7 +7,7 @@ import { Context, Effect, Exit, Option, Schema } from "effect";
 import type { Cause } from "effect";
 import * as CauseOf from "effect/Cause";
 import { constUndefined } from "effect/Function";
-import { call, CurrentInvocation, EvlogLogger, neverLanded } from "iii-effect";
+import { call, CurrentInvocation, EvlogLogger } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { callTool } from "./contracts.ts";
@@ -18,6 +18,7 @@ import {
   unavailable,
   unexpectedAnswer,
 } from "./failures.ts";
+import { whyUntaken } from "./left-open.ts";
 import { say } from "./said.ts";
 
 /**
@@ -145,12 +146,14 @@ export const defineTools = <const Name extends string>(
         { timeout: KIT_WAITS }
       ).pipe(
         Effect.catchTags({
-          CallFailed: (failure) =>
-            Effect.fail(
-              neverLanded(failure, callTool)
-                ? unavailable(service.id, say("kit.connect-not-asked"))
-                : noClearAnswer(service.id, say("kit.connect-silent"))
-            ),
+          CallFailed: (failure) => {
+            const untaken = whyUntaken(failure, callTool);
+            return Effect.fail(
+              untaken === undefined
+                ? noClearAnswer(service.id, say("kit.connect-silent"))
+                : unavailable(service.id, untaken)
+            );
+          },
           NotOwner: Effect.die,
           RequestRefused: Effect.die,
           UnknownService: Effect.die,

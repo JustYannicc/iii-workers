@@ -1464,6 +1464,7 @@ tools.callTool("send", { account, arguments: { id } }, Sent); // the answer's da
 | An answer without data, or not the data the worker expects | `ServiceUnavailable`; for a tool that only reads, `UnexpectedAnswer` | yes |
 | An answer larger than `most_answer_megabytes` | `AnswerTooLarge` | yes |
 | No connection was made | `ServiceUnavailable` |  |
+| Connect never took the call, or it is not one connect takes | `ServiceUnavailable`, which says that nothing was sent |  |
 
 A tool that only `reads` changes nothing, so the kit leaves `may_have_run` off its failures.
 
