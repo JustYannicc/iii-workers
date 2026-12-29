@@ -50,8 +50,9 @@ const onWorld = async (
           Layer.provideMerge(
             testLayer({
               intercept: (made, proceed) => {
+                // Read by a look alone; the functions are read once by whatever serves.
                 world.looks +=
-                  made.functionId === "engine::functions::list" ? 1 : 0;
+                  made.functionId === "engine::observers::list" ? 1 : 0;
                 world.told += made.functionId === changed.id ? 1 : 0;
                 return answers(made, proceed);
               },
