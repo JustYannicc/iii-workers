@@ -321,6 +321,8 @@ export const modelsRemoveLive = implement(modelsRemove, (input) =>
                   ".downloads",
                   `${entry.id}.tar.bz2.part`
                 ),
+                // Where a model that comes file by file waits.
+                path.join(models.folder, ".downloads", entry.id),
                 path.join(models.folder, ".staging", entry.id),
               ].map(async (leftover) => {
                 await rm(leftover, { force: true, recursive: true });

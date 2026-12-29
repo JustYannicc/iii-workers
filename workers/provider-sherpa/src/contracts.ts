@@ -272,7 +272,7 @@ export const installWorking = Schema.Struct({
 
 export const modelsInstall = defineFunction({
   description:
-    "Download a model from k2-fsa's release, check its SHA-256 and unpack it, then tell llm-router. Answers status working after wait_seconds: call again with the same model to join the same install; a broken download resumes.",
+    "Download a model from where the catalog has it, check its SHA-256 and put it in place, then tell llm-router. Answers status working after wait_seconds: call again with the same model to join the same install; a broken download resumes.",
   error: SherpaFailed,
   id: "provider::sherpa::models::install",
   input: Schema.Struct({
