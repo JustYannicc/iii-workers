@@ -1,9 +1,10 @@
 name: Files are found by a pasted place and in either spelling
 on:
   push:
-    branches: ["proof/find-files-1"]
+    branches: ["proof/find-files-2"]
 permissions:
   contents: read
+  actions: read
 env:
   COMMIT: ac487629fae51344685254a887c25da65dcbdda6
 jobs:
@@ -22,59 +23,12 @@ jobs:
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: scripts/check-terminology.sh
+      - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
       - name: The IDE's page
         run: pnpm --dir ide/ui test && pnpm --dir ide/ui build
       - name: The console's search and message box
         run: cd ade/web && pnpm exec biome check src/lib/mention-search.ts src/lib/mention-search.test.ts && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components/chat
-  worker:
-    name: the ide worker, two spellings
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c6435f19f2f358a84a7e7d09efda4f1a25ec3c97 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: The repair of a random test (#2933)
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff && git apply "$RUNNER_TEMP/2933.diff"
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
-      - run: rustup show active-toolchain || rustup toolchain install
-      - run: cd ide && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
-      - run: cd ide && cargo test --locked
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: harness, workers: "harness" }
-          - { name: ide, workers: "ide state cron" }
-          - { name: console, workers: "ade" }
-          - { name: rest, workers: "queue iii-directory session-manager context-manager database" }
-    name: build ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/all" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in ${{ matrix.workers }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done; done
-          [ "${{ matrix.name }}" != console ] || (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
-      - name: Workers
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' harness/tests/integration/src/types/scenario/compiled.rs && git diff --stat | grep compiled.rs
-          mkdir -p bin
-          for w in ${{ matrix.workers }}; do cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w" || exit 1; cp target/all/debug/$w bin/; done
-          [ "${{ matrix.name }}" != harness ] || { cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration && cp target/all/debug/harness-integration bin/; }
-          ls -la bin; tar --zstd -cf bin.tar.zst bin $(ls -d ade/web/dist 2>/dev/null)
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "bin-${{ matrix.name }}", path: bin.tar.zst, compression-level: 0, retention-days: 3 }
   try:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -82,7 +36,8 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { pattern: "bin-*", path: got }
+        # Built from the same commit in the run before.
+        with: { pattern: "bin-*", path: got, run-id: 52507470599, github-token: "${{ github.token }}" }
       - name: Programs, engine, packages and browser side by side
         run: |
           for t in got/*/bin.tar.zst; do tar --zstd -xf "$t"; done
