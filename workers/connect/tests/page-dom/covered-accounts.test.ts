@@ -23,6 +23,7 @@ import {
   menuOf,
   pressIn,
   rename,
+  send,
   type,
 } from "./flow-dom.ts";
 import {
@@ -100,11 +101,23 @@ const NAMED_LOGIN = {
   identity: { email: "bo@example.com", id: "u2", name: "bo-dev" },
 };
 
+/** Those whose fixed name was made from the login. */
+const FROM_LOGIN = { ...LOGIN, account: "ada-dev" };
+const { title: _work, ...UNNAMED } = NAMED_LOGIN;
+const BO_FROM_LOGIN = {
+  ...UNNAMED,
+  account: "bo-dev",
+  display_name: "bo@example.com",
+};
+const STUDIO = { ...FROM_LOGIN, display_name: "Studio", title: "Studio" };
+
 test.each([
   ["emails alone", [ADA, BO], "Account 2"],
   ["a name beside the email", [{ ...ADA, ...OUT }, WORK], "Work"],
   ["a login beside the email", [LOGIN, NAMED_LOGIN], "Account 1"],
   ["an email given beside a key", [BESIDE_KEY, NAMED_LOGIN], "Account 1"],
+  ["a fixed name from the login", [FROM_LOGIN, BO_FROM_LOGIN], "Account 2"],
+  ["the same beside a chosen name", [STUDIO, BO_FROM_LOGIN], "Studio"],
   [
     "an email as the name",
     [ADA, { ...BO, title: "bo.work@example.com" }],
@@ -439,4 +452,80 @@ test("putting a key in the place of one kept here names the account by its tag, 
     ]);
   });
   assert.equal(asked(), 1);
+});
+
+test("switching the mode covers a fixed name made from the login in the row and in an open Rename, and brings it back", async () => {
+  const { container } = await show({ accounts: [STUDIO, BO_FROM_LOGIN] });
+  const says = () => lineOf(container, "Studio").textContent;
+  assert.match(says(), /Approvals may call it ada-dev\./u);
+  await choose(container, "Studio", "Rename");
+  assert.match(dialog().textContent, /still goes by its fixed name ada-dev\./u);
+  await broadcast();
+  assert.match(says(), /Approvals may call it/u);
+  assert.match(dialog().textContent, /still goes by its fixed name/u);
+  assert.doesNotMatch(heldNow(), /ada-dev|bo-dev/u);
+  // Another account's name made from its login isn't said by a refusal either.
+  const field = dialog().querySelector<HTMLInputElement>('input[name="name"]');
+  assert.ok(field);
+  type(field, "bo-dev");
+  await send("Save");
+  assert.match(
+    dialog().textContent,
+    /Music has an account called Account 1 already/u
+  );
+  await onStream(false);
+  assert.match(says(), /Approvals may call it ada-dev\./u);
+  assert.match(dialog().textContent, /still goes by its fixed name ada-dev\./u);
+});
+
+test("a login is covered beside an email the person gave as the name", async () => {
+  const { container } = await showLive({
+    accounts: [
+      {
+        ...FROM_LOGIN,
+        display_name: "bo@example.com",
+        identity: { id: "u1", name: "ada-dev" },
+        title: "bo@example.com",
+      },
+      BO,
+    ],
+  });
+  assert.doesNotMatch(heldNow(), /ada-dev|example[.-]com/u);
+  await choose(container, "Account 1", "Rename");
+  assert.doesNotMatch(heldNow(), /ada-dev|example[.-]com/u);
+});
+
+test("so it is at a phone's account, in Needs you, its dialogs and what is said", async () => {
+  const { container, said } = await showLive({
+    phones: [
+      { account: "main", name: "ada-dev", status: "connected" },
+      { account: "main-2", ...NEEDY, name: "bo-dev" },
+    ].map((each) => ({ ...each, title: `${each.name}@example.com` })),
+  });
+  const holdsNone = (where: string) => {
+    const [found] =
+      /ada-dev|bo-dev|example[.-]com/u.exec(
+        `${heldNow()} ${[...said.values()].join(" ")}`
+      ) ?? [];
+    assert.equal(found, undefined, where);
+  };
+  holdsNone("rows and Needs you");
+  const phones = [...container.querySelectorAll("section")].find((each) =>
+    each.textContent.startsWith("WhatsApp")
+  );
+  assert.ok(phones);
+  const open = async ([entry, ...rest]: readonly string[]): Promise<void> => {
+    if (entry === undefined) {
+      return;
+    }
+    await choose(phones, "Account 1", entry);
+    holdsNone(entry);
+    await pressIn(dialog(), "Close");
+    await open(rest);
+  };
+  await open(["Rename", "Limits", "What it may do"]);
+  await choose(phones, "Account 1", "Remove");
+  holdsNone("Remove");
+  await pressIn(dialog(), "Remove");
+  holdsNone("after Remove");
 });

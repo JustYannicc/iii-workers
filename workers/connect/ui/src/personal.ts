@@ -64,21 +64,27 @@ const NONE: readonly string[] = [];
 
 /**
  * What of a text is personal. `made`: names made from such a detail, which the text itself doesn't
- * show to be one (ada-example-com).
+ * show to be one (ada-example-com). `words`: those of them that count only as a word of their own,
+ * since one made from a login can be as short as ada, which Canada holds. They are letters, digits
+ * and dashes alone, as isMadeFrom takes them.
  */
 export const personalParts = (
   text: string,
-  made: readonly string[] = NONE
+  made: readonly string[] = NONE,
+  words: readonly string[] = NONE
 ): readonly Part[] => {
   const [name, ...others] = made;
   if (name === undefined || name === "") {
     return detailsIn(text).filter((part) => part.text !== "");
   }
+  const between = words.includes(name)
+    ? new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, "u")
+    : name;
   return text
-    .split(name)
+    .split(between)
     .flatMap((piece, index): readonly Part[] => [
       ...(index === 0 ? [] : [{ text: name, what: "name" as const }]),
-      ...personalParts(piece, others),
+      ...personalParts(piece, others, words),
     ]);
 };
 
@@ -95,21 +101,35 @@ export const isDetail = (text: string | undefined): text is string => {
 /** The shortest a name is cut to: labelFrom in src/keys.ts keeps 28 characters, Rename 32. */
 const CUT = 27;
 
+/** A text as connect makes a name of it: its letters and digits, with a dash between them. */
+const slugged = (text: string): string =>
+  text
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/gu, "-")
+    .replaceAll(/^-+|-+$/gu, "");
+
 /**
  * Whether a name was made from a detail, cut and numbered or not: connect's fixed one often is, and
  * so is an email typed in Rename.
  */
 export const isMadeFrom = (name: string, detail: string): boolean => {
-  const whole = detail
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/gu, "-")
-    .replaceAll(/^-+|-+$/gu, "");
+  const whole = slugged(detail);
   const fits =
     name !== "" &&
     (name === whole || (name.length >= CUT && whole.startsWith(name)));
   // A website's name can be numbered once more, after its app's account already was.
   const before = name.replace(/-\d+$/u, "");
   return fits || (before !== name && isMadeFrom(before, detail));
+};
+
+/** The same for a name somebody typed, which can hold it however it is written: Ada example.com app. */
+export const holdsMadeFrom = (name: string, detail: string): boolean => {
+  const made = slugged(detail);
+  const slug = slugged(name);
+  return (
+    made !== "" &&
+    (`-${slug}-`.includes(`-${made}-`) || isMadeFrom(slug, detail))
+  );
 };
 
 /** What a detail is; a name that holds one among other words is called by the first. */

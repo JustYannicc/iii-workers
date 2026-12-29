@@ -164,8 +164,9 @@ export const stepAccountsFrom = (
     const called = stepCalled(row, each, live);
     const status = statusOf(row, each, kept[each.account], beside);
     const about = [
-      // Everywhere else it stands beside the name already.
-      !live || who === "" || called.details.includes(who) ? undefined : who,
+      // Everywhere else it stands beside the name already, and no login does where an email or a phone
+      // number is known, be it the name the person gave it.
+      !live || who === "" || called.details.length > 0 ? undefined : who,
       status.state === "needs_sign_in" ? each.reason : undefined,
       renaming[each.account],
       each.account === linkedAgain &&

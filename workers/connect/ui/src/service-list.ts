@@ -5,6 +5,7 @@ import { isSetupOnly } from "../../src/setup-only.ts";
 import { withTools } from "./account-tools.ts";
 import { withVaultItems } from "./account-vault.ts";
 import type { VaultAccount } from "./account-vault.ts";
+import { detailsOnPage, withAppsCovered } from "./app-names.ts";
 import { isVault, withVault } from "./keeper.ts";
 import type { KeeperAnswer } from "./keeper.ts";
 import { suitesUnder, workerName } from "./look.ts";
@@ -119,9 +120,10 @@ export const catalogue = (
   const services = data.services.filter(
     ({ declared, id }) => declared?.setup_only !== true && !isSetupOnly(id)
   );
+  const made = suitesOf(services, data.accounts, data.clients, readiness, live);
   const suites = withTools(
     withVaultItems(
-      suitesOf(services, data.accounts, data.clients, readiness, live),
+      live ? withAppsCovered(made, detailsOnPage(data, steps, mcp)) : made,
       fromVault
     ),
     tools

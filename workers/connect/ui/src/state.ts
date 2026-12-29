@@ -2632,7 +2632,12 @@ export const saveApp = consoleRuntime.fn<AppGiven>()(
               })
             )
           ),
-          (client) => `Saved ${client.name} for ${app.suite.name}.`,
+          // On a shared screen without the name, which can be somebody's email or made from one.
+          (client) =>
+            bothWays(
+              (onStream) =>
+                `Saved ${onStream ? "the OAuth app" : client.name} for ${app.suite.name}.`
+            ),
           app.secret === undefined ? undefined : PASTE_AGAIN
         )
       )(given).pipe(

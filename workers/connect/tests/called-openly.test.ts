@@ -188,6 +188,35 @@ test("on a shared screen a login is covered too where an email is known, and rea
   );
 });
 
+test("on a shared screen connect's name made from a login is covered where the email is known, a chosen one never", () => {
+  const madeOf = (account: Account) =>
+    calledIn(
+      suiteWith([account, who("main-2", 2, { name: BO })], true),
+      account
+    ).made;
+  const known = { email: ADA, name: "ada-dev" };
+  assert.deepEqual(madeOf(who("ada-dev", 1, known)), ["ada-dev"]);
+  assert.deepEqual(madeOf(who("ada-dev-2", 1, known, { title: "work" })), [
+    "ada-dev-2",
+  ]);
+  assert.equal(madeOf(who("ada-dev", 1, { name: "ada-dev" })), undefined);
+  // Typed by the person as they made it, or given in Rename.
+  assert.equal(madeOf(who("ada-dev", 1, known, { named: true })), undefined);
+  assert.equal(madeOf(who("main", 1, known, { title: "ada-dev" })), undefined);
+  // One of connect's own is made from nobody's login.
+  assert.equal(madeOf(who("main", 1, { email: ADA, name: "main" })), undefined);
+});
+
+test("only connect's name made from a login is marked to be covered as a word alone", () => {
+  const wordsOf = (account: string, name: string) =>
+    calledIn(suiteWith([who(account, 1, { email: ADA, name })], true), {
+      account,
+    }).words;
+  assert.deepEqual(wordsOf("ada", "ada"), ["ada"]);
+  assert.equal(wordsOf("ada-example-com", "ada"), undefined);
+  assert.equal(wordsOf("ada-example-com", ADA), undefined);
+});
+
 test("a network's account goes by its phone number, one it says nothing of by the network", () => {
   const row: StepRow = {
     ...chat,

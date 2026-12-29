@@ -10,6 +10,7 @@ import {
   personalParts,
   renamedTo,
   withoutPersonal,
+  holdsMadeFrom,
 } from "../ui/src/personal.ts";
 
 const hidden = (text: string, made?: readonly string[]) =>
@@ -214,4 +215,43 @@ test("a question on a shared screen names the account by its tag alone", () => {
   assert.equal(inQuestion(only, true), "Account");
   assert.equal(aloud(only, "Music"), "Music");
   assert.equal(aloud(ada, "Music"), "Account 1");
+});
+
+test.each([
+  ["Ada Example.com", true],
+  ["ada-example-com app", true],
+  ["app of ada@example.com", true],
+  ["ada-example-com-2", true],
+  ["Canada example com", false],
+  ["Ada", false],
+  ["", false],
+])("whether the name %s gives ada@example.com away: %s", (name, gives) => {
+  assert.equal(holdsMadeFrom(name, "ada@example.com"), gives);
+});
+
+test("a name that holds a phone number's digits gives it away, however they are grouped by dashes or spaces", () => {
+  assert.equal(holdsMadeFrom("41-79-000-00-01", "+41 79 000 00 01"), true);
+  assert.equal(holdsMadeFrom("Work 41", "+41 79 000 00 01"), false);
+  assert.equal(holdsMadeFrom("Work", ""), false);
+});
+
+/** The text with a box where a name in it is covered. */
+const covered = (text: string, made: string, words: string[] = []) =>
+  personalParts(text, [made], words).map(({ text: part, what }) =>
+    what === undefined ? part : "[]"
+  );
+
+test("a name made from a login is covered as a word of its own, one made from an email anywhere", () => {
+  assert.deepEqual(
+    covered("Approvals in Canada may call it ada.", "ada", ["ada"]),
+    ["Approvals in Canada may call it ", "[]", "."]
+  );
+  const made = "ada-example-com";
+  assert.deepEqual(covered(`${made}-2, ${made}2 and X${made}`, made), [
+    "[]",
+    "-2, ",
+    "[]",
+    "2 and X",
+    "[]",
+  ]);
 });

@@ -500,7 +500,11 @@ test("an app's secret goes once to connect, which keeps it and sets the app in o
     },
   ]);
   assert.deepEqual(registry.get(problems), {});
-  assert.equal(registry.get(announcement)?.text, "Saved Office for Zendesk.");
+  const said = registry.get(announcement)?.text ?? "";
+  assert.deepEqual(
+    [false, true].map((live) => readAs(said, live)),
+    ["Saved Office for Zendesk.", "Saved the OAuth app for Zendesk."]
+  );
   // Nobody observes add, so the save itself reads the lists again.
   await Effect.runPromise(
     AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
