@@ -9,7 +9,7 @@ jobs:
     defaults: { run: { shell: bash, working-directory: github } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 097f225d6f7add854de30a2d87db6dd9884f5343 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 155ef113111b0506438ee1ce6d68d331d9823a07 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
