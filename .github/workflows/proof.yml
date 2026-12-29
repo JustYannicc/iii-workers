@@ -14,13 +14,16 @@ jobs:
         run:
           # Formatting, Clippy for this crate, and whether the committed page is what its source builds.
           - rustup toolchain install 1.97.1 --profile minimal -c clippy,rustfmt && cargo +1.97.1 fmt -p iii -- --check && cargo +1.97.1 clippy --locked --no-deps -p iii --lib --bins --test log_storage_e2e --test observability_configuration_e2e -- -D warnings && git diff --exit-code --stat
-          # The whole suite ran on the commit before, which differs in the name of one method.
-          - cargo test --locked -p iii --lib -- observability && cargo test --locked -p iii --test log_storage_e2e --test observability_configuration_e2e --test trace_storage_e2e
+          # The whole engine suite in parts.
+          - cargo test --locked -p iii --no-fail-fast --lib --bins
+          - cargo test --locked -p iii --no-fail-fast --test '*'
+          # Answers from an archive that is full by its default limit.
+          - cargo test --locked -p iii --release --lib -- full_archive_answers --ignored --nocapture
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/iii
-      COMMIT: ccf7e8a23d1c278f2886d53f963c71c17e27f293
+      COMMIT: fbe354433f543f40eb6931a7ae0cd62a90bd2791
       BASE: 1a9a7cf9d21e8b86a888f436e94c332fd171c117
       FOLDER: "."
       SKIP_UI_BUILD: "1"
