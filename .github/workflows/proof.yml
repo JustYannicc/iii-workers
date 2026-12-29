@@ -1,19 +1,19 @@
 name: Several files fit a link
 on:
   push:
-    branches: ["proof/choose-the-file-5"]
+    branches: ["proof/choose-the-file-6"]
 permissions:
   contents: read
 env:
-  COMMIT: 127161ee1dd9eafb766c19312434a7b2c1399453
+  COMMIT: 37d4c72dba86a6d1298203b69f2db1f197df9e28
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: the menu, commit: 127161ee1dd9eafb766c19312434a7b2c1399453 }
-          - { name: the folders, commit: 2cce42c3148d0d115f9d91bbabacfbd818a1f0d8 }
+          - { name: the menu, commit: 37d4c72dba86a6d1298203b69f2db1f197df9e28 }
+          - { name: the folders, commit: ebb842ca2d32d356f35d2bbd6b126ff3cf4d1bd7 }
     name: console types and link tests, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
