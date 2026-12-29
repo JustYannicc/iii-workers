@@ -38,16 +38,18 @@ index 0a8f6f6b2d..81fe1b41a9 100644
              ("workflow::start", "caller stamp"),
              ("stream::set", "bus-internal"),
 diff --git a/harness/README.md b/harness/README.md
-index 64dddefa82..0595c7b51c 100644
+index 64dddefa82..41bff2a24d 100644
 --- a/harness/README.md
 +++ b/harness/README.md
-@@ -2921,6 +2921,10 @@ again. The model, the folder, the title, memory and the money spent stay.
+@@ -2921,6 +2921,12 @@ again. The model, the folder, the title, memory and the money spent stay.
  Sub-agents and observers from before go on and report into the fresh session; a
  notice below the line says so once, in the chat and to the agent.
  
 +`harness::schedules::start_fresh { session_id, schedule_id }` does the same
-+in the schedule's own chat. It answers `{ cleared }` or, while waiting,
-+`{ cleared: false, queued: true, entry_id }`. The prompt follows separately.
++in the schedule's own chat when it is free. It answers `{ cleared }`. While a
++turn runs or any message waits, even one on hold, it answers
++`{ cleared: false, busy: true }` without queuing anything. Cron asks again
++until the run's time is up. The prompt follows separately.
 +
  In another harness (`capabilities.clear`) its worker first lets go of its agent
  session (`<namespace>::harness::release`), and never sees the command. A worker
@@ -67,14 +69,13 @@ index b156d3bbbc..171daf000f 100644
      answer_fn: &str,
 diff --git a/harness/src/fresh_schedule_tests.rs b/harness/src/fresh_schedule_tests.rs
 new file mode 100644
-index 0000000000..5fa1aa1272
+index 0000000000..5661a7b1d4
 --- /dev/null
 +++ b/harness/src/fresh_schedule_tests.rs
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,175 @@
 +use super::*;
 +use crate::ask_store::RelayCaller;
 +use crate::functions::send::start_fresh::{self, StartFreshRequest, StartFreshResponse};
-+use crate::functions::send::{UnqueueRequest, unqueue};
 +
 +fn cron() -> RelayCaller {
 +    RelayCaller {
@@ -148,31 +149,90 @@ index 0000000000..5fa1aa1272
 +}
 +
 +#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-+async fn a_schedules_waiting_reset_has_its_own_entry() {
++async fn a_busy_chat_gets_no_reset_in_its_queue() {
 +    let stack = agents_chat().await;
 +    own(&stack);
 +    let turn = start(&stack, "Yesterday").await;
-+    let answer = reset(&stack, cron()).await.unwrap();
-+    assert!(!answer.cleared);
-+    assert_eq!(answer.queued, Some(true));
-+    assert!(stack.calls("acp-fake::harness::release").is_empty());
-+    let take = UnqueueRequest {
-+        session_id: "s1".into(),
-+        entry_id: answer.entry_id.unwrap(),
-+    };
-+    assert!(unqueue(&stack.deps, take).await.unwrap().removed);
-+    let again = reset(&stack, cron()).await.unwrap();
++    busy(&stack).await;
++    assert!(
++        crate::state::list_queued(&stack.deps.iii, "s1", TIMEOUT)
++            .await
++            .unwrap()
++            .is_empty()
++    );
 +    ends(&stack, &turn, json!({})).await;
-+    tokio::time::timeout(Duration::from_secs(3), async {
-+        while lines(&stack).is_empty() {
-+            tokio::time::sleep(Duration::from_millis(10)).await;
-+        }
-+    })
-+    .await
-+    .unwrap();
-+    assert_eq!(lines(&stack)[0]["entry_id"], json!(again.entry_id));
++    let answer = reset(&stack, cron()).await.unwrap();
++    assert!(answer.cleared);
++    assert_eq!(answer.busy, None);
++    assert_eq!(lines(&stack).len(), 1);
 +    assert_eq!(stack.calls("acp-fake::harness::release").len(), 1);
 +    assert_eq!(stack.calls("acp-fake::harness::turn").len(), 1);
++}
++
++async fn busy(stack: &Stack) {
++    let response = reset(stack, cron()).await.unwrap();
++    assert_eq!(
++        serde_json::to_value(response).unwrap(),
++        json!({ "cleared": false, "busy": true })
++    );
++    assert!(lines(stack).is_empty());
++    assert!(stack.calls("acp-fake::harness::release").is_empty());
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn a_schedule_waits_for_every_message_and_never_joins_the_queue() {
++    let stack = Stack::new().await;
++    own(&stack);
++    stack.data.lock().unwrap().fail_queue_list = true;
++    assert!(reset(&stack, cron()).await.is_err());
++    stack.data.lock().unwrap().fail_queue_list = false;
++    for held in [false, true] {
++        let row = serde_json::from_value(json!({
++            "id": "q", "session_id": "s1", "entry_id": "e", "queued_at": 1, "held": held,
++            "message": { "role": "user", "content": [], "timestamp": 1 },
++        }))
++        .unwrap();
++        crate::state::enqueue_message(&stack.deps.iii, &row, TIMEOUT)
++            .await
++            .unwrap();
++        busy(&stack).await;
++        assert_eq!(
++            crate::state::list_queued(&stack.deps.iii, "s1", TIMEOUT)
++                .await
++                .unwrap(),
++            [row]
++        );
++    }
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn a_schedule_waits_for_the_turn_and_the_session_lock() {
++    let stack = Stack::new().await;
++    own(&stack);
++    let guard = stack.deps.locks.guard("s1").await;
++    tokio::time::timeout(Duration::from_secs(2), busy(&stack))
++        .await
++        .unwrap();
++    drop(guard);
++    let compacting = stack.deps.compactions.begin("s1", "c1").unwrap();
++    busy(&stack).await;
++    drop(compacting);
++    let arriving = stack.deps.arriving.enter("s1");
++    busy(&stack).await;
++    drop(arriving);
++    let mut turn = crate::types::turn::tests::record();
++    turn.session_id = "s1".into();
++    turn.status = TurnStatus::Running;
++    crate::state::put_turn(&stack.deps.iii, &turn, TIMEOUT)
++        .await
++        .unwrap();
++    busy(&stack).await;
++    assert!(
++        crate::state::list_queued(&stack.deps.iii, "s1", TIMEOUT)
++            .await
++            .unwrap()
++            .is_empty()
++    );
 +}
 +
 +#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -268,7 +328,7 @@ index cf8d3d54b2..422db6b6bf 100644
          "harness::ask::answer",
          "kanban::question::answer",
 diff --git a/harness/src/functions/send.rs b/harness/src/functions/send.rs
-index 21613a57ab..4de3c2e5d0 100644
+index 21613a57ab..2ca9a5f895 100644
 --- a/harness/src/functions/send.rs
 +++ b/harness/src/functions/send.rs
 @@ -2,6 +2,8 @@
@@ -280,52 +340,15 @@ index 21613a57ab..4de3c2e5d0 100644
  use std::collections::BTreeMap;
  
  use futures_util::future::BoxFuture;
-@@ -609,6 +611,7 @@ async fn handle_with_delivery_lock(
-                 Some(&target),
-                 caller_holds_target_session_lock,
-                 written_at,
-+                None,
-             )
-             .await;
-         }
-@@ -652,6 +655,7 @@ async fn handle_with_delivery_lock(
-             None,
-             caller_holds_target_session_lock,
-             written_at,
-+            None,
-         )
-         .await;
-     }
-@@ -768,6 +772,7 @@ fn clear<'a>(
-     target: Option<&'a super::harnesses::ForeignTarget>,
-     caller_holds_session_lock: bool,
-     written_at: Option<i64>,
-+    line_id: Option<String>,
- ) -> BoxFuture<'a, Result<SendResponse, HarnessError>> {
-     Box::pin(async move {
-         let session_id = req.session_id.clone().ok_or_else(|| {
-@@ -782,10 +787,8 @@ fn clear<'a>(
-         if let Some(target) = target {
-             crate::fresh::can_let_go(&session_id, target)?;
-         }
--        let line_id = req
--            .idempotency_key
--            .as_deref()
--            .map(ids::idem_user_entry_id)
-+        let line_id = line_id
-+            .or_else(|| req.idempotency_key.as_deref().map(ids::idem_user_entry_id))
-             .unwrap_or_else(ids::line_entry_id);
-         let queued = queue_clear(
-             deps,
 diff --git a/harness/src/functions/send/start_fresh.rs b/harness/src/functions/send/start_fresh.rs
 new file mode 100644
-index 0000000000..ac4b62da9f
+index 0000000000..a855d9f9f6
 --- /dev/null
 +++ b/harness/src/functions/send/start_fresh.rs
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,96 @@
 +//! Start the next run in the schedule's own chat.
 +
-+use super::{Deps, HarnessError, MessageInput, SendRequest, ids};
++use super::{Deps, HarnessError, ids, last_turn};
 +use crate::ask_store::RelayCaller;
 +use crate::functions::harnesses::{Route, resolve_route};
 +use schemars::JsonSchema;
@@ -333,7 +356,7 @@ index 0000000000..ac4b62da9f
 +
 +pub const ID: &str = "harness::schedules::start_fresh";
 +pub const DESC: &str = "Start a fresh session in a schedule's own chat. No turn runs. \
-+    If the chat is busy, queued and entry_id identify the waiting reset.";
++    While the chat works or messages wait, it answers { cleared: false, busy: true } and changes nothing.";
 +const CREATE_ID: &str = "cron::schedules::create";
 +
 +#[derive(Deserialize, JsonSchema)]
@@ -346,10 +369,13 @@ index 0000000000..ac4b62da9f
 +pub struct StartFreshResponse {
 +    pub cleared: bool,
 +    #[serde(skip_serializing_if = "Option::is_none")]
-+    pub queued: Option<bool>,
-+    #[serde(skip_serializing_if = "Option::is_none")]
-+    pub entry_id: Option<String>,
++    pub busy: Option<bool>,
 +}
++
++const BUSY: StartFreshResponse = StartFreshResponse {
++    cleared: false,
++    busy: Some(true),
++};
 +
 +async fn only_cron(
 +    deps: &Deps,
@@ -370,7 +396,9 @@ index 0000000000..ac4b62da9f
 +    caller: RelayCaller,
 +) -> Result<StartFreshResponse, HarnessError> {
 +    only_cron(deps, &caller, ID).await?;
-+    let (route, stored) = resolve_route(deps, None, Some(&req.session_id)).await?;
++    let session = &req.session_id;
++    let guard = deps.locks.try_guard(session);
++    let (route, stored) = resolve_route(deps, None, Some(session)).await?;
 +    let owner = stored
 +        .as_ref()
 +        .and_then(|s| s.metadata.get("cron_schedule"));
@@ -381,26 +409,37 @@ index 0000000000..ac4b62da9f
 +            "This is not the schedule's own chat.".into(),
 +        ));
 +    }
++    let Some(_guard) = guard else {
++        return Ok(BUSY);
++    };
++    let _clearing = deps.clearing.enter(session);
++    crate::functions::delete_session_tree::ensure_live(deps, session).await?;
 +    let target = match &route {
 +        Route::Iii => None,
 +        Route::Foreign(target) => Some(target),
 +    };
-+    let send = SendRequest {
-+        session_id: Some(req.session_id),
-+        message: MessageInput::Text(crate::fresh::COMMAND.into()),
-+        model: None,
-+        provider: None,
-+        idempotency_key: None,
-+        session: None,
-+        options: None,
-+        harness: None,
++    let timeout = deps.cfg().await.session_timeout_ms;
++    if last_turn(deps, session, target)
++        .await?
++        .is_some_and(|turn| turn.running)
++        || !crate::state::list_queued(&deps.iii, session, timeout)
++            .await?
++            .is_empty()
++        || deps.arriving.contains(session)
++    {
++        return Ok(BUSY);
++    }
++    if let Some(target) = target {
++        crate::fresh::can_let_go(session, target)?;
++    }
++    let line = ids::line_entry_id();
++    let Some(_compacting) = deps.compactions.begin(session, &line) else {
++        return Ok(BUSY);
 +    };
-+    let entry = ids::line_entry_id();
-+    let answer = super::clear(deps, send, target, false, None, Some(entry.clone())).await?;
++    let cleared = crate::fresh::begin(deps, session, target, &line, true).await?;
 +    Ok(StartFreshResponse {
-+        cleared: answer.cleared.unwrap_or(false),
-+        queued: answer.queued,
-+        entry_id: (answer.queued == Some(true)).then_some(entry),
++        cleared,
++        busy: None,
 +    })
 +}
 diff --git a/harness/src/surface.rs b/harness/src/surface.rs
@@ -426,10 +465,10 @@ index 21d7a86bab..4b760d6ec1 100644
          ),
 diff --git a/harness/tests/golden/schemas/harness.schedules.start_fresh.json b/harness/tests/golden/schemas/harness.schedules.start_fresh.json
 new file mode 100644
-index 0000000000..d5b8b5edf6
+index 0000000000..dd9d48b798
 --- /dev/null
 +++ b/harness/tests/golden/schemas/harness.schedules.start_fresh.json
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,39 @@
 +{
 +  "function_id": "harness::schedules::start_fresh",
 +  "request_schema": {
@@ -452,20 +491,14 @@ index 0000000000..d5b8b5edf6
 +  "response_schema": {
 +    "$schema": "http://json-schema.org/draft-07/schema#",
 +    "properties": {
-+      "cleared": {
-+        "type": "boolean"
-+      },
-+      "entry_id": {
-+        "type": [
-+          "string",
-+          "null"
-+        ]
-+      },
-+      "queued": {
++      "busy": {
 +        "type": [
 +          "boolean",
 +          "null"
 +        ]
++      },
++      "cleared": {
++        "type": "boolean"
 +      }
 +    },
 +    "required": [
