@@ -5,31 +5,38 @@ on:
 permissions:
   contents: read
 jobs:
-  paste:
-    name: a diff pasted into a used box, with the change and without
+  types:
+    name: "a pasted link to a chat: types and style"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
-      COMMIT: 434d45d7578c90548e8e16bd9b5457c4ead85022
+      COMMIT: 58753fa4e17d36e8daa573731820ff7b4a658c97
     steps:
-      - uses: actions/checkout@v4
-        with: { path: proof }
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - name: Packages and Chromium
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
         run: |
-          npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
-          pnpm --dir ade/web exec playwright install --with-deps chromium > /dev/null
-          cp ../proof/paste.fixture.tsx ../proof/paste.spec.ts ade/web/e2e/
-      - name: With the change
-        run: cd work/ade/web && SHOT=with.png npx playwright test e2e/paste.spec.ts
-      - name: Without it the same paste fails
+          cd work/ade/web; set +e
+          npx tsc --noEmit -p tsconfig.app.json; y=$?
+          npx biome check --diagnostic-level=error src/components/chat/Composer.drop-chat.test.tsx src/components/chat/Composer.tsx src/components/chat/composer/host.ts src/components/chat/composer/tiptap/RichComposer.drop-chat.test.tsx src/components/chat/composer/tiptap/RichComposer.test.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/props.fixture.tsx src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/pasted-chat.test.ts src/components/chat/pasted-chat.ts src/components/chat/use-file-drop.ts src/lib/chat-sends.ts; b=$?; npx eslint --quiet src/components/chat/Composer.drop-chat.test.tsx src/components/chat/Composer.tsx src/components/chat/composer/host.ts src/components/chat/composer/tiptap/RichComposer.drop-chat.test.tsx src/components/chat/composer/tiptap/RichComposer.test.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/props.fixture.tsx src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/pasted-chat.test.ts src/components/chat/pasted-chat.ts src/components/chat/use-file-drop.ts src/lib/chat-sends.ts; e=$?
+          echo "types $y biome $b eslint $e"; [ $((y + b + e)) = 0 ]
+  tests:
+    name: "a pasted link to a chat: the tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 58753fa4e17d36e8daa573731820ff7b4a658c97
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
         run: |
-          cd work/ade/web; git show HEAD~1:./src/components/chat/lexical/composer-markdown.ts > src/components/chat/lexical/composer-markdown.ts
-          if SHOT=without.png npx playwright test e2e/paste.spec.ts > without.log 2>&1; then echo "passes without the change"; exit 1; fi
-          grep -E "Expected|Received|^ +[-+] " without.log | head -20; grep -q "new step" without.log
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pictures, path: "work/ade/web/*.png", retention-days: 3 }
+          cd work/ade/web && npx vitest run src/components/chat src/components/sidebar src/lib src/hooks
