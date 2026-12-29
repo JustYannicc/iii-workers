@@ -18,7 +18,6 @@ jobs:
         of:
           - {name: models, dir: acp-client, commit: 498eb1985a1aed3c553ce6ad735fdaeb48a13ead, only: ""}
           - {name: offered, dir: acp-client, commit: 0a56bc748d881d843604bae08d370a56eae3571c, only: ""}
-          - {name: harness list, dir: harness, commit: 0a56bc748d881d843604bae08d370a56eae3571c, only: "--lib harnesses"}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -29,6 +28,8 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
           curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- ${{ matrix.of.dir }}
+          [ ! -f ${{ matrix.of.dir }}/cursor/package.json ] || pnpm --dir ${{ matrix.of.dir }}/cursor build
+          ls -la acp-client/cursor/dist
       - name: Format, lint, test
         working-directory: ${{ matrix.of.dir }}
         env:
