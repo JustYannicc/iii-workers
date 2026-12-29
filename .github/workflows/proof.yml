@@ -1,0 +1,57 @@
+name: "What you attach reaches the agent, one pull request"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 9b46653c126772f2e81ede388fca791a0b153e89
+  BASE: f1a9a5e8fb37092d9595876560d8b4599a9e21a7
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
+          - { name: page is built with its notice, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && grep -q composerAttachmentFiles dist/NOTICE.txt" }
+          - { name: large pictures in Chromium, run: "pnpm exec playwright install --with-deps --only-shell chromium && cp $RUNNER_TEMP/proof/look.* e2e/ && node e2e/look.mjs" }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: { persist-credentials: false, path: proof }
+      - run: mv proof "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  harness:
+    name: "harness, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: library tests, run: "cargo test --locked --all-features --lib --no-fail-fast" }
+          - { name: "clippy, format, schemas", run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo test --locked --all-features --test schemas; s=$?; echo format $f, clippy $c, schemas $s; exit $((f + c + s))" }
+          - { name: scenario list, run: "cargo test --locked --manifest-path tests/integration/Cargo.toml --no-fail-fast" }
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui; do [ ! -f harness/$p/package.json ] || pnpm --dir harness/$p build; done
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - run: ${{ matrix.part.run }}
+        shell: bash {0}
+        working-directory: harness
