@@ -533,7 +533,8 @@ const checkEach = (
   by: "hand" | "itself" = "itself"
 ) =>
   Effect.gen(function* each() {
-    const expiries: { site: string; account: string; fresh_until: string }[] = [];
+    const expiries: { site: string; account: string; fresh_until: string }[] =
+      [];
     let lapsed = 0;
     let unroutable = 0;
     let unavailable = 0;
