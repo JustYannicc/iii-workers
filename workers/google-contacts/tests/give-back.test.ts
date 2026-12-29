@@ -2,6 +2,7 @@
 // takes it, and giving it again writes what was there; what could not be put back is not replaced.
 import assert from "node:assert/strict";
 
+import { ServiceUnavailable } from "connect/service";
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Schema } from "effect";
@@ -315,6 +316,29 @@ test("reading a contact shows the parts a change would have to send along", asyn
   assert.equal(organizations[0].end_date, "1852-11");
   assert.equal(organizations[0].current, false);
   assert.equal(custom_fields[0]?.key, "");
+});
+
+test("a batch that certainly was not sent fails, and no contact is said to be unknown", async () => {
+  const { run, sent } = withConnect(functions(), (asked) =>
+    isRead(asked)
+      ? {
+          body: contact(WHOLE, asked.path.slice("/v1/".length)),
+          status: 200,
+        }
+      : new ServiceUnavailable({
+          not_sent: true,
+          reason: "Google Contacts did not answer: it could not be reached",
+          service: "google-contacts",
+        })
+  );
+  const result = await run(
+    call(updatePeople, {
+      contacts: [{ phones: [], resource_name: "people/c1" }],
+    })
+  );
+  assert.ok(result._tag === "Failure", JSON.stringify(result));
+  assert.equal(result.failure._tag, "ServiceUnavailable");
+  assert.equal(sent.filter((asked) => !isRead(asked)).length, 1);
 });
 
 test("a batch refused as a whole, or without an answer, still says what was there", async () => {
