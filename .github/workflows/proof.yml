@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-ten"]
+    branches: ["proof/n22-ten-2"]
 permissions:
   contents: read
 jobs:
@@ -12,19 +12,8 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide, #2695", os: ubuntu-24.04, commit: "6358b3faa7ce87d39a37de8d6692bd941669dc9d", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2695, worktree tests on a Mac", os: macos-15, commit: "6358b3faa7ce87d39a37de8d6692bd941669dc9d", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
-          - { name: "ide, #2921", os: ubuntu-24.04, commit: "6b422ec859892973abf302703613017b27a758d0", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2922", os: ubuntu-24.04, commit: "f02655c15459a9ea62955f88d32e3bb97fa28b41", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #3178", os: ubuntu-24.04, commit: "e45fc56586af4d170656ab2affa6c223c12879f9", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2924", os: ubuntu-24.04, commit: "8718e6986a1500810f2308ed0753a54b3f2dd10b", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "4a52cb45f3e14d7877d6f4975362e7d5e08675a0", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "f9b79dae17f3b3563d4cc8dbbfa0b8cad59048cf", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "f9b79dae17f3b3563d4cc8dbbfa0b8cad59048cf", folder: ide, run: "e2e worktree_create worktree_remove worktree_sweep" }
-          - { name: "ide, #2936, worktree tests on a Mac", os: macos-15, commit: "f9b79dae17f3b3563d4cc8dbbfa0b8cad59048cf", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
-          - { name: "ide, #3395, on a Mac as in iii CI", os: macos-latest, commit: "b70720281fe74337a825176e677b51e074acd43a", folder: ide, run: "export III_TEST_MUST_CLONE=1; cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ide, #3395, clippy, format, on Btrfs", os: ubuntu-24.04, commit: "b70720281fe74337a825176e677b51e074acd43a", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; export III_TEST_MUST_CLONE=1; on_btrfs cargo test --locked --no-fail-fast --test worktree_fast_checkout || red=1; TMPDIR=/mnt/cow cargo test --locked --all-features --lib -- worktree:: || red=1; [ $red = 0 ]" }
-          - { name: "ide page, #2936: all tests, types", os: ubuntu-24.04, commit: "f9b79dae17f3b3563d4cc8dbbfa0b8cad59048cf", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2921, with #2933: all tests, then the one 20 times on a busy machine", os: ubuntu-24.04, commit: "6b422ec859892973abf302703613017b27a758d0", folder: ide, run: "red=0; cargo test --locked --no-fail-fast || red=1; twenty || red=1; exit $red" }
+          - { name: "ide, #3178, with #2933: all tests, then the one 20 times on a busy machine", os: ubuntu-24.04, commit: "e45fc56586af4d170656ab2affa6c223c12879f9", folder: ide, run: "red=0; cargo test --locked --no-fail-fast || red=1; twenty || red=1; exit $red" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -70,6 +59,17 @@ jobs:
         run: |
           # All there is first, then the check: "-D warnings" ends at the first crate that has one.
           lint() { cargo clippy --locked --all-targets --all-features --keep-going || true; cargo clippy --locked --all-targets --all-features -- -D warnings; }
+          # As in the measurement of #2933: six busy loops beside it.
+          twenty() {
+            t=turn_observe::tests::trees_renamed_or_deleted_mid_turn_stop_counting
+            b=$(cargo test --locked --bin ide --no-run 2>&1 | grep -o 'target/debug/deps/ide-[0-9a-f]*' | tail -1); ls -la "$b" || return 1
+            loops=""; for n in 1 2 3 4 5 6; do (while :; do :; done) & loops="$loops $!"; done
+            bad=0; for n in $(seq 20); do
+              "$b" --exact $t >"$RUNNER_TEMP/one" 2>&1 || { bad=$((bad+1)); grep -aA1 "panicked at" "$RUNNER_TEMP/one"; }
+              grep -aq "running 1 test" "$RUNNER_TEMP/one" || { echo "it did not run"; bad=99; break; }
+            done
+            kill $loops; echo "RED $bad of 20"; [ $bad = 0 ]
+          }
           # As iii's own "ide E2E" does it.
           e2e() {
             at=https://github.com/iii-hq/iii/releases/download/iii/v0.27.0/iii-x86_64-unknown-linux-gnu; mkdir -p "$RUNNER_TEMP/iii" "$HOME/.local/bin"
