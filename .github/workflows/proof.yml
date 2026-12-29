@@ -1,0 +1,35 @@
+name: Proof of a public commit of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  prove:
+    name: "tailscale, marks on iii's main"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 475e619db2c997861a1e8d04a668b40ef5214f74 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the page the worker embeds
+        run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- tailscale
+      - name: Rust
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Tests, Clippy and formatting
+        working-directory: tailscale
+        shell: bash {0}
+        run: |
+          cargo test --locked --all-features --no-fail-fast -- --nocapture; a=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; b=$?
+          cargo fmt --all -- --check; c=$?
+          echo "tests $a, clippy $b, fmt $c"; exit $((a + b + c))
