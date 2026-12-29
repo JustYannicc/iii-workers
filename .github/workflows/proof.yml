@@ -1,0 +1,28 @@
+name: The ide programs of two public branches, clone and new folder
+on:
+  push:
+    branches: ["proof/ide-clone-program"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: clone, commit: 70733413d610a771d5fc0c768af5065057c3320d }
+          - { name: new-folder, commit: ba4546b7c626e9100cb16434f9df0c9fc4b25023 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd ide && cargo build --locked --release && sha256sum target/release/ide
+      - uses: actions/upload-artifact@v4
+        with: { name: "ide-${{ matrix.name }}", path: ide/target/release/ide, retention-days: 3 }
