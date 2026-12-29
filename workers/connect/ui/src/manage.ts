@@ -1,7 +1,8 @@
 // What the page does with an account besides signing it in: rename it, make it the default, choose
 // what it may do, check it, remove it. Each is a function only this page may call.
 import { isOwnLabel } from "../../src/own-label.ts";
-import { accountTitle } from "./look.ts";
+import { accountTitle, calledIn } from "./look.ts";
+import { isMadeFrom } from "./personal.ts";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
 
@@ -57,11 +58,17 @@ export const whyNotRename = (
   if (to !== from && isOwnLabel(to)) {
     return "Pick a name that tells it apart, such as work or personal.";
   }
-  return suite.accounts.some(
+  const other = suite.accounts.find(
     (row) =>
       row.account !== from &&
       (row.account === to || accountTitle(row).title === to)
-  )
-    ? `${suite.name} has an account called ${to} already.`
-    : null;
+  );
+  if (other === undefined) {
+    return null;
+  }
+  // An email typed as a name is ada-example-com by now: it's said as the other's row says it.
+  const called = isMadeFrom(to, other.email ?? "")
+    ? calledIn(suite, other).tag
+    : to;
+  return `${suite.name} has an account called ${called} already.`;
 };

@@ -9,6 +9,7 @@ import { test, vi } from "vitest";
 
 import type { Account } from "../../ui/src/suites.ts";
 import { keyAccount, service } from "../service-answers.ts";
+import { searchList } from "./connections-page.ts";
 import {
   accountsIn,
   buttonIn,
@@ -20,6 +21,7 @@ import {
   lineOf,
   menuOf,
   pressIn,
+  type,
 } from "./flow-dom.ts";
 import {
   ADA,
@@ -29,6 +31,7 @@ import {
   WORK,
   broadcast,
   everything,
+  heldNow,
   onStream,
   show,
   signedIn,
@@ -242,6 +245,80 @@ test("switching the mode changes an open question, both ways", async () => {
   assert.equal(title(), "Remove bo@example.com?");
 });
 
+test.each(["bo@example.com", "ada-example-com", "ada@example", "studio"])(
+  "whatever was typed in Rename goes with the switch, and why it can't be the name with it: %s",
+  async (text) => {
+    const { container } = await show();
+    await choose(container, "ada@example.com", "Rename");
+    const typedIn = field();
+    assert.ok(typedIn);
+    type(typedIn, text);
+    if (text === "bo@example.com") {
+      await pressIn(dialog(), "Save");
+      assert.match(
+        dialog().textContent,
+        /Music has an account called bo@example\.com already\./u
+      );
+    }
+    await broadcast();
+    assert.equal(field()?.value, "");
+    assert.doesNotMatch(dialog().textContent, /already/u);
+    assert.doesNotMatch(heldNow(), DETAIL);
+    assert.equal(heldNow().includes(text), false);
+  }
+);
+
+test("on a shared screen a name another account has is refused by what stands on that one's row", async () => {
+  await broadcast();
+  const { container } = await show();
+  await choose(container, "Account 1", "Rename");
+  const typedIn = field();
+  assert.ok(typedIn);
+  type(typedIn, "bo@example.com");
+  await pressIn(dialog(), "Save");
+  assert.match(
+    dialog().textContent,
+    /Music has an account called Account 2 already\./u
+  );
+  assert.doesNotMatch(everything(), DETAIL);
+});
+
+test("what was typed in the search goes with the switch, and the whole list is there again", async () => {
+  const { container } = await show();
+  const { find, search: box } = searchList(container);
+  find("ada@exam");
+  assert.deepEqual(accountsIn(container), [
+    "ada@example.com",
+    "bo@example.com",
+  ]);
+  await broadcast();
+  assert.equal(box.value, "");
+  assert.equal(heldNow().includes("ada@exam"), false);
+  lineOf(container, "Account 1");
+  buttonIn(container, "Add account for Cloud");
+});
+
+test("the fixed name an approval may use is said only where it isn't made from the email", async () => {
+  const { container } = await show({
+    accounts: [ADA, { ...BO, account: "main-2" }],
+  });
+  assert.doesNotMatch(
+    lineOf(container, "ada@example.com").textContent,
+    /Approvals/u
+  );
+  assert.match(
+    lineOf(container, "bo@example.com").textContent,
+    /Approvals may call it main-2\./u
+  );
+  await choose(container, "ada@example.com", "Rename");
+  assert.match(dialog().textContent, /under its fixed name ada-example-com\./u);
+  await broadcast();
+  assert.match(
+    lineOf(container, "Account 1").textContent,
+    /Approvals may call it/u
+  );
+});
+
 test("switching the mode leaves no email in the field of an open Rename", async () => {
   const { container } = await show({
     accounts: [ADA, { ...BO, title: "bo.work@example.com" }],
@@ -253,20 +330,26 @@ test("switching the mode leaves no email in the field of an open Rename", async 
   assert.doesNotMatch(everything(), DETAIL);
 });
 
-test("a sentence said before the mode was switched holds no detail after it", async () => {
-  const { container, said } = await show();
-  const last = () => [...said.values()].at(-1) ?? "";
+test("a sentence said before the mode was switched is gone with it, and never said a second time", async () => {
+  const { container, region } = await show();
   await choose(container, "bo@example.com", "Remove");
   await pressIn(dialog(), "Remove");
   await vi.waitFor(async () => {
     await act(async () => {
       await Promise.resolve();
     });
-    assert.match(last(), /bo@example\.com/u);
+    assert.match(region(), /bo@example\.com/u);
   });
   await broadcast();
-  assert.match(last(), /Music \(Account 2\)/u);
-  assert.doesNotMatch(last(), DETAIL);
+  // Another wording in its place would be spoken again.
+  assert.equal(region(), "");
+  await onStream(false);
+  assert.equal(region(), "");
+  await choose(container, "ada@example.com", "Remove");
+  await pressIn(dialog(), "Remove");
+  await vi.waitFor(() => {
+    assert.match(region(), /ada@example\.com/u);
+  });
 });
 
 const RENAMES = "connect::accounts::rename";

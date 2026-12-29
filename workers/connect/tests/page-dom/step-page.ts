@@ -3,11 +3,12 @@
 import type { PanelOpenRequest } from "@iii-dev/console-ui";
 import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished } from "vitest";
 
 import type { StepShown } from "../../src/contracts.ts";
+import { useAnnouncement } from "../../ui/src/announcement.ts";
 import { StepFlow } from "../../ui/src/one-flow/step-flow.tsx";
 import { useStepRows } from "../../ui/src/step-rows.ts";
 import type { StepRow } from "../../ui/src/steps.ts";
@@ -19,13 +20,20 @@ export const NOW = Date.UTC(2026, 11, 23, 12);
 
 /** The row as the page gives it: from the list, once that was read. */
 const Listed = ({
+  onSaid,
   panels,
   row,
 }: {
+  /** What the page's live region would hold now. */
+  readonly onSaid: (text: string | undefined) => void;
   readonly panels: { readonly open: (request: PanelOpenRequest) => void };
   readonly row: StepRow;
 }) => {
   const { rows } = useStepRows();
+  const text = useAnnouncement()?.text;
+  useEffect(() => {
+    onSaid(text);
+  }, [onSaid, text]);
   return createElement(StepFlow, {
     logo: null,
     now: NOW,
@@ -75,6 +83,10 @@ export const drawStep = async (
       }
     }
   });
+  let said: string | undefined;
+  const onSaid = (text: string | undefined) => {
+    said = text;
+  };
   const opened: PanelOpenRequest[] = [];
   const panels = {
     open: (request: PanelOpenRequest) => {
@@ -93,7 +105,7 @@ export const drawStep = async (
   await act(async () => {
     root.render(
       createElement(ConsolePage, {
-        children: createElement(Listed, { panels, row }),
+        children: createElement(Listed, { onSaid, panels, row }),
         host: client,
       })
     );
@@ -134,6 +146,7 @@ export const drawStep = async (
     listNext: (next: StepRow) => {
       listed = next;
     },
+    saidNow: () => said,
     text: () => container.textContent,
   };
 };

@@ -5,6 +5,7 @@ import { ChoiceSelect } from "console-blocks/choice-select";
 import { Button } from "console-blocks/ui/button";
 import { Field, FieldGroup, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
+import { useBroadcasting } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -14,6 +15,7 @@ import {
   saysRanOut,
 } from "../failure-words.ts";
 import { keyPageAt, whyNotBesideKey } from "../site.ts";
+import { useStreams } from "../streams.ts";
 import type { Mutable } from "../suites.ts";
 import { CheckTheApp, GetIt, Said, WhereTheApp } from "./app-form.tsx";
 import { usedBy } from "./apps-list.tsx";
@@ -51,6 +53,10 @@ const givenFor = (form: FormData, asked: Asked): string => {
     ? valueAt(asked, text)
     : text;
 };
+
+/** Whether an email or a login can be typed in it: any free text beside the key but the address. */
+const takesWhose = ({ name, options }: Asked): boolean =>
+  options === undefined && name !== "site";
 
 const AskedField = ({
   asked,
@@ -330,6 +336,8 @@ export const Ask = ({
   const site = asks.find(({ name }) => name === service.appSite?.name);
   // The page a key is made on can be at the address given with it.
   const keyAt = asks.find(({ name }) => name === "site");
+  const live = useBroadcasting();
+  const streams = useStreams();
   const [address, setAddress] = useState(before?.site ?? keyAt?.default ?? "");
   const said = problem ?? (flow.step.at === "ask" ? flow.step.said : undefined);
   const picked = appNow(service, apps, flow);
@@ -425,8 +433,11 @@ export const Ask = ({
           asked === site ? null : (
             <AskedField
               asked={asked}
-              before={before?.[asked.name]}
-              key={asked.name}
+              // Given before a try that was refused, it is written into the page.
+              before={
+                live && takesWhose(asked) ? undefined : before?.[asked.name]
+              }
+              key={takesWhose(asked) ? `${asked.name} ${streams}` : asked.name}
               onChange={asked === keyAt ? setAddress : undefined}
             />
           )

@@ -782,3 +782,39 @@ test("Check now asks the account's worker, and no answer is said until there is 
     assert.match(says(), /Connected.*Checked just now/u);
   });
 });
+
+test("a sign-in that ends well is said with the phone number, and without it on a shared screen", async () => {
+  const done: StepShown = { account: "main", done: { name: PHONE } };
+  const open = await drawStep(ROW, { steps: [done] });
+  await open.add();
+  await vi.waitFor(() => {
+    assert.equal(open.saidNow(), `Connected as ${PHONE}.`);
+  });
+  await broadcast();
+  const live = await drawStep(ROW, { steps: [done] });
+  await live.add();
+  await vi.waitFor(() => {
+    assert.equal(live.saidNow(), "Connected.");
+  });
+});
+
+test("a phone number typed in a step goes when the console goes on a stream; a password stays", async () => {
+  const page = await drawStep(ROW, {
+    steps: [
+      {
+        account: "main",
+        ask: [
+          { kind: "phone", label: "Phone number", name: "phone" },
+          { kind: "password", label: "Two-step password", name: "password" },
+        ],
+        sign_in_id: "si-1",
+      },
+    ],
+  });
+  await page.add();
+  field("phone").value = "+4179555";
+  field("password").value = "typed-already";
+  await broadcast();
+  assert.equal(field("phone").value, "");
+  assert.equal(field("password").value, "typed-already");
+});

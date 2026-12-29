@@ -10,7 +10,7 @@ import {
   useBroadcasting,
   usePrivateQuestion,
 } from "iii-effect-ui/react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { Give } from "../actions.ts";
@@ -21,9 +21,9 @@ import { AccountLimits } from "../limits.tsx";
 import { calledIn, removalWords, renameWords } from "../look.ts";
 import { whyNotRename } from "../manage.ts";
 import type { Manage } from "../manage.ts";
-import { isPersonal } from "../personal.ts";
 import { goesWith, nothingElse } from "../removal.ts";
 import type { GoesToo } from "../removal.ts";
+import { useStreams } from "../streams.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { tidyName } from "../suites.ts";
 import { Said } from "./app-form.tsx";
@@ -62,6 +62,67 @@ const wayBack = (own: OwnName, from: string): string => {
   return `Use the ${own === "service" ? "service's name" : own} again`;
 };
 
+interface NewName {
+  /** What the account goes by. */
+  readonly called: Called;
+  readonly onClose: () => void;
+  /** Gives it the name typed, or says why it cannot have it. */
+  readonly onRename: (typed: string) => string | null;
+  /** What a new name changes besides the page. */
+  readonly renames: string | undefined;
+  /** Whether nobody named it: its field starts empty, with what it goes by as the hint. */
+  readonly unnamed: boolean;
+}
+
+/** The field, and why what was typed in it can't be the name. */
+const NameForm = ({
+  called,
+  formId,
+  onClose,
+  onRename,
+  renames,
+  unnamed,
+}: NewName & { readonly formId: string }) => {
+  const id = useId();
+  const live = useBroadcasting();
+  const [problem, setProblem] = useState<string>();
+  // Only a name to change stands in it: an email it goes by was given by nobody here.
+  const isNamed = live
+    ? !unnamed && called.hidden !== true
+    : called.given !== undefined;
+  return (
+    <form
+      id={formId}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const why = onRename(typed(new FormData(event.currentTarget), "name"));
+        if (why !== null) {
+          setProblem(why);
+          return;
+        }
+        onClose();
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor={id}>Name</FieldLabel>
+        <Input
+          autoComplete="off"
+          defaultValue={isNamed ? called.tag : ""}
+          id={id}
+          name="name"
+          placeholder={called.tag}
+        />
+        {renames !== undefined && (
+          <p className="text-muted-foreground text-pretty">
+            <Covered called={called} text={renames} />
+          </p>
+        )}
+        <Said said={problem} />
+      </Field>
+    </form>
+  );
+};
+
 const Rename = ({
   called,
   from,
@@ -71,34 +132,15 @@ const Rename = ({
   onUnname,
   renames,
   unnamed,
-}: Shown & {
-  /** What the account goes by. */
-  readonly called: Called;
-  /** What a new name changes besides the page. */
-  readonly renames: string | undefined;
-  /** Whether nobody named it: its field starts empty, with what it goes by as the hint. */
-  readonly unnamed: boolean;
-  /** Gives it the name typed, or says why it cannot have it. */
-  readonly onRename: (typed: string) => string | null;
+}: NewName & {
+  readonly logo: ReactNode;
   /** The service whose account it is. */
   readonly from: string;
   /** Takes the name the person gave it off; none where its name is not kept here. */
   readonly onUnname?: (() => void) | undefined;
 }) => {
-  const id = useId();
-  const live = useBroadcasting();
-  const field = useRef<HTMLInputElement>(null);
-  const [problem, setProblem] = useState<string>();
-  // An email that stands in the field, the account's or a typed one, goes with the mode.
-  useLayoutEffect(() => {
-    if (live && field.current !== null && isPersonal(field.current.value)) {
-      field.current.value = "";
-    }
-  }, [live]);
-  // Only a name to change stands in it: an email it goes by was given by nobody here.
-  const isNamed = live
-    ? !unnamed && called.hidden !== true
-    : called.given !== undefined;
+  const formId = useId();
+  const streams = useStreams();
   return (
     <Dialog
       description={
@@ -111,7 +153,7 @@ const Rename = ({
           <Button onClick={onClose} variant="ghost">
             Cancel
           </Button>
-          <Button form={`${id}-form`} type="submit">
+          <Button form={formId} type="submit">
             Save
           </Button>
         </>
@@ -121,38 +163,15 @@ const Rename = ({
       open
       title={MENU_WORDS.rename}
     >
-      <form
-        id={`${id}-form`}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const why = onRename(
-            typed(new FormData(event.currentTarget), "name")
-          );
-          if (why !== null) {
-            setProblem(why);
-            return;
-          }
-          onClose();
-        }}
-      >
-        <Field>
-          <FieldLabel htmlFor={id}>Name</FieldLabel>
-          <Input
-            autoComplete="off"
-            defaultValue={isNamed ? called.tag : ""}
-            id={id}
-            name="name"
-            placeholder={called.tag}
-            ref={field}
-          />
-          {renames !== undefined && (
-            <p className="text-muted-foreground text-pretty">
-              <Covered called={called} text={renames} />
-            </p>
-          )}
-          <Said said={problem} />
-        </Field>
-      </form>
+      <NameForm
+        called={called}
+        formId={formId}
+        key={streams}
+        onClose={onClose}
+        onRename={onRename}
+        renames={renames}
+        unnamed={unnamed}
+      />
       {called.given !== undefined && onUnname !== undefined && (
         <Button
           className="self-start"

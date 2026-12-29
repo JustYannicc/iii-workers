@@ -36,6 +36,7 @@ import {
   everything,
   heldNow,
   later,
+  onStream,
   show,
   signedIn,
   title,
@@ -310,6 +311,43 @@ test("an email given as a name is not said back, nor shown", async () => {
   });
   assert.doesNotMatch([...said.values()].join(" "), DETAIL);
 });
+
+const NEEDY = { name: "+41 79 000 00 03", status: "needs_sign_in" } as const;
+
+test("the list at the top names a phone's account and an MCP server's by their stand-ins too", async () => {
+  const { container } = await showLive({
+    cloud: "sign_in_again",
+    phones: [
+      { account: "main", ...NEEDY },
+      { account: "main-2", ...NEEDY, name: "+41 79 000 00 04", title: "Work" },
+    ],
+  });
+  const named = [...container.querySelectorAll("li p button")].map(
+    ({ textContent }) => textContent
+  );
+  assert.deepEqual(
+    named.toSorted((a, b) => a.localeCompare(b)),
+    ["Cloud", "WhatsApp (Account 1)", "WhatsApp (Work)"]
+  );
+  assert.doesNotMatch(heldNow(), DETAIL);
+});
+
+test.each(["Rename", "Limits", "What it may do", "Remove"])(
+  "the dialog %s of an MCP server's account names no email, from the start and after a switch",
+  async (entry) => {
+    const { container } = await showLive();
+    const cloud = [...container.querySelectorAll("section")].find((each) =>
+      each.textContent.startsWith("Cloud")
+    );
+    assert.ok(cloud);
+    await choose(cloud, "Account", entry);
+    assert.doesNotMatch(heldNow(), DETAIL);
+    await onStream(false);
+    assert.match(heldNow(), /dana@example\.com/u);
+    await onStream(true);
+    assert.doesNotMatch(heldNow(), DETAIL);
+  }
+);
 
 test("the page that allows an account opens by a press, since its address names it", async () => {
   const address = "https://engine.example.org/connect/deliver?service=music";
