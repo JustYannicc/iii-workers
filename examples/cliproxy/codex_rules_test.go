@@ -111,3 +111,60 @@ func TestFinishedChatGPTRequestsCount(t *testing.T) {
 		}
 	})
 }
+
+// An answer has to name the very limits of the page. The one that a workspace
+// billed by use really gave names two of no length, 0% used, and that is no room.
+func TestOnlyThePagesOwnLimitsCount(t *testing.T) {
+	now := time.Now().UnixMilli()
+	week := window{Bucket: "one-secondary", PeriodMs: weekMs}
+	session := window{Bucket: "one-primary", PeriodMs: sessionMs}
+	limit := func(used, minutes, reset string) []string { return []string{used, minutes, reset} }
+	soon := fmt.Sprint(now/1000 + 3600)
+	five, seven, none := limit("0", "300", soon), limit("0", "10080", soon), limit("0", "0", "")
+	for name, tc := range map[string]struct {
+		first, second []string
+		page          []window
+		fits          bool
+	}{
+		"both":                          {five, seven, []window{session, week}, true},
+		"swapped":                       {seven, five, []window{session, week}, true},
+		"a week alone":                  {seven, none, []window{week}, true},
+		"billed by use":                 {none, none, []window{session, week}, false},
+		"billed by use, a week alone":   {none, none, []window{week}, false},
+		"the five hours are gone":       {seven, none, []window{session, week}, false},
+		"five hours that nobody showed": {five, seven, []window{week}, false},
+		"another length":                {limit("0", "1440", soon), seven, []window{session, week}, false},
+		"a page without limits":         {five, seven, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := http.Header{}
+			h.Set("X-Codex-Active-Limit", "premium")
+			for position, values := range map[string][]string{"Primary": tc.first, "Secondary": tc.second} {
+				for i, field := range []string{"Used-Percent", "Window-Minutes", "Reset-At"} {
+					h.Set("X-Codex-"+position+"-"+field, values[i])
+				}
+			}
+			words := readCodexWords(h, now, now)
+			if got := words.readable && words.fits(tc.page); got != tc.fits {
+				t.Fatalf("%t: %+v", got, words)
+			}
+		})
+	}
+}
+
+// What was put together from answers is over with what it stood on. No look
+// after it shows it for the 60 seconds that a reading of the page has.
+func TestAClosedChatGPTAccountIsShownSo(t *testing.T) {
+	withProven(t, func(t *testing.T, _ *strictChatGPT, f *lab, a *slot) {
+		if !serves(f.row(t, gptModel), time.Now()) {
+			t.Fatal("out from the start")
+		}
+		e := a.quota.codex()
+		e.mu.Lock()
+		e.leave(momentOf(time.Now()).run)
+		e.mu.Unlock()
+		if serves(f.row(t, gptModel), time.Now()) || a.reading.Healthy {
+			t.Fatal("the reading from before still counts")
+		}
+	})
+}
