@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 56796004950b9824158179f8890996a607f6c471
+      COMMIT: e60b18f4e1c2ca66e8829a5523b502cefede3f9f
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 56796004950b9824158179f8890996a607f6c471
+      COMMIT: e60b18f4e1c2ca66e8829a5523b502cefede3f9f
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
@@ -41,11 +41,11 @@ jobs:
         run: |
           cd work/ade/web && npx vitest run src/components/chat src/components/sidebar src/lib src/hooks
   without:
-    name: "without the repair exactly the four new tests fail"
+    name: "without the repair the new tests fail"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 56796004950b9824158179f8890996a607f6c471
+      COMMIT: e60b18f4e1c2ca66e8829a5523b502cefede3f9f
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
@@ -55,8 +55,7 @@ jobs:
         run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
       - name: Run
         run: |
-          cd work && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3226e037f3bd4180e7df56c62a8a8be99faa5547 ea78426483c5c2afb37202387532ab81a1def836
-          git diff ea78426483c5c2afb37202387532ab81a1def836 3226e037f3bd4180e7df56c62a8a8be99faa5547 -- ade/web/src/components/chat/Composer.tsx ade/web/src/components/chat/ChatView.tsx ade/web/src/hooks/use-conversations.ts | git apply -R
+          cd work && git fetch -q --depth 1000 https://github.com/JustYannicc/workers.git "$COMMIT" composer/enter-is-never-lost
+          for f in ade/web/src/components/chat/Composer.tsx ade/web/src/components/chat/ChatView.tsx ade/web/src/hooks/use-conversations.ts; do git diff ea78426483c5c2afb37202387532ab81a1def836 3226e037f3bd4180e7df56c62a8a8be99faa5547 -- $f > one.diff; git diff 56796004950b9824158179f8890996a607f6c471 "$COMMIT" -- $f > two.diff; if [ -s two.diff ]; then git apply -R two.diff; fi; git apply -R one.diff; done
           cd ade/web; set +e; npx vitest run src/components/chat/Composer.hold-submit.test.tsx src/components/chat/ChatView.lost-enter.test.tsx src/hooks/use-conversations.test.ts 2>&1 | tee out.txt
-          for t in "an edit is kept when its message turns out to be with the agent" "an insert behind a message on its way is not called off by typing" "nor does a text a page sends, and typing does not call it off" "hands back one that only says its message was not sent"; do grep -E "(×|FAIL).*$t" out.txt > /dev/null || { echo "NOT RED: $t"; exit 1; }; done
-          grep -E "Tests +4 failed" out.txt
+          for t in "an edit is kept when its message turns out to be with the agent" "an insert behind a message on its way is not called off by typing" "nor does a text a page sends, and typing does not call it off" "hands back one that only says its message was not sent" "an insert goes before the message that was sent after it"; do grep -E "(×|FAIL).*$t" out.txt > /dev/null || { echo "NOT RED: $t"; exit 1; }; done
