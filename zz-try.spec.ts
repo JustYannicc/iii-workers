@@ -797,5 +797,39 @@ test('contract: the open function as the engine hands it to an agent', async ({ 
   writeFileSync(path.join(PICS, 'contract.json'), JSON.stringify(info, null, 1))
   expect(JSON.stringify(info)).toContain('opening traces one by one')
   expect(JSON.stringify(info)).toContain('To show several, leave it out')
-  expect(JSON.stringify(info)).toContain('The worker a trace starts at')
+  expect(JSON.stringify(info)).toContain('A trace is a whole message of theirs')
+  expect(JSON.stringify(info)).not.toContain('"worker":')
+})
+
+test("rows: a filtered list says what the person wrote", async ({ page, stack }) => {
+  mkdirSync(PICS, { recursive: true })
+  page.setDefaultTimeout(15_000)
+  const { failed, shot, step } = steps(page, 'rows')
+  const root = stack.ready.session.id
+  const done = stack.waitForTurnCompleted()
+  await stack.send()
+  await done
+  console.log('TRY sent', JSON.stringify(stack.ready.send).slice(0, 400))
+  const list = (await stack.invoke('engine::traces::list', { attributes: [['iii.session.id', root]], search_all_spans: true, limit: 20 })) as { traces?: { name?: string; service_name?: string; status?: string; trace_tags?: Record<string, unknown> }[] }
+  const rows = (list.traces ?? []).map(({ name, service_name, status, trace_tags }) => ({ name, service_name, status, message: trace_tags?.['iii.tag.message'] }))
+  console.log('TRY traces', JSON.stringify(rows).slice(0, 1500))
+  await openSession(page, stack)
+  await stack.invoke('ade::workspace::open', { screen: 'traces', belongs_to: 'chat', conversation_id: root })
+  const filter = async (id: string, traces: Record<string, unknown>) => {
+    const got = (await stack.invoke('ade::workspace::get', {})) as { value: Record<string, any> }
+    for (const panel of got.value.chatPanels[root].panels) panel.asks = { id, traces }
+    await stack.invoke('ade::workspace::set', { value: got.value, expected_revision: got.value.revision ?? 0 })
+  }
+  await step('1 the row carries the message, not the function', async () => {
+    await expect(async () => filter('one', { operation: 'harness::' })).toPass({ timeout: 20_000 })
+    await expect(page.getByText('Filtered by the agent:')).toBeVisible()
+    await page.waitForTimeout(3_000)
+    await shot('1-filtered')
+    const message = String(rows.find((row) => row.message)?.message ?? '')
+    expect(message).not.toBe('')
+    const panel = page.locator('[data-workspace-pane-id]').filter({ hasText: 'Filtered by the agent:' })
+    await expect(panel.getByText(message.slice(0, 20)).first()).toBeVisible()
+  })
+  console.log('TRY failed steps rows', JSON.stringify(failed))
+  expect(failed).toEqual([])
 })
