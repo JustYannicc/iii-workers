@@ -1,8 +1,8 @@
-# #3360: oauth's own tests, on a real engine with the real secrets and http, and the repository's tests.
-name: oauth after a review
+# #3476 with #3360 merged in: oauth's own tests, on a real engine with the real secrets and http, and the repository's tests.
+name: ID tokens after a review
 on:
   push:
-    branches: ["proof/own-workers-oauth-1"]
+    branches: ["proof/own-workers-id-token-2"]
 permissions:
   contents: read
 env:
@@ -11,13 +11,13 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   oauth:
-    name: "3360 oauth: its tests, end to end too"
+    name: "3476 ID tokens: its tests, end to end too"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 070e56d160e0f398b22b266dade6f69b436304ce && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2a0a1fea5b557f3cd5f6b0b13faf72b01b8e4c7 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -47,13 +47,13 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo fmt -- --check
   repository:
-    name: "3360 oauth: the repository's tests"
+    name: "3476 ID tokens: the repository's tests"
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 070e56d160e0f398b22b266dade6f69b436304ce && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2a0a1fea5b557f3cd5f6b0b13faf72b01b8e4c7 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
