@@ -811,6 +811,16 @@ fn iii_and_file_rules() -> String {
     format!("{iii}\n{files}")
 }
 
+/// Every conversation carries it. One that grew on purpose raises the number.
+#[test]
+fn the_note_stays_short() {
+    let bytes = iii_cli_note(std::time::Duration::from_secs(600), None).len();
+    assert!(
+        bytes <= 1,
+        "{bytes} bytes: say it shorter, or raise the number on purpose"
+    );
+}
+
 #[test]
 fn the_note_before_the_context_says_what_follows() {
     let idle = fast_run().turn_idle.unwrap();

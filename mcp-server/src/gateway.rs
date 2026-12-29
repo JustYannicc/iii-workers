@@ -554,6 +554,22 @@ mod tests {
     use crate::testkit::Engine;
     use serde_json::json;
 
+    /// Every client's model reads both. A text that grew on purpose raises its
+    /// number here.
+    #[test]
+    fn what_every_client_is_sent_does_not_grow_unseen() {
+        const INSTRUCTIONS: usize = 1;
+        const TOOLS: usize = 1;
+        let cfg = McpConfig::default();
+        let instructions = instructions(&proxied(), &cfg).len();
+        let tools = tools_list(&cfg).to_string().len();
+        assert!(
+            instructions <= INSTRUCTIONS && tools <= TOOLS,
+            "the instructions have {instructions} bytes of at most {INSTRUCTIONS}, the tools \
+             {tools} of at most {TOOLS}: say it shorter, or raise the number on purpose"
+        );
+    }
+
     #[test]
     fn each_tool_can_be_offered_alone_without_advertising_peers() {
         for name in TOOL_NAMES {
