@@ -17,7 +17,9 @@ jobs:
     env: { SKIP_UI_BUILD: "1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 73407cd61b6669d00079febe827b9498f7702164 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- ${{ matrix.worker }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
       - name: The engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
