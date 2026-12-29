@@ -18,17 +18,24 @@ const sparkDays = 84;
 /** Ranges the switch offers, which the title names as "last N days". */
 const fixedRanges = new Set([7, 30, 90]);
 
-/** "last 90 days" beside the title; a since-start window names its first day instead. */
+/**
+ * "last 90 days" beside the title; a since-start window names its first day instead. A history that has
+ * ended names the day it ends on, since no range of it is the last one.
+ */
 export const rangeText = function rangeText(
   from: string,
   to: string,
   timeZone?: string,
-  locale?: string
+  locale?: string,
+  hasEnded = false
 ) {
   const days = calendarDays(from, to, timeZone).length;
+  const until = hasEnded
+    ? ` up to ${formatDayMonth(to, timeZone, locale)}`
+    : "";
   return fixedRanges.has(days)
-    ? `last ${days} days`
-    : `since ${formatDayMonth(from, timeZone, locale)}`;
+    ? `${hasEnded ? "" : "last "}${days} days${until}`
+    : `since ${formatDayMonth(from, timeZone, locale)}${until}`;
 };
 
 /**
@@ -39,11 +46,18 @@ export const rangeText = function rangeText(
 export const sparkWindow = function sparkWindow(
   from: string,
   to: string,
-  timeZone?: string
+  timeZone?: string,
+  hasEnded = false
 ) {
   const days = calendarDays(from, to, timeZone);
   if (days.length >= sparkDays) {
-    return { days: days.slice(-sparkDays), label: "Last 12 weeks" };
+    return {
+      days: days.slice(-sparkDays),
+      label: hasEnded ? "12 weeks" : "Last 12 weeks",
+    };
+  }
+  if (hasEnded) {
+    return { days, label: plural(days.length, "day", "days") };
   }
   return {
     days,
@@ -75,9 +89,15 @@ export const summaryTable = function summaryTable(
   groups: readonly UsageSummaryGroup[],
   by: Breakdown,
   metric: Metric,
-  calendar: Calendar
+  calendar: Calendar,
+  hasEnded = false
 ): Table {
-  const window = sparkWindow(calendar.from, calendar.to, calendar.timezone);
+  const window = sparkWindow(
+    calendar.from,
+    calendar.to,
+    calendar.timezone,
+    hasEnded
+  );
   const daily = stack(groups, by, metric, calendar);
   const inWindow = new Set(window.days);
   const sparkDaysShown = daily.days.filter((day) => inWindow.has(day.day));

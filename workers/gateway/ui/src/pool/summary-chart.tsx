@@ -35,7 +35,10 @@ export const SummaryChart = function SummaryChart({
   metric,
   name,
   hasHistory,
+  isAhead,
 }: {
+  /** Whether the days after the last one are still to come, and a forecast has a place. */
+  isAhead: boolean;
   hasHistory: boolean;
   summary: PoolUsageSummaryResult;
   by: Breakdown;
@@ -106,10 +109,12 @@ export const SummaryChart = function SummaryChart({
               </li>
             ))}
           </ul>
-          <span className="pool-chart-key-item">
-            <span aria-hidden="true" className="pool-chart-projection-key" />
-            {note}
-          </span>
+          {isAhead && (
+            <span className="pool-chart-key-item">
+              <span aria-hidden="true" className="pool-chart-projection-key" />
+              {note}
+            </span>
+          )}
         </div>
         <div ref={frame}>
           {modelsMissing ? (

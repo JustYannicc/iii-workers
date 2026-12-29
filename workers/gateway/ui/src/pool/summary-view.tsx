@@ -42,6 +42,26 @@ const canLookAhead = (ended: HistoryEnd | undefined, now: number) =>
   ended === undefined ||
   (!ended.unfinished && now - Date.parse(ended.at) < dayMs);
 
+/** Without the forecasts, which start where the history ends, once that is in the past. */
+const upToEnd = (
+  summary: PoolUsageSummaryResult,
+  isAhead: boolean
+): PoolUsageSummaryResult =>
+  isAhead
+    ? summary
+    : {
+        ...summary,
+        forecasts: { ...summary.forecasts, series: [], warnings: [] },
+      };
+
+const readSummary = (
+  summary: SummaryState["summary"] | undefined,
+  isAhead: boolean
+): SummaryState["summary"] | undefined =>
+  summary?.ok === true
+    ? { ok: true, value: upToEnd(summary.value, isAhead) }
+    : summary;
+
 /** The time the figures cover, in words. */
 const periodOf = (
   { from, timezone, to }: PoolUsageSummaryResult,
@@ -153,8 +173,9 @@ export const SummaryOverview = function SummaryOverview({
 }) {
   const notSetUp =
     state?.status.ok === true && state.status.value.configured === false;
-  const summary = notSetUp ? undefined : state?.summary;
   const ended = endOf(state);
+  const isAhead = canLookAhead(ended, now);
+  const summary = notSetUp ? undefined : readSummary(state?.summary, isAhead);
   const rows =
     view &&
     enoughRows(
@@ -222,12 +243,14 @@ export const SummaryOverview = function SummaryOverview({
           />
           <SummaryChart
             hasHistory={!noHistory}
+            isAhead={isAhead}
             summary={summary.value}
             by={shownBy}
             metric={controls.metric}
             name={name}
           />
           <SummaryBreakdown
+            hasEnded={ended !== undefined}
             summary={summary.value}
             by={shownBy}
             now={now}
@@ -235,7 +258,7 @@ export const SummaryOverview = function SummaryOverview({
             view={view}
             name={name}
           />
-          {canLookAhead(ended, now) && (
+          {isAhead && (
             <SummaryForecasts
               summary={summary.value}
               metric={controls.metric}

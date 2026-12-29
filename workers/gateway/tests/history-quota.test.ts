@@ -11,7 +11,13 @@ import { test } from "vitest";
 import type { TestContext } from "vitest";
 
 import { historyStatus, historySync } from "../src/history-contract.ts";
-import { openHistory, pruneToSize, savePage } from "../src/usage/history-db.ts";
+import {
+  openHistory,
+  progressOf,
+  pruneToSize,
+  savePage,
+  usedBytes,
+} from "../src/usage/history-db.ts";
 import type { HistoryEvent } from "../src/usage/history-db.ts";
 import {
   newHistoryQuotaSummary,
@@ -66,16 +72,19 @@ const filled = (context: TestContext, count: number) => {
   );
   const stored = () =>
     Number(db.prepare("SELECT count(*) AS count FROM events").get()?.count);
-  return { db, file, stored };
+  return { db, file, source, stored };
 };
 
 const TARGET = 300 * 1024;
 const MAX = 1024 * 1024;
 
 test("the history file quota prunes and compacts the oldest event rows", (context) => {
-  const { db, file, stored } = filled(context, 120);
+  const { db, file, source, stored } = filled(context, 120);
+  const start = progressOf(db, source)?.started ?? 0;
   const limited = pruneToSize(db, file, TARGET, MAX);
   assert.ok(limited.rowsPruned > 0);
+  // The time before the oldest row left is no longer known.
+  assert.equal(progressOf(db, source)?.started, start + limited.rowsPruned);
   assert.ok(limited.bytesBefore > limited.bytesAfter);
   // With room to spare: the next rows do not push it over again at once.
   assert.ok(limited.bytesAfter <= TARGET * 0.85);
@@ -86,6 +95,8 @@ test("the space of rows already deleted is given back before another row goes", 
   const { db, file, stored } = filled(context, 120);
   db.exec("DELETE FROM events WHERE CAST(substr(id, 7) AS INTEGER) >= 10");
   assert.equal(stored(), 10);
+  // Nor does that space count as full before it is given back.
+  assert.ok(usedBytes(db, file) < pruneToSize(db, file, MAX, MAX).bytesAfter);
   const limited = pruneToSize(db, file, TARGET, MAX);
   assert.equal(limited.rowsPruned, 0);
   assert.ok(limited.bytesAfter <= TARGET);

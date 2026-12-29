@@ -88,6 +88,21 @@ const requireSameKey = (db: DatabaseSync, key: HistoryKey) => {
   }
 };
 
+const hasTable = (db: DatabaseSync, name: string) =>
+  db
+    .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?")
+    .get(name) !== undefined;
+
+/** Whether the file has rows and nothing yet to tell whose key made their ids, as before that check. */
+export const hasUnmarkedRows = (db: DatabaseSync | null) =>
+  db !== null &&
+  hasTable(db, "events") &&
+  db.prepare("SELECT 1 FROM events LIMIT 1").get() !== undefined &&
+  !(
+    hasTable(db, "history_key") &&
+    db.prepare("SELECT 1 FROM history_key").get() !== undefined
+  );
+
 export const openHistory = (
   Database: typeof DatabaseSync,
   path: string,
@@ -213,6 +228,12 @@ export const adoptZone = (db: DatabaseSync, source: string, zone: string) => {
       throw regrouping();
     }
     const stored = Option.getOrUndefined(storedZone(db, source));
+    if (
+      stored === undefined &&
+      db.prepare("SELECT 1 FROM events WHERE source = ? LIMIT 1").get(source)
+    ) {
+      throw regrouping();
+    }
     if (stored === undefined) {
       db.prepare("INSERT INTO history_zone VALUES (?, ?)").run(source, zone);
     } else if (stored !== zone) {
@@ -296,22 +317,31 @@ export const savePage = (
 
 const fileSize = (path: string) => (existsSync(path) ? statSync(path).size : 0);
 
-export const fileBytes = (path: string) =>
+const fileBytes = (path: string) =>
   fileSize(path) + fileSize(`${path}-wal`) + fileSize(`${path}-shm`);
+
+/** What the file takes, without the room of rows already deleted, which the next ones fill. */
+export const usedBytes = (db: DatabaseSync, path: string) =>
+  fileBytes(path) -
+  Number(db.prepare("PRAGMA freelist_count").get()?.freelist_count ?? 0) *
+    Number(db.prepare("PRAGMA page_size").get()?.page_size ?? 0);
 
 const deleteOldestEvents = (db: DatabaseSync, limit: number) =>
   Number(
-    transaction(
-      db,
-      () =>
-        db
-          .prepare(`
+    transaction(db, () => {
+      const { changes } = db
+        .prepare(`
           DELETE FROM events WHERE (source, id) IN (
             SELECT source, id FROM events ORDER BY at, source, id LIMIT ?
           )
         `)
-          .run(limit).changes
-    )
+        .run(limit);
+      // The days before that are no longer known, for every source that lost some.
+      db.exec(
+        "UPDATE progress SET started = (SELECT min(at) FROM events WHERE source = progress.source)"
+      );
+      return changes;
+    })
   );
 
 const emptyJournal = (db: DatabaseSync) =>

@@ -137,8 +137,11 @@ export const SummaryBreakdown = function SummaryBreakdown({
   view,
   name,
   now,
+  hasEnded,
 }: {
   now: number;
+  /** The history is no longer fetched, so its ranges end on a day and not today. */
+  hasEnded: boolean;
   summary: PoolUsageSummaryResult;
   by: Breakdown;
   metric: Metric;
@@ -147,12 +150,18 @@ export const SummaryBreakdown = function SummaryBreakdown({
 }) {
   const groups =
     by === "model" ? (summary.models?.groups ?? []) : summary.daily;
-  const table = summaryTable(groups, by, metric, {
-    timezone: summary.timezone,
-    from: summary.from,
-    to: summary.to,
-    knownDays: summary.historyCoverage.knownDays,
-  });
+  const table = summaryTable(
+    groups,
+    by,
+    metric,
+    {
+      timezone: summary.timezone,
+      from: summary.from,
+      to: summary.to,
+      knownDays: summary.historyCoverage.knownDays,
+    },
+    hasEnded
+  );
   const unnamed =
     table.unnamed === null
       ? null
@@ -189,7 +198,13 @@ export const SummaryBreakdown = function SummaryBreakdown({
           {by === "model" ? "By model" : "By lab"}
         </h2>
         <span className="pool-caption">
-          {rangeText(summary.from, summary.to, summary.timezone)}
+          {rangeText(
+            summary.from,
+            summary.to,
+            summary.timezone,
+            undefined,
+            hasEnded
+          )}
         </span>
       </div>
       {message === null ? (
