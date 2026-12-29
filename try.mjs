@@ -47,20 +47,23 @@ for (const [w, seed] of Object.entries({
 })) start(w, `${bin}/${w}`, ['--url', url, ...(seed ? ['--config', yaml(w, seed)] : [])])
 const session = async (title, parent) => (await call('session::create', { title, metadata: parent ? { parent_session_id: parent } : {} })).session_id
 const chat = await until('session-manager', () => session('chat'))
-const helper = await session('sub-agent', chat), other = await session('another chat')
+const helper = await session('sub-agent', chat), other = await session('another chat'), kept = await session('kept')
 await until('ide', () => call('shell::list', {}))
 const long = { chat: 31001, helper: 31002, kept: 31003, other: 31004 }
-const jobs = {}
-for (const [name, owner] of [['chat', chat], ['helper', helper], ['kept', chat], ['other', other]])
-  jobs[name] = (await call('shell::exec_bg', { command: 'sleep', args: [`${long[name]}`], session_id: owner })).job_id
+for (const [name, owner] of [['chat', chat], ['helper', helper], ['kept', kept], ['other', other]])
+  await call('shell::exec_bg', { command: 'sleep', args: [`${long[name]}`], session_id: owner })
 const runs = () => Object.keys(long).filter((n) => { try { return execFileSync('pgrep', ['-xf', `sleep ${long[n]}`]).length > 0 } catch { return false } })
 if (runs().length !== 4) fail(`not all started: ${runs()}`)
-const op = await until('harness', () => call('harness::delete-session-tree', { session_id: chat, keep_jobs: [jobs.kept] }))
-const done = await until('the deletion', async () => { const s = await call('harness::delete-session-tree-status', { operation_id: op.operation_id }); return s?.status !== 'deleting' && s })
-if (done.status !== 'completed') fail(JSON.stringify(done))
+const gone = []
+for (const request of [{ session_id: chat }, { session_id: kept, keep_jobs: true }]) {
+  const op = await until('harness', () => call('harness::delete-session-tree', request))
+  const done = await until('the deletion', async () => { const s = await call('harness::delete-session-tree-status', { operation_id: op.operation_id }); return s?.status !== 'deleting' && s })
+  if (done.status !== 'completed') fail(JSON.stringify(done))
+  gone.push(...done.deleted_session_ids)
+}
 await sleep(1500)
 const left = runs().join(' ')
-console.log(`deleted ${done.deleted_session_ids.length} chats; still running: ${left}`)
+console.log(`deleted ${gone.length} chats; still running: ${left}`)
 execFileSync('pkill', ['-xf', 'sleep 3100[1-4]'])
 kids.forEach((k) => k.kill('SIGTERM')); await sleep(500); kids.forEach((k) => k.kill('SIGKILL'))
 if (left !== want) { console.error(`expected: ${want}`); process.exit(1) }
