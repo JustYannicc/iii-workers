@@ -105,6 +105,7 @@ export const drawFlow = (
       removed.push(account);
     },
     rename: () => assert.fail("nothing is renamed"),
+    unname: () => assert.fail("no name is taken off"),
   };
   const container = document.createElement("div");
   document.body.append(container);

@@ -299,6 +299,7 @@ export const StepFlow = ({
         <AccountMenu
           called={called}
           entry={menu.entry}
+          from={name}
           limits={noLimits(name)}
           logo={logo}
           onClose={closeMenu}
@@ -309,6 +310,9 @@ export const StepFlow = ({
               rename({ account: menu.account, service: id, title });
             }
             return why;
+          }}
+          onUnname={() => {
+            rename({ account: menu.account, service: id });
           }}
           removal={{
             onRemove: () => {

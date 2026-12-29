@@ -6,7 +6,7 @@ import { bothWays } from "../both-ways.ts";
 import { aloud } from "../called.ts";
 import { mcpCalled, whyNotMcpTitle } from "../mcp-accounts.ts";
 import type { McpServiceShown } from "../mcp-accounts.ts";
-import { isPersonal, renamedTo } from "../personal.ts";
+import { calledAgain, isPersonal, renamedTo } from "../personal.ts";
 import { announce, removeMcpAccount, renameMcpAccount } from "../state.ts";
 import { tidyTitle } from "../steps.ts";
 import { AccountUses } from "./account-uses.tsx";
@@ -50,6 +50,7 @@ export const McpMenu = ({
     <AccountMenu
       called={called}
       entry={entry}
+      from={service.name}
       limits={noLimits(service.name)}
       logo={logo}
       onClose={onClose}
@@ -72,6 +73,13 @@ export const McpMenu = ({
           });
         }
         return why;
+      }}
+      onUnname={() => {
+        void calls.run(async () => {
+          await rename(account);
+          // connect knows nothing of whose an account of such a server is.
+          say(calledAgain("The account", undefined, live));
+        });
       }}
       removal={{
         onRemove: () => {

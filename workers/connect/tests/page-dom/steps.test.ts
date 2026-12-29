@@ -20,6 +20,7 @@ import {
   buttonIn,
   dialog,
   dialogIsOpen,
+  findButton,
   has,
   isOff,
   lineOf,
@@ -111,6 +112,21 @@ test("a named account is titled by its name with who it is under it; Rename send
       "connect::steps::rename",
       { account: "work", service: ROW.id, title: "Work phone" },
     ],
+  ]);
+});
+
+test("the way back to its phone number is there while the person's name is, and sends no name", async () => {
+  const back = "Use the phone number again";
+  const unnamed = await drawStep(withAccounts(main));
+  await unnamed.choose(PHONE, "Rename");
+  assert.equal(findButton(dialog(), back), undefined);
+  await pressIn(dialog(), "Cancel");
+  const page = await drawStep(withAccounts({ ...main, title: "Work" }));
+  await page.choose("Work", "Rename");
+  await pressIn(dialog(), back);
+  assert.equal(dialogIsOpen(), false);
+  assert.deepEqual(page.asked(), [
+    ["connect::steps::rename", { account: "main", service: ROW.id }],
   ]);
 });
 

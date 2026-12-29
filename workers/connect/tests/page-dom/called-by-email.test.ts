@@ -14,6 +14,8 @@ import {
   buttonIn,
   choose,
   dialog,
+  dialogIsOpen,
+  findButton,
   has,
   lineOf,
   menuOf,
@@ -265,4 +267,82 @@ test("a sentence said before the mode was switched holds no detail after it", as
   await broadcast();
   assert.match(last(), /Music \(Account 2\)/u);
   assert.doesNotMatch(last(), DETAIL);
+});
+
+const RENAMES = "connect::accounts::rename";
+
+test.each([
+  ["Use the email again", ADA.identity, "goes by ada@example.com again"],
+  [
+    "Use the name from Music again",
+    { id: "u1", name: "ada-dev" },
+    "goes by ada-dev again",
+  ],
+])(
+  "%s takes the person's name off, never by giving the account another",
+  async (back, identity, says) => {
+    const { calls, container, said } = await show({
+      accounts: [{ ...ADA, identity, title: "studio" }, BO],
+    });
+    await choose(container, "bo@example.com", "Rename");
+    assert.equal(findButton(dialog(), "Use the email again"), undefined);
+    await pressIn(dialog(), "Cancel");
+    await choose(container, "studio", "Rename");
+    await pressIn(dialog(), back);
+    assert.equal(dialogIsOpen(), false);
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      assert.ok(
+        [...said.values()].join(" ").includes(`The Music account ${says}.`),
+        [...said.values()].join(" ")
+      );
+    });
+    assert.deepEqual(
+      calls.flatMap(({ functionId, payload }) =>
+        functionId === RENAMES ? [payload] : []
+      ),
+      [{ account: ADA.account, service: "music" }]
+    );
+  }
+);
+
+test("on a shared screen the way back names no email, before or after the press", async () => {
+  await broadcast();
+  const { container, said } = await show({ accounts: [ADA, WORK] });
+  await choose(container, "Work", "Rename");
+  assert.doesNotMatch(everything(), DETAIL);
+  await pressIn(dialog(), "Use the email again");
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.match(
+      [...said.values()].join(" "),
+      /The Music account goes by its email again\./u
+    );
+  });
+  assert.doesNotMatch([...said.values()].join(" "), DETAIL);
+  assert.doesNotMatch(everything(), DETAIL);
+});
+
+test("one with nothing else to go by goes back to its service's name, an MCP server's too", async () => {
+  const { calls, container } = await show({
+    accounts: [search("search", 1, { title: "studio" })],
+    services: [SEARCH],
+  });
+  await choose(container, "studio", "Rename");
+  buttonIn(dialog(), "Use the service's name again");
+  await pressIn(dialog(), "Cancel");
+  await choose(container, "dana@example.com", "Rename");
+  await pressIn(dialog(), "Use the service's name again");
+  await vi.waitFor(() => {
+    assert.deepEqual(
+      calls.flatMap(({ functionId, payload }) =>
+        functionId === "connect::mcp-accounts::rename" ? [payload] : []
+      ),
+      [{ label: "main", service: "cloud" }]
+    );
+  });
 });

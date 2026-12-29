@@ -15,7 +15,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import type { Give } from "../actions.ts";
 import { inQuestion } from "../called.ts";
-import type { Called } from "../called.ts";
+import type { Called, OwnName } from "../called.ts";
 import { lostBySwitch } from "../declared.ts";
 import { AccountLimits } from "../limits.tsx";
 import { calledIn, removalWords, renameWords } from "../look.ts";
@@ -54,11 +54,21 @@ export interface ShownRow extends Shown {
   readonly suite: SuiteRow;
 }
 
+/** The words on the button that takes the person's name off: what the account goes by then. */
+const wayBack = (own: OwnName, from: string): string => {
+  if (own === "name") {
+    return `Use the name from ${from} again`;
+  }
+  return `Use the ${own === "service" ? "service's name" : own} again`;
+};
+
 const Rename = ({
   called,
+  from,
   logo,
   onClose,
   onRename,
+  onUnname,
   renames,
   unnamed,
 }: Shown & {
@@ -70,6 +80,10 @@ const Rename = ({
   readonly unnamed: boolean;
   /** Gives it the name typed, or says why it cannot have it. */
   readonly onRename: (typed: string) => string | null;
+  /** The service whose account it is. */
+  readonly from: string;
+  /** Takes the name the person gave it off; none where its name is not kept here. */
+  readonly onUnname?: (() => void) | undefined;
 }) => {
   const id = useId();
   const live = useBroadcasting();
@@ -139,6 +153,19 @@ const Rename = ({
           <Said said={problem} />
         </Field>
       </form>
+      {called.given !== undefined && onUnname !== undefined && (
+        <Button
+          className="self-start"
+          onClick={() => {
+            onUnname();
+            onClose();
+          }}
+          size="sm"
+          variant="outline"
+        >
+          {wayBack(called.given, from)}
+        </Button>
+      )}
     </Dialog>
   );
 };
@@ -244,10 +271,12 @@ export const noLimits = (service: string): string =>
 export const AccountMenu = ({
   called,
   entry,
+  from,
   limits,
   logo,
   onClose,
   onRename,
+  onUnname,
   removal: { goes, instead, onRemove: handleRemove, says },
   renames,
   unnamed = false,
@@ -256,9 +285,13 @@ export const AccountMenu = ({
   /** What the account goes by. */
   readonly called: Called;
   readonly entry: AccountMenuEntry;
+  /** The service whose account it is. */
+  readonly from: string;
   /** What is known of its limits. */
   readonly limits: ReactNode;
   readonly onRename: (typed: string) => string | null;
+  /** Takes the name the person gave it off. */
+  readonly onUnname?: () => void;
   readonly removal: Removal;
   /** What a new name changes besides the page. */
   readonly renames?: string;
@@ -302,9 +335,11 @@ export const AccountMenu = ({
       return (
         <Rename
           called={called}
+          from={from}
           logo={logo}
           onClose={onClose}
           onRename={onRename}
+          onUnname={onUnname}
           renames={renames}
           unnamed={unnamed}
         />
@@ -352,6 +387,7 @@ export const MenuDialog = ({
     <AccountMenu
       called={called}
       entry={entry}
+      from={suite.name}
       limits={
         <AccountLimits none={noLimits(suite.name)} row={row} suite={suite} />
       }
@@ -364,6 +400,9 @@ export const MenuDialog = ({
           manage.rename(suite, row, to);
         }
         return why;
+      }}
+      onUnname={() => {
+        manage.unname(suite, row);
       }}
       removal={{
         goes: goesWith(suite, row),

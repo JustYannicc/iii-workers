@@ -133,6 +133,9 @@ export const show = async ({
         case "connect::accounts::rename": {
           return { account: BO.account, service: "music" };
         }
+        case "connect::mcp-accounts::rename": {
+          return { renamed: true };
+        }
         case replaceConsent.id: {
           return { consent: CONSENT };
         }
