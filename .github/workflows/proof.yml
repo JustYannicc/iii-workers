@@ -1,0 +1,52 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "ade: types, style of the changed files, their tests"
+            run: |
+              cd ade/web && node scripts/generate-vendor-shims.mjs; red=0
+              pnpm typecheck || red=1
+              pnpm exec biome check src/components/projects/ProjectDialog.tools.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectToolsSection.tsx src/components/projects/ToolSwitchList.tsx src/lib/backend/mcp-servers.ts src/lib/tool-switches.ts e2e/tool-switches.spec.ts || red=1
+              pnpm lint:design || red=1
+              pnpm exec vitest run src/components/projects src/lib/tool-switches src/lib/backend src/lib/icon-size-conformance.test.ts src/lib/console-ui-conformance.test.ts || red=1
+              exit $red
+          - name: "ade: the project dialog in a browser, desktop and phone"
+            run: |
+              cd ade/web && node scripts/generate-vendor-shims.mjs
+              pnpm exec playwright install --with-deps chromium
+              pnpm test:e2e:tool-switches
+          - name: "mcp-client: the page's types and tests"
+            run: |
+              red=0; cd mcp-client/ui
+              pnpm build || red=1
+              pnpm test || red=1
+              exit $red
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # A parent of the commit that adds this file, so the push that starts the run brings it along.
+      COMMIT: ca8b4f370a7548ddfebddfe05460da6b4280db01
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        run: ${{ matrix.run }}
+      - name: Keep the pictures
+        if: always() && contains(matrix.name, 'browser')
+        uses: actions/upload-artifact@v4
+        with: { name: pictures, path: ade/web/test-results, if-no-files-found: ignore, retention-days: 7 }
