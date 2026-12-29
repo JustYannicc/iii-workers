@@ -1,6 +1,7 @@
 // Who can use the parts of a project, changed: whom each level lets in, what is held to and what is said.
 import assert from "node:assert/strict";
 
+import { ServiceUnavailable } from "connect/service";
 import { refusedWith, wentTo } from "connect/testing";
 import type { Answer } from "connect/testing";
 import { Schema } from "effect";
@@ -32,7 +33,7 @@ const OPENS: Input = {
 };
 const AWAY: Answer = { body: {}, status: 503 };
 interface World {
-  readonly answer?: Answer;
+  readonly answer?: Answer | ServiceUnavailable;
   readonly has?: Has;
   /** What GitLab has once the change was sent. */
   readonly later?: Answer;
@@ -468,8 +469,14 @@ test.each(ON_OFF)(
     assert.equal(sent.filter(({ method }) => method !== "GET").length, count);
   }
 );
-/** The level of packages, sent once more by itself, answered with `answer`. */
-const byItself = async (answer: Answer) => {
+/**
+ * The level of packages, sent once more by itself, answered with `answer`; `later` is what a look after
+ * it finds.
+ */
+const byItself = async (
+  answer: Answer | ServiceUnavailable,
+  later: Answer = AWAY
+) => {
   const has = {
     ...HAS,
     package_registry_access_level: "public",
@@ -487,15 +494,19 @@ const byItself = async (answer: Answer) => {
   } as const;
   gate.clear();
   gate.allow(changeFeatures, input, SESSION);
+  let isSent = false;
   const { run, sent } = gitlab(({ body, method }) => {
     if (method === "GET") {
-      return says({
-        ...project,
-        ...has,
-        packages_enabled: false,
-        wiki_access_level: "disabled",
-      });
+      return isSent
+        ? later
+        : says({
+            ...project,
+            ...has,
+            packages_enabled: false,
+            wiki_access_level: "disabled",
+          });
     }
+    isSent = true;
     return isPackages(body) && body.packages_enabled === undefined
       ? answer
       : says({
@@ -508,10 +519,20 @@ const byItself = async (answer: Answer) => {
   assert.equal(sent.filter(({ method }) => method !== "GET").length, 2);
   return result;
 };
-test.each([400, 403])(
-  "when GitLab refuses the level by itself with %i, the answer is what went through before",
-  async (status) => {
-    const result = await byItself({ body: {}, status });
+const NOBODY = new ServiceUnavailable({
+  not_sent: true,
+  reason: "GitLab did not answer: it could not be reached",
+  service: "gitlab",
+});
+test.each([
+  ["GitLab refuses the level by itself with 400", { body: {}, status: 400 }],
+  ["GitLab refuses the level by itself with 403", { body: {}, status: 403 }],
+  // That nothing was sent would be true of the second alone.
+  ["the level by itself certainly was not sent", NOBODY],
+] as const)(
+  "when %s, the answer is what went through before",
+  async (_, answer) => {
+    const result = await byItself(answer);
     assert.ok(result._tag === "Success", JSON.stringify(result));
     assert.equal(result.success.changed, false);
     assert.match(result.success.why_not ?? "", /has package_registry other/u);
@@ -521,14 +542,35 @@ test.each([400, 403])(
     ]);
   }
 );
-test("when the level by itself is sent on to elsewhere, the failure says that nobody can tell", async () => {
-  const result = await byItself({
+test("when the level by itself is sent on to elsewhere, the project is looked at", async () => {
+  const moved: Answer = {
     body: null,
     headers: { location: "/api/v4/user" },
     status: 303,
-  });
+  };
+  const unknown = await byItself(moved);
+  assert.ok(unknown._tag === "Failure", JSON.stringify(unknown));
+  assert.match(String(unknown.failure), /may have been changed/u);
+  const made = await byItself(
+    moved,
+    says({
+      ...project,
+      ...HAS,
+      package_registry_access_level: "public",
+      packages_enabled: true,
+      wiki_access_level: "private",
+    })
+  );
+  assert.ok(made._tag === "Success", JSON.stringify(made));
+  assert.equal(made.success.changed, true);
+  assert.match(made.success.look_at ?? "", /did not say that it finished/u);
+});
+test("a change that certainly was not sent is not looked at, and nobody says that it may have been made", async () => {
+  const { result, sent } = await change(OPENS, { answer: NOBODY });
   assert.ok(result._tag === "Failure", JSON.stringify(result));
-  assert.match(String(result.failure), /Nobody can tell whether the change/u);
+  assert.equal(result.failure._tag, "ServiceUnavailable");
+  assert.doesNotMatch(String(result.failure), /may have/u);
+  assert.equal(sent.at(-1)?.method, "PUT");
 });
 test("packages that are off though their level is on are turned on by way of off", () => {
   assert.match(

@@ -128,6 +128,7 @@ test("asked for once more, a project that has the address already is said to", a
 const NO_ANSWER: readonly (readonly [string, Answer])[] = [
   ["fails", { body: {}, status: 500 }],
   ["is away", { body: {}, status: 503 }],
+  ["sends it elsewhere", { body: null, status: 302 }],
   ["answers something else", ok({ moved: true })],
 ];
 test.each(NO_ANSWER)(

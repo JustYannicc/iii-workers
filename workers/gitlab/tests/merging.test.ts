@@ -212,7 +212,7 @@ test("asked for once more, what it has already is not sent again", async () => {
   assert.match(JSON.stringify(result.failure), /has all of that already/u);
   assert.deepEqual(writes, []);
 });
-test.each([500, 503])(
+test.each([302, 500, 503])(
   "when GitLab answers the change with %i, the project is looked at",
   async (status) => {
     const asked = { merge_method: "ff", merge_method_now: "merge" } as const;
