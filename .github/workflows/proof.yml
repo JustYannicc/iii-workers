@@ -33,6 +33,18 @@ jobs:
             what: 'without the charge the test is red'
             run: |
               sed -i 's/done.budget.as_ref().filter(|_| !end.undelivered)/done.budget.as_ref().filter(|_| false)/' src/functions/ext_turn.rs && ! git diff --quiet && { cargo test --locked --all-features --lib what_a_sub_agent_used_comes_off_its_parents_budget 2>&1 | tee /tmp/undo.txt || true; } && grep -q "0 passed; 1 failed" /tmp/undo.txt
+          - pr: 'tokens'
+            commit: 442791476111344b031e3daadfd4185d9f72af6b
+            folder: provider-claude-code
+            what: 'tests'
+            run: |
+              cargo test --locked --all-features --no-fail-fast
+          - pr: 'tokens'
+            commit: 442791476111344b031e3daadfd4185d9f72af6b
+            folder: provider-claude-code
+            what: 'lint'
+            run: |
+              cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
