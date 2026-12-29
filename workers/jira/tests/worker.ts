@@ -21,6 +21,8 @@ export const worker = (
     /** The account is an API token rather than a sign-in. */
     readonly token?: boolean;
     readonly noDefault?: boolean;
+    /** Nothing is connected. */
+    readonly none?: boolean;
     /** In place of the fake Jira's own answer; undefined for that one. */
     readonly instead?: (
       request: Request,
@@ -52,6 +54,7 @@ export const worker = (
       jira.sites.map((site) => [new URL(site.url).host, site.id])
     ),
     ...(options.token === undefined ? {} : { token: options.token }),
+    none: options.none === true,
     ...(options.noDefault === undefined
       ? {}
       : { noDefault: options.noDefault }),

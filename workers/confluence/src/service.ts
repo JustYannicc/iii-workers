@@ -1,6 +1,6 @@
 // How Confluence signs people in and where its API lives. Confluence is one service of the
 // Atlassian suite: one Atlassian sign-in serves Jira, Confluence and Service Management.
-import { atlassian } from "atlassian";
+import { atlassian, WIKI_FILES, WIKI_WITHHELD } from "atlassian";
 import { defineService } from "connect/service";
 
 /**
@@ -91,21 +91,14 @@ export const service = defineService({
     ...description.api,
     // The downloads, by the templates their requests use (attachments.ts and the generated functions):
     // an attachment's file, and its thumbnail.
-    files: [
-      "/wiki/rest/api/content/{container}/child/attachment/{id}/download",
-      "/wiki/rest/api/content/{id}/child/attachment/{attachmentId}/download",
-      "/wiki/api/v2/attachments/{id}/thumbnail/download",
-    ].map((path) => ({
-      method: "GET" as const,
-      path: `/ex/confluence/{cloudId}${path}`,
-    })),
+    files: WIKI_FILES,
     // Atlassian refuses an upload without it (its guard against cross-site requests), and
     // ignores it on every other request. It is not a credential.
     headers: { "X-Atlassian-Token": "no-check" },
     // v1 answers a page's body with a mediaToken that reads the page's files without the
     // sign-in. It is a credential, so connect answers [withheld] in its place; the generated
     // functions let that field take any JSON (src/api.ts), so their answers still read.
-    withhold: ["mediaToken"],
+    withhold: WIKI_WITHHELD,
     // When Confluence answered, by its own clock: what the events go on from (confluence-time.ts).
     pass_headers: ["date"],
   },

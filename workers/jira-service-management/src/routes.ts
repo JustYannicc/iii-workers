@@ -26,13 +26,9 @@ import { LOG } from "./site.ts";
 const BROWSER =
   "iii's browser worker on Jira Service Management's own page, with the account signed in to Atlassian in the browser worker's profile (a person signs in there once; nothing here signs in)";
 
-/**
- * An Atlassian API token account. Connect sends one as basic auth (auth.type "api_key" with in
- * "basic"), but a suite has one sign-in kind and Atlassian's is OAuth, so an Atlassian account
- * cannot yet be a token.
- */
+/** What Atlassian takes from an API token alone. */
 const TOKEN =
-  'a scoped Atlassian API token account, sent by connect as basic auth (auth.type "api_key" with in "basic": the email as user, the token by secret://), once connect lets an account of the Atlassian suite be such a token beside the OAuth sign-ins';
+  "a call this worker does not make yet, through an account that is an API token (Connections, the row Atlassian)";
 
 const notOffered = (capability: string, reason: string, route: string) => () =>
   new NotOffered({ capability, reason, route });

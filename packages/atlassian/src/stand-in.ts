@@ -1,7 +1,8 @@
 // Atlassian on this machine, for proving a product's worker on an engine with no real account:
 // the sign-in (an authorize page that consents at once, and a token endpoint whose refresh tokens
-// rotate) and the who-am-I, with every other request answered by the product's fake. Run connect
-// and the worker with ATLASSIAN_STAND_IN set to its address.
+// rotate) and the who-am-I, with every other request answered by the product's fake. It takes API
+// tokens too, at the paths a site has at its own address, for the site `example`. Run connect and the
+// worker with ATLASSIAN_STAND_IN set to its address.
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -70,6 +71,48 @@ const fieldsOf = (text: string, type: string | undefined) =>
       )
     : new Map(new URLSearchParams(text));
 
+/** The tokens it knows, for the person `ada@example.com`: one that works, and one with no rights. */
+export const TOKENS = {
+  noRights: "token-without-rights",
+  works: "token-that-works",
+};
+
+/** A path at a site's own address: its products' and its Assets'. Any other is a sign-in's. */
+const AT_SITE =
+  /^(?:\/gateway\/api(?<assets>\/jsm\/.*)|(?<own>\/(?:rest|wiki)\/.*))$/u;
+/** Where a site says its cloud id. Connect asks at the root of a host, so this alone names the site. */
+const TENANT_INFO = /^\/(?<site>[a-z0-9-]+)\/_edge\/tenant_info$/u;
+
+/** What a token is answered before its request is one of the product's: undefined when it may go on. */
+const tokenRefusal = (authorization: string | undefined) => {
+  const given = Buffer.from(
+    authorization?.replace(/^Basic /u, "") ?? "",
+    "base64"
+  ).toString("utf-8");
+  if (given === `ada@example.com:${TOKENS.works}`) {
+    return;
+  }
+  return given === `ada@example.com:${TOKENS.noRights}` ? 403 : 401;
+};
+
+/** The one site a token can be for. */
+const SITE = { cloudId: "cloud-1", name: "example" };
+
+/** What a site says of itself to anybody. */
+const tenantInfo = (site: string): [status: number, body: object] =>
+  site === SITE.name ? [200, SITE] : [404, {}];
+
+/** A path at the site's own address, and as the product's fake knows it. */
+const atSiteIn = (pathname: string) => {
+  const { assets, own } = AT_SITE.exec(pathname)?.groups ?? {};
+  const rest = assets ?? own;
+  if (rest === undefined) {
+    return;
+  }
+  const product = rest.startsWith("/wiki/") ? "confluence" : "jira";
+  return { path: `/ex/${product}/${SITE.cloudId}${rest}`, rest };
+};
+
 /** Serve the stand-in on loopback at `port`, the product's API answered by `fake`. */
 export const serveStandIn = (
   port: number,
@@ -80,6 +123,19 @@ export const serveStandIn = (
     email: "ada@example.com",
     name: "Ada Example",
   };
+
+  /** Who asks, by the path a sign-in and a token ask it at. */
+  const whoAmI = new Map<string, object>([
+    ["/me", ME],
+    [
+      "/rest/api/3/myself",
+      {
+        accountId: ME.account_id,
+        displayName: ME.name,
+        emailAddress: ME.email,
+      },
+    ],
+  ]);
 
   let issued = 0;
   const codes = new Map<string, string>();
@@ -122,6 +178,16 @@ export const serveStandIn = (
     send(response, 200, tokens(scope));
   };
 
+  /** Why a request is refused: a site's own address takes a token, every other a sign-in. */
+  const refusalOf = (authorization: string | undefined, isAtSite: boolean) => {
+    if (isAtSite) {
+      return tokenRefusal(authorization);
+    }
+    return access.has(authorization?.replace(/^Bearer /u, "") ?? "")
+      ? undefined
+      : 401;
+  };
+
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
     const log = (status: number) => {
@@ -143,14 +209,22 @@ export const serveStandIn = (
       log(response.statusCode);
       return;
     }
-    const bearer = request.headers.authorization?.replace(/^Bearer /u, "");
-    if (bearer === undefined || !access.has(bearer)) {
-      send(response, 401, { message: "Unauthorized" });
-      log(401);
+    const site = TENANT_INFO.exec(url.pathname)?.groups?.site;
+    if (site !== undefined) {
+      send(response, ...tenantInfo(site));
+      log(response.statusCode);
       return;
     }
-    if (url.pathname === "/me") {
-      send(response, 200, ME);
+    const at = atSiteIn(url.pathname);
+    const refused = refusalOf(request.headers.authorization, at !== undefined);
+    if (refused !== undefined) {
+      send(response, refused, { message: "Unauthorized" });
+      log(refused);
+      return;
+    }
+    const who = whoAmI.get(at?.rest ?? url.pathname);
+    if (who !== undefined) {
+      send(response, 200, who);
       log(200);
       return;
     }
@@ -158,7 +232,7 @@ export const serveStandIn = (
     const answer = fake({
       ...bodyOf(raw, request.headers["content-type"]),
       method: request.method ?? "GET",
-      path: url.pathname,
+      path: at?.path ?? url.pathname,
       // A name repeated (`fields=a&fields=b`) reaches the fake as one comma-joined value.
       query: Object.fromEntries(
         [...new Set(url.searchParams.keys())].map((name) => [

@@ -238,12 +238,18 @@ test("an approval is listed and answered once", async () => {
   );
 });
 
-test("an API token account reads by site name and never asks for a site list", async () => {
+test("an API token account reads at its own site's address and never asks for a site list", async () => {
   const { run, sent, looked } = worker({ token: true });
   ok(await run(call(getRequest, { key: "HELP-1", site: "example" })));
   assert.deepEqual(looked, ["example.atlassian.net"]);
   assert.ok(
     sent.every((each) => each.path !== "/oauth/token/accessible-resources")
+  );
+  assert.ok(
+    sent.every(
+      ({ path, service: through }) =>
+        through === "atlassian-token" && !path.startsWith("/ex/")
+    )
   );
 });
 

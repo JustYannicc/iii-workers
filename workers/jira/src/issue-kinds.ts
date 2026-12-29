@@ -6,6 +6,7 @@
 //
 // Nothing here may fail a look but Jira's limit: an issue it always fails on would hold up all the
 // others. What cannot be told is `changed`.
+import { sendingAs } from "atlassian";
 import { given } from "connect/service";
 import { Clock, Effect, Option, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
@@ -206,10 +207,10 @@ const shownMove = (
 };
 
 /** The newest comments of an issue the account may see, newest first. */
-const commentsOf = ({ account, cloudId }: At, issue: string) =>
+const commentsOf = ({ account, cloudId, token }: At, issue: string) =>
   Effect.sleep(PAUSE).pipe(
     Effect.andThen(
-      service.send({
+      sendingAs(service, token).send({
         account,
         method: "GET",
         params: { cloudId, issue },

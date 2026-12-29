@@ -1,5 +1,5 @@
 // The watch of one issue: how it is read, and what about it is news.
-import { SiteNotFound } from "atlassian";
+import { SiteNotFound, findAccount } from "atlassian";
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { quotaPerAccount, watching } from "iii-effect-adapters/watch";
@@ -184,7 +184,7 @@ export const lookAtIssue = (
 
 /** The issue with its account named, so a new default account does not move the watch. */
 const withAccount = (thing: WatchedIssue) =>
-  service.find(thing.account).pipe(
+  findAccount(service)(thing.account).pipe(
     Effect.map((found) => {
       const { account } = found;
       // Somebody else may be signed in under this name by now.
@@ -193,21 +193,9 @@ const withAccount = (thing: WatchedIssue) =>
     })
   );
 
-/**
- * The issue with its site named, so another default_site does not move the watch: by its cloud id,
- * or by its address for an account that cannot look one up by id (an API token).
- */
+/** The issue with its site named by its cloud id, so another default_site does not move the watch. */
 const pinned = (thing: WatchedIssue) =>
-  Effect.gen(function* pinSite() {
-    const { site } = yield* siteOf(thing);
-    const byId = { ...thing, site: site.id };
-    return yield* siteOf(byId).pipe(
-      Effect.as(byId),
-      Effect.catchTag("SiteNotFound", () =>
-        Effect.succeed({ ...thing, site: new URL(site.url).host })
-      )
-    );
-  });
+  siteOf(thing).pipe(Effect.map(({ site }) => ({ ...thing, site: site.id })));
 
 /** What a person would act on. A label, a summary, a sprint or a rank is not. */
 export const issueNews = (told: IssueState, now: IssueState) => [

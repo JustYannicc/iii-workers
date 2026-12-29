@@ -1,5 +1,6 @@
 // Keeps every function's input and output out of the engine's traces, whatever the environment says.
 import "iii-effect/private";
+import { tokenAccounts } from "atlassian";
 import { Layer } from "effect";
 import { layer, runMain } from "iii-effect";
 
@@ -21,6 +22,8 @@ const worker = layer({
 runMain(
   Layer.mergeAll(
     Layer.mergeAll(functions, events).pipe(Layer.provide(settings.layer)),
-    service.registered
+    service.registered,
+    // The one service all three products' workers send a token's requests through.
+    tokenAccounts.registered
   ).pipe(Layer.provide(worker))
 );

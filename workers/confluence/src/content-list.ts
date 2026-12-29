@@ -1,5 +1,6 @@
 // Confluence's lists of a site's pages and blog posts, newest version first: one answer of one, each
 // record read by itself, and what a failure of it means. changed-content.ts says what is new in them.
+import { sendingAs } from "atlassian";
 import { UnexpectedAnswer } from "connect/service";
 import { Effect, Option, Schema } from "effect";
 
@@ -43,6 +44,8 @@ export interface At {
   readonly account: string;
   readonly cloudId: string;
   readonly content: Content;
+  /** The account is an API token. */
+  readonly token: boolean;
 }
 
 const Answered = Schema.Struct({
@@ -72,12 +75,12 @@ export const isOfOneSite = ({ _tag }: Failed) =>
 
 /** One answer of the list, each record read by itself. */
 export const readList = (
-  { account, cloudId, content }: At,
+  { account, cloudId, content, token }: At,
   limit: number,
   next?: string
 ) =>
   Effect.gen(function* readOne() {
-    const { body, headers } = yield* service.sendWithHeaders({
+    const { body, headers } = yield* sendingAs(service, token).sendWithHeaders({
       account,
       method: "GET",
       params: { cloudId },

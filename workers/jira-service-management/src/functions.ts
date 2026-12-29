@@ -30,13 +30,11 @@ import {
 } from "./requests.ts";
 import { routes } from "./routes.ts";
 import { IDENTIFYING, service } from "./service.ts";
-import { preferredSite } from "./site.ts";
 
 const listSitesLive = implement(listSites, ({ account }) =>
   Effect.gen(function* listSitesHandler() {
     const lookup = yield* SiteLookup;
-    // An API token account knows only the default_site, when one is set.
-    return { sites: yield* lookup.list(account, yield* preferredSite) };
+    return { sites: yield* lookup.list(account) };
   })
 );
 

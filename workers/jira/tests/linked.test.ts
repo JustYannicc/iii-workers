@@ -191,11 +191,8 @@ test("a site no account reaches is never asked", async () => {
     ["other_host", "invalid_kind", "invalid_key"]
   );
   assert.deepEqual(bulk(made.sent), []);
-  // A token names no sites: only the one the setting names is known to be its own.
-  const token = withTickets([{ key: "PROJ-1" }], {
-    default_site: HOST,
-    token: true,
-  });
+  // A token has the one site given with it.
+  const token = withTickets([{ key: "PROJ-1" }], { token: true });
   const answered = ok(
     await token.run(
       call(readLinkedItems, { items: [ticket("PROJ-1"), elsewhere] })
@@ -206,13 +203,6 @@ test("a site no account reaches is never asked", async () => {
     ["PROJ-1"]
   );
   assert.equal(bulk(token.sent).length, 1);
-  // It may well reach that site, so the answer says what would show it.
-  const unnamed = withTickets([{ key: "PROJ-1" }], { token: true });
-  const [why] = ok(
-    await unnamed.run(call(readLinkedItems, { items: [ticket("PROJ-1")] }))
-  ).refused;
-  assert.equal(why?.reason, "other_host");
-  assert.match(why.message, /sign in again.*`default_site`/u);
 });
 
 test("without any answer the call fails", async () => {

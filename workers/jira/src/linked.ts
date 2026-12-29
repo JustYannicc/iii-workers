@@ -1,21 +1,17 @@
 // How linked tickets stand, one request for each site. The ticket's host picks the site, and the
 // account that reaches it: a site no account reaches is never asked, since Atlassian's refusal
 // would count against the account.
-import { SiteLookup } from "atlassian";
-import {
-  isServiceAccount,
-  listAccounts,
-  ServiceUnavailable,
-} from "connect/contracts";
+import { accountsOn, SiteLookup } from "atlassian";
+import { ServiceUnavailable } from "connect/contracts";
 import { Effect, Schema } from "effect";
-import { call, EvlogLogger, implement } from "iii-effect";
+import { EvlogLogger, implement } from "iii-effect";
 import { inOrder, readInTurn, titleLine } from "linked-items";
 import type { Group, Why } from "linked-items";
 
 import { readLinkedItems } from "./contracts/linked.ts";
 import type { LinkedAnswer, LinkedItem } from "./contracts/linked.ts";
 import { service } from "./service.ts";
-import { API, preferredSite, siteOf } from "./site.ts";
+import { API, siteOf } from "./site.ts";
 
 const Named = Schema.Struct({ name: Schema.String });
 const Answer = Schema.Struct({
@@ -64,9 +60,7 @@ const standingOf = ({
 const hostOf = (url: string) => new URL(url).host.toLowerCase();
 
 /** The accounts with Jira on, the default first; one that waits for a person only alone. */
-const accounts = call(listAccounts, {
-  service: service.service.suite?.id ?? service.id,
-}).pipe(
+const accounts = accountsOn(service).pipe(
   Effect.mapError(
     ({ message }) =>
       new ServiceUnavailable({
@@ -75,10 +69,7 @@ const accounts = call(listAccounts, {
       })
   ),
   Effect.map((listed) => {
-    const on = listed.accounts
-      .filter(isServiceAccount)
-      .filter((each) => each.services.includes(service.id))
-      .toSorted((a, b) => Number(b.default) - Number(a.default));
+    const on = listed.toSorted((a, b) => Number(b.default) - Number(a.default));
     const works = on.filter((each) => each.status === "connected");
     const names = (works.length > 0 ? works : on.slice(0, 1)).map(
       ({ account }) => account
@@ -95,7 +86,7 @@ const readAs = (
 ) =>
   Effect.gen(function* readOne() {
     const lookup = yield* SiteLookup;
-    const sites = yield* lookup.list(account, yield* preferredSite);
+    const sites = yield* lookup.list(account);
     if (!sites.some(({ url }) => hostOf(url) === host)) {
       return false;
     }
@@ -160,10 +151,10 @@ const readAs = (
     return true;
   });
 
-/** One that is signed out is not asked while another works, and a token names no sites. */
+/** One that is signed out is not asked while another works. */
 const OTHER_HOST: Why = {
   message:
-    "No signed-in account is known to reach this site: connect one or sign in again. For an account with an API token, set `default_site` to this site.",
+    "No connected account is known to reach this site: connect one, or sign in again.",
   reason: "other_host",
 };
 

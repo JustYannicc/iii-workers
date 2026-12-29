@@ -3,6 +3,7 @@ import type { defineService } from "connect/service";
 import { SignInRequired } from "connect/service";
 import { Effect } from "effect";
 
+import { findAccount } from "./accounts.ts";
 import type { Operation, Refusal } from "./api.ts";
 
 /** What of an operation says who may call it. */
@@ -60,7 +61,7 @@ export const grantedLater =
     lookUps: (operation: O) => readonly string[] = () => []
   ) =>
   (named: string | undefined, operation: O) =>
-    kit.find(named).pipe(
+    findAccount(kit)(named).pipe(
       // An API token has no scopes on connect's record: Atlassian itself says what it may do.
       Effect.flatMap(({ account, scopes, secret, sign_in_url }) => {
         const own =

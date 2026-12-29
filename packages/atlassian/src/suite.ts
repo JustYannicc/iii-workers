@@ -12,12 +12,22 @@ const ATLASSIAN_AUTH = "https://auth.atlassian.com";
 // API and the who-am-I at one address, for proving the workers on an engine with no real account.
 // Connect sends tokens only to the origin an account was connected for, so an account connected
 // to a stand-in never reaches Atlassian, and the other way round. Never set where people sign in.
-const standIn = process.env.ATLASSIAN_STAND_IN;
+export const standIn = process.env.ATLASSIAN_STAND_IN;
 const api = standIn ?? ATLASSIAN_API;
 const auth = standIn ?? ATLASSIAN_AUTH;
 
 // What every product needs besides its own scopes: who signed in, and a refresh token.
 export const SUITE_SCOPES: readonly string[] = ["read:me", "offline_access"];
+
+/**
+ * Sent with every request for every product; none is a credential. Atlassian takes an upload only
+ * with X-Atlassian-Token: no-check, its guard against forms posted from other sites.
+ */
+export const HEADERS = {
+  "X-Atlassian-Token": "no-check",
+  // Service Management's experimental calls answer only with it; ignored elsewhere.
+  "X-ExperimentalApi": "opt-in",
+} as const;
 
 /** The products' path segment under /ex/, as Atlassian spells it. */
 export type Product = "jira" | "confluence";
@@ -82,7 +92,7 @@ export const atlassian = (product: {
   // Where whoever runs the engine registers the one Atlassian app, for the Connections page.
   connecting: {
     app_from: {
-      how: "Create, then OAuth 2.0 integration. Permissions: add the User identity, Jira, Jira Service Management and Confluence APIs, with every scope their READMEs list. Authorization, Configure next to OAuth 2.0 (3LO): set the address shown here as Callback URL. Client ID and secret are under Settings.",
+      how: "Create, then OAuth 2.0 integration. Permissions: add User identity and each product's API; at each, Configure, then Edit Scopes in both tabs, Classic scopes and Granular scopes, for all its README lists. Authorization, OAuth 2.0 (3LO): the address shown here as Callback URL. ID and secret: Settings.",
       redirect_in:
         "Authorization, then Configure next to OAuth 2.0 (3LO), then Callback URL",
       url: "https://developer.atlassian.com/console/myapps/",
@@ -96,5 +106,5 @@ export const atlassian = (product: {
     url: `${api}/me`,
   },
   name: product.name,
-  suite: { id: "atlassian", name: "Atlassian" },
+  suite: { id: "atlassian", name: "Atlassian with an app of your own" },
 });

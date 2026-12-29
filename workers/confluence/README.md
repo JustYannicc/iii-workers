@@ -26,7 +26,7 @@ Entry `default-confluence` in the default Compose namespace (`confluence` when s
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
-| `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account (by name or address, not cloud id) |
+| `default_site` | empty | The site a call uses when it names none and the account reaches several |
 | `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
 | `poll_seconds` | `60` | Seconds between two looks at an account while something observes one of its [events](#events) (30 to 3600) |
 | `event_accounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected Confluence account |
@@ -82,7 +82,7 @@ Asked for since a later version, in `MORE_SCOPES` of `src/service.ts`: `read:sli
 
 ### An API token instead of a sign-in
 
-Every function works the same with an account that is a scoped Atlassian API token rather than a sign-in: its calls name the site by name or address, or the `default_site` setting does. A token also reaches what Atlassian refuses OAuth apps: email addresses and the admin key. Connect sends a token as Atlassian's basic email-and-token header already, but the Atlassian suite signs in with OAuth and a suite has one sign-in kind, so a token cannot be an account of it yet ([Needs from Connect](#needs-from-connect)).
+An account can also be an Atlassian API token, which needs no OAuth app: one token, pasted once on the Connections page, serves Confluence, Jira and Service Management. [Jira's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/jira/README.md#an-api-token-instead-of-a-sign-in) says how it is connected and what differs. The `jira` worker registers its service, so it has to run too, and connect's environment has to let this worker send through it: `CONNECT_SENDERS='{"atlassian-token":["confluence","jira-service-management"]}'`. Without that a call as such an account fails with `ServiceUnavailable`, which says so.
 
 ## Functions
 
@@ -226,8 +226,8 @@ What a person can do in Confluence and Atlassian's OAuth API cannot is a functio
 | `confluence::folders::update` | yes | Browser worker: rename or move a folder in the page tree. The API makes, reads and deletes folders |
 | `confluence::analytics::space` |  | Browser worker: Space > Analytics. One page's views and viewers read now: `confluence::api-v1::get-views`, `confluence::api-v1::get-viewers` |
 | `confluence::settings::set` | yes | Browser worker: Profile > Settings |
-| `confluence::users::emails` |  | An API token account: `GET /wiki/rest/api/user/email`, Atlassian's for basic authentication only |
-| `confluence::admin-key::get`, `confluence::admin-key::set` | set | An API token account: `/wiki/api/v2/admin-key`, basic authentication only |
+| `confluence::users::emails` |  | A call through an API token account, not built: `GET /wiki/rest/api/user/email`, Atlassian's for basic authentication only |
+| `confluence::admin-key::get`, `confluence::admin-key::set` | set | A call through an API token account, not built: `/wiki/api/v2/admin-key`, basic authentication only |
 
 A browser route needs the account signed in to Atlassian in the browser worker's profile, once, by a person; nothing here signs in.
 
@@ -290,7 +290,7 @@ What a subscriber may rely on:
 - **An absence that cannot be read to its end holds up nothing newer.** An answer of it that fails is asked for again at the next look (`rest_failed`). When that fails too, the newest changes are asked for at every `poll_seconds` all the same, and the rest is tried once beside them, now and then from the top of the list with another cursor (`rest_begun_again`). Nothing told is told twice by that. The rest is given up when nothing more of it could be read in about an hour of failures at 60 seconds, six refused cursors, or ten answers in a row that show nothing readable: **its changes are not reported.** The look says so with `rest_given_up`, and names the site and the times under `unreadable`.
 - **One such rest a site.** While one cannot be read, a look takes up to 250 of the newest versions without a cursor. Should more than that come between two looks, about 40 a minute, there is a second rest: the older one is given up then, and named the same way.
 - **A site that goes and comes back** goes on from where it stood within a day; after that it starts from now.
-- **An account is a person at Atlassian.** When its name is given to another, the events start from now there (`account_changed`). Renamed, they start from now under its new name. One that needs a person to sign in is left out until they did, then goes on from where it stood. An API token account is looked at on the `default_site` alone.
+- **An account is a person at Atlassian.** When its name is given to another, the events start from now there (`account_changed`). Renamed, they start from now under its new name. One that needs a person to sign in is left out until they did, then goes on from where it stood. An API token account is looked at on its own site.
 - **Gone with the account.** The places and what is due behind them are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts). They hold ids, times, version numbers and whether the account made the change.
 - **Bounded.** A change the engine refused stays due until it goes out; one that may have been sent is tried `event_attempts` times, then passed over with `gave_up`. While `due_limit` changes wait, the look is held and says `due_full`; a look sends 50 at most and the others wait with the place, so only a `due_limit` below that holds one. A record that cannot be read is named under `unreadable` and passed over. Where the 50 newest are all like that, nothing below them is looked for until one can be read. An answer that does not say when it was given (its `Date` header) fails the look, since what is new is decided by Confluence's clock alone. One dated ahead costs that look's five minutes of reading again, and no change. An account on so many sites, or with so much changed on them, that one look does not do for all has the rest looked at next time (`sites_left`).
 
@@ -443,7 +443,7 @@ Atlassian's Confluence documents have 12 more operations that `openapi/sources.j
 
 **7 are what a Connect or Forge app does for itself**, with its own credential, not what a person does: Forge app properties (`getForgeAppProperties`, `getForgeAppProperty`, `putForgeAppProperty`, `deleteForgeAppProperty`, an app's own storage) and Connect's dynamic modules (`getModules`, `registerModules`, `removeModules`, an app registering its own pieces). A person has no use for them. Where an operator does, the route is an app credential through connect (client credentials, or a Forge app of their own) in a suite that takes it beside the sign-in; none is offered here.
 
-**5 Atlassian offers to basic authentication only.** The route is an API token account of the Atlassian suite, once connect lets a suite take one beside the sign-in ([Needs from Connect](#needs-from-connect)):
+**5 Atlassian offers to basic authentication only.** The route is a call through an [API token account](#an-api-token-instead-of-a-sign-in), not built yet:
 
 | Operation | Route |
 | --- | --- |
@@ -475,13 +475,6 @@ An input is checked before anything is sent: against Atlassian's documented para
 ## Permissions
 
 `iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then the 16 functions no agent is ever offered (marked `administers`), which agent-guard's default list denies too. After them come the two events' polls, and `confluence::on-account-removed`, which deletes what is kept about a removed account. Then it lists what runs: the 9 functions that touch only the person's own, and every read, 213 of them generated. Everything else asks the person or always refuses. `scripts/permissions.ts` writes the file and `scripts/deny.ts` this worker's part of agent-guard's list (`pnpm --filter confluence permissions`, `pnpm --filter confluence deny`); a test fails when either disagrees with the code.
-
-## Needs from Connect
-
-Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads (`service.download`), Atlassian API tokens (`auth.type: "api_key"`, `in: "basic"`) and client credentials. Uploading and downloading files work through it now. What is still missing:
-
-- **More than one sign-in kind in a suite.** Connect requires every service of a suite to sign in the same way (`auth` alike but for scopes) and an account to be of its service's one kind. The Atlassian suite signs in with OAuth, so an Atlassian API token cannot be an account of it. What would close it: a service (or suite) that accepts several `auth` kinds, such as `oauth2` and `api_key` with `in: "basic"`, the kind kept on each account and used by `connect::request` for it, and `connect::accounts::list` saying which kind an account is (the atlassian package already reads a token account by its `secret`). That unblocks `confluence::users::emails`, `confluence::admin-key::get` and `confluence::admin-key::set`.
-- A second registration of Confluence as a token-only service in a suite of its own would work today, but it would split one person's Atlassian accounts in two and their sites with them; this worker does not do it.
 
 ## Prove it without an Atlassian account
 

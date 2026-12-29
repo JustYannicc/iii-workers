@@ -468,25 +468,11 @@ test("wide events carry keys and the site, never an issue's or a comment's text"
   assert.match(written, /"issue":"PROJ-2"/u);
 });
 
-test("an API token account serves the same functions: its site by name, never a site list", async () => {
-  const unnamed = worker({ token: true });
-  const refused = await unnamed.run(call(getIssue, { key: "PROJ-1" }));
-  assert.ok(
-    refused._tag === "Failure" && refused.failure instanceof SiteNotFound
-  );
-  assert.match(refused.failure.message, /API token/u);
-  assert.deepEqual(unnamed.sent, []);
-
+test("an API token account serves the same functions, at its own site's address", async () => {
   const { approved, run, sent, looked } = worker({ token: true });
-  const issue = ok(
-    await run(call(getIssue, { key: "PROJ-1", site: "example" }))
-  );
+  const issue = ok(await run(call(getIssue, { key: "PROJ-1" })));
   assert.equal(issue.url, "https://example.atlassian.net/browse/PROJ-1");
   assert.deepEqual(looked, ["example.atlassian.net"]);
-  assert.deepEqual(
-    sent.map((each) => each.path),
-    ["/ex/jira/cloud-1/rest/api/3/issue/PROJ-1"]
-  );
   ok(
     await approved(createComment, {
       names: { issue: "Fix the roof", seenBy: EVERYONE },
@@ -495,30 +481,42 @@ test("an API token account serves the same functions: its site by name, never a 
       text: "Same function",
     })
   );
-  // The cloud id was kept for the second call.
+  // Never the path of a sign-in, nor its list of sites; the cloud id was kept for the second call.
+  assert.ok(sent.every(({ path }) => path.startsWith("/rest/api/3/")));
+  assert.deepEqual(
+    new Set(sent.map((each) => each.service)),
+    new Set(["atlassian-token"])
+  );
   assert.equal(looked.length, 1);
-
-  const preferring = worker({ default_site: "example", token: true });
-  ok(await preferring.run(call(getIssue, { key: "PROJ-1" })));
-  const unknown = await preferring.run(
+  // The site by its cloud id too, and no other than the token's own.
+  ok(await run(call(getIssue, { key: "PROJ-1", site: "cloud-1" })));
+  const elsewhere = await run(
     call(getIssue, { key: "PROJ-1", site: "elsewhere" })
   );
   assert.ok(
-    unknown._tag === "Failure" && unknown.failure instanceof SiteNotFound
+    elsewhere._tag === "Failure" && elsewhere.failure instanceof SiteNotFound
   );
+  assert.match(elsewhere.failure.message, /It reaches: example\./u);
 });
 
-test("a token account lists the default_site as its site, and nothing without one", async () => {
-  const bare = worker({ token: true });
-  assert.deepEqual(ok(await bare.run(call(listSites, {}))), { sites: [] });
-  const preferring = worker({ default_site: "example", token: true });
-  assert.deepEqual(ok(await preferring.run(call(listSites, {}))), {
+test("a token account lists the site given with it, whatever default_site says", async () => {
+  const { run, sent } = worker({ default_site: "elsewhere", token: true });
+  assert.deepEqual(ok(await run(call(listSites, {}))), {
     sites: [
       { id: "cloud-1", name: "example", url: "https://example.atlassian.net" },
     ],
   });
-  assert.deepEqual(bare.sent, []);
-  assert.deepEqual(preferring.sent, []);
+  ok(await run(call(getIssue, { key: "PROJ-1" })));
+  assert.equal(sent.length > 0, true);
+});
+
+test("with nothing connected the link leads to where a token is pasted", async () => {
+  const { run } = worker({ none: true });
+  const result = await run(call(getIssue, { key: "PROJ-1" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "AccountNotFound"
+  );
+  assert.match(result.failure.sign_in_url, /service=atlassian-token/u);
 });
 
 test("connect not answering fails the call and is not remembered: a token never lists sites", async () => {

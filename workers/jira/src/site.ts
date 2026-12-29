@@ -1,7 +1,7 @@
 // Where a call goes: the account's site, by name or the default, as a path prefix under
 // api.atlassian.com. Every handler starts here; it puts the site and the call's keys on the wide
 // event, and hands back requests already bound to the account and the site.
-import { begins, SiteLookup } from "atlassian";
+import { begins, sendingAs, SiteLookup } from "atlassian";
 import type { ReadingPost, ServiceCall } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
@@ -64,12 +64,13 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
   const log = yield* EvlogLogger;
   log.set({ jira: keys });
   const lookup = yield* SiteLookup;
-  const { account, site: chosen } = yield* lookup.resolve(
-    input.account,
-    input.site,
-    yield* preferredSite
-  );
+  const {
+    account,
+    site: chosen,
+    token = false,
+  } = yield* lookup.resolve(input.account, input.site, yield* preferredSite);
   log.set({ jira: { site: chosen.id } });
+  const requests = sendingAs(service, token);
   const { host } = new URL(chosen.url);
   /** Pages hear of what a request changed, or may have. */
   const told = <A, E extends Error, R>(
@@ -95,7 +96,7 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
         begins(
           { root: ROOT.replace("{cloudId}", chosen.id), site: chosen.url },
           (held) =>
-            service.sendHeld(
+            requests.sendHeld(
               { account, body, method, params, path, query },
               held
             )
@@ -105,11 +106,11 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
     root: ROOT,
     site: chosen,
     download: (request: Omit<ServiceCall, "account">) =>
-      service.download({ ...onSite(request, chosen.id), account }),
+      requests.download({ ...onSite(request, chosen.id), account }),
     send: (
       request: Omit<ServiceCall, "account"> | Omit<ReadingPost, "account">
     ) =>
-      told(request, service.send({ ...onSite(request, chosen.id), account })),
+      told(request, requests.send({ ...onSite(request, chosen.id), account })),
   };
 });
 
