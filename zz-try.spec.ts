@@ -67,7 +67,7 @@ test('several files fit a link', async ({ page, stack }) => {
       say('call', await said([{ type: 'function_call', id, function_id: 'shell::exec', arguments: args }], 'function_call'))
       say('result', await call('session::append', { session_id, message: { role: 'function_result', function_call_id: id, function_id: 'shell::exec', content: [{ type: 'text', text: 'done' }], is_error: false, timestamp: Date.now() } }))
     }
-    await ran('call-a', { command: `cd ${other} && ls` })
+    await ran('call-a', { command: `cd ${other}/deep && ls` })
     await ran('call-b', { command: 'ls', args: [], cwd: path.join(shop, 'packages/api') })
     await ran('call-c', { command: `cd ${path.join(path.dirname(shop), 'gone')} && ls` })
     await ran('call-d', { command: 'date' })
