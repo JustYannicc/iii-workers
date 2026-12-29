@@ -1,0 +1,47 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: b649a8701c4e8871089f551036fec198b0369102
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the page
+        run: cd code && curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- ios-simulator session-manager
+      - name: Tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          cd code/ios-simulator && cargo test --locked --all-features --no-fail-fast
+      - name: Two chats on one simulator, with a real engine
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version
+          cd code/ios-simulator
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml --bin session-manager
+          export III_ENGINE_BIN=$(command -v iii) III_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager
+          cargo test --locked --all-features --test simctl -- --ignored
+      - name: Format and Clippy
+        if: always()
+        run: cd code/ios-simulator && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: fp's lists
+        if: always()
+        run: cd code/fp && SKIP_UI_BUILD=1 cargo test --locked --lib pipe
