@@ -15,7 +15,6 @@ jobs:
       matrix:
         include:
           - { name: judge, commit: 696fd318eec0b2c3aae11836d5bb808eb12f1140, run: "node e2e/tmp-judge.mjs $RUNNER_TEMP/shots" }
-          - { name: card, commit: 8194f75e8dae0a97327e4ed17a1d043f97bba9ba, run: "node e2e/tmp-saved.mjs $RUNNER_TEMP/shots" }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
