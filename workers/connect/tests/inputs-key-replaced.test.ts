@@ -3,7 +3,7 @@
 // gets it, nothing given under the key before goes out with it.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Layer } from "effect";
+import { Deferred, Effect, Exit, Layer, Struct } from "effect";
 import { implement, serve } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 import { test } from "vitest";
@@ -46,6 +46,14 @@ const unnamed: Service = {
 };
 /** The same where the service says whose a key is. */
 const named: Service = { ...unnamed, identity };
+/** The same with a client of its own, for whose tokens connect asks. */
+const client: Service = {
+  ...named,
+  auth: {
+    token_endpoint: `${provider.service.api.base_url}/token`,
+    type: "client_credentials",
+  },
+};
 const ONE = "key-of-tenant-one";
 const TWO = "key-of-tenant-two";
 const CLIENT = "client-1";
@@ -293,17 +301,70 @@ test("what was asked for under one key is not given under another, and is asked 
   assert.equal(made.secrets.has(KEPT), false);
 });
 
+/** The certificate, which is for nobody in particular. */
+const askForCertificate = askInputLive
+  .handler({ ...at, input: "certificate" })
+  .pipe(as("tasks"));
+
+test("asking for what is for nobody takes nothing that waits for one person", async () => {
+  const { made, run } = world();
+  const seen = await run(
+    Effect.gen(function* both() {
+      yield* ask;
+      yield* give;
+      const asked = yield* askForCertificate;
+      const kept = made.secrets.has(KEPT);
+      const before = provider.apiCalls.length;
+      yield* send;
+      return { asked, kept, posted: posted(before) };
+    })
+  );
+  assert.equal(seen.asked.status, "asked");
+  assert.equal(seen.kept, true);
+  assert.deepEqual(seen.posted, [`POST /api/users/${BO.id}`]);
+});
+
+test("an ask of a connect from before is for the key its value is given under", async () => {
+  const { made, run } = world();
+  const seen = await run(
+    Effect.gen(function* before() {
+      yield* ask;
+      made.changeAccount("tasks", "main", (record) => ({
+        ...record,
+        inputs_ahead: (record.inputs_ahead ?? []).map((each) =>
+          Struct.omit(each, ["key"])
+        ),
+      }));
+      yield* give;
+      made.secrets.set(FIRST, TWO);
+      const sentBefore = provider.apiCalls.length;
+      const sent = yield* Effect.exit(send);
+      return { posted: posted(sentBefore), sent };
+    })
+  );
+  assert.match(saidNo(seen.sent), /ask for it first/u);
+  assert.deepEqual(seen.posted, []);
+});
+
+test("what was asked for while the key was not in the store is not given under the one that comes", async () => {
+  const { made, run } = world();
+  const gave = await run(
+    Effect.gen(function* missing() {
+      made.secrets.delete(FIRST);
+      yield* ask;
+      made.secrets.set(FIRST, TWO);
+      return yield* Effect.exit(give);
+    })
+  );
+  assert.match(saidNo(gave), /it is not asked for any more/u);
+  assert.equal(made.secrets.has(KEPT), false);
+});
+
 test("a client whose token was refused is not sent again with a secret that was put there meanwhile", async () => {
   // The one kind of key connect asks again with: it makes a token of its own from it.
   const person = { email: "ada@example.com", id: "u-1" };
   provider.clients.set(CLIENT, { person, secret: ONE });
-  const { made, onWrite, run } = world({
-    ...named,
-    auth: {
-      token_endpoint: `${provider.service.api.base_url}/token`,
-      type: "client_credentials",
-    },
-  });
+  const { made, onWrite, run } = world(client);
   const seen = await run(
     Effect.gen(function* stale() {
       yield* ask;
@@ -314,6 +375,27 @@ test("a client whose token was refused is not sent again with a secret that was 
         provider.expireAccessToken();
         provider.clients.set(CLIENT, { person, secret: TWO });
         made.secrets.set(FIRST, TWO);
+      });
+      return { answer: yield* send, posted: posted(before) };
+    })
+  );
+  assert.equal(seen.answer.status, 401);
+  assert.deepEqual(seen.posted, [`POST /api/users/${BO.id}`]);
+});
+
+test("where the store cannot say which key it is before a second try, the first answer is what is told", async () => {
+  const person = { email: "ada@example.com", id: "u-1" };
+  provider.clients.set(CLIENT, { person, secret: ONE });
+  const { made, onWrite, run } = world(client);
+  const seen = await run(
+    Effect.gen(function* silent() {
+      yield* ask;
+      yield* give;
+      const before = provider.apiCalls.length;
+      onWrite.now = Effect.sync(() => {
+        provider.expireAccessToken();
+        // What the marks are made with: the client's own secret still reads.
+        made.refuseReads.add("connect.delivery-fingerprint-key");
       });
       return { answer: yield* send, posted: posted(before) };
     })
@@ -364,3 +446,34 @@ for (const way of [
     assert.equal(made.secrets.has(KEPT), false);
   });
 }
+
+test("what is asked for and given while a changed key is taken up is not deleted with what was before", async () => {
+  const { made, run } = world();
+  const way = "changed in the store while the account waits for its person";
+  const seen = await run(
+    Effect.gen(function* meanwhile() {
+      yield* ask;
+      yield* give;
+      const deleting = yield* Deferred.make<true>();
+      made.whileRemoving = (name) =>
+        name === KEPT
+          ? Deferred.succeed(deleting, true).pipe(Effect.andThen(forWhatever))
+          : Effect.void;
+      yield* Effect.all(
+        [
+          WAYS[way].replace(made),
+          Deferred.await(deleting).pipe(
+            Effect.andThen(ask),
+            Effect.andThen(give)
+          ),
+        ],
+        { concurrency: "unbounded" }
+      );
+      made.whileRemoving = undefined;
+      const before = provider.apiCalls.length;
+      yield* send;
+      return posted(before);
+    })
+  );
+  assert.deepEqual(seen, [`POST /api/users/${BO.id}`]);
+});

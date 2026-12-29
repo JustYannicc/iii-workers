@@ -35,7 +35,7 @@ import {
   withoutAhead,
 } from "./inputs-ahead.ts";
 import { letGo, noteAgain } from "./inputs-kept.ts";
-import { keyMarkOf } from "./inputs-key.ts";
+import { lookAtKey } from "./inputs-key.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
@@ -573,7 +573,7 @@ export const isUnderAnotherKey = Effect.fnUntraced(function* isUnderAnotherKey(
   if (marks.length === 0) {
     return false;
   }
-  const mark = yield* keyMarkOf(account).pipe(
+  const { mark } = yield* lookAtKey(account).pipe(
     Effect.catchTag("TokenStoreFailed", () =>
       refuse(service, say("inputs.store-silent"))
     )
