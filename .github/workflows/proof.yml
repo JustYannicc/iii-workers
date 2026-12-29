@@ -1,0 +1,51 @@
+name: The chat's side panel below or over the conversation
+on: { push: { branches: ["proof/chat-layout"] } }
+permissions: { contents: read }
+env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+jobs:
+  tests:
+    name: tests ${{ matrix.part }} of 3
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - &code
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 4da5038bc815b05d62af8be5dca6a2de1958d2db && git checkout -q FETCH_HEAD
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - &packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}/3
+        working-directory: ade/web
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *code
+      - *node
+      - *packages
+      - name: types
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+        working-directory: ade/web
+      - name: style of the changed files (errors that were there before don't count)
+        if: always()
+        run: |
+          for S in HEAD~1 HEAD; do git checkout -q $S 2>/dev/null || true; done; git checkout -q 4da5038bc815b05d62af8be5dca6a2de1958d2db
+          C=$(git diff --name-only --diff-filter=d HEAD~1 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
+          pnpm exec biome format $C
+          now=$(pnpm exec biome lint --reporter=github $C 2>/dev/null | grep -c '^::error' || true); git stash -q 2>/dev/null || true; git checkout -q HEAD~1
+          before=$(pnpm exec biome lint --reporter=github $(for f in $C; do [ -f $f ] && echo $f; done) 2>/dev/null | grep -c '^::error' || true)
+          echo "lint errors: $before before, $now now"; [ $now -le $before ]; git checkout -q 4da5038bc815b05d62af8be5dca6a2de1958d2db
+        working-directory: ade/web
+      - name: design rules
+        if: always()
+        run: pnpm lint:design
+        working-directory: ade/web
+      - name: words
+        if: always()
+        run: sudo apt-get install -y -q ripgrep > /dev/null && bash scripts/check-terminology.sh
+      - name: build
+        if: always()
+        run: pnpm run build
+        working-directory: ade/web
