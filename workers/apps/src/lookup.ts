@@ -30,8 +30,9 @@ const nameIn = (namespace: string | null | undefined, name: string) =>
 const keyOf = ({ function_id, namespace }: Ref) =>
   `${namespace ?? DEFAULT}/${function_id}`;
 
-/** What a browser tab registers to hear of changes: no app's. */
-const isTab = (id: string) => id.startsWith("iii::");
+/** How the functions begin that a browser tab registers to hear of changes: no app's. */
+export const TAB = "iii::";
+const isTab = (id: string) => id.startsWith(TAB);
 
 const settingsPin = Schema.decodeUnknownOption(
   Schema.Struct({ "input.id": Schema.Struct({ $eq: Schema.String }) })
