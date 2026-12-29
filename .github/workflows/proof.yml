@@ -9,7 +9,7 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 9
+      max-parallel: 13
       matrix:
         include:
           - { name: "ide, its worktrees in one: all tests, clippy, format", os: ubuntu-24.04, commit: "235868e17b691b5abe36c06d07b9bb4a5a272cc4", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
@@ -22,6 +22,9 @@ jobs:
           - { name: "ide, a big deletion: all tests, clippy, format", os: ubuntu-24.04, commit: "03bb971ea1459f416b79000f032ee6d5cf77a1fc", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "console, a chat lists only its own changes", os: ubuntu-24.04, commit: "03bb971ea1459f416b79000f032ee6d5cf77a1fc", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
           - { name: "home, what an agent may call", os: ubuntu-24.04, commit: "57adaf6aecc6e37d98ad3acc889a7a3f140dc215", folder: home, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide, cloning in one: all tests, clippy, format", os: ubuntu-24.04, commit: "d53ce527772d1c276b00bc9505246760d2935838", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, cloning in one: through a real engine", os: ubuntu-24.04, commit: "d53ce527772d1c276b00bc9505246760d2935838", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "what reads iii-permissions.yaml, with cloning", os: ubuntu-24.04, commit: "d53ce527772d1c276b00bc9505246760d2935838", folder: ., run: "curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/policy.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && npm install -g pnpm@11.13.1 && bash \"$RUNNER_TEMP/policy.sh\"" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
