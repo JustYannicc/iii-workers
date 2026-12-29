@@ -1,0 +1,95 @@
+name: The other agents in one pull request, with today's main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: c0e9067ea03c1823cea64be37d8e5ff1fba5caa1
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  rust:
+    name: ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: acp-client, dir: acp-client, only: ""}
+          - {name: harness library, dir: harness, only: "--lib"}
+          - {name: harness contracts, dir: harness, only: "--test schemas --test ext_turn_contract --test delegation_contract"}
+          - {name: claude code, dir: provider-claude-code, only: ""}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.of.dir }}
+      - name: Format, lint, test
+        working-directory: ${{ matrix.of.dir }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          result=0
+          cargo fmt --all -- --check || result=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          cargo test --locked --all-features --no-fail-fast ${{ matrix.of.only }} || result=1
+          exit "$result"
+  real:
+    name: real OpenCode and pi, ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [pinned, latest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: The agents, with a local model
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash tests/real-agents.sh ${{ matrix.version }}
+  pages:
+    name: pages, ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [types, console, workers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types
+        if: matrix.check == 'types'
+        run: pnpm --filter chat-app typecheck && pnpm --filter chat-app typecheck:e2e
+      - name: The console
+        if: matrix.check == 'console'
+        run: pnpm --filter chat-app test
+      - name: The pages of the workers
+        if: matrix.check == 'workers'
+        run: |
+          result=0
+          for page in console-worker-ui harness-ui acp-client-ui iii-directory-ui; do
+            pnpm --filter "@iii-workers/$page" test || result=1
+          done
+          exit "$result"
