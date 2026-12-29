@@ -28,3 +28,27 @@ jobs:
         run: |
           set +e
           ${{ matrix.run }}
+  look:
+    name: how the rows look, six widths and themes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: tool }
+      - name: Get the commit
+        run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a241e0fd73627a42d95f4a74663d9f588668ec11 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - working-directory: w
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && (node scripts/generate-vendor-shims.mjs || true) && pnpm exec playwright install --with-deps chromium >/dev/null
+      - name: Pictures
+        working-directory: w/ade/web
+        env: { SHOTS: "${{ github.workspace }}/shots" }
+        run: |
+          cp -r "$GITHUB_WORKSPACE/tool/look" look-list
+          node node_modules/vite/bin/vite.js --config look-list/vite.config.ts > /tmp/vite.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:4199/look-list/index.html > /dev/null && break; sleep 1; done
+          node look-list/shots.mjs; c=$?; [ $c = 0 ] || tail -20 /tmp/vite.log; exit $c
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: shots, path: shots, retention-days: 3, if-no-files-found: ignore }
