@@ -1,0 +1,105 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/tailscale-page-1"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: tailscale page, types, build, tests, format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMMIT: 940209e2d1ced6e1d017df818449b3db4ba4f3cc
+      BASE: ed674246d073097154ff5a5fcf7e1048e347f259
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE" && git update-ref refs/heads/base FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install
+        run: npm install -g pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types and build
+        run: pnpm --dir tailscale/ui build
+      - name: Tests
+        run: pnpm --dir tailscale/ui test
+      - name: Format and lint of the changed files
+        run: npx --yes @biomejs/biome@2.4.10 check tailscale/ui/vitest.config.ts tailscale/ui/package.json tailscale/ui/src/page/comes-back.test.tsx
+      - name: Without the change the tests fail
+        run: |
+          git show base:tailscale/ui/src/page/index.tsx > tailscale/ui/src/page/index.tsx
+          if pnpm --dir tailscale/ui test; then echo "::error::green without the change"; exit 1; fi
+
+  merge:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "merge: tailscale, PR check, format, clippy"
+            folder: tailscale
+            run: |
+              pip install --quiet --break-system-packages pyyaml
+              (cd .. && for w in tailscale home; do python3 .github/scripts/validate_worker.py --worker $w --base-ref origin/main --source-changed '["tailscale","home"]'; done)
+              cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: "merge: tailscale, all tests"
+            folder: tailscale
+            also: secrets
+            run: |
+              export III_SECRETS_BIN="$GITHUB_WORKSPACE/secrets/target/debug/secrets"; test -x "$III_SECRETS_BIN"
+              cargo test --locked --all-features --no-fail-fast
+          - name: "merge: home, format, clippy"
+            folder: home
+            run: cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: "merge: home, all tests"
+            folder: home
+            also: state
+            run: |
+              export III_STATE_BIN="$GITHUB_WORKSPACE/state/target/debug/state"; test -x "$III_STATE_BIN"
+              cargo test --locked --all-features --no-fail-fast
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 02c24bbccd6d4d837f4da67aaa77a9f7cf9876b6
+      BASE: f972c354974be6e8d41db859b7e6bfde8e135211
+      FOLDER: ${{ matrix.folder }}
+      ALSO: ${{ matrix.also }}
+      III_E2E_REQUIRE: "1"
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE" && git update-ref refs/remotes/origin/main FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages of everything that is compiled
+        run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- $FOLDER $ALSO
+      - name: Get the engine some tests start
+        if: endsWith(matrix.name, 'all tests')
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
