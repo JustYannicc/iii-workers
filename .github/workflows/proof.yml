@@ -1,7 +1,7 @@
 name: Chat keys, the rest
 on:
   push:
-    branches: ["proof/keys-1229"]
+    branches: ["proof/keys-2-1229"]
 permissions:
   contents: read
   actions: read
@@ -11,18 +11,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: sweep, run: checks, commit: 74b37982d6eab9b871952d61f5f4399ac76be7b5, files: "src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/use-go-on.ts src/components/chat/use-leave-archived.ts src/components/chat/use-remove-several.test.tsx src/components/chat/use-remove-several.tsx src/components/chat/use-snooze-actions.ts src/components/sidebar/ArchiveQuestion.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.keys.test.tsx src/components/sidebar/ConversationSidebar.select.test.tsx src/components/sidebar/ConversationSidebar.snooze.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/OpenChatFiling.tsx src/components/sidebar/SelectedChatsMenu.tsx src/components/sidebar/use-archive-sweep.ts src/components/sidebar/use-list-commands.ts" }
-          - { part: sweep, run: tests-1, commit: 74b37982d6eab9b871952d61f5f4399ac76be7b5, files: "" }
-          - { part: sweep, run: tests-2, commit: 74b37982d6eab9b871952d61f5f4399ac76be7b5, files: "" }
-          - { part: numbers, run: checks, commit: 523005ed4b52c307e32f405c56c1338f9730ed31, files: "src/components/sidebar/ChatNumber.tsx src/components/sidebar/ConversationSidebar.chat-order.test.tsx src/components/sidebar/ConversationSidebar.tsx src/lib/keybindings/bindings.ts src/lib/keybindings/held-keys.test.ts src/lib/keybindings/held-keys.ts" }
-          - { part: numbers, run: tests-1, commit: 523005ed4b52c307e32f405c56c1338f9730ed31, files: "" }
-          - { part: numbers, run: tests-2, commit: 523005ed4b52c307e32f405c56c1338f9730ed31, files: "" }
-          - { part: link, run: checks, commit: 96e5c941a2f6f0c35c52e23bc2242ec9870256cb, files: "src/components/PaletteHost.chat-window.test.tsx src/components/PaletteHost.tsx src/components/chat/ChatView.tsx src/components/chat/CopyLinkCommand.test.tsx src/components/chat/CopyLinkCommand.tsx" }
-          - { part: link, run: tests-1, commit: 96e5c941a2f6f0c35c52e23bc2242ec9870256cb, files: "" }
-          - { part: link, run: tests-2, commit: 96e5c941a2f6f0c35c52e23bc2242ec9870256cb, files: "" }
-          - { part: own, run: checks, commit: 96000810aac2ccca5557187e8fcf2b4323859a6b, files: "src/components/ShortcutKeys.tsx src/components/ShortcutsDialog.test.tsx src/components/ShortcutsDialog.tsx src/components/sidebar/ConversationSidebar.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/pane-controls.tsx src/hooks/use-bindings-for.ts src/hooks/use-own-keys.ts src/lib/keybindings/own-keys.test.ts src/lib/keybindings/own-keys.ts src/lib/keybindings/record.test.ts src/lib/keybindings/record.ts src/lib/keybindings/registry.ts src/lib/page-commands.ts src/main.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
-          - { part: own, run: tests-1, commit: 96000810aac2ccca5557187e8fcf2b4323859a6b, files: "" }
-          - { part: own, run: tests-2, commit: 96000810aac2ccca5557187e8fcf2b4323859a6b, files: "" }
+          - { part: snooze, run: checks, commit: 341cfe4a2afef877a3fbf9986cfcb71042c57de7, files: "src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/use-go-on.ts src/components/chat/use-leave-archived.ts src/components/chat/use-snooze-actions.ts src/components/sidebar/ArchiveQuestion.tsx src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.keys.test.tsx src/components/sidebar/ConversationSidebar.snooze.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/OpenChatFiling.tsx src/components/sidebar/use-list-commands.ts" }
+          - { part: sweep, run: checks, commit: 15003c4ce21e1dfa2ee5db615e62b1466e25b2de, files: "src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/use-go-on.ts src/components/chat/use-leave-archived.ts src/components/chat/use-remove-several.test.tsx src/components/chat/use-remove-several.tsx src/components/chat/use-snooze-actions.ts src/components/sidebar/ArchiveQuestion.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.keys.test.tsx src/components/sidebar/ConversationSidebar.select.test.tsx src/components/sidebar/ConversationSidebar.snooze.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/OpenChatFiling.tsx src/components/sidebar/SelectedChatsMenu.tsx src/components/sidebar/use-archive-sweep.ts src/components/sidebar/use-list-commands.ts" }
+          - { part: sweep, run: tests-1, commit: 15003c4ce21e1dfa2ee5db615e62b1466e25b2de, files: "" }
+          - { part: sweep, run: tests-2, commit: 15003c4ce21e1dfa2ee5db615e62b1466e25b2de, files: "" }
+          - { part: numbers, run: checks, commit: 7a81f41baeb78353403d790ce088aed2146cc179, files: "src/components/sidebar/ChatNumber.tsx src/components/sidebar/ConversationSidebar.chat-order.test.tsx src/components/sidebar/ConversationSidebar.tsx src/lib/keybindings/bindings.ts src/lib/keybindings/held-keys.test.ts src/lib/keybindings/held-keys.ts" }
+          - { part: numbers, run: tests-1, commit: 7a81f41baeb78353403d790ce088aed2146cc179, files: "" }
+          - { part: numbers, run: tests-2, commit: 7a81f41baeb78353403d790ce088aed2146cc179, files: "" }
+          - { part: link, run: checks, commit: a97e441db16688ee65726ac64474d32dc32d1207, files: "src/components/PaletteHost.chat-window.test.tsx src/components/PaletteHost.tsx src/components/chat/ChatView.tsx src/components/chat/CopyLinkCommand.test.tsx src/components/chat/CopyLinkCommand.tsx" }
+          - { part: link, run: tests-1, commit: a97e441db16688ee65726ac64474d32dc32d1207, files: "" }
+          - { part: link, run: tests-2, commit: a97e441db16688ee65726ac64474d32dc32d1207, files: "" }
+          - { part: own, run: checks, commit: b2c01dfe21e7fb19de6995ecd9a7865720225f29, files: "src/components/ShortcutKeys.tsx src/components/ShortcutsDialog.test.tsx src/components/ShortcutsDialog.tsx src/components/sidebar/ConversationSidebar.tsx src/components/ui/KeyHint.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/pane-controls.tsx src/hooks/use-bindings-for.ts src/hooks/use-own-keys.ts src/lib/keybindings/own-keys.test.ts src/lib/keybindings/own-keys.ts src/lib/keybindings/record.test.ts src/lib/keybindings/record.ts src/lib/keybindings/registry.ts src/lib/page-commands.ts src/main.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
+          - { part: own, run: tests-1, commit: b2c01dfe21e7fb19de6995ecd9a7865720225f29, files: "" }
+          - { part: own, run: tests-2, commit: b2c01dfe21e7fb19de6995ecd9a7865720225f29, files: "" }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -59,7 +60,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 96000810aac2ccca5557187e8fcf2b4323859a6b && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b2c01dfe21e7fb19de6995ecd9a7865720225f29 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -70,10 +71,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: sweep, commit: 74b37982d6eab9b871952d61f5f4399ac76be7b5 }
-          - { what: numbers, commit: 523005ed4b52c307e32f405c56c1338f9730ed31 }
-          - { what: link, commit: 96e5c941a2f6f0c35c52e23bc2242ec9870256cb }
-          - { what: own, commit: 96000810aac2ccca5557187e8fcf2b4323859a6b }
+          - { what: sweep, commit: 15003c4ce21e1dfa2ee5db615e62b1466e25b2de }
+          - { what: numbers, commit: 7a81f41baeb78353403d790ce088aed2146cc179 }
+          - { what: link, commit: a97e441db16688ee65726ac64474d32dc32d1207 }
+          - { what: own, commit: b2c01dfe21e7fb19de6995ecd9a7865720225f29 }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
