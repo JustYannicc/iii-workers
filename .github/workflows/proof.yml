@@ -1,0 +1,32 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  elsewhere: # not Linux: it has to build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3d87e3e95d6ba9f3c35c733c9899950cd157f425 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the page builder
+        run: npm install -g pnpm@11.13.1
+      - name: Run it
+        working-directory: browser
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          if [ "$RUNNER_OS" = Windows ]; then cargo check --locked; a=$?; cargo test --locked --lib --no-run; exit $((a + $?))
+          else cargo test --locked --lib -- profile own_group own_files own_downloads recorder sleep painting download; fi
