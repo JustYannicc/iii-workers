@@ -67,6 +67,12 @@ const giveAgents = (ref: string, clientId: string, secret?: string) =>
     client_ref: ref,
     suite: "google",
   });
+const takeAgents = (ref: string) =>
+  updateClientLive.handler({
+    agents: "remove",
+    client_ref: ref,
+    suite: "google",
+  });
 /** Why a change was refused, in connect's words. */
 const whyNot = <A, E extends { readonly message: string }, R>(
   change: Effect.Effect<A, E, R>
@@ -207,6 +213,67 @@ test("renaming an app, making it the default or changing its secret keeps its cl
   assert.equal(value.after.clients[0]?.name, "Office");
 });
 
+test("a client for agents can be taken off its app again, and nothing else goes with it", async () => {
+  const value = await inWorld(
+    Effect.gen(function* taken() {
+      const { client_ref: work } = yield* add("Work", "work-app");
+      const { client_ref: other } = yield* add("Other", "other-app");
+      const before = yield* clientsOf("google");
+      yield* giveAgents(work, "work-agents", SECRET);
+      const [given] = (yield* clientsOf(FOR_AGENTS)).clients;
+      // Whatever else the same change gives goes in with it.
+      const removed = yield* updateClientLive.handler({
+        agents: "remove",
+        client_ref: work,
+        name: "Office",
+        secret: { pasted: "newer-secret" },
+        suite: "google",
+      });
+      const after = yield* clientsOf("google");
+      const forAgents = yield* clientsOf(FOR_AGENTS);
+      const secrets = yield* clientSecrets;
+      // Nothing is left of it: its id is free for another app, and none given later has its secret.
+      const again = yield* takeAgents(work);
+      const elsewhere = yield* giveAgents(other, "work-agents");
+      const anew = yield* giveAgents(work, "newer-agents");
+      return {
+        after,
+        again,
+        anew,
+        before,
+        elsewhere,
+        forAgents,
+        given,
+        removed,
+        secrets,
+      };
+    })
+  );
+  const { how = "" } = value.removed.agents ?? {};
+  assert.deepEqual(value.removed.agents, { how, secret_set: false });
+  assert.deepEqual(value.again.agents, { how, secret_set: false });
+  assert.deepEqual(value.forAgents.clients, []);
+  const secret = value.given?.client_secret ?? "";
+  assert.match(secret, /^secret:/u);
+  assert.ok(!value.secrets.includes(secret));
+  assert.ok(!JSON.stringify(value.after).includes("agents"));
+  const kept = ({ clients }: typeof value.after) =>
+    clients.map(
+      ({ client_secret: _secret, updated_at: _at, ...client }) => client
+    );
+  const [was, ...others] = kept(value.before);
+  assert.deepEqual(kept(value.after), [{ ...was, name: "Office" }, ...others]);
+  const own = value.after.clients[0]?.client_secret ?? "";
+  assert.match(own, /^secret:/u);
+  assert.ok(own !== secret && own !== value.before.clients[0]?.client_secret);
+  assert.equal(value.elsewhere.agents?.client_id, "work-agents");
+  assert.deepEqual(value.anew.agents, {
+    client_id: "newer-agents",
+    how,
+    secret_set: false,
+  });
+});
+
 test("a client for agents keeps its id while an account uses it, and the app stays", async () => {
   const value = await inWorld(
     Effect.gen(function* used() {
@@ -230,6 +297,7 @@ test("a client for agents keeps its id while an account uses it, and the app sta
       });
       const refused = [
         yield* whyNot(giveAgents(ref, "newer-agents")),
+        yield* whyNot(takeAgents(ref)),
         yield* whyNot(
           removeClientLive.handler({ client_ref: ref, suite: "google" })
         ),
@@ -240,7 +308,9 @@ test("a client for agents keeps its id while an account uses it, and the app sta
     })
   );
   assert.match(value.refused[0] ?? "", /its client id cannot change/u);
-  assert.match(value.refused[1] ?? "", /cannot be removed/u);
+  assert.match(value.refused[1] ?? "", /agents use an account .* removed/u);
+  assert.match(value.refused[2] ?? "", /cannot be removed/u);
+  assert.equal(value.rotated.agents?.client_id, "work-agents");
   assert.deepEqual(value.rotated.accounts_bound, ["main"]);
 });
 
@@ -253,13 +323,18 @@ test("without the switch no app has a client for agents, and none can be given",
   const value = await inWorld(
     Effect.gen(function* off() {
       const added = yield* add("Work", "work-app");
-      const why = yield* whyNot(giveAgents(added.client_ref, "work-agents"));
+      const why = [
+        yield* whyNot(giveAgents(added.client_ref, "work-agents")),
+        yield* whyNot(takeAgents(added.client_ref)),
+      ];
       const listed = yield* listClientsLive.handler({});
       return { added, forAgents: yield* clientsOf(FOR_AGENTS), listed, why };
     }),
     false
   );
-  assert.match(value.why, /takes no client for agents here/u);
+  for (const why of value.why) {
+    assert.match(why, /takes no client for agents here/u);
+  }
   assert.ok(!("agents" in value.added));
   assert.ok(value.listed.clients.every((row) => !("agents" in row)));
   assert.deepEqual(value.forAgents.clients, []);

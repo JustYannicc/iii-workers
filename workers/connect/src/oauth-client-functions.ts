@@ -368,15 +368,21 @@ const suiteFor = Effect.fnUntraced(function* suiteFor(given: string) {
 });
 
 interface GivenIds {
-  readonly agents?: { readonly client_id: string };
+  readonly agents?: { readonly client_id: string } | "remove";
   readonly client_id?: string;
 }
 
-/** An app with the client ids given, its own and its one for agents, and each one's secret kept. */
+/**
+ * An app with the client ids given, its own and its one for agents, and each one's secret kept. One
+ * for agents that is removed leaves nothing in the record, its secret's reference included.
+ */
 const withIds = (client: Client, given: GivenIds): Client => {
   const next = { ...client, client_id: given.client_id ?? client.client_id };
-  return given.agents === undefined
-    ? next
+  if (given.agents === undefined) {
+    return next;
+  }
+  return given.agents === "remove"
+    ? Struct.omit(next, ["agents"])
     : {
         ...next,
         agents: { ...client.agents, client_id: given.agents.client_id },
@@ -433,7 +439,12 @@ export const updateClientLive = implement(updateClient, (input) =>
           isForAgents(record.service)
         );
         if (boundAccounts(current, client, forAgents, service).length > 0) {
-          return say("oauth-clients.agents-bound", { suite: said });
+          return say(
+            input.agents === "remove"
+              ? "oauth-clients.agents-remove-bound"
+              : "oauth-clients.agents-bound",
+            { suite: said }
+          );
         }
       }
       return takesAnothers(putClient(current, next, false), client, next)
@@ -465,7 +476,9 @@ export const updateClientLive = implement(updateClient, (input) =>
     const at =
       before?.signs_in_at ??
       (service.site === undefined ? signsInAt(service.auth) : undefined);
-    const secrets = [input.secret, input.agents?.secret];
+    const agentsSecret =
+      input.agents === "remove" ? undefined : input.agents?.secret;
+    const secrets = [input.secret, agentsSecret];
     if (at === undefined && secrets.some((given) => given !== undefined)) {
       return yield* serviceRejected(
         say("services.apps-one-site", { suite: said })
@@ -485,7 +498,7 @@ export const updateClientLive = implement(updateClient, (input) =>
           );
     const reference = yield* referenceFor(input.secret, heldOf(before, false));
     const agentsReference = yield* referenceFor(
-      input.agents?.secret,
+      agentsSecret,
       heldOf(before, true)
     );
     const stamp = yield* now;

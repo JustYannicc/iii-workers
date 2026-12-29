@@ -219,7 +219,11 @@ const PLAIN = new Map<string, string>([
   ["oauth-clients.nothing", "Nothing was changed: give something to change."],
   [
     "oauth-clients.agents-bound",
-    "Agents use an account through this client, so its client ID can't change. Turn that off for the account under What it may do first.",
+    "Agents use an account through this client, so its client ID can't change. First turn off {{suite}}'s tools for agents under What it may do, for every account that has them.",
+  ],
+  [
+    "oauth-clients.agents-remove-bound",
+    "Agents use an account through this client, so it can't be removed. First turn off {{suite}}'s tools for agents under What it may do, for every account that has them.",
   ],
   [
     "oauth-clients.no-agents",

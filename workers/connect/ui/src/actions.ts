@@ -42,12 +42,17 @@ export const appForPage = (
   if (secret !== undefined) {
     app.secret = pastedOnce(secret);
   }
-  if (agents !== undefined) {
-    app.agents =
-      agents.secret === undefined
-        ? { clientId: agents.clientId }
-        : { clientId: agents.clientId, secret: pastedOnce(agents.secret) };
+  if (agents === undefined) {
+    return app;
   }
+  if (agents === "remove") {
+    return { ...app, agents };
+  }
+  const { clientId, secret: pasted } = agents;
+  app.agents =
+    pasted === undefined
+      ? { clientId }
+      : { clientId, secret: pastedOnce(pasted) };
   return app;
 };
 

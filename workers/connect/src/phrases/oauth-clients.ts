@@ -24,6 +24,8 @@ export const oauthClientsPhrases = {
     "{{suite}} takes no client for agents here, so nothing was changed",
   "oauth-clients.agents-bound":
     "agents use an account through this client, so its client id cannot change: turn {{suite}}'s tools for agents off on every such account first",
+  "oauth-clients.agents-remove-bound":
+    "agents use an account through this client, so it cannot be removed: turn {{suite}}'s tools for agents off on every such account first",
   "oauth-clients.nothing": "nothing to change was given",
   "oauth-clients.raced":
     "{{suite}}'s OAuth clients kept changing meanwhile, so nothing was changed. Try again.",

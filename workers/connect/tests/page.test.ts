@@ -549,6 +549,11 @@ test("making a client the default, replacing its secret and removing it use only
   );
   assert.equal(secret.value, undefined);
   assert.ok(!registryReaches(registry, "new-client-secret"));
+  // Its client for agents goes by a word of its own, and no secret goes along.
+  registry.set(saveApp, { ...given, agents: "remove" });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, saveApp, { suspendOnWaiting: true })
+  );
   registry.set(removeApp, { suite: row, ref: spare.client_ref });
   await Effect.runPromise(
     AtomRegistry.getResult(registry, removeApp, { suspendOnWaiting: true })
@@ -562,6 +567,10 @@ test("making a client the default, replacing its secret and removing it use only
     {
       functionId: "connect::clients::update",
       payload: { ...ref, secret: { pasted: "new-client-secret" } },
+    },
+    {
+      functionId: "connect::clients::update",
+      payload: { ...ref, agents: "remove" },
     },
     { functionId: "connect::clients::remove", payload: ref },
   ]);

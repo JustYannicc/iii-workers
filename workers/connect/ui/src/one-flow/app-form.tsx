@@ -297,6 +297,9 @@ const Default = ({
     </label>
   );
 
+/** The tick that takes the client for agents off the app, whatever else its part of the form holds. */
+const REMOVES_AGENTS = "remove-agents";
+
 /**
  * The app's second client, for agents: folded away, since nothing but a sign-in for agents needs it.
  * Its secret keeps the same rules as the app's own.
@@ -337,20 +340,32 @@ const ForAgents = ({
             agents.secretSet ? "Leave empty to keep it" : "None saved"
           }
         />
+        {agents.clientId !== undefined && (
+          <label className="flex items-center gap-2.5">
+            <input
+              className="accent-primary size-4 shrink-0"
+              name={REMOVES_AGENTS}
+              type="checkbox"
+            />
+            Remove this client
+          </label>
+        )}
       </div>
     </details>
   );
 };
 
-/** The id for agents as typed: nothing where that client stays as it is. */
+/** The id for agents as typed: nothing where that client stays as it is, or goes. */
 const agentsIdTyped = (
   form: FormData,
   editing: App | undefined,
   isFilled: boolean
 ): string | undefined => {
+  if (editing?.agents === undefined || form.has(REMOVES_AGENTS)) {
+    return;
+  }
   const clientId = typed(form, "agents-client-id");
-  return editing?.agents === undefined ||
-    (!isFilled && (clientId === "" || clientId === editing.agents.clientId))
+  return !isFilled && clientId === (editing.agents.clientId ?? "")
     ? undefined
     : clientId;
 };
@@ -367,10 +382,12 @@ const whyNotAgents = (
   if (clientId === undefined) {
     return;
   }
-  if (clientId === "") {
-    return "Give the Client ID for agents too.";
-  }
   const { agents } = editing ?? {};
+  if (clientId === "") {
+    return isFilled
+      ? "Give the Client ID for agents too."
+      : "Give the Client ID for agents, or tick Remove this client.";
+  }
   const isKept = agents?.secretSet === true && agents.clientId === clientId;
   return isFilled || isKept
     ? undefined
@@ -411,10 +428,11 @@ export const AppForm = ({
         // Checked before the secret is taken: neither is a reason to paste that again.
         const whySite = appSite && whyNotSiteOf(appSite, site);
         const isFilled = forAgents.isFilled();
+        const removes = form.has(REMOVES_AGENTS);
         const agentsId = agentsIdTyped(form, editing, isFilled);
         const why =
           whyNotSaved(given) ??
-          (!isFilled && forAgents.wasCleared()
+          (!removes && !isFilled && forAgents.wasCleared()
             ? CLEARED
             : whyNotAgents(agentsId, editing, isFilled));
         setWrongSite(whySite);
@@ -428,8 +446,12 @@ export const AppForm = ({
           return;
         }
         const app: Mutable<AppGiven> = { ...given, secret };
-        if (agentsId !== undefined) {
-          app.agents = { clientId: agentsId, secret: forAgents.take() };
+        // Taken out of its field either way: one typed for a client that goes is kept nowhere.
+        const agentsSecret = forAgents.take();
+        if (removes) {
+          app.agents = "remove";
+        } else if (agentsId !== undefined) {
+          app.agents = { clientId: agentsId, secret: agentsSecret };
         }
         if (appSite !== undefined) {
           app.site = site.trim();

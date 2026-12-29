@@ -7,8 +7,12 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
+import { sample } from "../../ui/fixtures/sample.ts";
+import { appForPage } from "../../ui/src/actions.ts";
 import { AppForm } from "../../ui/src/one-flow/app-form.tsx";
 import type { App, AppGiven, Service } from "../../ui/src/one-flow/service.ts";
+import { appInputFrom } from "../../ui/src/one-flow/to-connect.ts";
+import { suitesOf } from "../../ui/src/suites.ts";
 import { type } from "./flow-dom.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -265,4 +269,54 @@ test("a client for agents is not saved without a secret of its own", () => {
   type(another.field("Client ID for agents"), "another-client");
   assert.equal(another.save(), SAID);
   assert.deepEqual(another.saved, []);
+});
+
+test("a client for agents goes only by its tick, whatever else was typed for it", () => {
+  const REMOVE = "Remove this client";
+  const tickOf = (container: HTMLElement) => {
+    const label = [...container.querySelectorAll("label")].find(
+      ({ textContent }) => textContent === REMOVE
+    );
+    return label?.querySelector("input");
+  };
+  const cleared = draw(FOR_AGENTS);
+  type(cleared.field("Client ID for agents"), "");
+  assert.equal(
+    cleared.save(),
+    `Give the Client ID for agents, or tick ${REMOVE}.`
+  );
+  assert.deepEqual(cleared.saved, []);
+  type(cleared.field("Client Secret for agents"), "a-secret");
+  type(cleared.field("Name"), "Office");
+  act(() => {
+    tickOf(cleared.container)?.click();
+  });
+  assert.equal(cleared.save(), undefined);
+  assert.deepEqual(
+    cleared.saved.map(({ agents, clientId, name }) => ({
+      agents,
+      clientId,
+      name,
+    })),
+    [{ agents: "remove", clientId: "work-client", name: "Office" }]
+  );
+  assert.equal(cleared.field("Client Secret for agents").value, "");
+  assert.ok(!JSON.stringify(cleared.saved).includes("a-secret"));
+  // The page hands the same word on to connect.
+  const [given] = cleared.saved;
+  const [suite] = suitesOf(sample.services, sample.accounts);
+  assert.ok(given !== undefined && suite !== undefined);
+  const sent = appForPage(
+    suite,
+    appInputFrom(suite, [FOR_AGENTS], given, FOR_AGENTS.ref)
+  );
+  assert.equal(sent.agents, "remove");
+  assert.equal(sent.secret, undefined);
+
+  // There is nothing to remove from an app that has none.
+  const { container } = draw({
+    ...FOR_AGENTS,
+    agents: { how: FOR_AGENTS.agents.how, secretSet: false },
+  });
+  assert.equal(tickOf(container), undefined);
 });
