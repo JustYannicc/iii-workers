@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-ignored"]
+    branches: ["proof/n22-three"]
 permissions:
   contents: read
 jobs:
@@ -12,9 +12,11 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide page, ignored files: all tests, types, style", os: ubuntu-24.04, commit: "749a8e19757f40f904817d6d1c6b6b1a4bf2f6a0", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; (cd ../.. && npx --yes @biomejs/biome@2.4.10 ci ide/ui) || red=1; [ $red = 0 ]" }
-          - { name: "ide page, #2695: all tests, types, style", os: ubuntu-24.04, commit: "d927e64f69ae4455e7ee3fd0250e33a06046cfa1", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; (cd ../.. && npx --yes @biomejs/biome@2.4.10 ci ide/ui) || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2695: the waiting tests 20 times, then all", os: ubuntu-24.04, commit: "d927e64f69ae4455e7ee3fd0250e33a06046cfa1", folder: ide, run: "red=0; for i in $(seq 20); do cargo test -q --locked --lib -- one_that_ || red=1; done; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2924", os: ubuntu-24.04, commit: "04394a8bb3d246935fa3e91d4ff9a36b41cb3ef4", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "8ea411c637147174578d6dc65cd92d5b80b5ecb3", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "1d896f792a4ff6afe9f7ee29ed1637753847610a", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "1d896f792a4ff6afe9f7ee29ed1637753847610a", folder: ide, run: "e2e worktree_create worktree_remove worktree_sweep" }
+          - { name: "ide, #2936, worktree tests on a Mac", os: macos-15, commit: "1d896f792a4ff6afe9f7ee29ed1637753847610a", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
