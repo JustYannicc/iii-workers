@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 461ac7f671907e9299ff556598f2007d61d67342
+  COMMIT: 06fd7efc01b8983cb3b81ff461bac20d0e94b55c
 jobs:
   web:
     strategy:
@@ -13,7 +13,8 @@ jobs:
       matrix:
         include:
           - { name: a pasted place, commit: 33c310bb5375027cbb42698863e30ef3fdf72862 }
-          - { name: two spellings, commit: 5042d9ffcdec7cee88030777c20db6712f1333bd }
+          - { name: two spellings, commit: 0b09811d1fc31dba362268fccdd80624e7476d19 }
+          - { name: a dot in the search, commit: ed8a03a72a7d364d8ceede2cacf49b148df6f619 }
     name: pages, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -32,7 +33,7 @@ jobs:
     timeout-minutes: 60
     env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5042d9ffcdec7cee88030777c20db6712f1333bd && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b09811d1fc31dba362268fccdd80624e7476d19 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: The repair of a random test (#2933)
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff && git apply "$RUNNER_TEMP/2933.diff"
       - uses: actions/setup-node@v5

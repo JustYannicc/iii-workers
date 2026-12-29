@@ -23,6 +23,7 @@ test('a pasted place, and names in two spellings', async ({ page, stack }) => {
   put('src/pty.rs', Array.from({ length: 2000 }, (_, i) => `// pty line ${i + 1} end`).join('\n'))
   put('src/pty_tests.rs', '// the tests\n')
   put('docs/plan.txt', 'the plan\n')
+  put('src/gate.js', 'garden.open(1)\n')
   put(`docs/${DECOMPOSED}.txt`, 'saved by Finder\n')
   put(`notes/${COMPOSED}.txt`, 'typed by hand\n')
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
@@ -88,6 +89,14 @@ test('a pasted place, and names in two spellings', async ({ page, stack }) => {
       await page.screenshot({ path: `${PICS}/4-dialog.png` })
       await files.filter({ hasText: 'docs/' }).click()
       await expect(page.getByText('saved by Finder').first()).toBeVisible({ timeout: 10_000 })
+    })
+    await step('4b text with a dot and a bracket', async () => {
+      await page.getByRole('button', { name: /^Search\b/ }).first().click()
+      const field = page.getByRole('textbox', { name: 'Search query' })
+      await field.fill('garden.open(')
+      await field.press('Enter')
+      await expect(page.getByText('gate.js').first()).toBeVisible({ timeout: 10_000 })
+      await page.screenshot({ path: `${PICS}/4b-search.png` })
     })
     await step('5 a place in the palette', async () => {
       await page.keyboard.press('Control+k')
