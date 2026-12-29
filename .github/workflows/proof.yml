@@ -1,0 +1,29 @@
+name: The tests that iii-permissions.yaml sets off
+on:
+  push:
+    branches: ["proof/policy-**"]
+permissions:
+  contents: read
+jobs:
+  policy:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "iii's main", repo: iii-hq/workers, commit: 68ab260a7e5c3fd55697bed7ae3e9589be6bf557 }
+          - { name: "#3360 oauth", repo: JustYannicc/workers, commit: a554e794f24adf81af0e9ce244dcbaa0e33ab693 }
+          - { name: "#3476 ID tokens", repo: JustYannicc/workers, commit: 08e651c2ca4dbe8219264fbd2919f17120963815 }
+          - { name: "#3346 reader", repo: JustYannicc/workers, commit: a627de4f94bcaf861f112d2f73a445d59593554d }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/${{ matrix.repo }}.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Run them
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update > /dev/null && rustup default 1.97.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+          bash "$RUNNER_TEMP/policy.sh"
