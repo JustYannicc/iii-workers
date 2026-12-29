@@ -1,7 +1,7 @@
 name: File links with the real IDE worker
 on:
   push:
-    branches: ["proof/links-real-2"]
+    branches: ["proof/links-real-3"]
 permissions:
   contents: read
 jobs:
@@ -10,9 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "#3535 the folders", commit: 31e952e1420776e724d6fe8e3f030fee31f3493a, engine: "0.27.1" }
-          - { name: "#3535 the folders", commit: 31e952e1420776e724d6fe8e3f030fee31f3493a, engine: "0.28.0" }
-          - { name: "#3543 the menu", commit: ba723bb28a6cd143d64c6e95938d9bebc1915acb, engine: "0.28.0" }
+          - { name: "#3535 the folders", commit: a80b998c044fafb973c8515ce2d44fda4db9d210, engine: "0.27.1" }
+          - { name: "#3535 the folders", commit: a80b998c044fafb973c8515ce2d44fda4db9d210, engine: "0.28.0" }
+          - { name: "#3543 the menu", commit: f380bcf670ca6423ed6305cd6234c1c0de70328b, engine: "0.28.0" }
     name: ${{ matrix.name }}, engine ${{ matrix.engine }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
