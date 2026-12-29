@@ -1,27 +1,35 @@
-name: The menu of a chat's title
+name: Two new menus in a real browser
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  web:
+  look:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { pr: title-menu, at: a7b2b5a400d59dbe434d16166dcbc25d7280f734, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: title-menu, at: a7b2b5a400d59dbe434d16166dcbc25d7280f734, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: title-menu, at: a7b2b5a400d59dbe434d16166dcbc25d7280f734, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: title-menu, at: a7b2b5a400d59dbe434d16166dcbc25d7280f734, what: "style", run: "pnpm exec biome check e2e/set-description.spec.ts src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatTitleMenu.test.tsx src/components/chat/ChatTitleMenu.tsx src/components/chat/ChatView.tsx src/components/chat/chat-title-kit.tsx src/components/chat/use-settle-actions.ts src/components/sidebar/ArchiveQuestion.tsx src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.tsx" }
-    name: "${{ matrix.pr }}: ${{ matrix.what }}"
+          - { page: title, at: a7b2b5a400d59dbe434d16166dcbc25d7280f734 }
+          - { page: group, at: 179617cc94874d872f81a2df97706a23941eaefc }
+    name: "${{ matrix.page }}: in Chromium"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
+      - uses: actions/checkout@v4
+        with: { path: proof }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          mkdir it && cd it && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - name: Run it
-        working-directory: ade/web
-        run: ${{ matrix.run }}
+          cp -r ../proof/look ade/web/look && cd ade/web && pnpm exec playwright install --with-deps chromium | tail -1
+      - name: Look
+        working-directory: it/ade/web
+        run: |
+          mkdir -p /tmp/shots; pnpm exec vite --config look/vite.config.ts > /tmp/vite.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:4199/look/${{ matrix.page }}.html > /dev/null && break; sleep 0.5; done
+          SHOTS=/tmp/shots timeout 300 node look/${{ matrix.page }}.mjs; c=$?; tail -15 /tmp/vite.log; exit $c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.page }}", path: /tmp/shots, retention-days: 2 }
