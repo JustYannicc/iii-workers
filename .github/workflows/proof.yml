@@ -1,7 +1,7 @@
-name: Cloning with the connected account
+name: The account checks on a real engine
 on:
   push:
-    branches: ["proof/clone-with-account"]
+    branches: ["proof/account-engine-test"]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,8 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "clone: ide tests", folder: ide, commit: b9e06d9e0441cfa39e664a7af140b4a5a01586ba, also: "", run: "cargo test --locked --all-features --no-fail-fast && for n in $(seq 20); do cargo test --locked --all-features --lib turn_observe > ../out.txt 2>&1 || { tail -n 30 ../out.txt; exit 1; }; done && tail -n 3 ../out.txt" }
+          - { name: "engine 0.28.0: github", folder: github, commit: 8a9ff25d4bda75c78758032247c7d7ea8f0ff3d9, also: "ide", engine: "0.28.0", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && export III_IDE_BIN=$GITHUB_WORKSPACE/ide/target/debug/ide III_E2E_REQUIRE=1 && cargo test --locked --all-features --no-fail-fast && for n in 1 2 3 4 5; do cargo test --locked --lib relay::engine_tests || exit 1; done" }
+          - { name: "engine 0.27.0: github", folder: github, commit: 8a9ff25d4bda75c78758032247c7d7ea8f0ff3d9, also: "ide", engine: "0.27.0", run: "export III_IDE_BIN=$GITHUB_WORKSPACE/ide/target/debug/ide III_E2E_REQUIRE=1 && for n in 1 2 3; do cargo test --locked --lib relay::engine_tests || exit 1; done" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -47,7 +48,7 @@ jobs:
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine }}/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
