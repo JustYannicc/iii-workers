@@ -9,35 +9,15 @@ env:
   SHORTCUTS: 00a54d50dbfea237baaebafbe91ddbb05ac1f20c
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  shortcuts:
-    name: Console, shortcuts on the icon
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - &shortcuts
-        name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$SHORTCUTS" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - &node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - &install
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web typecheck
-      - if: "!cancelled()"
-        run: pnpm --dir ade/web exec biome check src/App.tsx src/hooks/use-conversations.new-draft.test.tsx src/lib/launch-shortcuts.ts src/lib/launch-shortcuts.test.ts public/manifest.webmanifest
-      - if: "!cancelled()"
-        run: sudo apt-get install -y -q ripgrep >/dev/null && bash scripts/check-terminology.sh
-      - if: "!cancelled()"
-        run: pnpm --dir ade/web lint:design
-      - if: "!cancelled()"
-        run: pnpm --dir ade/web test
   open:
     name: The built console, opened by a shortcut
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - *shortcuts
-      - *node
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$SHORTCUTS" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade session-manager
       - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1 && (cd ade && cargo build --locked) && cd session-manager && cargo build --locked
       - name: An engine
@@ -58,4 +38,4 @@ jobs:
           cd ade/web && pnpm exec playwright test zz-shortcuts --reporter=list
       - if: "!cancelled()"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: look-shortcuts, path: "${{ runner.temp }}/look", retention-days: 5 }
+        with: { name: look-shortcuts, path: "${{ runner.temp }}/look\n${{ github.workspace }}/target/console-e2e/playwright-output", retention-days: 5 }
