@@ -17,11 +17,9 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2641 with main", worker: acp-client, commit: 5da517faaf1819bf7e7b649fcb75d5e6b87e1927 }
-          - { what: "2691 with main", worker: acp-client, commit: e3a24c7e7d6b35a9ce183841a57bf32ef5712256 }
-          - { what: "2989 with main", worker: acp-client, commit: c855c83b4cadf438f26f0be27a11f62db03c037e }
-          - { what: "2692 with main", worker: acp-client, commit: 4a4d659a262eaeb7ba345d31750df9db613e5ba5 }
-          - { what: "2986 with main", worker: acp-client, commit: 0d924a9cd9ff8d711018006ffba579b971729de1 }
+          - { what: "2641 with main", worker: acp-client, commit: d3f4a3a46d4e510ec0280cf03dc3cc16f0d152bf }
+          - { what: "2691 with main", worker: acp-client, commit: 9d36750de32d7c118bed2519b960fb94979d09b6 }
+          - { what: "2692 with main", worker: acp-client, commit: 8952f6813129515aa12eda69dda3058c0d6bec53 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -40,3 +38,20 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
+  page:
+    name: 2692 with main, the console's tests and types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SKIP_UI_BUILD: "0"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8952f6813129515aa12eda69dda3058c0d6bec53 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Tests, types and style
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web
+          t=0; pnpm exec vitest run src/hooks/use-approval-settings.test.tsx src/components/chat/agent-options src/components/permissions src/lib/backend/acp-options.test.ts || t=1
+          y=0; pnpm exec tsc -b || y=1
+          b=0; pnpm exec biome check src/hooks/use-approval-settings.ts || b=1
+          echo "tests $t types $y style $b"; [ "$t$y$b" = 000 ]
