@@ -1,0 +1,23 @@
+name: One small public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "f6bc6a2baeb59d4fd12a5f3012e3dfa8cb3cd7b3" && git checkout -q FETCH_HEAD
+          git log --format='%H %s' -1
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ripgrep
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: scripts/check-terminology.sh
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir browser/ui test && pnpm --dir browser/ui build
+      - run: pnpm --dir browser/native-ui typecheck && pnpm --dir browser/native-ui test
+      - run: pnpm --filter chat-app lint:design
