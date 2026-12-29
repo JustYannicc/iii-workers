@@ -4234,8 +4234,6 @@ export const mcpClientsMakeOwn = defineFunction({
   id: "connect::mcp-clients::make-own",
   input: Schema.Struct({ label: McpClient.fields.label }),
   internal: true,
-  calledBy:
-    "The person, by a button on the Coding agents page, which no agent is",
   onBehalf: "nobody_else",
   output: Schema.Struct({ made: Schema.Boolean }),
   visibility: ["app"],
