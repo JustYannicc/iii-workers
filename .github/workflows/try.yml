@@ -20,14 +20,14 @@ jobs:
     timeout-minutes: 30
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git c7ef3750ab920d6e50640da6fb564bd38af9b801 && git checkout -q c7ef3750ab920d6e50640da6fb564bd38af9b801 && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git d5799ef9c09eedd03fe0ff7eee150e56e1ef55da && git checkout -q d5799ef9c09eedd03fe0ff7eee150e56e1ef55da && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ade/web exec tsc -b --noEmit
       - if: ${{ !cancelled() }}
         run: pnpm --dir ade/web test
       - if: ${{ !cancelled() }}
         working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d HEAD~1 HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
+        run: F=$(git diff --relative --name-only --diff-filter=d HEAD~2 HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
   try:
     name: try ${{ matrix.part }}
     strategy: { fail-fast: false, matrix: { part: [closed, full] } }
@@ -36,7 +36,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7ef3750ab920d6e50640da6fb564bd38af9b801 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d5799ef9c09eedd03fe0ff7eee150e56e1ef55da && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
