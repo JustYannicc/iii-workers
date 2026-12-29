@@ -1,0 +1,52 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: chip tests, folder: harness, commit: e2c4f252244b7cd2a8fab19784647aa4aabb6d4a, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: chip clippy, folder: harness, commit: e2c4f252244b7cd2a8fab19784647aa4aabb6d4a, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: schedules tests, folder: harness, commit: cc3258abdd7af5010fa3e03873e69711ac948abc, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: schedules clippy, folder: harness, commit: cc3258abdd7af5010fa3e03873e69711ac948abc, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: background tests, folder: harness, commit: 5eaa95372ba52c26c8474cf6f847bfafbe9b67f6, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: background clippy, folder: harness, commit: 5eaa95372ba52c26c8474cf6f847bfafbe9b67f6, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: cached tests, folder: harness, commit: 2e169b70dbc104e6cb1d114425d78559464181e2, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: cached clippy, folder: harness, commit: 2e169b70dbc104e6cb1d114425d78559464181e2, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: before-expiry tests, folder: harness, commit: 8ed7e51cdd6fdc97b7ecfbc2838ac452d9c8c12d, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: before-expiry clippy, folder: harness, commit: 8ed7e51cdd6fdc97b7ecfbc2838ac452d9c8c12d, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: full-chat harness tests, folder: harness, commit: b2c20c2bf855b01fc2ec0ae9e028243878c9dd28, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: full-chat harness clippy, folder: harness, commit: b2c20c2bf855b01fc2ec0ae9e028243878c9dd28, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: full-chat provider-claude-code tests, folder: provider-claude-code, commit: b2c20c2bf855b01fc2ec0ae9e028243878c9dd28, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: full-chat provider-claude-code clippy, folder: provider-claude-code, commit: b2c20c2bf855b01fc2ec0ae9e028243878c9dd28, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: schedules cron tests, folder: cron, also: state, commit: cc3258abdd7af5010fa3e03873e69711ac948abc, run: "cargo build --locked --manifest-path ../state/Cargo.toml && export III_E2E_REQUIRE=1 III_STATE_BIN=$PWD/../state/target/debug/state && cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: schedules cron clippy, folder: cron, commit: cc3258abdd7af5010fa3e03873e69711ac948abc, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }} ${{ matrix.also }}
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin"
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
