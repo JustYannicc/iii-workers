@@ -17,7 +17,7 @@ jobs:
           - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
           - cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration && make integration-validate
     env:
-      COMMIT: 6012d59cf75ec8cb30b7df3e2b5d2d1890c507d3
+      COMMIT: 35f0b1ed4b1b34d4b844a983a2182f435b80c63e
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     runs-on: ubuntu-24.04
@@ -36,7 +36,7 @@ jobs:
           cd harness && ${{ matrix.run }}
   scenario:
     env:
-      COMMIT: 6012d59cf75ec8cb30b7df3e2b5d2d1890c507d3
+      COMMIT: 35f0b1ed4b1b34d4b844a983a2182f435b80c63e
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
