@@ -1,7 +1,7 @@
 /* oxlint-disable max-classes-per-file -- the two doors to ASVZ share one shape and one file. */
 // How a request reaches ASVZ. Two doors, one shape: `Public` for what anyone can read (the
 // timetable search on www.asvz.ch, a lesson on schalter.asvz.ch), `Session` for what is read or
-// done as a signed-in member. Both are taken in turn through `Pace`, and only the paths the
+// done as a signed-in member. Both take their turns through `Pace`, and only the paths the
 // site's own pages call are ever built (see the README's table).
 import { Context, Effect, Predicate, Schema } from "effect";
 import { EvlogLogger } from "iii-effect";
@@ -10,6 +10,7 @@ import type { ApprovedJsonIntent } from "web-sessions/site";
 import type { SessionRefused, SignInRequired } from "./failures.ts";
 import { AsvzRefused, AsvzUnavailable, UnexpectedAnswer } from "./failures.ts";
 import { Pace } from "./pace.ts";
+import type { Lane } from "./pace.ts";
 
 export interface Request {
   readonly site: "www" | "schalter";
@@ -187,10 +188,15 @@ const noted = (request: Request) => (answer: Answer) =>
   });
 
 /** Both kinds of request share one pace. */
-const inTurn = <E, R>(request: Request, send: Effect.Effect<Answer, E, R>) =>
+const inTurn = <E, R>(
+  lane: Lane,
+  request: Request,
+  send: Effect.Effect<Answer, E, R>
+) =>
   Effect.gen(function* turning() {
     const pace = yield* Pace;
     return yield* pace.turn(
+      lane,
       Effect.gen(function* inItsTurn() {
         const answer = yield* send.pipe(
           // However the session sends it, a request that takes longer counts as lost: it may
@@ -214,14 +220,18 @@ const inTurn = <E, R>(request: Request, send: Effect.Effect<Answer, E, R>) =>
 export const publicly = (request: GuestRead) =>
   Effect.gen(function* publicRequest() {
     const door = yield* Public;
-    return yield* inTurn(request, door.send(request));
+    return yield* inTurn("public", request, door.send(request));
   });
 
 /** A request as the account, in turn. */
 export const signedIn = (account: string | undefined, request: Request) =>
   Effect.gen(function* signedInRequest() {
     const door = yield* Session;
-    return yield* inTurn(request, door.send(account, request));
+    return yield* inTurn(
+      { account: account ?? null },
+      request,
+      door.send(account, request)
+    );
   });
 
 /**
@@ -234,5 +244,9 @@ export const signedInApproved = (
 ) =>
   Effect.gen(function* approvedRequest() {
     const door = yield* Session;
-    return yield* inTurn(request, door.sendApproved(intent));
+    return yield* inTurn(
+      { account: intent.request.account ?? null },
+      request,
+      door.sendApproved(intent)
+    );
   });
