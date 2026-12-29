@@ -1,4 +1,4 @@
-name: Input in its own colour, and Compact says the status
+name: The order holds, Input in its own colour, and Compact says the status
 on:
   push:
     branches: ["proof/**"]
@@ -16,6 +16,10 @@ jobs:
           - { pr: input, at: 5ec3f722ab6c59d66f80a4ba2f698c532d669c34, what: "style", run: "pnpm exec biome check src/components/sidebar/thread-row/SidebarThreadRow.test.tsx src/components/sidebar/thread-row/ThreadTopStatus.tsx" }
           - { pr: compact, at: a2a28d3989c3ad71e2f4fa2c60a0d44bbf37199b, what: "tests of the list", run: "pnpm exec vitest run src/components src/lib" }
           - { pr: compact, at: a2a28d3989c3ad71e2f4fa2c60a0d44bbf37199b, what: "types, design lint, style", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec biome check src/components/sidebar/thread-row/SidebarThreadRow.test.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx src/components/sidebar/thread-row/types.ts src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.rows.test.tsx" }
+          - { pr: order, at: 738b50c6ec85a00ba56ebb35bab9a92f3693d208, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: order, at: 738b50c6ec85a00ba56ebb35bab9a92f3693d208, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: order, at: 738b50c6ec85a00ba56ebb35bab9a92f3693d208, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: order, at: 738b50c6ec85a00ba56ebb35bab9a92f3693d208, what: "style", run: "pnpm exec biome check src/components/sidebar/use-steady-order.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.steady.test.tsx" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
