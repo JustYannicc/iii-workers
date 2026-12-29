@@ -44,30 +44,6 @@ jobs:
           rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
           set +e
           ${{ matrix.run }}
-  page:
-    name: the page's types and the tests of what deletes a chat
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4b64175b31bb74095b53ae2a93abb00996ac479c && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Style of the changed files
-        run: npx --yes @biomejs/biome@2.4.10 check ade/web/src/components/chat/{LeftServers,ChatPanel,ChatPanel.removal.test}.tsx ade/web/src/lib/sessions/delete-tree{,.test}.ts
-      - name: Types
-        if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: pnpm typecheck
-      - name: ESLint of the changed files
-        if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: pnpm exec eslint src/components/chat/LeftServers.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatPanel.removal.test.tsx src/lib/sessions/delete-tree.ts src/lib/sessions/delete-tree.test.ts
-      - name: Tests
-        if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: pnpm exec vitest run src/components/chat src/lib/sessions src/hooks
   real:
     name: ${{ matrix.name }}
     strategy:
