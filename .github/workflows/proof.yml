@@ -19,6 +19,7 @@ jobs:
         include:
           - { what: "read and lost, on main", worker: acp-client, commit: 4b99a02e798bed998a9222970377797201491fe2 }
           - { what: "the bridge, on 2989", worker: acp-client, commit: aa7032e2eec0bcaf4c70bb22467b3e846790627f }
+          - { what: "both together", worker: acp-client, commit: 769f4cd79fdd27ff0225fb40a8a23d8bbb5663c6 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -48,6 +49,17 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
+      - name: Build the program for a try
+        if: always() && matrix.what == 'both together'
+        working-directory: acp-client
+        run: cargo build --locked --bin acp-client && ls -la target/debug/acp-client
+      - name: Keep the program
+        if: always() && matrix.what == 'both together'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: acp-client-read-both
+          path: acp-client/target/debug/acp-client
+          retention-days: 3
   real-codex:
     name: ${{ matrix.what }} through a real Codex
     strategy:
