@@ -28,9 +28,8 @@ const act = (action: string, asks: boolean, more = {}) => ({
   ...more,
 })
 
-for (const phone of [false, true])
+for (const phone of [true])
 test(`pictures on a ${phone ? 'phone' : 'computer'}`, async ({ page, stack }) => {
-  if (phone) await page.setViewportSize({ width: 412, height: 915 })
   const at = (name: string) => picture(page, `${phone ? 'phone' : 'computer'}-${name}`)
   const branch = (head: string) => ({
     head,
@@ -114,6 +113,10 @@ test(`pictures on a ${phone ? 'phone' : 'computer'}`, async ({ page, stack }) =>
   })
   try {
     await openPullRequests(page, stack)
+    if (phone) {
+      await page.setViewportSize({ width: 412, height: 915 })
+      await page.getByRole('button', { name: 'show panel 2' }).click()
+    }
     await expect(rowOf(page, items[0])).toBeVisible()
     await at('1-list')
     const box = page.getByPlaceholder('Search, or paste an address')

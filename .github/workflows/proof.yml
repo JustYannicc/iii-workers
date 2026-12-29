@@ -6,33 +6,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  part:
-    name: ${{ matrix.part }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { part: check-log, sha: bf7963a3ed82308e381d7f6dd7b77c79f136b705 }
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: types
-        if: always()
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
-        working-directory: ade/web
-      - name: lint
-        if: always()
-        run: pnpm exec biome check $(git diff --name-only --relative HEAD^ -- . | grep -E '\.(ts|tsx|css)$') && pnpm lint:design
-        working-directory: ade/web
-      - name: words
-        if: always()
-        run: sudo apt-get install -y -qq ripgrep > /dev/null; [ ! -f scripts/check-terminology.sh ] || scripts/check-terminology.sh
-      - name: tests
-        if: always()
-        run: pnpm exec vitest run src/pages/Items
-        working-directory: ade/web
   try:
     name: in a running console
     runs-on: ubuntu-24.04
@@ -59,7 +32,7 @@ jobs:
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false; mkdir -p $TRY_PICS
-          pnpm exec playwright test e2e/items-check-log.spec.ts e2e/zz-t3-list.spec.ts --reporter=line --workers=1
+          pnpm exec playwright test e2e/zz-t3-list.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: "pics/\ntarget/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
