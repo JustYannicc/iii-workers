@@ -15,7 +15,7 @@ jobs:
           - { name: "ide, #2924", os: ubuntu-24.04, commit: "98598973219568933a8cf29024e6b90f7967e28a", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "ide, #2925", os: ubuntu-24.04, commit: "4d1fde29e6b0ea5375308782e85ebae08b429289", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "ide, #2936", os: ubuntu-24.04, commit: "ba4546b7c626e9100cb16434f9df0c9fc4b25023", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "70733413d610a771d5fc0c768af5065057c3320d", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "782279abb430d0b511c9aef3c5fafc5658e8c9f1", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "ba4546b7c626e9100cb16434f9df0c9fc4b25023", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
