@@ -14,7 +14,7 @@ jobs:
           - 'cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && for i in $(seq 10); do cargo test --locked --test appearance > out 2>&1 || { cat out; echo "red in try $i of 10"; exit 1; }; done && grep "test result" out && echo "light and dark green 10 of 10"'
           - 'cargo test --locked --no-fail-fast'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: 475bc17aeddde92849c6e63fb603753eff2ba7a8
@@ -55,7 +55,10 @@ jobs:
         run: |
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
           google-chrome --version
-          sudo apt-get update -q && sudo apt-get install -yq ffmpeg && ffmpeg -version | head -1
+          sudo apt-get update -q
+          # Ubuntu's server can be very slow (94 MB took 40 minutes once): a new connection goes on where the last one stopped.
+          for i in 1 2 3 4 5 6; do timeout 150 sudo apt-get install -yq --no-install-recommends --download-only ffmpeg && break; echo "slow, try $((i + 1))"; done
+          sudo apt-get install -yq --no-install-recommends ffmpeg && ffmpeg -version | head -1
           echo "BROWSER_TEST_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
       - name: Build the programs the tests start
         if: env.ALSO != ''
