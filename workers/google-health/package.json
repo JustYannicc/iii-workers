@@ -19,6 +19,7 @@
     "google-suite": "workspace:*",
     "health": "workspace:*",
     "iii-effect": "workspace:*",
+    "iii-effect-adapters": "workspace:*",
     "person-approval": "workspace:*"
   },
   "devDependencies": {

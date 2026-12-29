@@ -12,6 +12,7 @@ import type {
 } from "health/contracts";
 import { CallFailed, call, eventText, memoryState, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { getObject, headObject } from "iii-effect-adapters/storage";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
@@ -25,7 +26,7 @@ import {
   NoSuchImport,
 } from "../src/contracts.ts";
 import type { ImportProgress } from "../src/contracts.ts";
-import { CHUNK, getObject, headObject } from "../src/source.ts";
+import { CHUNK } from "../src/source.ts";
 import { exportXml, PHONE_NAME, TOP_LEVEL, WATCH_NAME } from "./fixture.ts";
 import {
   BUCKET,

@@ -19,6 +19,13 @@ import {
 import type { IIIWorker, Recognition } from "iii-effect";
 import * as RateLimiterStore from "iii-effect-adapters/rate-limiter-store";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
+import {
+  deleteObject,
+  getObject,
+  headObject,
+  listObjects,
+  putObject,
+} from "iii-effect-adapters/storage";
 import type { FunctionSpec } from "iii-effect/contract";
 import { stateKeys } from "iii-effect/state";
 import { engineInfo, GateStandIn } from "person-approval/testing";
@@ -91,13 +98,6 @@ import { notCarried } from "../src/not-carried.ts";
 import { OwnChats } from "../src/own.ts";
 import { recipientsOf } from "../src/recipients.ts";
 import { settings } from "../src/settings.ts";
-import {
-  deleteObject,
-  getObject,
-  headObject,
-  listObjects,
-  putObject,
-} from "../src/storage.ts";
 import { sweep } from "../src/sweep.ts";
 import { asBuiltFunctions } from "./support/as-built.ts";
 import { postgresInMemory } from "./support/postgres.ts";
@@ -445,6 +445,7 @@ const storage = [
       Effect.map((found) => ({
         content_type: found.content_type,
         etag: found.etag,
+        last_modified: found.last_modified,
         size: Buffer.byteLength(found.body, "base64"),
       }))
     )
@@ -453,7 +454,15 @@ const storage = [
     objectAt(bucket, key).pipe(
       Effect.map((found) => {
         const now = found.swapped ?? found;
-        return { body_base64: now.body, etag: now.etag };
+        const size = Buffer.byteLength(now.body, "base64");
+        return {
+          body_base64: now.body,
+          content_type: found.content_type,
+          etag: now.etag,
+          length: size,
+          offset: 0,
+          size,
+        };
       })
     )
   ),
@@ -472,11 +481,12 @@ const storage = [
     // The cursor is the last key given, as S3's continuation is: deleting listed keys moves
     // nothing that comes after.
     const after = keys.filter(
-      (each) => cursor === null || each > `${bucket}/${cursor}`
+      (each) => (cursor ?? null) === null || each > `${bucket}/${cursor}`
     );
     const objects = after.slice(0, limit).map((each) => ({
       key: each.slice(bucket.length + 1),
       last_modified: stored.get(each)?.last_modified ?? "",
+      size: Buffer.byteLength(stored.get(each)?.body ?? "", "base64"),
     }));
     return Effect.succeed({
       next_cursor: after.length > limit ? (objects.at(-1)?.key ?? null) : null,

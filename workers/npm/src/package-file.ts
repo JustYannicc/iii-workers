@@ -10,7 +10,8 @@ import { gunzip } from "node:zlib";
 import PackageJson from "@npmcli/package-json";
 import { Effect, Option, Schema } from "effect";
 import type { Types } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call } from "iii-effect";
+import { getObject } from "iii-effect-adapters/storage";
 import { Parser } from "tar/core";
 import type { EntryData } from "tar/core";
 
@@ -21,18 +22,6 @@ type Release = typeof publishPackage.input.Type;
 
 // iii's storage worker, as far as this worker uses it
 // (https://github.com/iii-hq/workers/tree/main/storage). One call returns at most 10 MiB.
-export const getObject = defineFunction({
-  description: "Read one complete object (iii's storage worker).",
-  id: "storage::getObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({
-    body_base64: Schema.String,
-    length: Schema.Int,
-    offset: Schema.Int,
-    size: Schema.Int,
-  }),
-});
-
 // What one approved file may cost this worker. npm's reader works through a package.json at length
 // (a licence expression above all), so its size bounds the time, and the unpacked size the memory.
 const MOST_UNPACKED = 100 * 1024 * 1024;

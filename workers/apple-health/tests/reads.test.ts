@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import type { WideEvent } from "evlog";
 import { strToU8, zipSync } from "fflate";
 import { call } from "iii-effect";
+import { getObject } from "iii-effect-adapters/storage";
 import { test } from "vitest";
 
 import {
@@ -21,7 +22,7 @@ import {
   listWorkoutEvents,
 } from "../src/contracts.ts";
 import { ExportReads, exportReadsLayer } from "../src/scan.ts";
-import { CHUNK, getObject } from "../src/source.ts";
+import { CHUNK } from "../src/source.ts";
 import { exportXml, WATCH_NAME } from "./fixture.ts";
 import { BUCKET, bucket, run } from "./harness.ts";
 

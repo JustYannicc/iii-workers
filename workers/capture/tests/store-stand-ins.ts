@@ -7,11 +7,11 @@ import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Layer, Schema } from "effect";
 import { CallFailed, implement, serve, testLayer } from "iii-effect";
+import { deleteObject, presignUrl } from "iii-effect-adapters/storage";
 import { claimNamespace, privateAccessors } from "iii-effect/private-state";
 
 import { transcriptionMoved } from "../src/contracts.ts";
 import { transcriptionMovedLive } from "../src/handlers.ts";
-import { deleteObject, presignUrl } from "../src/store-objects.ts";
 import { StoredCapture } from "../src/store-record.ts";
 import type { CaptureRecord } from "../src/store-record.ts";
 

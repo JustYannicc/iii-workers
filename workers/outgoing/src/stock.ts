@@ -162,39 +162,6 @@ export const readDownload = defineFunction({
   output: Schema.Struct({ data: Schema.String }),
 });
 
-export const listObjects = defineFunction({
-  description: "Objects in a bucket (iii's storage worker).",
-  id: "storage::listObjects",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    cursor: Schema.optionalKey(Schema.String),
-    limit: Schema.Int,
-    prefix: Schema.String,
-  }),
-  output: Schema.Struct({
-    next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    objects: Schema.Array(
-      Schema.Struct({
-        key: Schema.String,
-        last_modified: Schema.String,
-        size: Schema.Int,
-      })
-    ),
-  }),
-});
-
-export const presignUrl = defineFunction({
-  description: "A signed address for one object (iii's storage worker).",
-  id: "storage::presignUrl",
-  input: Schema.Struct({
-    ...At,
-    content_type: Schema.optionalKey(Schema.String),
-    expires_in_seconds: Schema.Int,
-    method: Schema.Literals(["GET", "PUT"]),
-  }),
-  output: Schema.Struct({ expires_at: Schema.String, url: Schema.String }),
-});
-
 export const copyObject = defineFunction({
   description: "Copy an object (iii's storage worker).",
   id: "storage::copyObject",
@@ -206,22 +173,4 @@ export const copyObject = defineFunction({
     source_key: Schema.String,
   }),
   output: Schema.Struct({ size: Schema.Int }),
-});
-
-export const headObject = defineFunction({
-  description: "An object's metadata (iii's storage worker).",
-  id: "storage::headObject",
-  input: Schema.Struct(At),
-  output: Schema.Struct({
-    content_type: Schema.String,
-    metadata: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-    size: Schema.Int,
-  }),
-});
-
-export const deleteObject = defineFunction({
-  description: "Delete an object (iii's storage worker).",
-  id: "storage::deleteObject",
-  input: Schema.Struct(At),
-  output: Schema.Struct({ deleted: Schema.Boolean }),
 });

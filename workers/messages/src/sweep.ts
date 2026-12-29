@@ -5,6 +5,7 @@
 import { Clock, Effect, Option, Result } from "effect";
 import { call } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
+import { deleteObject, listObjects } from "iii-effect-adapters/storage";
 
 import manifest from "../package.json" with { type: "json" };
 import { Buckets } from "./environment.ts";
@@ -12,7 +13,7 @@ import { ATTACHMENTS } from "./files.ts";
 import { Refused } from "./model.ts";
 import { note } from "./route.ts";
 import { settings } from "./settings.ts";
-import { deleteObject, listObjects, refusedBy } from "./storage.ts";
+import { refusedBy } from "./storage.ts";
 
 const HOUR = 3_600_000;
 const PAGE = 1000;

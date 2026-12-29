@@ -10,48 +10,9 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { Effect, Option, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call } from "iii-effect";
+import { listObjects, presignUrl } from "iii-effect-adapters/storage";
 import { stateGet, stateSet } from "iii-effect/state";
-
-export const presignUrl = defineFunction({
-  description: "A signed address for one object (iii's storage worker).",
-  id: "storage::presignUrl",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    expires_in_seconds: Schema.Int,
-    key: Schema.String,
-    method: Schema.Literal("GET"),
-  }),
-  output: Schema.Struct({ url: Schema.String }),
-});
-
-export const listObjects = defineFunction({
-  description: "Objects under a prefix (iii's storage worker).",
-  id: "storage::listObjects",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    cursor: Schema.optionalKey(Schema.String),
-    limit: Schema.Int,
-    prefix: Schema.String,
-  }),
-  output: Schema.Struct({
-    next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    objects: Schema.Array(
-      Schema.Struct({
-        key: Schema.String,
-        last_modified: Schema.String,
-        size: Schema.Int,
-      })
-    ),
-  }),
-});
-
-export const deleteObject = defineFunction({
-  description: "Deletes one object (iii's storage worker).",
-  id: "storage::deleteObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ deleted: Schema.Boolean }),
-});
 
 /** What storage::on-object-created tells an observer (the fields this worker reads). */
 export const ObjectCreated = Schema.Struct({

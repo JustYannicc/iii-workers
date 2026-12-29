@@ -8,12 +8,12 @@ import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { downloadFile, WholeOnly } from "google-drive/contracts";
 import { call, implement, serve } from "iii-effect";
+import { presignUrl } from "iii-effect-adapters/storage";
 import { test } from "vitest";
 
 import { readExport, UnreadableArchive } from "../src/contracts.ts";
 import { functions as served } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
-import { presignUrl } from "../src/storage.ts";
 import { storageAt } from "./storage.ts";
 import { archiveOf } from "./takeout-archive.ts";
 

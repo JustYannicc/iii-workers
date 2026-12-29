@@ -1,15 +1,15 @@
-import "iii-effect/private";
 import assert from "node:assert/strict";
 
+import "iii-effect/private";
 import { ServiceUnavailable, SignInRequired } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
+import { getObject } from "iii-effect-adapters/storage";
 import { test } from "vitest";
 
 import { libraryAdd } from "../src/contracts.ts";
-import { getObject } from "../src/library-add.ts";
 import { addLive } from "../src/library-backend.ts";
 import { library, service } from "../src/service.ts";
 
@@ -151,7 +151,7 @@ const withObject = (stored: typeof video) =>
     serve(
       implement(getObject, (asked) => {
         assert.deepEqual(asked, object);
-        return Effect.succeed(stored);
+        return Effect.succeed({ ...stored, etag: "e1" });
       })
     )
   );

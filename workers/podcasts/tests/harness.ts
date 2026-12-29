@@ -241,13 +241,17 @@ export const storageHost = async () => {
               message: 'handler error: {"code":"OBJECT_NOT_FOUND"}',
             })
           )
-        : Effect.succeed({ size: file.bytes.length });
+        : Effect.succeed({
+            content_type: file.type ?? "application/octet-stream",
+            etag: "e1",
+            last_modified: "2026-12-01T00:00:00Z",
+            size: file.bytes.length,
+          });
     }
     if (trouble.deleting) {
       return refuse("STORAGE_ERROR");
     }
-    files.delete(name);
-    return Effect.succeed({});
+    return Effect.succeed({ deleted: files.delete(name) });
   };
   return { files, intercept, meanwhile, trouble };
 };

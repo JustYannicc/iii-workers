@@ -18,6 +18,7 @@
     "fflate": "0.8.4",
     "health": "workspace:*",
     "iii-effect": "workspace:*",
+    "iii-effect-adapters": "workspace:*",
     "person-approval": "workspace:*",
     "saxes": "6.0.0"
   },

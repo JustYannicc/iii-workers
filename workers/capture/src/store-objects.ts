@@ -6,8 +6,9 @@
 import { createHash } from "node:crypto";
 
 import { Duration, Effect, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
+import { deleteObject, presignUrl } from "iii-effect-adapters/storage";
 
 import { sampleAccumulator } from "./sample.ts";
 import type { SampleResult } from "./sample.ts";
@@ -18,26 +19,6 @@ const SIGNED_SECONDS = 900;
 const CALL_TIMEOUT = Duration.seconds(15);
 /** Long enough for 256 MiB on a slow link; a stuck transfer fails rather than hangs. */
 const TRANSFER_TIMEOUT = Duration.minutes(10);
-
-export const presignUrl = defineFunction({
-  description: "A signed address for one object (iii's storage worker).",
-  id: "storage::presignUrl",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    content_type: Schema.optionalKey(Schema.String),
-    expires_in_seconds: Schema.Int,
-    key: Schema.String,
-    method: Schema.Literals(["GET", "PUT"]),
-  }),
-  output: Schema.Struct({ expires_at: Schema.String, url: Schema.String }),
-});
-
-export const deleteObject = defineFunction({
-  description: "Delete an object (iii's storage worker).",
-  id: "storage::deleteObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ deleted: Schema.Boolean }),
-});
 
 /** Why a transfer failed, without the address (it is signed) or the content. */
 export class TransferFailed extends Schema.TaggedError<TransferFailed>()(

@@ -19,6 +19,11 @@ import {
   testLayer,
 } from "iii-effect";
 import type { EvlogLogger, IIIWorker, Implementation } from "iii-effect";
+import {
+  deleteObject,
+  headObject,
+  presignUrl,
+} from "iii-effect-adapters/storage";
 
 import manifest from "../package.json" with { type: "json" };
 import { parseProviderId } from "./contracts/provider.ts";
@@ -29,7 +34,6 @@ import { setWhenPresent } from "./model.ts";
 import { listFunctions } from "./router.ts";
 import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
-import { deleteObject, headObject, presignUrl } from "./storage.ts";
 
 // A backend's real providers need the worker to call through, and whatever `provide` gives them.
 // oxlint-disable-next-line typescript/no-explicit-any -- stand-ins of any contract
@@ -170,6 +174,7 @@ export const withHomeOver = <R>(
         ? Effect.die(new Error("OBJECT_NOT_FOUND"))
         : Effect.succeed({
             content_type: object.content_type,
+            etag: "e1",
             last_modified: object.last_modified,
             size: object.size,
           });

@@ -15,50 +15,17 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 
 import { Effect, Schema } from "effect";
-import { call, defineFunction, failureName } from "iii-effect";
+import { call, failureName } from "iii-effect";
+import {
+  getObject,
+  headObject,
+  presignUrl,
+  putObject,
+} from "iii-effect-adapters/storage";
 import { isNotInStorage } from "iii-effect-adapters/storage-error";
 
 import { Copy } from "./contracts.ts";
 import type { Marketplace } from "./service.ts";
-
-export const presignUrl = defineFunction({
-  description: "A signed address for one object (iii's storage worker).",
-  id: "storage::presignUrl",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    content_type: Schema.optionalKey(Schema.String),
-    expires_in_seconds: Schema.Int,
-    key: Schema.String,
-    method: Schema.Literals(["GET", "PUT"]),
-  }),
-  output: Schema.Struct({ expires_at: Schema.String, url: Schema.String }),
-});
-
-export const putObject = defineFunction({
-  description: "Write a small object (iii's storage worker).",
-  id: "storage::putObject",
-  input: Schema.Struct({
-    body_base64: Schema.String,
-    bucket: Schema.String,
-    content_type: Schema.String,
-    key: Schema.String,
-  }),
-  output: Schema.Struct({ etag: Schema.optionalKey(Schema.String) }),
-});
-
-export const getObject = defineFunction({
-  description: "Read a small object (iii's storage worker).",
-  id: "storage::getObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ body_base64: Schema.String }),
-});
-
-export const headObject = defineFunction({
-  description: "An object's size and type (iii's storage worker).",
-  id: "storage::headObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ content_type: Schema.String, size: Schema.Int }),
-});
 
 export class StorageTroubleError extends Error {
   override readonly name = "StorageTroubleError";

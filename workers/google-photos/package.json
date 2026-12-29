@@ -19,6 +19,7 @@
     "google-drive": "workspace:*",
     "google-suite": "workspace:*",
     "iii-effect": "workspace:*",
+    "iii-effect-adapters": "workspace:*",
     "person-approval": "workspace:*",
     "photos": "workspace:*"
   },

@@ -12,6 +12,7 @@ import {
   implement,
   saidOnce,
 } from "iii-effect";
+import { headObject } from "iii-effect-adapters/storage";
 import {
   isNotInStorage,
   storageError,
@@ -42,7 +43,7 @@ import { hadOf, haveSame, keeping } from "./kept.ts";
 import { reachOf } from "./reach.ts";
 import { bookFeedUrl, libraryFeedUrl } from "./routes.ts";
 import { settings } from "./settings.ts";
-import { headObject, isInStorage } from "./storage.ts";
+import { isInStorage } from "./storage.ts";
 import {
   change,
   entries,

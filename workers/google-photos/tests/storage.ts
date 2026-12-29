@@ -3,10 +3,8 @@ import { createServer } from "node:http";
 
 import { Effect, Schema } from "effect";
 import { implement, serve } from "iii-effect";
+import { deleteObject, presignUrl } from "iii-effect-adapters/storage";
 import { onTestFinished } from "vitest";
-
-import { presignUrl } from "../src/storage.ts";
-import { deleteObject } from "../src/takeout-store.ts";
 
 /** A server on loopback taking signed uploads; what each upload carried is recorded. */
 export const storageAt = async (status = 200) => {
@@ -50,6 +48,7 @@ export const storageAt = async (status = 200) => {
       Effect.sync(() => {
         signed.push(input);
         return {
+          expires_at: "2099-01-01T00:00:00Z",
           url: `http://127.0.0.1:${port}/${input.bucket}/${encodeURIComponent(input.key)}`,
         };
       })

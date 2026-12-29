@@ -13,6 +13,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { call, implement, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { headObject } from "iii-effect-adapters/storage";
 import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
@@ -41,7 +42,6 @@ import {
   WrongFile,
 } from "../src/contracts.ts";
 import { settings } from "../src/settings.ts";
-import { headObject } from "../src/storage.ts";
 import { change, SCOPE } from "../src/store.ts";
 import { syncLive } from "../src/sync.ts";
 
@@ -255,7 +255,12 @@ const worker = (
           }
           // As iii's storage worker says it, behind the prefix its SDK puts there.
           return state.stored.has(`${bucket}/${key}`)
-            ? Effect.succeed({ content_type: typeOf(key), size: 4242 })
+            ? Effect.succeed({
+                content_type: typeOf(key),
+                etag: "e1",
+                last_modified: "2026-12-01T00:00:00Z",
+                size: 4242,
+              })
             : Effect.die(
                 new Error(
                   `handler error: ${JSON.stringify({ bucket, code: "OBJECT_NOT_FOUND", key })}`

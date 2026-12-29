@@ -5,19 +5,19 @@ import { randomUUID } from "node:crypto";
 import { Clock, Context, Duration, Effect, Semaphore } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { call } from "iii-effect";
+import {
+  deleteObject,
+  headObject,
+  listObjects,
+  presignUrl,
+} from "iii-effect-adapters/storage";
 import type { CallFailed } from "iii-effect/contract";
 
 import { NotPut } from "./contracts.ts";
 import { NOTE_ENTRY, sha256 } from "./note.ts";
 import type { writeNote } from "./note.ts";
 import { MB } from "./settings.ts";
-import {
-  copyObject,
-  deleteObject,
-  headObject,
-  listObjects,
-  presignUrl,
-} from "./stock.ts";
+import { copyObject } from "./stock.ts";
 
 /** Which bucket, and the turn its writers take, so that two files never pass one limit together. */
 export class Bucket extends Context.Service<

@@ -6,17 +6,17 @@
 //
 // Everything else is as in prove.ts: start session-manager and the worker the same way. It takes the
 // names of the harness and the browser, so it runs on this worktree's scratch engine only.
-import "../../../scripts/engine-check.ts";
 import { Effect, Layer, Option, Result, Schema } from "effect";
+
+import "../../../scripts/engine-check.ts";
 import { call, implement, layer, serve } from "iii-effect";
+import { deleteObject, headObject } from "iii-effect-adapters/storage";
 import { defineFunction } from "iii-effect/contract";
 
 import { put } from "../src/contracts.ts";
 import type { From } from "../src/contracts.ts";
 import { readNote, sha256 } from "../src/note.ts";
 import {
-  deleteObject,
-  headObject,
   listDownloads,
   listTabs,
   readDownload,

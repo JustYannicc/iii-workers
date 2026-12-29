@@ -4,50 +4,16 @@
 // only the signed address crosses the engine. Downloads live under `downloads/` in the
 // bucket, and only those are swept away after `keepFileHours`.
 import { makeTransfers } from "container-job/podman";
-import {
-  Context,
-  Duration,
-  Effect,
-  Layer,
-  Result,
-  Schedule,
-  Schema,
-} from "effect";
-import { call, defineFunction, sayOnChange } from "iii-effect";
+import { Context, Duration, Effect, Layer, Result, Schedule } from "effect";
+import { call, sayOnChange } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
+import { deleteObject, listObjects } from "iii-effect-adapters/storage";
 
 import { settings } from "./settings.ts";
 import { Trouble } from "./trouble.ts";
 
 /** Where media::download puts files, inside the bucket. The sweep touches nothing else. */
 export const DOWNLOADS = "downloads/";
-
-export const listObjects = defineFunction({
-  description: "Objects under a prefix (iii's storage worker).",
-  id: "storage::listObjects",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    cursor: Schema.optionalKey(Schema.String),
-    limit: Schema.Int,
-    prefix: Schema.String,
-  }),
-  output: Schema.Struct({
-    next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    objects: Schema.Array(
-      Schema.Struct({
-        key: Schema.String,
-        last_modified: Schema.String,
-        size: Schema.Int,
-      })
-    ),
-  }),
-});
-export const deleteObject = defineFunction({
-  description: "Delete an object (iii's storage worker).",
-  id: "storage::deleteObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ deleted: Schema.Boolean }),
-});
 
 export interface StoredInfo {
   readonly size: number;

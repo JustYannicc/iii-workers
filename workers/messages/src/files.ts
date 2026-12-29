@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";
+import { getObject, headObject, putObject } from "iii-effect-adapters/storage";
 
 import { mayRead, reader, switchOf, unchecked } from "./agents.ts";
 import type { NetworkSwitch } from "./agents.ts";
@@ -17,13 +18,7 @@ import type { FileShown, StoredFile } from "./operations.ts";
 import { note } from "./route.ts";
 import { settings } from "./settings.ts";
 import { differs, differsExactly } from "./shown.ts";
-import {
-  getObject,
-  headObject,
-  putObject,
-  refusedBy,
-  STORAGE,
-} from "./storage.ts";
+import { refusedBy, STORAGE } from "./storage.ts";
 
 /** Where messages::attachments::get puts files in its bucket; the sweep deletes nothing else. */
 export const ATTACHMENTS = "attachments/";

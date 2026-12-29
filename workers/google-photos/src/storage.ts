@@ -2,22 +2,10 @@
 // https://github.com/iii-hq/workers/tree/main/storage
 import { ServiceUnavailable } from "connect/contracts";
 import { ServiceRefused } from "connect/service";
-import { Effect, Option, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
-import type { CallFailed } from "iii-effect/contract";
-
-export const presignUrl = defineFunction({
-  description: "A signed address for one object (iii's storage worker).",
-  id: "storage::presignUrl",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    content_type: Schema.String,
-    expires_in_seconds: Schema.Int,
-    key: Schema.String,
-    method: Schema.Literal("PUT"),
-  }),
-  output: Schema.Struct({ url: Schema.String }),
-});
+import { Effect } from "effect";
+import { call } from "iii-effect";
+import { presignUrl } from "iii-effect-adapters/storage";
+import { storageError } from "iii-effect-adapters/storage-error";
 
 const SIGNED_SECONDS = 3600;
 
@@ -37,29 +25,6 @@ const REFUSED = new Map([
   ["PRESIGN_UNSUPPORTED", 400],
   ["CONFIG_ERROR", 400],
 ]);
-
-const StorageError = Schema.fromJsonString(
-  Schema.Struct({
-    code: Schema.String,
-    stage: Schema.optionalKey(Schema.String),
-  })
-);
-const decodeStorageError = Schema.decodeUnknownOption(StorageError);
-
-/**
- * Storage's own code for a failed call, with the stage a bucket failed at. iii's storage worker
- * answers every error as `invocation_failed` with its JSON (`{"code":"UNKNOWN_BUCKET",…}`) in
- * the message, after a prefix; else the call's own code.
- */
-const storageError = (failed: CallFailed) => {
-  const json = failed.message.indexOf("{");
-  return Option.getOrElse(
-    json === -1
-      ? Option.none()
-      : decodeStorageError(failed.message.slice(json)),
-    () => ({ code: failed.code })
-  );
-};
 
 /**
  * The status a failure of storage's means when trying again would not change it. A configured

@@ -8,12 +8,13 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { Effect, Exit, Layer, Logger, Option, Schema, Scope } from "effect";
 import { CallFailed, implement, serve, testLayer } from "iii-effect";
+import { deleteObject, listObjects } from "iii-effect-adapters/storage";
 import { test } from "vitest";
 
 import { Host, HOST_DEFAULTS } from "../src/host.ts";
 import { storeLive } from "../src/kept.ts";
 import { settings } from "../src/settings.ts";
-import { deleteObject, listObjects, storageLive } from "../src/storage.ts";
+import { storageLive } from "../src/storage.ts";
 
 const LONG_AGO = "2001-01-01T00:00:00Z";
 

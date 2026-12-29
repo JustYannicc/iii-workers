@@ -3,7 +3,12 @@
 import { randomUUID } from "node:crypto";
 
 import { Clock, Effect, Option, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call } from "iii-effect";
+import {
+  deleteObject,
+  headObject,
+  presignUrl,
+} from "iii-effect-adapters/storage";
 import type { CallFailed } from "iii-effect/contract";
 import { stateGet, stateKeys, stateSet, stateTake } from "iii-effect/state";
 
@@ -11,38 +16,6 @@ import { Refused, Unavailable } from "./contracts/errors.ts";
 
 /** Every picture this worker stores is under this prefix. */
 export const PICTURES_PREFIX = "pictures/";
-
-/** The storage worker's presignUrl, as far as this worker uses it (iii's storage worker 0.2). */
-export const presignUrl = defineFunction({
-  description: "A signed address for one object (iii's storage worker).",
-  id: "storage::presignUrl",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    content_type: Schema.optionalKey(Schema.String),
-    expires_in_seconds: Schema.Int,
-    key: Schema.String,
-    method: Schema.Literals(["GET", "PUT"]),
-  }),
-  output: Schema.Struct({ expires_at: Schema.String, url: Schema.String }),
-});
-
-export const headObject = defineFunction({
-  description: "An object's size and type (iii's storage worker).",
-  id: "storage::headObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({
-    content_type: Schema.String,
-    last_modified: Schema.String,
-    size: Schema.Int,
-  }),
-});
-
-export const deleteObject = defineFunction({
-  description: "Delete an object (iii's storage worker).",
-  id: "storage::deleteObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ deleted: Schema.Boolean }),
-});
 
 const UPLOAD_SECONDS = 60;
 const PICTURE_SCOPE = "home";

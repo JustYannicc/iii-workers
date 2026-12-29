@@ -11,6 +11,7 @@ import { KeyValueStore } from "effect/persistence";
 import { call, implement, memoryState, serve, testLayer } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
+import { presignUrl } from "iii-effect-adapters/storage";
 import { afterAll, test } from "vitest";
 
 import {
@@ -26,7 +27,6 @@ import { mintTokenLive, revokeTokenLive } from "../src/books.ts";
 import { FeedHasToken, mintToken, revokeToken } from "../src/contracts.ts";
 import { app } from "../src/routes.ts";
 import { settings } from "../src/settings.ts";
-import { presignUrl } from "../src/storage.ts";
 import { change, keepToken, keptToken, SCOPE } from "../src/store.ts";
 
 const ASIN = "B0EXAMPLE1";

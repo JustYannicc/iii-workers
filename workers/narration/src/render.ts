@@ -13,13 +13,9 @@ import { Duration, Effect } from "effect";
 import type { Types } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { deleteObject, putObject } from "iii-effect-adapters/storage";
 
-import {
-  deleteObject,
-  MAX_CLIP_BYTES,
-  putObject,
-  routerSpeak,
-} from "./callees.ts";
+import { MAX_CLIP_BYTES, routerSpeak } from "./callees.ts";
 import type { SpeakRequest } from "./callees.ts";
 import type { Attempt, ClipFailure, Reason } from "./contracts.ts";
 import { extensionOf } from "./extension.ts";
