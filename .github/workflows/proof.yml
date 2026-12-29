@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-scripts"]
+    branches: ["proof/n22-wait-for-git"]
 permissions:
   contents: read
 jobs:
@@ -12,9 +12,13 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "console, a project's scripts: types, design rules, style", os: ubuntu-24.04, commit: "962ef0da76209e0f985053d0eb4d3509a3684a74", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; npx --yes @biomejs/biome@2.4.10 check $(git show --name-only --format= --relative HEAD -- src | grep -E '[.]tsx?$') || red=1; (cd ../.. && sudo apt-get install -y -qq ripgrep >/dev/null && scripts/check-terminology.sh) || red=1; [ $red = 0 ]" }
-          - { name: "console, a project's scripts: all tests", os: ubuntu-24.04, commit: "962ef0da76209e0f985053d0eb4d3509a3684a74", folder: ade/web, run: "console_ready; pnpm test" }
-          - { name: "console, the setting and the list for old worktrees: types, design rules, style", os: ubuntu-24.04, commit: "032e70f0255348186c2b5a674c6a55bdcb033af4", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; npx --yes @biomejs/biome@2.4.10 check $(git show --name-only --format= --relative HEAD -- src | grep -E '[.]tsx?$') || red=1; (cd ../.. && sudo apt-get install -y -qq ripgrep >/dev/null && scripts/check-terminology.sh) || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2921", os: ubuntu-24.04, commit: "570732efc9dd124ca4d626745558e28fa7f220a0", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2922", os: ubuntu-24.04, commit: "e7007a21c282c7a6793d2f9101182eec0e850b6a", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2924", os: ubuntu-24.04, commit: "451271d0cfbee40df46405e0b601a6be5f0a4b26", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "2fbcb4e5042e7db957f9e27a9d950b7563d52cdd", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "6c8b4cfda0e1af157e92089afceaa63d99672d3f", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "c9c081bc7359bdbb415028f4f9774d8092dbc3f9", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "6c8b4cfda0e1af157e92089afceaa63d99672d3f", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -27,7 +31,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1 && git --version
       - name: Repair the random test in ide (iii-hq/workers#2933, only turn_observe.rs)
         if: matrix.folder == 'ide'
@@ -172,3 +176,73 @@ jobs:
           }
           case "$FOLDER" in ade/web) ;; *) rustup show active-toolchain || rustup toolchain install ;; esac
           ${{ matrix.run }}
+  windows:
+    name: "ide, ${{ matrix.n }}, on Windows: the new lines of iii's Windows workflow"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: "#2936", commit: "6c8b4cfda0e1af157e92089afceaa63d99672d3f" }
+    runs-on: windows-latest
+    timeout-minutes: 75
+    defaults: { run: { shell: bash } }
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+      III_URL: "ws://127.0.0.1:9"
+    steps:
+      - name: Get the commit
+        run: |
+          git config --global core.autocrlf false; git config --global core.longpaths true
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1; mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+          rustup show active-toolchain || rustup toolchain install
+      - name: IDE CLI, as in the workflow
+        run: cargo run --locked --manifest-path ide/Cargo.toml --bin ide -- --version
+      - name: Disk space and clones, as in the workflow
+        run: |
+          git config --global user.name t; git config --global user.email t@example.com
+          for t in worktree_disk_space repository_on_windows; do
+            grep -q "cargo test --locked --manifest-path ide/Cargo.toml --test $t" .github/workflows/windows-harness-workers.yml
+            cargo test --locked --manifest-path ide/Cargo.toml --test $t
+          done
+      - name: A git that runs out of time ends with what it started (a test for this run only)
+        run: |
+          sed -i 's/^pub(crate) mod git;/pub mod git;/' ide/src/worktree/mod.rs && test "$(git diff --numstat | cut -f2)" = 1
+          sed -i -E 's/^(pub\(crate\) |pub\(super\) )?mod place;/pub mod place;/' ide/src/repository/mod.rs && grep -q '^pub mod place;' ide/src/repository/mod.rs
+          cat > ide/tests/only_here.rs <<'RUST'
+          use ide::worktree::git::{At, git};
+          use std::time::Duration;
+          #[tokio::test]
+          async fn a_helper_ends_with_git() {
+              let dir = tempfile::tempdir().unwrap();
+              let cfg = ide::config::ShellConfig::default();
+              let at = At { dir: dir.path(), cfg: &cfg };
+              let talk = "alias.talk=!(while :; do echo on >> talked; sleep 0.2; done) & wait";
+              let out = git(at, &["-c", talk, "talk"], Duration::from_secs(8)).await.unwrap();
+              assert_eq!(out.code, None);
+              let talked = || std::fs::metadata(dir.path().join("talked")).unwrap().len();
+              tokio::time::sleep(Duration::from_secs(1)).await;
+              let until_now = talked();
+              tokio::time::sleep(Duration::from_secs(3)).await;
+              assert!(until_now > 0);
+              assert_eq!(talked(), until_now);
+          }
+          #[test]
+          fn a_link_in_its_place_stays() {
+              use std::fs;
+              let dir = tempfile::tempdir().unwrap();
+              let mut made = ide::repository::place::Made::planned(&dir.path().join("app"));
+              made.make().unwrap();
+              fs::rename(&made.place, dir.path().join("ours")).unwrap();
+              let theirs = dir.path().join("theirs");
+              fs::create_dir(&theirs).unwrap();
+              std::os::windows::fs::symlink_dir(&theirs, &made.place).unwrap();
+              assert!(made.remove().is_err());
+              assert!(made.place.symlink_metadata().is_ok() && theirs.exists());
+          }
+          RUST
+          cargo test --locked --manifest-path ide/Cargo.toml --test only_here
