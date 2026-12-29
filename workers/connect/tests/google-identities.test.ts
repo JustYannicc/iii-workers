@@ -250,6 +250,7 @@ const checkAll = (expected: ReadonlyMap<string, number>) =>
       const index = expected.get(entry.account);
       assert.ok(index !== undefined, entry.account);
       assert.deepEqual(entry.identity, {
+        email: person(index).email,
         id: person(index).id,
         name: person(index).email,
       });

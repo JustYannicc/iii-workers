@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 import { call, eventText } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
@@ -169,7 +169,11 @@ test("a title replaces the label without exposing the login, including after Ren
   };
   await signIn(steps, "work");
   const rename = async (title: string, display = title) => {
-    success(await steps.run(call(stepsRename, { ...ref("work"), title })));
+    success(
+      await steps.run(
+        call(stepsRename, { account: "work", service: SERVICE, title })
+      )
+    );
     const expected = { ...phone, account: "work", display_name: display };
     assert.deepEqual(await listed(steps), [expected]);
     assert.deepEqual(await get(steps, "work"), expected);
@@ -178,6 +182,14 @@ test("a title replaces the label without exposing the login, including after Ren
   await rename("Desk");
   await rename(IDENTITY.name, "work");
   await rename("Desk +41-79-000-00-01", "work");
+  // Without a title nobody named it: not even by the name it was connected under.
+  success(
+    await steps.run(call(stepsRename, { account: "work", service: SERVICE }))
+  );
+  const unnamed = Option.getOrThrow(
+    success(await steps.run(stepAccounts.get(accountKey(SERVICE, "work"))))
+  );
+  assert.deepEqual([unnamed.title, unnamed.named], [undefined, undefined]);
   const events = eventText(steps.events);
   assert.ok(events.includes(getAccount.id));
   assert.ok(events.includes(listAccounts.id));

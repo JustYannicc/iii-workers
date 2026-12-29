@@ -364,12 +364,17 @@ const whoIs = (service: string, name: string | undefined): string => {
 
 /** One account's line, in the message. */
 export const lineFor = (
-  { because, by_key, display_name: name, ends }: Watched,
+  { because, by_key, display_name: name, ends, status }: Watched,
   service: string
 ): string => {
   const who = whoIs(service, name);
-  if (ends === undefined) {
-    return `${who} needs you. ${because?.text ?? "Sign in again."}`;
+  // Why it ends is worth more than one more sign-in: Connections has the page that stops it.
+  const cause =
+    ends?.for_good === undefined
+      ? ""
+      : ` ${ends.for_good.because}. Connections shows how to stop that for good.`;
+  if (ends === undefined || status === "needs_sign_in") {
+    return `${who} needs you. ${because?.text ?? "Sign in again."}${cause}`;
   }
   const day = dayNamed(ends.at);
   if (ends.open_app === true) {
@@ -378,7 +383,7 @@ export const lineFor = (
   if (ends.final === true) {
     return `${who} ends on ${day}, and so does a new one. ${ends.instead ?? ""}`.trim();
   }
-  return `${who} ends ${ends.latest ? "by" : "on"} ${day}. ${by_key === true ? "Paste a new key" : "Sign in again"} before then.`;
+  return `${who} ends ${ends.latest ? "by" : "on"} ${day}. ${by_key === true ? "Paste a new key" : "Sign in again"} before then.${cause}`;
 };
 
 /**

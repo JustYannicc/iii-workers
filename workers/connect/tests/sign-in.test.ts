@@ -253,7 +253,7 @@ test("removing the default promotes nobody; a single account left is the obvious
   assert.equal(missing._tag, "AccountNotFound");
   assert.match(
     missing.message,
-    /No tasks account is the default, so name one: home, work\./u
+    /No tasks account is the default, so name one: home \(home@example\.com\), work \(work@example\.com\)\./u
   );
   assert.equal(exit.value.only, "home");
 });

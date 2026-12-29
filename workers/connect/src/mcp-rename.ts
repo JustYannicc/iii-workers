@@ -1,7 +1,7 @@
 // Rename on an MCP server's account: the name the page shows for it, kept on connect's own record.
 // Its label, its entry in mcp-client and its sign-in stay as they are, so mcp-client need not even
 // answer: what it lists only tells which titles the page shows now.
-import { Effect, Option } from "effect";
+import { Effect, Option, Struct } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { mcpAccountsRename } from "./contracts.ts";
@@ -30,13 +30,21 @@ export const mcpAccountsRenameLive = implement(
       if (!rows.some((row) => row.label === label && row.by === "connect")) {
         return yield* refused("not_connects");
       }
-      const problem = whyNotTitle(service.name, rows, label, title);
+      const problem =
+        title === undefined
+          ? undefined
+          : whyNotTitle(service.name, rows, label, title);
       if (problem !== undefined) {
         return yield* refused(problem);
       }
       const renamed = yield* mcpAccounts.modify(
         serverName(service.id, label),
-        (record) => Option.some({ ...record, title })
+        (record) =>
+          Option.some(
+            title === undefined
+              ? Struct.omit(record, ["title"])
+              : { ...record, title }
+          )
       );
       log.set({ connect: { renamed: Option.isSome(renamed) } });
       if (Option.isNone(renamed)) {

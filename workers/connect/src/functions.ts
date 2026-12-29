@@ -575,6 +575,21 @@ export const removeAccountLive = implement(removeAccount, (input) =>
   })
 );
 
+/** An account with this title, or with none: then under its stored name, or as nobody named it. */
+const titledAs = (
+  stored: AccountRecord,
+  title: string | undefined,
+  isUnnamed: boolean
+): AccountRecord => {
+  if (title !== undefined) {
+    return { ...stored, title };
+  }
+  const untitled = Struct.omit(stored, ["title"]);
+  return isUnnamed
+    ? Struct.omit(untitled, ["named"])
+    : { ...untitled, named: true };
+};
+
 /**
  * Only what is shown changes: the sign-in, the inputs, the copies other workers read and a person's
  * Allow are kept under the stored name, which stays. No event is raised, since the account is the
@@ -584,7 +599,8 @@ export const renameAccountLive = implement(renameAccount, (input) =>
   Effect.gen(function* renameAccountHandler() {
     const log = yield* EvlogLogger;
     const { record, service, suite } = yield* resolveAccount(input);
-    const { to } = input;
+    // Without a name it goes by its stored one, which then says nobody's choice.
+    const { to = record.account } = input;
     log.set({ connect: { to } });
     if (isBeingRemoved(record)) {
       return yield* unavailable(suite, say("functions.being-removed"));
@@ -627,9 +643,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
           return Option.none();
         }
         return Option.some(
-          own
-            ? { ...Struct.omit(stored, ["title"]), named: true as const }
-            : { ...stored, title: to }
+          titledAs(stored, own ? undefined : to, input.to === undefined)
         );
       });
     });

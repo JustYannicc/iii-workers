@@ -58,6 +58,20 @@ test("a rename keeps the title on connect's record and touches nothing at mcp-cl
   assert.deepEqual(await listed(run), { main: "Work account" });
 });
 
+test("without a title the account goes by its automatic one again", async () => {
+  const { run } = mcpWorld();
+  assert.ok(Exit.isSuccess(await run(add("main"))));
+  const automatic = await listed(run);
+  assert.ok(Exit.isSuccess(await run(rename("main", "Office"))));
+  assert.deepEqual(await listed(run), { main: "Office" });
+  assert.ok(
+    Exit.isSuccess(
+      await run(mcpAccountsRenameLive.handler({ label: "main", service }))
+    )
+  );
+  assert.deepEqual(await listed(run), automatic);
+});
+
 test("the title outlives signing in again", async () => {
   const { run } = mcpWorld();
   assert.ok(Exit.isSuccess(await run(add("main"))));

@@ -1,12 +1,19 @@
 // A display name is worked out from the suite's current accounts. It is never a handle or stored.
+import { isEmail } from "./identity-filter.ts";
 import { isOwnLabel } from "./own-label.ts";
 
 interface Row {
   readonly account: string;
   readonly connected_at: string;
-  readonly identity: { readonly id: string; readonly name: string };
+  readonly identity: {
+    readonly email?: string;
+    readonly id: string;
+    readonly name: string;
+  };
   readonly named?: boolean;
   readonly title?: string;
+  /** What they gave beside a key the service takes only with it, such as their email. */
+  readonly user?: string;
 }
 
 const PROVISIONAL = /^new-[0-9a-f]{8}$/u;
@@ -14,6 +21,16 @@ const PROVISIONAL = /^new-[0-9a-f]{8}$/u;
 /** Whether the person chose the account's name: never connect's own, even typed into its form. */
 export const isNamed = (record: Pick<Row, "account" | "named">): boolean =>
   record.named === true && !isOwnLabel(record.account);
+
+/**
+ * The person's email at the service: the one it says, its name for them where that is one, or the
+ * one they gave beside their key.
+ */
+export const emailOf = ({
+  identity: { email, name },
+  user,
+}: Pick<Row, "identity" | "user">): string | undefined =>
+  [email, name, user].find((each) => each !== undefined && isEmail(each));
 
 /** What the person calls it: the title they gave it, else the label they chose as they made it. */
 export const titleOf = (record: Row): string | undefined =>
@@ -28,6 +45,10 @@ const preferred = <A extends Row>(
     return title;
   }
   const { name } = record.identity;
+  const email = emailOf(record);
+  if (email !== undefined) {
+    return email;
+  }
   if (
     placeholder(record) ||
     name.trim() === "" ||

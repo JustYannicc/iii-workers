@@ -36,6 +36,7 @@ import { isForAgents, sharesApp } from "./apart.ts";
 import { askApisOf } from "./api-states.ts";
 import {
   asksSuiteWith,
+  emailIn,
   identityBound,
   identityOrigin,
   provingRequest,
@@ -593,10 +594,14 @@ const askService = Effect.fn("connect.check")(function* askService(
     return "unreachable";
   }
   yield* saveCheck(record, (current) => {
+    const email = emailIn(service, current.identity.id, answer.success);
+    // A placeholder identity still named as a link once started is named as the account now.
+    const known = withoutMisses(withNamedPlaceholder(current));
     const checked = {
-      // A placeholder identity still named as a link once started is named as the account now.
-      ...withoutMisses(withNamedPlaceholder(current)),
+      ...known,
       checked_at: at,
+      identity:
+        email === undefined ? known.identity : { ...known.identity, email },
     };
     if (canProve(service)) {
       return workedNow(checked, service, at);

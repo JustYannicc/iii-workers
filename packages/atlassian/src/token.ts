@@ -69,6 +69,7 @@ export const tokenAccounts = defineService({
   },
   id: TOKEN_SERVICE,
   identity: {
+    email: "emailAddress",
     id: "accountId",
     name: "displayName",
     path: "/rest/api/3/myself",

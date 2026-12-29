@@ -186,6 +186,34 @@ const domainOf = (host: string) => {
 };
 
 /**
+ * Where a provider keeps the settings of an app, by the host of the page people sign in on. Connect's
+ * own list, whole hosts alone: under a provider's domain anybody may have a page (sites.google.com),
+ * and no description adds to it.
+ */
+const SETTINGS_HOSTS: ReadonlyMap<string, string> = new Map([
+  ["accounts.google.com", "console.cloud.google.com"],
+]);
+
+/**
+ * Whether a page is on the very host a person signs in on, or on the one connect knows that
+ * provider's settings on. No other address of the description counts: nobody sees where a token is
+ * asked for, so one that signs in at a provider could name a host of its own there.
+ */
+export const isProvidersPage = (service: Service, page: string): boolean => {
+  const { auth } = atSite(service, service.site?.example);
+  const url = URL.parse(page);
+  const signsInAt =
+    auth.type === "oauth2" ? hostOf(auth.authorization_endpoint) : undefined;
+  return (
+    signsInAt !== undefined &&
+    url !== null &&
+    url.port === "" &&
+    (url.hostname === signsInAt ||
+      url.hostname === SETTINGS_HOSTS.get(signsInAt))
+  );
+};
+
+/**
  * The first host outside the provider's own domains an account's token would be sent to, if there
  * is one. Any worker can add a service to a suite, so the page does not tick such a service by
  * itself and says where the token would go.
@@ -257,6 +285,8 @@ export const whyNotWords = (service: Service): Said | undefined => {
     service.limited_to,
     service.known_limit,
     service.lasts?.instead,
+    service.ends_early?.because,
+    service.ends_early?.fix,
     service.unticked_because,
     service.api.limits === "none" ? undefined : service.api.limits?.published,
   ];

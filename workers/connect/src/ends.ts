@@ -5,6 +5,7 @@
 import { Struct } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
+import { projectOf } from "./api-off.ts";
 import type { Ends, Service } from "./contracts.ts";
 import type { StepAccount } from "./steps-records.ts";
 
@@ -19,6 +20,7 @@ interface End {
   /** The service ends all of its kind that day, so renewing before does not move it. */
   readonly final?: true;
   readonly instead?: string;
+  readonly for_good?: NonNullable<(typeof Ends.Type)["for_good"]>;
 }
 
 /**
@@ -72,6 +74,34 @@ const endsOf = (
 
 const HOUR = 3_600_000;
 
+/** Why a refresh token's end can be done away with, where its service gives that life for one cause alone. */
+const forGood = (
+  members: readonly Pick<Service, "ends_early">[],
+  life: number,
+  clientId: string | undefined
+): Pick<End, "for_good"> => {
+  const early = members.find(
+    ({ ends_early: each }) =>
+      each !== undefined && life <= each.days * DAY + HOUR
+  )?.ends_early;
+  if (early === undefined) {
+    return {};
+  }
+  const { at, because, fix } = early;
+  const project = projectOf(clientId);
+  return {
+    for_good: {
+      // Without the number the page still asks which project.
+      at:
+        project === undefined
+          ? at.replace(/\?.*$/u, "")
+          : at.replaceAll("{project}", project),
+      because,
+      fix,
+    },
+  };
+};
+
 /**
  * What a renewal makes of a refresh token's end. A service that gives each new one a whole life
  * again (its end moved) has none while connect renews it. One that counts down to the same day
@@ -101,11 +131,29 @@ export const refreshEnd = (
     : { refresh_ends_at: new Date(Math.min(said, first)).toISOString() };
 };
 
+/**
+ * The end an account stopped at, where its person can keep the next sign-in from it. One that
+ * stopped before that day stopped for another reason, which its status says.
+ */
+const endedEarly = (
+  members: readonly Pick<Service, "ends_early">[],
+  began: number,
+  at: number,
+  now: number,
+  clientId: string | undefined
+): typeof Ends.Type | undefined => {
+  const cause = forGood(members, at - began, clientId);
+  return cause.for_good === undefined || at > now
+    ? undefined
+    : { ...cause, at: new Date(at).toISOString(), latest: false, soon: true };
+};
+
 /** When a connected account's sign-in ends, of all that is known the earliest still to come. */
 export const accountEnds = (
   record: Pick<
     AccountRecord,
     | "began_at"
+    | "client_id"
     | "connected_at"
     | "expires_at"
     | "key_ends_at"
@@ -115,20 +163,31 @@ export const accountEnds = (
     | "web_session_at"
   >,
   /** The services the account has on. */
-  members: readonly Pick<Service, "lasts">[],
+  members: readonly Pick<Service, "ends_early" | "lasts">[],
   now: number
 ): typeof Ends.Type | undefined => {
-  if (record.status !== "connected") {
-    return undefined;
-  }
   const began = Date.parse(record.began_at ?? record.connected_at);
+  const refresh = record.refresh_ends_at;
+  if (record.status !== "connected") {
+    return refresh === undefined
+      ? undefined
+      : endedEarly(members, began, Date.parse(refresh), now, record.client_id);
+  }
   const said = [
     record.key_ends_at,
-    record.refresh_ends_at,
     record.renewal_refused_at === undefined ? undefined : record.expires_at,
-  ].flatMap((at) =>
-    at === undefined ? [] : [{ at: Date.parse(at), latest: false }]
-  );
+    refresh,
+  ].flatMap((at): readonly End[] => {
+    if (at === undefined) {
+      return [];
+    }
+    const end = { at: Date.parse(at), latest: false };
+    return [
+      at === refresh
+        ? { ...end, ...forGood(members, end.at - began, record.client_id) }
+        : end,
+    ];
+  });
   const [first] = [...said, ...members.flatMap((each) => endsOf(each, began))]
     .filter(({ at }) => at > now)
     .toSorted((one, other) => one.at - other.at);

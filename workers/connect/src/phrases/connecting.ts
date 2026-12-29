@@ -8,6 +8,9 @@ export const connectingPhrases = {
   "connecting.at.new-app": "connecting.app_from.new_app",
   "connecting.at.key-from": "connecting.key_from",
   "connecting.at.site-from": "connecting.site_from",
+  "connecting.not-its-page":
+    "ends_early.at must be on the host the service's people sign in on, or the one connect knows the provider's settings on",
+  "connecting.at.ends-early": "ends_early.at",
   "connecting.at.field": "a field's connecting.fields_from",
   "connecting.where": "{{at}} says where with url, how or both",
   "connecting.how-words": "{{at}}.how is words; an address goes in url",
