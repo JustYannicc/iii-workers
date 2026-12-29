@@ -67,6 +67,6 @@ jobs:
           print("set -euo pipefail")
           for step in steps:
               if "run" in step:
-                  print(step["run"].replace("${{ matrix.versions }}", "pinned"))
+                  print(step["run"].replace("$" + "{{ matrix.versions }}", "pinned"))
           P
           cat steps.sh; bash steps.sh
