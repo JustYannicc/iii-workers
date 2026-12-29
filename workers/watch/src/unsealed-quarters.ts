@@ -47,7 +47,9 @@ const takes = (r: RouteReading, share: number) =>
   r.unavailable !== true &&
   r.streams < r.maxStreams &&
   r.windows.length > 0 &&
-  r.windows.every((w) => w.limit !== null && w.remaining >= w.limit * share);
+  r.windows.every(
+    (w) => w.limit !== null && w.remaining - w.reserved >= w.limit * share
+  );
 
 const modelsIn = ({ routes }: Reading, provider: string) => [
   ...Map.groupBy(
@@ -90,7 +92,8 @@ const twoCould = (provider: string, row: Reading) => {
  * after them count too, since a limit can run empty or refill in the seconds
  * between a reading and a quarter. Nobody can see here whether a request was
  * refused for another reason. The writer knows it, so its word can replace
- * this. */
+ * this. The balances have to be the stored ones, with every booking, since the
+ * gateway chose by those. */
 export const hadRoom = (
   provider: string,
   quarters: readonly number[],

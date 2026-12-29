@@ -60,8 +60,8 @@ const follow = (
     : undefined;
 };
 
-// Every request draws on five hours and on the common week. The finer one of
-// them comes first.
+// Every request draws on five hours and on the common week, so each can tell of
+// the other. Neither tells how much of its use was one family's.
 const witnessOf = (own: Limit, limits: readonly Limit[]) => {
   const find = (wanted: string) =>
     limits.find(
@@ -70,12 +70,15 @@ const witnessOf = (own: Limit, limits: readonly Limit[]) => {
     );
   return find("five_hour") ?? find("seven_day");
 };
+const convertible = ({ name }: Limit) =>
+  name === "five_hour" || name === "seven_day";
 
 // A balance that rose was refilled.
 const fall = (from: number, to: number) => (to > from ? whole : from) - to;
 
-/** What a limit lost in its period, and what the other one lost in the same
- * minutes. */
+/** What a limit lost in its period, and what the other one lost meanwhile. The
+ * first reading of the period can hold use from before it, so both count from
+ * there on. */
 const lostTogether = (
   rows: readonly Reading[],
   through: number,
@@ -85,35 +88,24 @@ const lostTogether = (
 ) => {
   const { bucket, periodMs, resetAt } = own.last;
   const since = (resetAt ?? 0) - (periodMs ?? 0);
-  const leftAt = (row: Reading) => {
-    const left = leftIn(row, key);
-    const find = (name: string) =>
-      left.find((w) => w.bucket === name)?.remaining;
-    return [find(bucket), find(other.last.bucket)] as const;
-  };
   let [mine, others] = [0, 0];
   let later: readonly [number, number] | undefined;
   for (let i = through; i >= 0; i -= 1) {
     const row = rows[i];
-    if (!row) {
+    if (!row || row.at < since) {
       break;
     }
-    const [left, right] = leftAt(row);
-    if (left === undefined || right === undefined) {
-      continue;
-    }
-    if (later) {
-      // The first reading before the period had nothing of it.
-      const fell = fall(row.at < since ? whole : left, later[0]);
-      if (fell > 0) {
-        mine += fell;
-        others += fall(right, later[1]);
+    const left = leftIn(row, key);
+    const [a, b] = [bucket, other.last.bucket].map(
+      (name) => left.find((w) => w.bucket === name)?.remaining
+    );
+    if (a !== undefined && b !== undefined) {
+      if (later) {
+        mine += fall(a, later[0]);
+        others += fall(b, later[1]);
       }
+      later = [a, b];
     }
-    if (row.at < since) {
-      break;
-    }
-    later = [left, right];
   }
   return { mine, others };
 };
@@ -140,7 +132,7 @@ const unseenIn = (
     return 0;
   }
   const { mine, others } = lostTogether(rows, through, key, own, other);
-  if (others < leastForRatio) {
+  if (!convertible(own) || others < leastForRatio) {
     return;
   }
   const most = (other.fell * (mine + point)) / (others - point);

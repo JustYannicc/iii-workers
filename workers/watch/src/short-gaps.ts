@@ -25,6 +25,8 @@ interface Options {
   readonly counted: ReadonlySet<string>;
   readonly counters: readonly OperationalBucket[];
   readonly reserve: number;
+  /** The same minutes with the balances as they were stored. */
+  readonly seen: readonly Reading[];
   readonly weeks: readonly EpochRange[];
 }
 
@@ -97,11 +99,16 @@ const shortEnough = (rows: readonly Reading[], all: readonly Edges[]) => {
   return all.filter((own) => !long.has(own));
 };
 
+const ranEmpty = (limits: ReadonlyMap<string, Proven>) =>
+  [...limits.values()].filter(
+    ({ last, unseen }) => unseen > 0 && unseen === last.remaining
+  ).length;
+
 const prove = (
   rows: readonly Reading[],
   provider: string,
   edges: Edges,
-  { reserve, weeks }: Options,
+  { reserve, seen, weeks }: Options,
   sealed: ReadonlySet<number>
 ): Proof | undefined => {
   const [before, after] = [rows[edges.from], rows[edges.to]];
@@ -115,13 +122,17 @@ const prove = (
   const unsealed = unsealedAround(sealed, before.at, after.at);
   if (
     unsealed.some((bucket) => bucket < week.from || bucket >= week.to) ||
-    !hadRoom(provider, unsealed, rows)
+    !hadRoom(provider, unsealed, seen)
   ) {
     return;
   }
   const most = whole - reserveUnits(whole, reserve);
   const limits = limitsAcross(rows, provider, edges, most);
-  return limits && { ...edges, after, before, limits, provider, unsealed };
+  // Two that lost all they had left can have refused somebody and be whole again.
+  if (!limits || (unsealed.length > 0 && ranEmpty(limits) > 1)) {
+    return;
+  }
+  return { ...edges, after, before, limits, provider, unsealed };
 };
 
 // The same route with other limits. Its place in the order goes along.
@@ -231,6 +242,7 @@ export const fillShortGaps = (rows: readonly Reading[], options: Options) => {
       ? []
       : own.map((route) =>
           withWindows(route, {
+            observedAt: at,
             windows: route.windows.map((w) => carried(w, at)),
           })
         );

@@ -1969,6 +1969,10 @@ const aggregate = (
   const debitCutoff =
     input.coincident === true ? ranges.current.from : Infinity;
   const measure = demand ? weeklyMetrics : () => ({ burn: 0, peaks: [] });
+  // Whoever doesn't count each limit gets its gaps as they are.
+  const stored = asStored(readings);
+  const rowsOf = (provider: string) =>
+    deferredBy(input).has(provider) ? readings : stored;
   const periodRows: HistoricalPeriod[] = ranges.completed.map((range) => {
     const days = weightedTotal();
     const enrollment = enrollmentExposure(
@@ -1994,14 +1998,15 @@ const aggregate = (
     let allProvidersCovered = true;
     for (const provider of providers) {
       const opsComplete = recorded(provider);
-      const providerReadings = readings.filter(
+      const own = rowsOf(provider);
+      const providerReadings = own.filter(
         (reading) =>
           reading.at >= range.from &&
           reading.at < range.to &&
           includesProvider(reading, provider)
       );
       const covered = routeCoverage(
-        readings,
+        own,
         provider,
         range.from,
         range.to,
@@ -2018,7 +2023,7 @@ const aggregate = (
       }
       const inventory = currentInventory(
         facts,
-        readings.filter((reading) => reading.at < range.to),
+        own.filter((reading) => reading.at < range.to),
         provider,
         range.to - 1,
         maxSampleGapMs
@@ -2027,7 +2032,7 @@ const aggregate = (
       const metrics = measure(
         provider,
         range,
-        readings,
+        own,
         deltas.deltasByProvider.get(provider)?.within(range, debitCutoff) ?? [],
         facts,
         burn,

@@ -161,6 +161,7 @@ export const prepareCapacity = (
     counted,
     counters,
     reserve: policy.reserve,
+    seen: readings,
     weeks: completedWeeks(now, 4, policy.zone, policy.weekStartsOn),
   });
   const options = {
