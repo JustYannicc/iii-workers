@@ -88,3 +88,27 @@ jobs:
       - name: Run it
         working-directory: ade/web
         run: ${{ matrix.run }}
+  list:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pr: n19-snooze, at: 775a3de331f04267c13a80e3b963008aa7c6688d, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: n19-snooze, at: 775a3de331f04267c13a80e3b963008aa7c6688d, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: n19-snooze, at: 775a3de331f04267c13a80e3b963008aa7c6688d, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: n19-snooze, at: 775a3de331f04267c13a80e3b963008aa7c6688d, what: "style", run: "pnpm exec biome check src/components/sidebar/ConversationSidebar.snooze.test.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx" }
+          - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "style", run: "pnpm exec biome check src/components/sidebar/use-undoable-list.ts src/components/sidebar/use-undoable-list.test.tsx src/hooks/use-chat-placement.ts src/hooks/use-conversations.ts src/lib/sessions/api.ts" }
+    name: "${{ matrix.pr }}: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
