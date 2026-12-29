@@ -196,6 +196,18 @@ jobs:
             commit: 717ff12de8fd3b1e91aa20ae337e24e5cd67e84e
             dir: .
             run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run src/hooks src/lib"
+          - name: "again first"
+            commit: b868d796bba431801c09438c1bacf96a2f99ba4b
+            dir: .
+            run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run"
+          - name: "again second"
+            commit: 50aa6ea2393760da201c63f6463900d8124606c7
+            dir: .
+            run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run"
+          - name: "again without a connection"
+            commit: 36c0112ae5afd592f0005de5aed92d1882efa533
+            dir: .
+            run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
