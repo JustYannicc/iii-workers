@@ -2,7 +2,11 @@
 // is released, and that no login reaches a wide event.
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createDoor } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -16,6 +20,7 @@ import { loginsLayer } from "../src/access.ts";
 import { callersLayer } from "../src/callers.ts";
 import { findLogins, releaseLogin } from "../src/contracts.ts";
 import { TAG } from "../src/item.ts";
+import { keeperLayer } from "../src/keeper.ts";
 import { findLoginsLive, releaseLoginLive } from "../src/logins.ts";
 import { settings } from "../src/settings.ts";
 import { handingLayer, mayGo } from "../src/told.ts";
@@ -149,6 +154,8 @@ const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   options: {
     readonly items?: readonly Stored[];
+    /** The keeper's socket. */
+    readonly keeper?: string;
     /** What notify does with a notice; without it nothing may ask it. */
     readonly notify?: "never answers" | "refuses" | "sends";
     readonly tell?: string;
@@ -189,7 +196,8 @@ const run = async <A, E>(
         }),
         loginsLayer(manifest.version),
         callersLayer,
-        handingLayer
+        handingLayer,
+        keeperLayer
       )
     ),
     Layer.provideMerge(
@@ -213,6 +221,9 @@ const run = async <A, E>(
         ConfigProvider.fromEnv({
           env: {
             OP_CONNECT_HOST: server.host,
+            ...(options.keeper !== undefined && {
+              OP_KEEPER_SOCKET: options.keeper,
+            }),
             ...(options.tell !== undefined && { OP_LOGINS_TELL: options.tell }),
             ...(options.token ?? { OP_LOGINS_TOKEN: TOKEN }),
           },
@@ -266,8 +277,8 @@ test("a page is offered the logins that name its site, without a value, and the 
   // Only what fits the page was opened.
   assert.deepEqual(
     asked
-      .filter((path) => path.includes("/items/"))
-      .map((path) => path.split("/").at(-1) ?? "")
+      .filter((url) => url.includes("/items/"))
+      .map((url) => url.split("/").at(-1) ?? "")
       .toSorted((a, b) => a.localeCompare(b)),
     ["empty", "google", "sam"]
   );
@@ -283,7 +294,7 @@ test.each([
   const { answer, asked } = await run(find(origin));
   assert.deepEqual(answer, { logins: [] });
   assert.equal(
-    asked.some((path) => path.includes("/items/")),
+    asked.some((url) => url.includes("/items/")),
     false
   );
   const refused = await run(release("sam", ["password"], origin));
@@ -536,4 +547,165 @@ test("a login saved with or without www. is offered and released on the other", 
   assert.match(given.notices[0]?.said ?? "", /signing in at example\.com"/u);
   const other = await run(find("https://login.example.com"), { items });
   assert.deepEqual(other.answer, { logins: [] });
+});
+
+/** A keeper that says these lines, and what it was asked. */
+const keeperOf = async (answers: Readonly<Record<string, string>>) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "keeper-"));
+  const asked: string[] = [];
+  const door = createDoor({ allowHalfOpen: true }, (way) => {
+    way.setEncoding("utf-8");
+    way.on("error", () => {
+      way.destroy();
+    });
+    way.on("data", (said) => {
+      const line = String(said).trim();
+      asked.push(line);
+      const { ask } = Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.Struct({ ask: Schema.String }))
+      )(line);
+      way.end(answers[ask] ?? "");
+    });
+  });
+  const socket = path.join(folder, "ask.sock");
+  door.listen(socket);
+  await once(door, "listening");
+  onTestFinished(() => {
+    door.close();
+    rmSync(folder, { force: true, recursive: true });
+  });
+  return { asked, socket };
+};
+const failing = (code: string) => `${JSON.stringify({ error: { code } })}\n`;
+const having = (more: Readonly<Record<string, Schema.Json>>) =>
+  `${JSON.stringify({ elsewhere: [], held: [], logins: [], ...more })}\n`;
+const kept = {
+  id: "k1",
+  parts: ["username", "password"],
+  title: "Kept",
+  username: "sam@example.com",
+  vault: "Personal",
+};
+
+test("a keeper with a key answers in place of the vault, which is not asked", async () => {
+  const { asked: questions, socket } = await keeperOf({
+    find: having({ logins: [kept] }),
+    release: `${JSON.stringify({ password: PASSWORD })}\n`,
+  });
+  const { answer, asked, line } = await run(
+    Effect.all([find(SHOP), release("k1", ["password"])]),
+    { keeper: socket, token: {} }
+  );
+  const { vault: _, ...offered } = kept;
+  assert.deepEqual(answer, [{ logins: [offered] }, { password: PASSWORD }]);
+  assert.deepEqual(asked, []);
+  assert.deepEqual(questions, [
+    `{"ask":"find","origin":"${SHOP}"}`,
+    `{"ask":"release","id":"k1","origin":"${SHOP}","parts":["password"]}`,
+  ]);
+  for (const own of [PASSWORD, "sam@example.com", "Kept", "shop"]) {
+    assert.ok(!line.includes(own), own);
+  }
+});
+
+test("without a keeper, or with one that has no key, the logins are read as before", async () => {
+  const { socket } = await keeperOf({
+    find: failing("NO_KEY"),
+    release: failing("NO_KEY"),
+  });
+  const both = Effect.all([
+    find(SHOP),
+    release("sam", ["password"]),
+    release("else", ["password"]),
+  ]);
+  const { answer: before, asked: askedBefore } = await run(both);
+  assert.ok("logins" in before[0] && before[0].logins.length === 3);
+  assert.deepEqual(before[1], { password: PASSWORD });
+  for (const keeper of ["", "/nowhere/ask.sock", socket]) {
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other
+    const { answer, asked } = await run(both, { keeper });
+    assert.deepEqual(answer, before, keeper);
+    assert.deepEqual(asked.toSorted(), askedBefore.toSorted(), keeper);
+  }
+});
+
+test("a keeper that is there and fails is never a reason to look elsewhere", async () => {
+  for (const [said, code] of [
+    [failing("HELD_BACK"), "LOGIN_HELD_BACK"],
+    [failing("CODE_BEFORE_PASSWORD"), "CODE_BEFORE_PASSWORD"],
+    [failing("TOO_MANY_ADDRESSES"), "LOGINS_HELD_BACK"],
+    [failing("SOMETHING_NEW"), "KEEPER_AWAY"],
+    ["not json\n", "KEEPER_AWAY"],
+    ["", "KEEPER_AWAY"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other
+    const { socket } = await keeperOf({ find: said, release: said });
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other
+    const { answer, asked } = await run(
+      Effect.all([find(SHOP), release("sam", ["password"])]),
+      { keeper: socket }
+    );
+    assert.deepEqual(
+      answer.map((one) => codeOf(one)),
+      [code, code]
+    );
+    assert.deepEqual(asked, []);
+  }
+});
+
+test("with nothing to pick the person hears why, and two vaults are told apart", async () => {
+  for (const [said, wanted] of [
+    [having({ held: [{ title: "Hub", why: "big" }] }), "LOGIN_HELD_BACK"],
+    [having({ elsewhere: ["Shop"] }), "LOGIN_FOR_OTHER_ADDRESS"],
+    [having({}), JSON.stringify({ logins: [] })],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other
+    const { socket } = await keeperOf({ find: said });
+    // oxlint-disable-next-line no-await-in-loop -- one worker after the other
+    const { answer } = await run(find(SHOP), { keeper: socket });
+    assert.equal(codeOf(answer), wanted);
+    assert.ok(!JSON.stringify(answer).includes("Hub"));
+  }
+  const { socket } = await keeperOf({
+    find: having({ logins: [kept, { ...kept, id: "k2", vault: "Work" }] }),
+  });
+  const { answer } = await run(find(SHOP), { keeper: socket });
+  assert.ok("logins" in answer);
+  assert.deepEqual(
+    answer.logins.map(({ title }) => title),
+    ["Kept (Personal)", "Kept (Work)"]
+  );
+});
+
+const sentenceOf = (answer: Answer) =>
+  "error" in answer ? answer.error.message : "";
+
+test("the keeper's own sentence reaches the person, and one too long is none of its answers", async () => {
+  const words = "Held back. Do this or that.";
+  const { socket } = await keeperOf({
+    find: having({ held: [{ title: "Hub", why: "big" }], message: words }),
+    release: `${JSON.stringify({ error: { code: "HELD_BACK", message: words } })}\n`,
+  });
+  const { answer, line } = await run(
+    Effect.all([find(SHOP), release("k1", ["password"])]),
+    { keeper: socket }
+  );
+  assert.deepEqual(
+    answer.map((one) => [codeOf(one), sentenceOf(one)]),
+    [
+      ["LOGIN_HELD_BACK", words],
+      ["LOGIN_HELD_BACK", words],
+    ]
+  );
+  assert.ok(!line.includes(words));
+  const long = await keeperOf({ find: having({ message: "x".repeat(401) }) });
+  const { answer: none } = await run(find(SHOP), { keeper: long.socket });
+  assert.equal(codeOf(none), "KEEPER_AWAY");
+});
+
+test("the keeper is only asked for the browser", async () => {
+  const { asked, socket } = await keeperOf({ find: having({}) });
+  const { answer } = await run(find(SHOP, "conn-other"), { keeper: socket });
+  assert.equal(codeOf(answer), "LOGINS_FORBIDDEN");
+  assert.deepEqual(asked, []);
 });

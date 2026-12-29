@@ -59,6 +59,7 @@ Entry `default-onepassword` in the default Compose namespace (`onepassword` when
 | `OP_CONNECT_TOKEN` | The Connect server's access token. Used only with `OP_CONNECT_HOST` |
 | `OP_LOGINS_TOKEN`, `OP_LOGINS_TOKEN_FILE` | The token used for `logins_vault` alone: a Connect token with `OP_CONNECT_HOST` set, a service account token without. Give it read access to that vault and nothing else. When both are unset the worker's other token is used, which then has to reach that vault as well. One that is set and cannot be used is an error, never replaced by the other token. The file has the same rules as `OP_CONNECT_TOKEN_FILE` |
 | `OP_LOGINS_TELL` | `yes`: a password or a one-time code of `logins_vault` is handed out only after `notify` confirmed that the person was told ([Telling them first](#telling-them-first)). Unset or `no`: nobody is told. Anything else counts as `yes`. Read once, at start |
+| `OP_KEEPER_SOCKET` | The Unix socket of a program that keeps the website logins itself ([Logins with a keeper](#logins-with-a-keeper)). Unset, or while nothing is there or it has no key: the logins come from `logins_vault` as without it |
 | `OP_CONNECT_TOKEN_FILE` | A file holding the Connect token on its first line, used when `OP_CONNECT_TOKEN` is unset or blank, under the same rules as `OP_SERVICE_ACCOUNT_TOKEN_FILE`: this user's own, mode 600, read again on every call |
 
 The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the environment says, so the SDK never copies a value into the engine's traces.
@@ -144,7 +145,24 @@ Each look at a sign-in form lists the vault and opens the items that fit, at mos
 
 A one-time code is 1Password's own as a service account, and made from the item's seed through a Connect server, each time it is asked for. Passkeys are not supported.
 
-A failure is a reply with a code, as above: `LOGINS_FORBIDDEN` (not the browser worker), `PAGE_NOT_SAFE` (not https), `LOGIN_NOT_FOR_PAGE`, `LOGIN_PART_MISSING`, `LOGIN_NOT_TOLD`, `LOGINS_HELD_BACK`, or one of the vault and token codes.
+A failure is a reply with a code, as above: `LOGINS_FORBIDDEN` (not the browser worker), `PAGE_NOT_SAFE` (not https), `LOGIN_NOT_FOR_PAGE`, `LOGIN_PART_MISSING`, `LOGIN_NOT_TOLD`, `LOGINS_HELD_BACK`, with a keeper also `LOGIN_HELD_BACK`, `LOGIN_FOR_OTHER_ADDRESS`, `CODE_BEFORE_PASSWORD` and `KEEPER_AWAY`, or one of the vault and token codes.
+
+### Logins with a keeper
+
+A token for a vault with all of a person's logins shouldn't lie where every program of this worker's user can read it. With `OP_KEEPER_SOCKET` this worker has none: it asks a program that runs as another user, one question to a connection, one line of JSON each way.
+
+| It asks | It is answered |
+| --- | --- |
+| `{"ask":"find","origin":"https://shop.example.com"}` | `{"logins":[{"id","title","username","parts","vault"}],"held":[{"title","why"}],"elsewhere":["title"]}` |
+| `{"ask":"release","id","origin","parts"}` | the asked parts, such as `{"password":"…"}` |
+| anything that fails | `{"error":{"code":"HELD_BACK"}}` |
+
+- `held`: logins for the page the keeper doesn't hand out yet. `elsewhere`: logins saved for another address of the same site. With nothing to pick, the person is told which of the two it is, without a title.
+- `message`, beside these or in an `error`: a sentence for the person, at most 400 characters, passed on as it is. Without one this worker says it in general words.
+- With logins from more than one vault for a page, each title names its vault.
+- **A keeper that is there and fails is a failure** (`KEEPER_AWAY`), never a reason to read the logins in another way. Only `NO_KEY`, or no socket at all, is.
+- What may go where is the keeper's to decide. The limit of five logins an hour and `OP_LOGINS_TELL` concern the logins this worker reads itself.
+- Such an answer never offers an account that signs in with another one.
 
 ### Telling them first
 
