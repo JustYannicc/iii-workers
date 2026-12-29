@@ -625,3 +625,32 @@ test('range: a time range goes on listing new traces', async ({ page, stack }) =
   console.log('TRY failed steps range', JSON.stringify(failed))
   expect(failed).toEqual([])
 })
+
+test('whose: with two chats side by side a panel says whose it is', async ({ page, stack }) => {
+  const { ide, site } = await start(page, stack)
+  const { failed, shot, step } = steps(page, 'whose')
+  const root = stack.ready.session.id
+  await stack.invoke('session::patch-meta', { session_id: root, set: { title: 'Fix the login' } })
+  const { session_id: other } = (await stack.invoke('session::create', { title: 'Write the docs' })) as { session_id: string }
+  await openSession(page, stack)
+  const owners = () => page.locator('[data-pane-owner]:visible').allInnerTexts()
+  const open = (chat: string) => stack.invoke('ade::workspace::open', { screen: 'ext:ide', belongs_to: 'chat', conversation_id: chat })
+  await step('1 one chat: nothing to tell apart', async () => {
+    await open(root)
+    await expect(panes(page)).toHaveCount(3, { timeout: 30_000 })
+    expect(await owners()).toEqual([])
+  })
+  await step('2 two chats: each panel has its name', async () => {
+    await open(other)
+    await stack.invoke('ade::workspace::open', { screen: 'chat', session_id: other })
+    await expect.poll(async () => (await owners()).length, { timeout: 20_000 }).toBe(2)
+    const names = (await owners()).map((text) => text.replace(/\s+/g, ' ').trim()).sort()
+    console.log('TRY owners', JSON.stringify(names))
+    expect(names[1]).toContain('Write the docs')
+    await shot('2-two-chats')
+  })
+  ide.kill('SIGTERM')
+  site.close()
+  console.log('TRY failed steps whose', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})

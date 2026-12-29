@@ -1,20 +1,34 @@
 name: Try and test a public commit
 on:
   push:
-    branches: ["proof/n14-range-**"]
+    branches: ["proof/n14-whose-**"]
 permissions:
   contents: read
   actions: read
 jobs:
+  web:
+    name: "Console: types, lint and tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git 06743d9ced45bd4cb99d26df108e13da85f6b6c8 && git checkout -q 06743d9ced45bd4cb99d26df108e13da85f6b6c8 && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web exec tsc -b --noEmit
+      - if: ${{ !cancelled() }}
+        run: pnpm --dir ade/web test
+      - if: ${{ !cancelled() }}
+        working-directory: ade/web
+        run: F=$(git diff --relative --name-only --diff-filter=d HEAD~1 HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
   try:
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [range] } }
+    strategy: { fail-fast: false, matrix: { part: [whose] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 113b46594e0f6362696410471bfc97d6e76ed2ad && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 06743d9ced45bd4cb99d26df108e13da85f6b6c8 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
