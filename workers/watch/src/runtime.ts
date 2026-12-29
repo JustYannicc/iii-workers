@@ -224,8 +224,9 @@ export const monitoring = (
             ...config.options,
           };
           yield* setup(task);
+          const startedAt = yield* Clock.currentTimeMillis;
           return Layer.mergeAll(
-            monitor(task),
+            monitor({ ...task, startedAt }),
             service?.layer ?? Layer.empty,
             serve(statusLive(readPageStatus())),
             serve(

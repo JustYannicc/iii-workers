@@ -43,6 +43,7 @@ import { collectReadiness, initializeReadiness } from "./readiness.ts";
 import { whenSamplingExpected, inactiveSampling } from "./sampling-mode.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
+import { afterStart, allowWait } from "./start-wait.ts";
 import { PlanTooLarge } from "./stored-reading.ts";
 import { checkUsageSeals } from "./usage-seals.ts";
 
@@ -51,6 +52,8 @@ const day = 1440 * minute;
 const quarter = 15 * minute;
 export interface Monitor {
   readonly token: Generation;
+  /** When this Watch began to look. Without it no check waits for a first reading. */
+  readonly startedAt?: number | undefined;
   readonly readPlan?: MonitorRead;
   readonly planning?: ReturnType<typeof planningPressure>;
   readonly policy: Omit<PolicyValues, "reserve" | "failureRate">;
@@ -227,7 +230,12 @@ const evaluateMinute = (
         );
         const capture = status.asOf;
         if (missing || capture === null || !(yield* advanceCapture(capture))) {
-          const elapsed = timeAlerts(signals);
+          const elapsed = yield* afterStart(timeAlerts(signals), {
+            now,
+            startedAt: config.startedAt,
+            capture,
+            incidents: status.incidents,
+          });
           if (!missing && capture !== null && late.length > 0) {
             yield* observeLateFailures(at, capture, late);
             if (elapsed.length === 0) {
@@ -244,6 +252,10 @@ const evaluateMinute = (
             paused: new Map([["pool", new Set(["budget"])]]),
             connected,
           });
+        }
+        // A capture in which no account could be read is no success.
+        if (routes.length > 0) {
+          yield* allowWait;
         }
         // A delayed check may outlive a counter or its declaration.
         // Only current capacity evidence can raise or clear an alarm.
@@ -351,7 +363,10 @@ class CheckFailed extends Schema.TaggedError<CheckFailed>()(
   {}
 ) {}
 export const monitor = (
-  config: Monitor & { readonly readPlan: MonitorRead }
+  config: Monitor & {
+    readonly readPlan: MonitorRead;
+    readonly startedAt: number;
+  }
 ) => {
   const tick = checkMinute(config);
   return schedule(
