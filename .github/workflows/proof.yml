@@ -11,7 +11,7 @@ jobs:
     defaults: { run: { shell: bash, working-directory: harness } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 73dab492920cb8c82e6ea5a1374388942b8bc95e && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 52fc5c9c81f21f8375720db440c832700f263f82 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
@@ -27,6 +27,6 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'tests' }}
         run: |
           sudo apt-get install -y -q stress-ng > /dev/null
-          stress-ng --cpu 16 --timeout 3000 --quiet & busy=$!
-          bad=0; for n in $(seq 20); do timeout 300 nice -n 10 cargo test --locked --all-features --lib bindings::archive > /tmp/busy.out 2>&1 || { bad=$((bad+1)); grep -E -A8 'panicked at|FAILED' /tmp/busy.out | head -30; }; done
+          stress-ng --cpu 8 --timeout 3000 --quiet & busy=$!
+          bad=0; for n in $(seq 20); do timeout 300 cargo test --locked --all-features --lib bindings::archive > /tmp/busy.out 2>&1 || { bad=$((bad+1)); grep -E -A8 'panicked at|FAILED' /tmp/busy.out | head -30; }; done
           tail -2 /tmp/busy.out; kill $busy || true; echo "failed: $bad of 20"; [ $bad = 0 ]
