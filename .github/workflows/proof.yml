@@ -1,7 +1,7 @@
 name: Chat keys, the rest
 on:
   push:
-    branches: ["proof/own-keys-1229"]
+    branches: ["proof/own-keys-2-1229"]
 permissions:
   contents: read
   actions: read
@@ -11,10 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: own, run: checks, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1, files: "src/components/ShortcutKeys.tsx src/components/ShortcutsDialog.test.tsx src/components/ShortcutsDialog.tsx src/components/sidebar/ConversationSidebar.tsx src/components/ui/KeyHint.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/pane-controls.tsx src/hooks/use-bindings-for.ts src/hooks/use-own-keys.ts src/lib/keybindings/own-keys.test.ts src/lib/keybindings/own-keys.ts src/lib/keybindings/record.test.ts src/lib/keybindings/record.ts src/lib/keybindings/registry.ts src/lib/page-commands.ts src/main.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
-          - { part: own, run: tests-1, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1, files: "" }
-          - { part: own, run: tests-2, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1, files: "" }
-          - { part: own, run: one, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1, files: "" }
+          - { part: own, run: checks, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "src/components/ShortcutKeys.tsx src/components/ShortcutsDialog.test.tsx src/components/ShortcutsDialog.tsx src/components/sidebar/ConversationSidebar.tsx src/components/ui/KeyHint.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/pane-controls.tsx src/hooks/use-bindings-for.ts src/hooks/use-own-keys.ts src/lib/keybindings/own-keys.test.ts src/lib/keybindings/own-keys.ts src/lib/keybindings/record.test.ts src/lib/keybindings/record.ts src/lib/keybindings/registry.ts src/lib/page-commands.ts src/main.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
+          - { part: own, run: tests-1, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "" }
+          - { part: own, run: tests-2, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "" }
+          - { part: own, run: one, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "" }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -52,7 +52,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 57d58f67904339dd66e4d2efe8d6a363d2c99ed1 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -63,7 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: own, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1 }
+          - { what: own, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
