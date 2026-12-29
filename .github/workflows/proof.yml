@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: address, commit: 645fb360186f5b9899d42076ff96c6b476426f53 }
-          - { what: typing, commit: b76febda1e11f48eccdc94c063e4b40b0282d38e }
+          - { what: address, commit: f8bb62b67c13aebf683210a9bbcf6ab49c0cee8a }
+          - { what: typing, commit: 7e5ad054f71ffb590ac72c34b68dacdddebb54bb }
           - { what: overlay, commit: 94fa190f915ee55b9c0da71b2db4e4f5f6acb241 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
