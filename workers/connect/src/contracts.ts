@@ -2860,7 +2860,7 @@ export const listServices = defineFunction({
             sign_in_to_switch_accounts: Schema.optionalKey(
               Schema.Array(AccountLabel).annotate({
                 description:
-                  "With one_copy: the accounts beside the default whose credential connect may not copy, since it did not begin on connect's page in the console and nothing else allows it. Making one the default moves no copy to it until it is signed in again from that page.",
+                  "With one_copy: the names of the accounts beside the default that connect may not copy from, since their sign-in or key did not begin on connect's page in the console and nothing else allows it. Making one the default moves no copy to it until it is signed in again from that page.",
               })
             ),
             review_unknown_accounts: Schema.optionalKey(
