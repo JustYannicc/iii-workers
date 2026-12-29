@@ -32,12 +32,12 @@ import { notify } from "notify/contracts";
 
 import { settings } from "../settings.ts";
 import { tellLeftOut } from "./agent-chat.ts";
-import { isClosed } from "./check.ts";
 import { onAccess, onTrigger } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import { cronOf, scheduledAt } from "./cron.ts";
 import type { Trigger } from "./definition.ts";
 import { holdingChats } from "./hold.ts";
+import { isClosed } from "./iiis-own.ts";
 import {
   chatOf,
   finish,
