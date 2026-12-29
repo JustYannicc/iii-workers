@@ -2163,7 +2163,7 @@ test("the describe line says what a held write would do and who receives it, fro
     lines.result.success.map((each) => each.summary),
     [
       `Send "hello" ${toAdaLine}`,
-      `Send the file "a.png" ("image/png", 3 bytes) with the caption "look\\nhere" as an answer to message "m1" ${toAdaLine}`,
+      `Send the file "a.png" ("image/png", 3 bytes) from "messages/photos/a.png" with the caption "look\\nhere" as an answer to message "m1" ${toAdaLine}`,
       `Delete the message "a private message", with a picture, sent ${MINE_AT.slice(0, 16).replace("T", " ")} UTC, for everyone ${toAdaLine}`,
       'Change the chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100)): name "Dinner", messages no longer disappear',
       `Add Grace (grace), remove nobody ${inAda}`,
