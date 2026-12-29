@@ -204,9 +204,9 @@ test.describe('archive and pin by key', () => {
 
 test.describe('the archive key, before the engine answers', () => {
   test.skip(WHAT !== 'twice')
-  const HOLD = 1_500
-  /** Every `session::archive` answers late; for these chats the engine is asked about one it doesn't have, and refuses. */
-  const slow = async (page: Page, refuse: Set<string>) => {
+  /** Every `session::archive` waits here until it is let go; for these chats the engine is asked about one it doesn't have, and refuses. */
+  const hold = async (page: Page, refuse: Set<string>) => {
+    const held: (() => void)[] = []
     await page.routeWebSocket(/.*/, (ws) => {
       const server = ws.connectToServer()
       ws.onMessage((message) => {
@@ -215,52 +215,60 @@ test.describe('the archive key, before the engine answers', () => {
         const id = frame.data?.session_id
         console.log('TRY archive asked for', id, refuse.has(id) ? 'and refused' : '')
         const out = refuse.has(id) ? JSON.stringify({ ...frame, data: { ...frame.data, session_id: 'not-there' } }) : message
-        setTimeout(() => server.send(out), HOLD)
+        held.push(() => server.send(out))
       })
       server.onMessage((message) => ws.send(message))
     })
+    return { held, letGo: () => held.splice(0).forEach((send) => send()) }
   }
   const archived = async (stack: HarnessStack, id: string) => {
     const got = (await stack.invoke('session::get', { session_id: id })) as { meta: { metadata?: Record<string, unknown> } }
     return got.meta.metadata?.archived_at !== undefined
   }
   test('pressed twice at once: both are archived, the third is open', async ({ page, stack }) => {
-    await slow(page, new Set())
+    const engine = await hold(page, new Set())
     const list = await chats(page, stack)
     await row(page, list[0]).click()
     await at(page, list[0], 'the first')
     await page.getByLabel('message composer').click()
     await page.keyboard.press('Alt+Shift+S')
     await page.keyboard.press('Alt+Shift+S')
-    await expect.poll(() => open(page), { timeout: HOLD - 300 }).toBe(list[2])
-    expect(await archived(stack, list[0])).toBe(false)
+    await at(page, list[2], 'the third, with neither call answered')
+    await expect.poll(() => engine.held.length).toBe(2)
+    expect([await archived(stack, list[0]), await archived(stack, list[1])]).toEqual([false, false])
+    await expect(page.getByText('2 chats archived', { exact: true })).toBeVisible()
+    await picture(page, 'twice-archived')
+    engine.letGo()
     await expect.poll(() => archived(stack, list[0])).toBe(true)
     await expect.poll(() => archived(stack, list[1])).toBe(true)
     await page.waitForTimeout(500)
     await at(page, list[2], 'it stays there')
-    await expect(page.getByText('2 chats archived', { exact: true })).toBeVisible()
-    await picture(page, 'twice-archived')
   })
   test('refused, it opens again, unless the person has moved on', async ({ page, stack }) => {
     const refuse = new Set<string>()
-    await slow(page, refuse)
+    const engine = await hold(page, refuse)
     const list = await chats(page, stack)
     refuse.add(list[1])
     await row(page, list[1]).click()
     await at(page, list[1], 'the second')
     await page.getByLabel('message composer').click()
     await page.keyboard.press('Alt+Shift+S')
-    await expect.poll(() => open(page), { timeout: HOLD - 300 }).toBe(list[2])
+    await at(page, list[2], 'on to the next')
+    await expect.poll(() => engine.held.length).toBe(1)
+    engine.letGo()
     await expect(page.getByText(/^The chat was not archived/)).toBeVisible()
     await at(page, list[1], 'open again')
     await expect(row(page, list[1])).toBeVisible()
     await picture(page, 'twice-refused')
     await page.getByLabel('message composer').click()
     await page.keyboard.press('Alt+Shift+S')
-    await expect.poll(() => open(page), { timeout: HOLD - 300 }).toBe(list[2])
+    await at(page, list[2], 'on to the next again')
+    await expect.poll(() => engine.held.length).toBe(1)
     await row(page, list[3]).click()
+    await at(page, list[3], 'the person goes elsewhere')
+    engine.letGo()
     await expect(row(page, list[1])).toBeVisible()
-    await page.waitForTimeout(HOLD)
-    await at(page, list[3], 'where the person went')
+    await page.waitForTimeout(1_000)
+    await at(page, list[3], 'and stays there')
   })
 })

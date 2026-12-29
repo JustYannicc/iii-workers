@@ -1,36 +1,16 @@
 name: The archive key pressed twice
 on:
   push:
-    branches: ["proof/archive-key-1229"]
+    branches: ["proof/archive-key-try-1229"]
 permissions:
   contents: read
   actions: read
 jobs:
-  web:
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [types, lint, format, tests-1, tests-2]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9224a4ae39de0391ac7d05aad74a8b408fc51298 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          case ${{ matrix.run }} in
-          types) pnpm typecheck && pnpm typecheck:e2e ;;
-          lint) pnpm lint:design ;;
-          format) pnpm exec biome check src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/use-leave-archived.ts src/components/sidebar/ConversationSidebar.archive.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/use-undoable-list.test.tsx src/components/sidebar/use-undoable-list.ts ;;
-          tests-1) pnpm exec vitest run --shard=1/2 ;;
-          tests-2) pnpm exec vitest run --shard=2/2 ;;
-          *) exit 1 ;;
-          esac
   try:
     strategy:
       fail-fast: false
       matrix:
-        what: [twice, archive, several, pinkeys]
+        what: [twice]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
