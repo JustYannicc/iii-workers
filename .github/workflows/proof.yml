@@ -13,7 +13,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 4e49917a6be6268b4f99ff1facfabaa87999cad3 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 2c9450b08c00e1644905965f643c7cae4e1762f8 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
