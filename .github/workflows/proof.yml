@@ -13,23 +13,23 @@ jobs:
       matrix:
         include:
           - name: "page state"
-            commit: f75c478bbc393f08d9145875082f52b1b0dd0367
+            commit: bd5fb4615e7b00674c0c35543f126a92baf2e711
             dir: .
             run: "sizes() { for f in state/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir state/ui exec tsc --noEmit || { echo \"RED types state\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint state/ui/page.tsx state/ui/src/lib/events.ts state/ui/src/page/NewEntryDialog.tsx state/ui/src/page/ValueEditor.tsx state/ui/src/page/browser.tsx state/ui/src/page/index.tsx state/ui/tests/resume.test.tsx || echo \"style hints state\"; pnpm --dir state/ui exec vitest run --passWithNoTests || { echo \"RED tests state\"; code=1; }; pnpm --dir state/ui run --if-present test || { echo \"RED own tests state\"; code=1; }; pnpm --dir state/ui build && sizes after || { echo \"RED build state\"; code=1; }; bash scripts/check-terminology.sh state || { echo \"RED words state\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf state/ui/dist; pnpm --dir state/ui build >/dev/null && sizes before; exit $code"
           - name: "page cron"
-            commit: f75c478bbc393f08d9145875082f52b1b0dd0367
+            commit: bd5fb4615e7b00674c0c35543f126a92baf2e711
             dir: .
             run: "sizes() { for f in cron/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir cron/ui exec tsc --noEmit || { echo \"RED types cron\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint cron/ui/page.tsx cron/ui/src/lib/api.test.ts cron/ui/src/lib/api.ts cron/ui/src/page/detail.tsx cron/ui/src/page/index.tsx cron/ui/src/page/manual-form.tsx cron/ui/src/page/resume.test.tsx cron/ui/src/page/rows.tsx || echo \"style hints cron\"; pnpm --dir cron/ui exec vitest run --passWithNoTests || { echo \"RED tests cron\"; code=1; }; pnpm --dir cron/ui run --if-present test || { echo \"RED own tests cron\"; code=1; }; pnpm --dir cron/ui build && sizes after || { echo \"RED build cron\"; code=1; }; bash scripts/check-terminology.sh cron || { echo \"RED words cron\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf cron/ui/dist; pnpm --dir cron/ui build >/dev/null && sizes before; exit $code"
           - name: "page control-plane"
-            commit: f75c478bbc393f08d9145875082f52b1b0dd0367
+            commit: bd5fb4615e7b00674c0c35543f126a92baf2e711
             dir: .
             run: "sizes() { for f in control-plane/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir control-plane/ui exec tsc --noEmit || { echo \"RED types control-plane\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint control-plane/scripts/build-bundle.mjs control-plane/src/worker.ts control-plane/tests/worker.test.ts control-plane/ui/build.mjs control-plane/ui/page-body.tsx control-plane/ui/page.tsx control-plane/ui/src/NeedsYou.tsx control-plane/ui/src/fixtures.ts control-plane/ui/src/index.test.tsx control-plane/ui/src/index.tsx control-plane/ui/src/useControlPlaneOverview.test.tsx control-plane/ui/src/useControlPlaneOverview.ts || echo \"style hints control-plane\"; pnpm --dir control-plane/ui exec vitest run --passWithNoTests || { echo \"RED tests control-plane\"; code=1; }; pnpm --dir control-plane/ui run --if-present test || { echo \"RED own tests control-plane\"; code=1; }; pnpm --dir control-plane/ui build && sizes after || { echo \"RED build control-plane\"; code=1; }; bash scripts/check-terminology.sh control-plane || { echo \"RED words control-plane\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf control-plane/ui/dist; pnpm --dir control-plane/ui build >/dev/null && sizes before; exit $code"
           - name: "page tailscale"
-            commit: f75c478bbc393f08d9145875082f52b1b0dd0367
+            commit: bd5fb4615e7b00674c0c35543f126a92baf2e711
             dir: .
             run: "sizes() { for f in tailscale/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir tailscale/ui exec tsc --noEmit || { echo \"RED types tailscale\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint tailscale/ui/page.tsx tailscale/ui/src/page/index.tsx tailscale/ui/tests/resume.test.tsx || echo \"style hints tailscale\"; pnpm --dir tailscale/ui exec vitest run --passWithNoTests || { echo \"RED tests tailscale\"; code=1; }; pnpm --dir tailscale/ui run --if-present test || { echo \"RED own tests tailscale\"; code=1; }; pnpm --dir tailscale/ui build && sizes after || { echo \"RED build tailscale\"; code=1; }; bash scripts/check-terminology.sh tailscale || { echo \"RED words tailscale\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf tailscale/ui/dist; pnpm --dir tailscale/ui build >/dev/null && sizes before; exit $code"
           - name: "page a2ui"
-            commit: f75c478bbc393f08d9145875082f52b1b0dd0367
+            commit: bd5fb4615e7b00674c0c35543f126a92baf2e711
             dir: .
             run: "sizes() { for f in a2ui/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir a2ui/ui exec tsc --noEmit || { echo \"RED types a2ui\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint a2ui/ui/page.tsx a2ui/ui/src/library.ts a2ui/ui/src/page.test.tsx a2ui/ui/src/page.tsx a2ui/ui/src/surface.tsx || echo \"style hints a2ui\"; pnpm --dir a2ui/ui exec vitest run --passWithNoTests || { echo \"RED tests a2ui\"; code=1; }; pnpm --dir a2ui/ui run --if-present test || { echo \"RED own tests a2ui\"; code=1; }; pnpm --dir a2ui/ui build && sizes after || { echo \"RED build a2ui\"; code=1; }; bash scripts/check-terminology.sh a2ui || { echo \"RED words a2ui\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf a2ui/ui/dist; pnpm --dir a2ui/ui build >/dev/null && sizes before; exit $code"
           - name: "page ide"
@@ -173,7 +173,7 @@ jobs:
             dir: tmux
             run: "cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib ui"
           - name: "node control-plane"
-            commit: f75c478bbc393f08d9145875082f52b1b0dd0367
+            commit: bd5fb4615e7b00674c0c35543f126a92baf2e711
             dir: .
             run: "pnpm --dir control-plane/ui build && cd control-plane && pnpm install --frozen-lockfile && pnpm run --if-present build && pnpm test"
           - name: "go whatsapp"
