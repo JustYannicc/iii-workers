@@ -1,0 +1,38 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  look:
+    name: a look at ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: judge, commit: 696fd318eec0b2c3aae11836d5bb808eb12f1140, run: "node e2e/tmp-judge.mjs $RUNNER_TEMP/shots" }
+          - { name: card, commit: 8194f75e8dae0a97327e4ed17a1d043f97bba9ba, run: "node e2e/tmp-saved.mjs $RUNNER_TEMP/shots" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit and the look
+        run: |
+          git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/look"
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          cp "$RUNNER_TEMP/look/${{ matrix.name }}"/* ade/web/e2e/ && mkdir -p "$RUNNER_TEMP/shots"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages and a browser
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+          cd ade/web && pnpm exec playwright install --with-deps chromium
+      - name: Look
+        working-directory: ade/web
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "${{ matrix.name }}", path: "${{ runner.temp }}/shots", retention-days: 3 }
