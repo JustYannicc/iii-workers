@@ -277,18 +277,27 @@ export const everyMinute = <E, R>(
 ) =>
   Effect.gen(function* schedule() {
     let last = 0;
+    let at = yield* Clock.currentTimeMillis;
     while (true) {
-      const now = yield* Clock.currentTimeMillis;
-      const due = nextCapture(Math.max(now, last));
-      phase("waiting");
-      yield* Effect.sleep(due - now);
-      const at = yield* Clock.currentTimeMillis;
-      if (at >= due && at < due + 5000) {
+      let due = nextCapture(Math.max(at, last));
+      // A timer can end just before the clock reaches its second. The same
+      // start stays due, unless the clock was set back by more than a minute.
+      while (at < due) {
+        // Told before every sleep: whoever watches the thread allows each 90 s.
+        phase("waiting");
+        yield* Effect.sleep(due - at);
+        at = yield* Clock.currentTimeMillis;
+        if (due - at > minute) {
+          due = nextCapture(Math.max(at, last));
+        }
+      }
+      if (at < due + 5000) {
         last = due;
         if (confirmed()) {
           phase("sampling");
           yield* tick;
         }
+        at = yield* Clock.currentTimeMillis;
       }
     }
   });
