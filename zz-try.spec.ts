@@ -155,6 +155,15 @@ test('several files fit a link', async ({ page, stack }) => {
       await page.screenshot({ path: `${PICS}/5d-elsewhere.png` })
       await page.keyboard.press('Escape')
     })
+    await step('5e one that fits, in the other checkout', async () => {
+      await link('the press').click()
+      await expect(page.getByText('// press line 12').first()).toBeVisible({ timeout: 30_000 })
+      await link('cider.md').click()
+      await expect(page.getByText('cider in the orchard').first()).toBeVisible({ timeout: 30_000 })
+      await link('src/both.ts').click()
+      await expect(page.getByText('// both, in the garden').first()).toBeVisible({ timeout: 30_000 })
+      await expect(menu).toHaveCount(0)
+    })
     await step('6 in dark mode', async () => {
       await page.emulateMedia({ colorScheme: 'dark' })
       await page.waitForTimeout(1_500)
