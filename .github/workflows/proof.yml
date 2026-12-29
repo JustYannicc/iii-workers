@@ -1,0 +1,33 @@
+name: Quiet replies, with today's main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  page:
+    name: ade/web, ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [types, tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bf14901c2dceb8c340c3c43e4b16666673e45bba && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types
+        if: matrix.check == 'types'
+        run: pnpm --filter chat-app typecheck && pnpm --filter chat-app typecheck:e2e
+      - name: Tests
+        if: matrix.check == 'tests'
+        run: pnpm --filter chat-app test
