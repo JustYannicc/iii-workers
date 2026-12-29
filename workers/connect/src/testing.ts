@@ -121,6 +121,9 @@ export type Sent = Omit<typeof request.input.Type, "reads"> & {
   readonly secret?: true;
 };
 
+/** The same as it reaches connect, where a POST may say that it only reads. */
+type Asked = Sent & Pick<typeof request.input.Type, "reads">;
+
 /** The in-memory engine's own options: who calls from the test, what each call meets, its wide events. */
 export interface StandInOptions extends Pick<
   TestLayerOptions,
@@ -360,8 +363,14 @@ export const withConnect = (
   const askedAhead: AskedInput[] = [];
   /** The asks a request went through for since. */
   const done = new WeakSet<AskedInput>();
+  const readingPosts: string[] = [];
+  const noteReading = ({ method, reads }: Asked, path: string) => {
+    if (method === "POST" && reads === true) {
+      readingPosts.push(path);
+    }
+  };
   // connect::request and connect::request-secret, one stand-in: `secret` is the door it serves.
-  const standIn = (secret: boolean) => (input: Sent) =>
+  const standIn = (secret: boolean) => (input: Asked) =>
     Effect.gen(function* standInHandler() {
       // A templated path is filled in as connect fills it, and refused where connect would
       // refuse it; what was asked is recorded first, with the path filled in where it can be.
@@ -369,6 +378,7 @@ export const withConnect = (
       const asked = filled.ok ? filled.sent : input;
       const one: Sent = secret ? { ...asked, secret: true } : asked;
       sent.push(one);
+      noteReading(input, one.path);
       let destination = one;
       if (at !== undefined) {
         // A path api.secret_answers names goes through connect::request-secret alone.
@@ -454,7 +464,7 @@ export const withConnect = (
   // A service is sent for only when its own worker asks, as connect holds it, before anything is
   // recorded. A test that calls from outside any function names no worker: refused only for a
   // service only its own worker reads.
-  const plain = (input: Sent) =>
+  const plain = (input: Asked) =>
     Effect.gen(function* plainAsks() {
       const { name, recognition } = yield* knownCaller;
       const isOwner = recognition === "recognised" && name === owner;
@@ -546,6 +556,11 @@ export const withConnect = (
       ),
     /** What was asked of the person ahead (connect::inputs::ask), in order. */
     askedAhead,
+    /**
+     * The paths of the POSTs that told connect that they only read, in order. Of any other POST without
+     * an answer connect says that the change may have been made.
+     */
+    readingPosts,
     sent,
   };
 };

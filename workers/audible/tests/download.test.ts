@@ -144,7 +144,7 @@ const failedWith = (
 
 test("a book becomes a decrypted M4B in storage with its cover and chapters", async () => {
   objects.clear();
-  const { run, sent } = worker(audible());
+  const { readingPosts, run, sent } = worker(audible());
   const result = await run(
     call(downloadBook, { asin: ASIN, wait_seconds: 30 })
   );
@@ -189,6 +189,8 @@ test("a book becomes a decrypted M4B in storage with its cover and chapters", as
   // The licence's answer holds the voucher: it went through the door no observer sees.
   assert.equal(asked?.secret, true);
   assert.equal(asked?.method, "POST");
+  // It changes nothing at Audible, so without an answer nobody is told to look for a change.
+  assert.deepEqual(readingPosts, [asked?.path]);
   const body = asked?.body;
   assert.ok(
     typeof body === "object" && body !== null && "consumption_type" in body

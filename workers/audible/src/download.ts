@@ -328,6 +328,9 @@ export const copyBook = (
           method: "POST",
           params: { asin },
           path: "/1.0/content/{asin}/licenserequest",
+          // Asks for the key to a book the account has: its library and credits stay as they are, so
+          // without an answer there is no change to look for, and asking again gets another licence.
+          reads: true,
           ...at(marketplace),
         })
         .pipe(
