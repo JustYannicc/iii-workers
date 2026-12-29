@@ -1,0 +1,30 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n57-picker-names"]
+permissions:
+  contents: read
+jobs:
+  console:
+    name: the console's types, lint and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      III_TELEMETRY_ENABLED: "false"
+      FILES: src/components/chat/model-picker/ModelListRow.tsx src/components/chat/model-picker/ModelPickerContent.tsx src/components/chat/model-picker/ModelPickerContent.test.tsx src/components/chat/model-picker/lib/picker-rows.ts src/components/chat/model-picker/lib/picker-rows.test.ts
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 222112605de2a9bd0684e0a9b12859e5757d3ef4 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node --version
+      - name: Types
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm typecheck
+      - name: Format and lint
+        if: success() || failure()
+        working-directory: ade/web
+        run: pnpm exec biome check $FILES && pnpm exec eslint $FILES
+      - name: Every test of the console
+        if: success() || failure()
+        working-directory: ade/web
+        run: pnpm test
