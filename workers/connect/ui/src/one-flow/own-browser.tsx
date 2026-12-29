@@ -36,7 +36,14 @@ const countOf = (
     : `${own} ${read.others} for other sites ${read.others === 1 ? "is" : "are"} left out.`;
 };
 
-const HowTo = ({ host }: { readonly host: string }) => (
+const HowTo = ({
+  host,
+  line,
+}: {
+  readonly host: string;
+  /** The one line that holds the sign-in, where the first does not. */
+  readonly line: Service["ownLine"];
+}) => (
   <ol className="flex list-decimal flex-col gap-1 pl-5">
     <li>
       In your own browser, open {host} where you&apos;re signed in, and its
@@ -44,8 +51,10 @@ const HowTo = ({ host }: { readonly host: string }) => (
     </li>
     <li>Choose Network there, then reload the page.</li>
     <li>
-      Right-click the first line, choose Copy, then Copy as cURL, and paste it
-      here.
+      {line === undefined
+        ? "Right-click the first line"
+        : `Type ${line.name} into the filter and right-click the line that starts with it (${line.host})`}
+      , choose Copy, then Copy as cURL, and paste it here.
     </li>
   </ol>
 );
@@ -76,7 +85,7 @@ const BringStep = ({
   readonly service: Service;
   readonly step: Extract<Step, { readonly at: "bring" }>;
 }) => {
-  const { name, ownBrowser: hosts = [] } = service;
+  const { name, ownBrowser: hosts = [], ownLine } = service;
   const { fieldRef, take, wasCleared } = useSecret();
   const fileRef: RefObject<HTMLInputElement | null> = useRef(null);
   const fileId = useId();
@@ -139,7 +148,7 @@ const BringStep = ({
         For when {name} refuses a new sign-in in iii&apos;s browser: iii takes
         over the one you already have in yours.
       </p>
-      <HowTo host={hosts[0] ?? name} />
+      <HowTo host={hosts[0] ?? name} line={ownLine} />
       {hosts.length > 1 && (
         <p className="text-pretty">
           {name}&apos;s sign-in is spread over several addresses (

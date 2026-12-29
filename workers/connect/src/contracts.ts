@@ -5461,6 +5461,12 @@ const WebReadiness = {
         "The hosts whose cookies make up a sign-in the person can bring from their own browser. Left out where they cannot.",
     })
   ),
+  own_line: Schema.optionalKey(
+    Schema.Struct({ host: Schema.String, name: Schema.String }).annotate({
+      description:
+        "Which request of the site's pages to copy, by the last part of its path and its host, where a page's own holds none of the sign-in. Left out where any page's will do.",
+    })
+  ),
   apps: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({

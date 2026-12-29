@@ -116,6 +116,8 @@ export interface Service {
   readonly appPerAccount?: true;
   /** A sign-in from the person's own browser can be brought: the hosts whose cookies it takes. */
   readonly ownBrowser?: readonly string[];
+  /** The one request to copy for it, where a page's own holds none of the sign-in. */
+  readonly ownLine?: { readonly host: string; readonly name: string };
   /** Nobody can add an app of their own. */
   readonly noNewApp?: true;
   /** The automatic app is all there is: its accounts have no other to change to. */
