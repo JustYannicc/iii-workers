@@ -1,0 +1,46 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 7a12dfc5e2e7f68f03dedcae59b26ff1fa852eb3
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: taiki-e/install-action@82cd3e7658a6f96c86c0234aeeda1748937cb0a1 # v2.85.13
+        with: { tool: cargo-audit@0.22.2, fallback: none }
+      - name: Every changed lock file, as rust-security-audit.yml does
+        run: |
+          cd code; status=0; n=0
+          for f in $(git diff --name-only HEAD^ HEAD); do
+            ignore=(); i=$(dirname "$f")/.cargo/audit-ignore
+            if [ -f "$i" ]; then while read -r id; do ignore+=(--ignore "$id"); done < <(grep -oE '^RUSTSEC-[0-9]{4}-[0-9]{4}' "$i"); fi
+            n=$((n+1)); cargo audit --file "$f" "${ignore[@]}" > /tmp/out.txt 2>&1 && echo "ok $f" || { status=1; echo "RED $f"; cat /tmp/out.txt; }
+          done
+          echo "$n files"; [ "$n" = 34 ] && exit $status
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { worker: [http, slack, rbac-proxy] } }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Its page
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - name: Build, and its unit tests
+        run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1 && cd code/${{ matrix.worker }} && cargo build --locked && SKIP_UI_BUILD=1 cargo test --locked --lib
