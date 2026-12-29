@@ -10,7 +10,7 @@ const page = await context.newPage(); page.setDefaultTimeout(30000)
 const box = page.locator('[contenteditable="true"]').last()
 const flat = (t) => (t ?? '').replace(/\s+/g, ' ').trim()
 const requests = () => { try { return readFileSync(REQUESTS, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch { return [] } }
-const until = async (what, f, n = 80) => { for (let i = 0; i < n; i++) { const r = await Promise.resolve().then(f).catch(() => null); if (r) return r; await page.waitForTimeout(500) } throw new Error(`did not come: ${what}`) }
+const until = async (what, f, n = 80) => { for (let i = 0; i < n; i++) { const r = await Promise.resolve().then(f).catch(() => null); if (r) return r; await page.waitForTimeout(500) } throw new Error(`did not come: ${what}; ${requests().length} requests, the last: ${JSON.stringify(requests().at(-1)?.messages ?? null).replace(/[A-Za-z0-9+/=]{200,}/g, '…').slice(0, 1500)}`) }
 const paste = (file) => box.evaluate(async (editor, { name, title, colour, round }) => {
   const c = document.createElement('canvas'); c.width = 1200; c.height = 700; const x = c.getContext('2d')
   x.fillStyle = '#fff'; x.fillRect(0, 0, 1200, 700); x.fillStyle = colour; x.fillRect(0, 0, 1200, 120)
@@ -24,6 +24,8 @@ const told = {}
 let failed = 0
 try {
   await page.goto(U, { waitUntil: 'domcontentloaded', timeout: 180000 }); await box.waitFor({ timeout: 180000 }); await page.waitForTimeout(3000)
+  // Only the chat: the traces beside it aren't what this is about.
+  await page.getByRole('button', { name: /close/i }).last().click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(800)
   for (const [key, a, b] of [['names', shop('shop.png'), brand('bikes.png')], ['same-name', shop('image.png'), brand('image.png')]]) {
     await page.keyboard.press('Escape'); await page.getByRole('button', { name: /^new chat/i }).first().click(); await page.waitForTimeout(1500); await box.click()
     const before = requests().length, one = flat(await box.innerText())

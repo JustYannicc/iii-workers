@@ -3,7 +3,7 @@ import { appendFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 const [, , port, out] = process.argv
 createServer(async (req, res) => {
-  if (req.method === 'GET') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'claude-opus-5-6', type: 'model', display_name: 'Claude Opus 5.6', max_input_tokens: 200000, max_tokens: 64000 }], has_more: false }))
+  if (req.method === 'GET') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'claude-opus-5-6', type: 'model', display_name: 'Claude Opus 5.6', max_input_tokens: 200000, max_tokens: 64000, capabilities: { image_input: { supported: true } } }], has_more: false }))
   const parts = []; for await (const p of req) parts.push(p)
   const body = JSON.parse(Buffer.concat(parts)); appendFileSync(out, `${JSON.stringify(body)}\n`)
   const text = 'I have seen both.', usage = { input_tokens: 10, output_tokens: 5 }
