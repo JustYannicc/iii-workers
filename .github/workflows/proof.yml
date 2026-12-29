@@ -18,6 +18,8 @@ jobs:
           - { name: "3266: tests", commit: 5d733c5ed92883f58cbe15fd2e9008497a881758, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "3266: Clippy, formatting", commit: 5d733c5ed92883f58cbe15fd2e9008497a881758, dir: harness, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
           - { name: "3266: Home's list", commit: 5d733c5ed92883f58cbe15fd2e9008497a881758, dir: home, run: "cargo test --locked every_function_of_the_repository" }
+          - { name: "provider-claude-code: its tests", commit: 3588f6663621a0b5ca01745cc6c3fcfa57d59ac1, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "provider-claude-code: Clippy, formatting", commit: 3588f6663621a0b5ca01745cc6c3fcfa57d59ac1, dir: provider-claude-code, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
