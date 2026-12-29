@@ -8,6 +8,7 @@ import {
   dayOf,
   declaredAccountLine,
   declaredLines,
+  missingLine,
   takesNoKey,
 } from "../declared.ts";
 import { OLD_WORKS } from "../failure-words.ts";
@@ -589,6 +590,31 @@ const sharesItsName = (
   called: Called
 ): boolean => isShared(called) || (live === true && isNameless(row));
 
+/**
+ * An account that is Connected by everything else, while a copy of its own isn't there. It comes last,
+ * so it takes no other word or button away.
+ */
+const withoutCopy = (
+  suite: SuiteRow,
+  row: AccountRow,
+  account: Account
+): Account => {
+  const { fix, said, state } = account.status;
+  if (row.copyMissing !== true || state !== "connected") {
+    return account;
+  }
+  const status: Mutable<Status> = {
+    ...account.status,
+    said: said ?? missingLine(suite),
+    saved: true,
+    state: "error",
+  };
+  if (fix === undefined && said === undefined && canCheckNow(suite, row)) {
+    status.fix = { does: "check" };
+  }
+  return { ...account, status };
+};
+
 export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
   suite.accounts.map((row) => {
     const called = calledIn(suite, row);
@@ -647,5 +673,5 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     if (off !== undefined) {
       account.off = off;
     }
-    return withEnd(account, row.ends, suite.name);
+    return withoutCopy(suite, row, withEnd(account, row.ends, suite.name));
   });

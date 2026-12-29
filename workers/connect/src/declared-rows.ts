@@ -22,6 +22,7 @@ import type { Handover, Taken } from "./declared-entries.ts";
 import { fitsValue, keyInTheWay } from "./declared-gate.ts";
 import { mayBeCopied, permissionFor } from "./declared-permission.ts";
 import { nameFor } from "./declared-places.ts";
+import { InUse, useKey } from "./declared-use.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { allowPlace } from "./place.ts";
 import { RUNNING } from "./service-owners.ts";
@@ -200,6 +201,7 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
     blocked: boolean
   ) {
     const perAccount = perAccountCopy(handover);
+    const { missed } = yield* InUse;
     const waiting: string[] = [];
     const again: string[] = [];
     const review: string[] = [];
@@ -208,11 +210,13 @@ const accountStates = Effect.fn("connect.declared.accountStates")(
     for (const record of yield* accountsFor(service, handover)) {
       const key = deliveryKey(service.id, record.account, perAccount);
       const name = yield* nameFor(service, handover, record.account);
-      if (
-        perAccount &&
-        isGitHubCli(service) &&
-        (yield* keyInTheWay(service, record.account))
-      ) {
+      // A key kept there that connect may read is replaced by a paste, but not by a code. One it may
+      // not read stays: asked only where connect's own copy could not be written.
+      const isInTheWay = isGitHubCli(service)
+        ? yield* keyInTheWay(service, record.account)
+        : missed.has(useKey(service.id, record)) &&
+          (yield* keptAccess(name)) === "forbidden";
+      if (perAccount && isInTheWay) {
         unreadable.push(record.account);
         continue;
       }

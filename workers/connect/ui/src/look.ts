@@ -238,7 +238,8 @@ export const canCheckNow = (suite: SuiteRow, row: AccountRow): boolean =>
   row.proof !== undefined &&
   row.proof !== "none" &&
   row.proof !== "checking" &&
-  row.useChecking !== true &&
+  // One with something else wrong keeps its check.
+  !(row.useChecking === true && proven(row)) &&
   suite.readBy === undefined &&
   !cantCheck(suite, row);
 
@@ -365,6 +366,7 @@ const inUse = (row: AccountRow): boolean =>
   !row.needsPerson &&
   row.reviewUnknown !== true &&
   row.deliveryPending !== true &&
+  row.copyMissing !== true &&
   !failsUntilFixed(row) &&
   row.apisOff === undefined &&
   !lacksInput(row) &&

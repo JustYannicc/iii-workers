@@ -26,6 +26,7 @@ import {
 } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { accountRemovalCostsLive } from "../src/removal-asked.ts";
+import { listServicesLive } from "../src/services.ts";
 import { readOf } from "./declared-review-world.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -49,14 +50,34 @@ const notes: Service = {
   name: "Notes",
 };
 
+const entryOf = (description: Service, secret: string) => ({
+  description,
+  owner: "notes-worker",
+  store_as: { readers: ["notes-worker"], secret },
+});
+/** The same service as one of a suite, whose services one key is for. */
+const inOffice = (service: Service): Service => ({
+  ...service,
+  suite: { id: "notes", name: "Notes" },
+});
+const files = inOffice({ ...notes, id: "files", name: "Files" });
+const FILES = entryOf(files, "FILES_{ACCOUNT}_TOKEN");
+
 const NAMED = "NOTES_{ACCOUNT}_TOKEN";
 const NUMBERED = "NOTES_{PLACE}_TOKEN";
 
+interface Hook {
+  onCall: ((functionId: string) => void) | undefined;
+}
+
 /** Connect with a declared service whose copies have this name. */
-const world = (secret: string) => {
+const world = (secret: string, others: readonly unknown[] = []) => {
   const called: string[] = [];
+  /** What a test does as connect calls the engine. */
+  const hook: Hook = { onCall: undefined };
   const made = makeWorld({}, ({ functionId }, proceed) => {
     called.push(functionId);
+    hook.onCall?.(functionId);
     return proceed;
   });
   const { close, run } = open(made);
@@ -76,11 +97,10 @@ const world = (secret: string) => {
         Effect.andThen(scenario),
         Effect.provideService(
           Declared,
-          readOf({
-            description: notes,
-            owner: "notes-worker",
-            store_as: { readers: ["notes-worker"], secret },
-          })
+          readOf(
+            entryOf(others.length === 0 ? notes : inOffice(notes), secret),
+            ...others
+          )
         ),
         Effect.provide(running)
       )
@@ -93,7 +113,7 @@ const world = (secret: string) => {
     called.length = 0;
     return times;
   };
-  return { exercise, made, told };
+  return { called, exercise, hook, made, told };
 };
 
 const at = (name: string) => ({
@@ -323,3 +343,189 @@ test.each([
     );
   }
 );
+
+const COPY = "NOTES_ADA_EXAMPLE_COM_TOKEN";
+const FILES_COPY = "FILES_ADA_EXAMPLE_COM_TOKEN";
+
+test("a key given for a suite is handed on to each of its services at once", async () => {
+  const { exercise, made } = world(NAMED, [FILES]);
+  await exercise(
+    Effect.gen(function* both() {
+      yield* pastes("ada");
+      assert.equal(made.secrets.get(COPY), "k-ada");
+      assert.equal(made.secrets.get(FILES_COPY), "k-ada");
+      assert.deepEqual(yield* said, { ada: "there" });
+    })
+  );
+});
+
+test("a service the account has off counts as no try in vain", async () => {
+  const { exercise, made } = world(NAMED, [FILES]);
+  await exercise(
+    Effect.gen(function* off() {
+      yield* pastes("ada");
+      made.changeAccount("notes", at("ada").account, (record) => ({
+        ...record,
+        on: { notes: record.on?.notes ?? "" },
+        renewed_at: "2026-12-01T00:00:00.000Z",
+      }));
+      made.refuseWrites.add(FILES_COPY);
+      yield* syncDeclared();
+      yield* syncDeclared();
+      const { missed } = yield* InUse;
+      assert.equal(missed.size, 0);
+      assert.deepEqual(yield* said, { ada: "there" });
+    })
+  );
+});
+
+test("a key in the way that connect may not read is said, not that it keeps trying", async () => {
+  const { exercise, made } = world(NAMED);
+  made.secrets.set(COPY, "theirs");
+  made.forbidden.add(COPY);
+  await exercise(
+    Effect.gen(function* inTheWay() {
+      yield* Effect.exit(pastes("ada"));
+      const { services } = yield* listServicesLive.handler({});
+      const row = services.find(({ id }) => id === "notes");
+      assert.deepEqual(row?.declared?.kept_unreadable_accounts, [
+        at("ada").account,
+      ]);
+    })
+  );
+});
+
+test("the page is told of a copy once it is recorded, so that what it reads then says so", async () => {
+  const { exercise, hook, made } = world(NAMED);
+  const recorded: boolean[] = [];
+  hook.onCall = (id) => {
+    if (id === checksFinished.id) {
+      const kept = JSON.stringify(made.records("connect.declared-copies"));
+      recorded.push(kept.includes(COPY) && !kept.includes('"writing"'));
+    }
+  };
+  await exercise(
+    Effect.gen(function* told() {
+      yield* pastes("ada");
+      assert.deepEqual(recorded, [true]);
+      yield* syncDeclared();
+      // Written again as it is: no news.
+      assert.deepEqual(recorded, [true]);
+    })
+  );
+});
+
+test("the list asks no more for many accounts than for one", async () => {
+  const { called, exercise, made } = world(NAMED);
+  const asks = Effect.gen(function* asking() {
+    called.length = 0;
+    yield* said;
+    return called.length;
+  });
+  await exercise(
+    Effect.gen(function* many() {
+      yield* pastes("ada");
+      const one = yield* asks;
+      yield* pastes("bo");
+      yield* pastes("cy");
+      assert.equal(made.secrets.size > 3, true);
+      assert.equal(yield* asks, one);
+    })
+  );
+});
+
+test("a copy that failed for the first time while others were tried again keeps its next try", async () => {
+  const { exercise, made } = world(NAMED);
+  await exercise(
+    Effect.gen(function* during() {
+      yield* pastes("bo");
+      made.refuseWrites.add(COPY);
+      yield* Effect.exit(pastes("ada"));
+      const { missed } = yield* InUse;
+      assert.deepEqual([...missed.values()], [1]);
+      made.changeAccount("notes", at("bo").account, (record) => ({
+        ...record,
+        renewed_at: "2026-12-01T00:00:00.000Z",
+      }));
+      made.refuseWrites.add("NOTES_BO_EXAMPLE_COM_TOKEN");
+      yield* tryMissedAgain;
+      assert.deepEqual(
+        [...missed.values()].toSorted((a, b) => a - b),
+        [1, 2]
+      );
+    })
+  );
+});
+
+test("after connect starts anew a copy it never wrote is Checking, and the page is told once it is there", async () => {
+  const { exercise, made, told } = world(NAMED);
+  made.refuseWrites.add(COPY);
+  await exercise(
+    Effect.gen(function* anew() {
+      yield* Effect.exit(pastes("ada"));
+      const { missed } = yield* InUse;
+      // What it held in memory alone is gone.
+      missed.clear();
+      assert.deepEqual(yield* said, { ada: "checking" });
+      made.refuseWrites.delete(COPY);
+      told();
+      yield* syncDeclared();
+      assert.ok(told() > 0);
+      assert.deepEqual(yield* said, { ada: "there" });
+    })
+  );
+});
+
+test("nothing is kept of the tries for an account that is removed", async () => {
+  const { exercise, made } = world(NAMED);
+  made.refuseWrites.add(COPY);
+  await exercise(
+    Effect.gen(function* removed() {
+      yield* Effect.exit(pastes("ada"));
+      yield* syncDeclared();
+      const { missed } = yield* InUse;
+      assert.deepEqual([...missed.values()], [2]);
+      yield* removeAccountLive.handler(at("ada"));
+      yield* syncDeclared();
+      assert.equal(missed.size, 0);
+    })
+  );
+});
+
+test.each(Array.from({ length: 24 }, (_none, index) => index + 1))(
+  "a try a newer key overtook counts for nothing, where it comes at step %i",
+  async (step) => {
+    const { exercise, hook, made } = world(NAMED);
+    await exercise(
+      Effect.gen(function* overtaken() {
+        yield* pastes("ada");
+        made.secrets.set("ANOTHER_KEY", "k2-ada");
+        let calls = 0;
+        hook.onCall = () => {
+          calls += 1;
+          if (calls === step) {
+            made.changeAccount("notes", at("ada").account, (record) => ({
+              ...record,
+              secret: "secret://ANOTHER_KEY",
+            }));
+          }
+        };
+        yield* syncDeclared();
+        const { missed } = yield* InUse;
+        assert.equal(missed.size, 0);
+      })
+    );
+  }
+);
+
+test("while another account still gets a number, nothing is promised to the next one", async () => {
+  const { exercise, made } = world(NUMBERED);
+  await exercise(
+    Effect.gen(function* unnumbered() {
+      yield* pastes("ada");
+      yield* pastes("bo");
+      made.lose("connect.declared-places");
+      assert.deepEqual(yield* asked("ada"), []);
+    })
+  );
+});
