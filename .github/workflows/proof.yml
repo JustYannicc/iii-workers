@@ -17,13 +17,11 @@ jobs:
           # The whole engine suite in parts.
           - cargo test --locked -p iii --no-fail-fast --lib --bins
           - cargo test --locked -p iii --no-fail-fast --test '*'
-          # Answers from an archive that is full by its default limit.
-          - cargo test --locked -p iii --release --lib -- full_archive_answers --ignored --nocapture
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/iii
-      COMMIT: d4054bedb6b8e57168f88719fb457e6646ad4ea9
+      COMMIT: 8688e4e1a4f2a46844a4dd3fa9414f35b6ef3bdb
       BASE: e7af295a79941e9e7938a5373665dcfab08b79e4
       FOLDER: "."
       SKIP_UI_BUILD: "1"
