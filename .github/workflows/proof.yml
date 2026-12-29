@@ -5,38 +5,49 @@ on:
 permissions:
   contents: read
 jobs:
-  page:
+  ide:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: side chat tests, and the two new ones have to fail without the change
+          - name: all tests of the program, the undo's own first
             run: |
-              T="src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/ChatAside.test.tsx"
-              pnpm exec vitest run $T
-              git show HEAD~1:ade/web/src/components/chat/ChatAside.tsx > src/components/chat/ChatAside.tsx
-              pnpm exec vitest run $T > /tmp/before.log 2>&1 && { echo "they pass without the change"; exit 1; }
-              grep -E "FAIL|Tests " /tmp/before.log | sort -u
-              grep -qE "Tests +2 failed" /tmp/before.log
-          - name: chat tests
-            run: pnpm exec vitest run src/components/chat/Chat
-          - name: types
-            run: pnpm exec tsc -p tsconfig.app.json --noEmit
+              cargo test --locked --all-features --bin ide -- turns:: turn_snapshot:: 2>&1 | tee /tmp/undo.log
+              grep -E "an_agents_undo_puts_no_link_to_own_files_back .* ok" /tmp/undo.log
+              grep -E "an_agents_revert_leaves_own_files_alone .* ok" /tmp/undo.log
+              cargo test --locked --all-features --bin ide --no-fail-fast
+          - name: library, integration tests
+            run: cargo test --locked --all-features --lib --tests --no-fail-fast
+          - name: clippy and format
+            run: cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
+          - name: the link test fails when only the stored text is read
+            run: |
+              sed -i 's|true => std::fs::read(disk::led_to(path, &body)),|true => Ok(body),|; s|disk::read_as_if_at(to, path)|std::fs::read(path)|' src/turns.rs
+              git diff --stat
+              cargo test --locked --all-features --bin ide an_agents_undo_puts_no_link_to_own_files_back > /tmp/before.log 2>&1 && { echo "it passes without the change"; exit 1; }
+              grep -E "^test |test result|^error|left|right" /tmp/before.log
+              grep -q "test result: FAILED" /tmp/before.log
     name: ${{ matrix.name }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      III_TELEMETRY_ENABLED: "false"
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_URL: ws://127.0.0.1:9
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git d02b7bf0fc025e0ffd139986125492f8ac82dee1 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f540cd441e88a077de50cb42343100e3d425d6a5 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - name: Install
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Build the worker's page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
       - name: Run it
-        env:
-          III_ENGINE_WS_URL: ws://127.0.0.1:9
-          III_URL: ws://127.0.0.1:9
-          NO_COLOR: "1"
         run: |
-          cd ade/web
+          rustup show active-toolchain || rustup toolchain install
+          cd ide
           ${{ matrix.run }}
