@@ -1,0 +1,31 @@
+# #3333 with iii's main merged in: everything that reads iii-permissions.yaml, the worker itself, and the lists it is in.
+name: onepassword and what a pipe refuses
+on:
+  push:
+    branches: ["proof/own-workers-onepassword-**"]
+permissions:
+  contents: read
+jobs:
+  green:
+    name: "3333 onepassword: policy, the worker, the repository's tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d7810a2f34dec723f6dd3c64b016a1053302be90 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+      - name: The policy
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+          bash "$RUNNER_TEMP/policy.sh"
+      - run: cd fp && cargo fmt -- --check
+      - name: The worker
+        run: cd onepassword && pnpm install --frozen-lockfile --ignore-scripts && pnpm test && pnpm run build:bundle
+      - name: The repository's own tests
+        run: |
+          pip install --quiet pytest pytest-xdist pyyaml
+          pytest -n auto -q .github/scripts/tests
