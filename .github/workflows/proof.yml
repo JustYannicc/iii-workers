@@ -12,7 +12,7 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "20bd82a1ee2ec97c708af7179f48958c092f68ca", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "1850805e221ac5f42760029b9b3c667050a9c2c5", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
