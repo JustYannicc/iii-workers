@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - name: "guard says why, tests, format, clippy, home lines"
-            commit: f89bc544c5b76dcdee2b60d7e29a86fe427bd7af
+            commit: 7c1e1b4a7571c94a9bdf8aa98ca902e46acb89bb
             run: |
               set -e
               III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast
