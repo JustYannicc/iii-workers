@@ -485,7 +485,8 @@ export const forgetStepAccount = consoleRuntime.fn<ForgetAsked>()(
 export interface RenameAsked {
   readonly service: string;
   readonly account: string;
-  readonly title: string;
+  /** Left out, it goes by its phone number or whatever else it has again. */
+  readonly title?: string;
 }
 
 /** The problems kept by `service/account`, without `key`'s. */
@@ -512,14 +513,13 @@ export const checkStepAccount = Atom.family(
 );
 
 export const renameStepAccount = consoleRuntime.fn<RenameAsked>()(
-  ({ account, service, title }) =>
+  (asked) =>
     Effect.gen(function* renaming() {
+      const { account, service } = asked;
       const registry = yield* AtomRegistry;
       const key = `${service}/${account}`;
       registry.set(renameProblems, without(registry.get(renameProblems), key));
-      const out = yield* inWords(
-        call(stepsRename, { account, service, title })
-      ).pipe(Effect.result);
+      const out = yield* inWords(call(stepsRename, asked)).pipe(Effect.result);
       if (out._tag === "Failure" || !out.success.renamed) {
         registry.set(renameProblems, {
           ...registry.get(renameProblems),

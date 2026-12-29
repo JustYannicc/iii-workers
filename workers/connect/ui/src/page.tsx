@@ -101,6 +101,7 @@ import {
   removeHere,
   removingNow,
   renameHere,
+  unnameHere,
   pastedOnce,
   saveApp,
   removeApp,
@@ -941,6 +942,7 @@ export const AccountsPage = ({
 
   const setDefault = useAtomSet(makeDefault);
   const rename = useAtomSet(renameHere);
+  const unname = useAtomSet(unnameHere);
   const leaveOut = useAtomSet(leaveOutHere);
   const remove = useAtomSet(removeHere);
   const endSignIn = useAtomSet(cancelSignIn);
@@ -1013,6 +1015,9 @@ export const AccountsPage = ({
       rename: (suite, row, to) => {
         rename(renameInput(suite, row, to));
       },
+      unname: (suite, row) => {
+        unname({ account: row.account, suite, who: whoAloud(suite, row) });
+      },
     }),
     [
       askAgain,
@@ -1025,6 +1030,7 @@ export const AccountsPage = ({
       remove,
       rename,
       setDefault,
+      unname,
     ]
   );
 

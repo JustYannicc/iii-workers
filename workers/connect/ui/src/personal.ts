@@ -124,6 +124,23 @@ export const renamedTo = (
 ): string =>
   hidden ? `${account} has its new name.` : `${account} is now called ${name}.`;
 
+/**
+ * Said once the name the person gave an account was taken off. `own`: what it goes by now, none for
+ * its service's name. `live`: on a stream or a shared screen, without an email or a phone number.
+ */
+export const calledAgain = (
+  account: string,
+  own: string | undefined,
+  live: boolean
+): string => {
+  if (own === undefined) {
+    return `${account} goes by its service's name again.`;
+  }
+  return live && isPersonal(own)
+    ? `${account} goes by its ${whatIs(own)} again.`
+    : `${account} goes by ${own} again.`;
+};
+
 /** A sentence that is said out loud, without what is personal in it. */
 export const withoutPersonal = (text: string): string =>
   personalParts(text)

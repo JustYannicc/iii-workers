@@ -151,7 +151,7 @@ import {
   agentsForPage,
   servicesForPage,
 } from "./page-lists.ts";
-import { renamedTo, withoutPersonal } from "./personal.ts";
+import { calledAgain, renamedTo, withoutPersonal } from "./personal.ts";
 import { openProvider, reviewProvider } from "./provider-tab.ts";
 import type { ConfirmProvider, ProviderCheck } from "./provider-tab.ts";
 import { rememberConfirmation } from "./redirect-confirmation.ts";
@@ -172,7 +172,12 @@ import type {
   WebSignInInput,
   WebSignIns,
 } from "./sign-in-tab.ts";
-import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
+import {
+  knownWho,
+  signInServiceOf,
+  signInsOf,
+  webServiceOf,
+} from "./suites.ts";
 import type {
   Account,
   AccountRow,
@@ -3416,6 +3421,32 @@ export const renameHere = consoleRuntime.fn<
         );
       })
     ),
+  { concurrent: true }
+);
+
+/**
+ * Takes the name the person gave an account off (connect::accounts::rename without one). Never by
+ * giving it its fixed name, which can be ada-example-com.
+ */
+export const unnameHere = consoleRuntime.fn<AccountAt>()(
+  ({ account, suite }) => {
+    const row = rowOf(suite, account);
+    return forSuite(
+      suite,
+      call(
+        renameAccount,
+        { account, service: suite.id },
+        { timeout: WRITE_TIMEOUT }
+      ),
+      bothWays((onStream) =>
+        calledAgain(
+          `The ${suite.name} account`,
+          row && (row.email ?? knownWho(row)),
+          onStream
+        )
+      )
+    );
+  },
   { concurrent: true }
 );
 
