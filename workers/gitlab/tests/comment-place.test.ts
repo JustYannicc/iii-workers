@@ -384,17 +384,26 @@ test("after no answer came the worker looks once too, and sends nothing again", 
   assert.equal(paths.filter((path) => path.includes("/notes")).length, 1);
 });
 
-test("a comment connect never took is not there, so nobody looks or says that it may be", async () => {
-  const untaken = new ServiceUnavailable({
-    reason:
-      "connect could not take the request, so nothing was sent; try again",
-    said: { args: {}, id: "kit.connect-not-asked" },
-    service: "gitlab",
-  });
-  const { failure, paths } = await failing(untaken, ok([alike(7, 18)]));
-  assert.ok(failure instanceof ServiceUnavailable);
-  assert.equal(failure.reason, untaken.reason);
-  assert.equal(paths.filter((path) => path.includes("/notes")).length, 0);
+test("a comment that certainly was not sent is not there, so nobody looks or says that it may be", async () => {
+  for (const unsent of [
+    new ServiceUnavailable({
+      reason:
+        "connect could not take the request, so nothing was sent; try again",
+      said: { args: {}, id: "kit.connect-not-asked" },
+      service: "gitlab",
+    }),
+    new ServiceUnavailable({
+      not_sent: true,
+      reason: "GitLab did not answer: it could not be reached",
+      service: "gitlab",
+    }),
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other.
+    const { failure, paths } = await failing(unsent, ok([alike(7, 18)]));
+    assert.ok(failure instanceof ServiceUnavailable);
+    assert.equal(failure.reason, unsent.reason);
+    assert.equal(paths.filter((path) => path.includes("/notes")).length, 0);
+  }
 });
 
 /** The lines for longer and longer paths, up to the one that is refused for having no room. */

@@ -41,7 +41,7 @@ import {
   safeAddress,
 } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
-import { neverLeft, nextNo, offline } from "./check-retry.ts";
+import { neverLeft, nextNo, offline, reachedNobody } from "./check-retry.ts";
 import { AnswerTooLarge } from "./contracts.ts";
 import type { RequestRefused, Service, Withheld } from "./contracts.ts";
 import { credentialOf } from "./credential-parts.ts";
@@ -50,7 +50,9 @@ import { Declared, declaredFor } from "./declared-entries.ts";
 import {
   fromSaid,
   maybeMade,
+  notSent,
   requestRefused,
+  sentBefore,
   signInRequired,
   unavailable,
 } from "./failures.ts";
@@ -1661,7 +1663,7 @@ export const send = Effect.fn("connect.send")(function* send(
     if (asksForChange(request) && !neverLeft(failure)) {
       return maybeMade(service.id, shown(failure, kindOfOpen));
     }
-    return unavailable(
+    return (reachedNobody(failure) ? notSent : unavailable)(
       service.id,
       offline(failure) ? say("check.offline") : shown(failure, kindOf)
     );
@@ -2187,7 +2189,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   if (isOver) {
     return yield* answered(first.response);
   }
-  const second = yield* attempt(renewed);
+  const second = yield* attempt(renewed).pipe(Effect.mapError(sentBefore));
   if (!second.refused) {
     yield* workedOnce(service, record, request, second.response);
     return yield* answered(second.response);

@@ -473,6 +473,19 @@ test("a form whose request certainly was not sent is not there, and nobody says 
   assert.match(failure.message, /nothing was sent$/u);
 });
 
+test("nor of one for which connect found nobody at Google", async () => {
+  const nobody = new ServiceUnavailable({
+    not_sent: true,
+    reason: "Google Forms did not answer: it could not be reached",
+    service: "google-forms",
+  });
+  const { failure } = await making([OWNER], undefined, {
+    answer: (sent) => (sent.path === "/v1/forms" ? nobody : google(sent)),
+  });
+  assert.ok(failure instanceof ServiceUnavailable, failure?.message);
+  assert.match(failure.message, /it could not be reached$/u);
+});
+
 test("a form Google may have made without saying so is told of", async () => {
   const { failure } = await making([OWNER], undefined, {
     answer: (sent) =>

@@ -17,6 +17,7 @@ import {
 import type { Service } from "../src/contracts.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
+import { wasNotSent } from "../src/failures.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
 import { DISCARDED, Grant } from "../src/grant.ts";
 import { listLimitsLive } from "../src/limits.ts";
@@ -659,6 +660,48 @@ test("a signed change that was cut off may have been made, and a signed read say
   );
   assert.equal(read?._tag, "ServiceUnavailable");
   assert.doesNotMatch(String(read), /change/u);
+});
+
+/** AWS where nobody takes a connection for `/mcp`. */
+const nobodyThere: typeof fetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  if (!url.endsWith("/mcp")) {
+    return await fetch(input, init);
+  }
+  throw new TypeError("fetch failed", {
+    cause: Object.assign(new Error("connect ECONNREFUSED"), {
+      code: "ECONNREFUSED",
+      syscall: "connect",
+    }),
+  });
+};
+
+test("a signed change nobody was there to take is marked as not sent", async () => {
+  const { aws, run } = await setUp();
+  const exit = await run(
+    Effect.gen(function* refusedThere() {
+      yield* signIn(aws);
+      return yield* Effect.exit(
+        requestLive
+          .handler({
+            method: "POST",
+            path: "/mcp",
+            service: "aws",
+            sign: {
+              account_id: "123456789012",
+              origin: "mcp",
+              role: "ReadOnly",
+              wait_seconds: 5,
+            },
+          })
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, nobodyThere))
+      );
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const failed = failure(exit.value);
+  assert.ok(wasNotSent(failed), String(failed));
+  assert.doesNotMatch(String(failed), /change/u);
 });
 
 test("a role the portal refuses is a 403 answer, and an undeclared header is refused before anything goes", async () => {

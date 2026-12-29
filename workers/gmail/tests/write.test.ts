@@ -515,6 +515,25 @@ test("a failed send says that nothing was sent, or that it may have gone out, ne
   }
 });
 
+test("a send for which connect found nobody at Gmail did not go out, and is not made again by itself", async () => {
+  let tries = 0;
+  const { run, sent } = gmail(() => DRAFT, {
+    findsNobody: ({ method }) => {
+      tries += method === "GET" ? 0 : 1;
+      return method !== "GET";
+    },
+  });
+  const result = await run(once(sendDraft, { ...SENDABLE, id: "r1" }));
+  assert.ok(result._tag === "Failure", String(result));
+  assert.match(result.failure.message, /it could not be reached$/u);
+  assert.doesNotMatch(result.failure.message, /may have gone out|under Sent/u);
+  assert.equal(tries, 1);
+  assert.deepEqual(
+    sent.map(({ method }) => method),
+    ["GET"]
+  );
+});
+
 test("listing drafts reads each one's headers", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/drafts")

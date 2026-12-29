@@ -71,6 +71,21 @@ export const signInFailed = (kind: SignInFailed["kind"], reason: Said) =>
 export const unavailable = (service: string, reason: Said) =>
   kept(new ServiceUnavailable({ service, ...carried(reason) }));
 
+/** The same for a request of which no byte went out, marked so for the worker that asked. */
+export const notSent = (service: string, reason: Said) =>
+  kept(new ServiceUnavailable({ not_sent: true, service, ...carried(reason) }));
+
+/**
+ * A failure of a request that is sent a second time, after its service refused the first: that one did go
+ * out, so nothing says any more that none did.
+ */
+export const sentBefore = <E extends { readonly _tag: string }>(
+  failure: E
+): E | ServiceUnavailable =>
+  failure instanceof ServiceUnavailable && failure.not_sent === true
+    ? unavailable(failure.service, fromSaid(failure))
+    : failure;
+
 /** The same after a tool call went out: no clear answer came, so what it did is not known. */
 export const noClearAnswer = (service: string, reason: Said) =>
   kept(
@@ -103,15 +118,16 @@ export const wasNotAsked = (failure: { readonly _tag: string }): boolean =>
   failure.said?.id === "kit.connect-not-asked";
 
 /**
- * Whether this one request certainly was not sent, by the kit's own word: connect never took it, or it is
- * not one connect takes, and then making it again is of no use. So nobody says of it that the change may
- * have been made. For what may be made again, ask `wasNotAsked`; false leaves as much open as there.
+ * Whether this one request certainly was not sent. By the kit's word: connect never took it, or it is not
+ * one connect takes, and then making it again is of no use. By connect's (`not_sent`): it found no address,
+ * or nobody took the connection. So nobody says of it that the change may have been made. For what may be
+ * made again, ask `wasNotAsked`; false leaves as much open as there.
  */
 export const wasNotSent = (failure: { readonly _tag: string }): boolean =>
   wasNotAsked(failure) ||
   (failure instanceof ServiceUnavailable &&
     failure.may_have_run !== true &&
-    failure.said?.id === "kit.request-unfit");
+    (failure.not_sent === true || failure.said?.id === "kit.request-unfit"));
 
 /** What a refusal says beside its reason: the service, the status, and what the service declared. */
 interface RefusedFields {

@@ -3,6 +3,7 @@
 // its own, its answer was lost, the worker died meanwhile) is never sent again: the draft is looked
 // at instead, since sending uses it up. Gone means that the mail went out; still there after a
 // while means that nobody can say, and the person is told so.
+import { wasNotAsked, wasNotSent } from "connect/service";
 import { RefusedBy } from "connect/tool-contract";
 import { asRun, Route } from "connect/tools";
 import { Context, Duration, Effect, Option, Schema } from "effect";
@@ -148,6 +149,13 @@ const isNoDraft = (
   failure: { readonly _tag: string } & { readonly status?: number }
 ) => failure._tag === "DraftNotFound" || failure.status === 404;
 
+/**
+ * Whether a send that failed so is left at that, though it certainly did not go out: only one connect
+ * never took is made again by itself. The person is told, and the draft is still there.
+ */
+const isLeftAt = (failure: { readonly _tag: string }) =>
+  wasNotSent(failure) && !wasNotAsked(failure);
+
 /** Whether an earlier try may have sent it: this run's before a crash, or an earlier version's. */
 export const mayBeOut = ({ may_have_gone_out, send_attempts = 0 }: Scheduled) =>
   may_have_gone_out ?? send_attempts > 0;
@@ -210,6 +218,7 @@ const attempts = (
       // A look that failed did not see the draft, and a 404 at the send says that there is none, whatever
       // becomes the failure further down.
       let isUnseen = result._tag === "Failure";
+      let isOver = false;
       if (result._tag === "Failure") {
         ({ failure } = result);
       } else {
@@ -229,6 +238,7 @@ const attempts = (
             ? new DraftNotFound({ id: payload.draft_id })
             : answer.why;
         isUnseen = isNoDraft(failure);
+        isOver = isLeftAt(failure);
       }
       if (failure._tag === "CallFailed") {
         // The state worker is away: nothing was sent, and the whole of this is tried again.
@@ -252,7 +262,7 @@ const attempts = (
         return { status: "changed" };
       }
       const wait = tries[attempt];
-      if (!passing(failure) || wait === undefined) {
+      if (isOver || !passing(failure) || wait === undefined) {
         return {
           ...failedBy(failure),
           ...(isUnseen && route === "tools" && { draft_unseen: true }),

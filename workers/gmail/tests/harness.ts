@@ -2,6 +2,7 @@ import {
   getAccount,
   listAccounts,
   request,
+  ServiceUnavailable,
   SignInRequired,
 } from "connect/contracts";
 import type { Account } from "connect/contracts";
@@ -64,6 +65,8 @@ export interface Options {
   readonly betweenTries?: number;
   /** How long gmail::accounts::before-removal may take, for a test that would wait it out. */
   readonly within?: Duration.Input;
+  /** Whether connect finds nobody at Gmail's address for this request, so that nothing of it goes out. */
+  readonly findsNobody?: (sent: Sent) => boolean;
   /** Whether the account has to be signed in again, or has Gmail off: connect refuses both alike. */
   readonly isSignedOut?: () => boolean;
   /** connect::call-tool, standing in; not there unless given. */
@@ -104,6 +107,13 @@ export const gmail = (
       Effect.gen(function* answered() {
         const input = asSent(given);
         const named = input.account ?? "personal";
+        if (options.findsNobody?.(input) === true) {
+          return yield* new ServiceUnavailable({
+            not_sent: true,
+            reason: "Gmail did not answer: it could not be reached",
+            service: "gmail",
+          });
+        }
         sent.push(input);
         yield* options.holding?.(input) ?? Effect.void;
         if (options.isSignedOut?.() === true) {
