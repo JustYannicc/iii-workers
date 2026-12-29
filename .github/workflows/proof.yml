@@ -33,7 +33,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 143f24cae6a9920d3f8cb06058aea6c9c9a2a6d4 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ed6624627ec1535e64482e40c22502bd3c8baeec && git checkout -q FETCH_HEAD
           git log --oneline -1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
       - name: Format, lint, test
