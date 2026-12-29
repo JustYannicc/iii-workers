@@ -12,13 +12,9 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "3628: tests", commit: 9dded90c0c829cfde87bf0513dbf825473935b43, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "3628: Clippy, formatting", commit: 9dded90c0c829cfde87bf0513dbf825473935b43, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
-          - { name: "3628: on a real engine", commit: 9dded90c0c829cfde87bf0513dbf825473935b43, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
-          - { name: "3628: red without the exact tools", commit: 9dded90c0c829cfde87bf0513dbf825473935b43, dir: mcp-client, run: "sed -i 's/ && fits(&self.tools, tool)//; s/ && exact(tools))/)/' src/answer_first.rs; test $(git diff --numstat -- src/answer_first.rs | cut -f2) = 2 || exit 1; cargo test --locked --all-features --no-fail-fast --lib --test forms > out 2>&1; tail -n 25 out; grep -q 'a_function_sees_the_forms_of_its_tools_only ... FAILED' out && grep -q 'a_wrong_entry_refuses_the_whole_list ... FAILED' out" }
-          - { name: "who answered: tests", commit: 4e23febeb37a63c30e58b22335a31a28df13bf7b, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "who answered: Clippy, formatting", commit: 4e23febeb37a63c30e58b22335a31a28df13bf7b, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
-          - { name: "who answered: on a real engine", commit: 4e23febeb37a63c30e58b22335a31a28df13bf7b, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
+          - { name: "3611: ide's own tests", commit: a6c8319f63a024abae4bee66cba09b7124793faf, dir: ide, run: "cargo test --locked --all-features --lib --no-fail-fast" }
+          - { name: "3611: its events on a real engine", commit: a6c8319f63a024abae4bee66cba09b7124793faf, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
+          - { name: "3611: Clippy, formatting, schemas", commit: a6c8319f63a024abae4bee66cba09b7124793faf, dir: ide, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; k=$?; cargo test --locked --test code_golden_schemas; exit $((f + k + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -52,7 +48,6 @@ jobs:
         if: matrix.dir != 'ade/web'
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
-          if [ "${{ matrix.dir }}" = ide ]; then curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff && git apply "$RUNNER_TEMP/2933.diff"; fi
       - name: Get the engine the tests start
         if: matrix.dir != 'ade/web'
         run: |
