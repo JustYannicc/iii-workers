@@ -6,8 +6,8 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 480c53648b7caf67811e228982e1b33ddd1e8b7d
-  BASE: 40e885982c9ca73bc6d0ad89ac325aa110f90b3d
+  COMMIT: edb1a26627a3cadbbb391e5dcb95d41161c07f6f
+  BASE: ef8df086860dfdba93e99179e3cdb0e6a75bb604
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
 jobs:
@@ -24,12 +24,13 @@ jobs:
           - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
           - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
           - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
-          - name: the new test fails without the fix
+          - name: the new tests fail without the change
             run: |
-              git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b31c4a01ed557213efc37c47f9e981de1f3202b5
-              git show b31c4a01ed557213efc37c47f9e981de1f3202b5:ade/web/src/hooks/use-conversations.ts > src/hooks/use-conversations.ts
-              if pnpm exec vitest run src/hooks/use-conversations.test.ts > out.txt 2>&1; then cat out.txt; echo "it passes without the fix"; exit 1; fi
-              grep -E "×|FAIL|Tests " out.txt; grep -E "(×|FAIL).*cut off no result of a later one" out.txt
+              OLD=818339a12b12b86f8f3cefc41b5003c335587607
+              git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $OLD
+              git show $OLD:ade/web/src/lib/sessions/held-calls.ts > src/lib/sessions/held-calls.ts
+              if pnpm exec vitest run src/lib/sessions/held-calls.test.ts > out.txt 2>&1; then cat out.txt; echo "they pass without the change"; exit 1; fi
+              grep -E "×|FAIL|Tests " out.txt; grep -E "(×|FAIL).*is on the row when the gate speaks after the reply" out.txt
           - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
