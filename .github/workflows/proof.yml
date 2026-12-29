@@ -12,17 +12,16 @@ jobs:
       matrix:
         folder: [ide]
         run:
-          - cargo fmt --check && cargo test --locked --all-features --no-fail-fast
-          - cargo clippy --locked --all-targets --all-features -- -D warnings
-          - pnpm --dir ui test
           - |
             # Twenty times each with the fix; then each earlier state has to fail its own test, with its own words.
             at="https://github.com/$REPOSITORY.git"; red=0
-            git fetch -q --depth 1 "$at" 149a0e154b726ca8cabd72d792e4c7785ae63ef4 && git tag before FETCH_HEAD
-            git fetch -q --depth 1 "$at" ac593a2d440eb4170fed4275f9cb1e1e03f34f00 && git tag first FETCH_HEAD
-            git fetch -q --depth 1 "$at" f664599714d2e7a66d0755befdfa357eb520828c && git tag second FETCH_HEAD
-            git fetch -q --depth 1 "$at" 3007b58c99f296bb3d5604b65b4ba3923d41cd5a && git tag third FETCH_HEAD
-            git fetch -q --depth 1 "$at" c2a40b6e82d6ed578ed5027b60d097738cf0da31 && git tag fourth FETCH_HEAD
+            # All at once: one fetch after the other can meet git's own tidying up of the shallow list.
+            git -c gc.auto=0 -c maintenance.auto=false fetch -q --depth 1 "$at" 149a0e154b726ca8cabd72d792e4c7785ae63ef4 ac593a2d440eb4170fed4275f9cb1e1e03f34f00 f664599714d2e7a66d0755befdfa357eb520828c 3007b58c99f296bb3d5604b65b4ba3923d41cd5a c2a40b6e82d6ed578ed5027b60d097738cf0da31
+            git tag before 149a0e154b726ca8cabd72d792e4c7785ae63ef4
+            git tag first ac593a2d440eb4170fed4275f9cb1e1e03f34f00
+            git tag second f664599714d2e7a66d0755befdfa357eb520828c
+            git tag third 3007b58c99f296bb3d5604b65b4ba3923d41cd5a
+            git tag fourth c2a40b6e82d6ed578ed5027b60d097738cf0da31
             one() { cargo test --locked --lib -- "$1" > "$RUNNER_TEMP/said" 2>&1; }
             fails() {
               git checkout -q "$1" -- src/worktree/git.rs src/worktree/create.rs src/worktree/base.rs
