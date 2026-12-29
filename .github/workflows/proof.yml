@@ -1,0 +1,34 @@
+name: "A switch to send pictures at their own size"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 745b1cae35b88b7da048c5b6ab96a29c40bc23fc
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative HEAD~1 -- . | grep -E '[.]tsx?$')" }
+          - { name: large pictures in Chromium, run: "pnpm exec playwright install --with-deps --only-shell chromium && cp $RUNNER_TEMP/proof/look.* e2e/ && node e2e/look.mjs" }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: { persist-credentials: false, path: proof }
+      - run: mv proof "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
