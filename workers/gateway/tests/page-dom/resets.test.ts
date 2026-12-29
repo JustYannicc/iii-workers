@@ -528,3 +528,18 @@ test("a switch that could not be read again says so, and can still be switched o
   await click(button("Switch off"));
   assert.equal(count(resetsAllow.id), 2);
 });
+
+test("a switch that was never read can be switched off, and not on", async () => {
+  const { container, count } = await show("available", { isAway: () => true });
+  assert.match(container.textContent ?? "", /Couldn’t read whether/u);
+  const labels = [...container.querySelectorAll("button")].map(
+    ({ textContent }) => textContent
+  );
+  assert.ok(!labels.includes("Switch on"));
+  await click(
+    [...container.querySelectorAll("button")].find(
+      ({ textContent }) => textContent === "Switch off"
+    )
+  );
+  assert.equal(count(resetsAllow.id), 1);
+});

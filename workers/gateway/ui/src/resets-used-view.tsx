@@ -108,10 +108,15 @@ export const UsedByGateway = ({
   const failed = AsyncResult.isFailure(read) && !read.waiting;
   const isUnknown = old || AsyncResult.isFailure(read);
   if (known === undefined) {
+    // Off has to be in reach also where nothing could be read.
     return failed ? (
-      <p className="gateway-ui-quiet">
-        Couldn’t read whether the gateway uses saved Claude resets by itself.
-      </p>
+      <div className="gateway-ui-quiet">
+        <span>
+          Couldn’t read whether the gateway uses saved Claude resets by
+          itself.{" "}
+        </span>
+        <Switch announce={announce} confirm={confirm} isOn={false} isUnknown />
+      </div>
     ) : null;
   }
   const onOrOff = known.on ? "on" : "off";
