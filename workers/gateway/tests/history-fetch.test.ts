@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { existsSync, readFileSync } from "node:fs";
 
-import { Effect, Fiber, Redacted, Schema } from "effect";
+import { Effect, Fiber, Layer, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { asUnit, call, waitFor } from "iii-effect";
+import { call, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import { historyStatus, historySync, usageOverview } from "../src/contracts.ts";
+import { HistoryIdKey } from "../src/environment.ts";
 import { fetchHistory, HistoryFetchInput } from "../src/usage/history-fetch.ts";
 import { FIXTURE_NOW as now } from "./fixtures.ts";
 import { instance } from "./harness.ts";
@@ -20,21 +22,23 @@ import {
 const hour = 3_600_000;
 const day = 24 * hour;
 const iso = (at: number) => new Date(at).toISOString();
-const given = (url = managerUrl) =>
-  Schema.decodeUnknownSync(HistoryFetchInput)({
-    adminKey: historyKey,
-    historyPagePauseMs: 0,
-    instance: instance.name,
-    requestSeconds: 15,
-    timeZone: "UTC",
-    url,
-  });
+const input = {
+  adminKey: historyKey,
+  historyMaxFileBytes: 1024 ** 3,
+  historyRetentionDays: 400,
+  instance: instance.name,
+  requestSeconds: 15,
+  timeZone: "UTC",
+  url: managerUrl,
+};
+const decode = Schema.decodeUnknownResult(HistoryFetchInput, {
+  onExcessProperty: "error",
+});
+const given = (changes: Partial<typeof input> = {}) =>
+  Result.getOrThrow(decode({ ...input, ...changes }));
 type Stub = ReturnType<typeof historyHarness>;
-const fetchOnce = (stub: Stub, url?: string) =>
-  fetchHistory(given(url)).pipe(
-    asUnit("test history fetch", {}),
-    Effect.provide(stub.beside)
-  );
+const fetchOnce = (stub: Stub, changes?: Partial<typeof input>) =>
+  fetchHistory(given(changes)).pipe(Effect.provide(stub.beside));
 
 test("one fetch with a key given once fills the file, and the gateway serves it without a key and asks for nothing", async (context) => {
   const rows = [
@@ -114,7 +118,7 @@ test("a refused key is asked with once, and no key goes to an address the machin
     rows: [event(1, now - hour)],
   });
   const elsewhere = await stub.run(
-    fetchOnce(stub, "https://elsewhere.example.com")
+    fetchOnce(stub, { url: "https://elsewhere.example.com" })
   );
   assert.ok(elsewhere._tag === "Failure");
   assert.equal(stub.requests.length, 0);
@@ -126,7 +130,89 @@ test("a refused key is asked with once, and no key goes to an address the machin
   assert.equal(stub.requests.length, 1);
 });
 
-test("the key stays redacted in what is decoded", () => {
+test("a full file ends the fetch, and nothing that was fetched is dropped for it", async (context) => {
+  const rows = Array.from({ length: 6 }, (_, id) =>
+    event(id + 1, now - (id + 1) * day)
+  );
+  const stub = historyHarness(context, { adminKey: null, pageSize: 1, rows });
+  const roomy = await stub.run(fetchOnce(stub));
+  assert.ok(roomy._tag === "Success");
+  assert.equal(roomy.success.rows, 6);
+  // Room for no page: a page may take 16 MiB.
+  const full = await stub.run(
+    fetchOnce(stub, { historyMaxFileBytes: 1024 * 1024 })
+  );
+  assert.ok(full._tag === "Failure");
+  assert.match(full.failure.message, /has reached historyMaxFileBytes/u);
+  const status = await stub.run(call(historyStatus, {}));
+  assert.ok(status._tag === "Success");
+  assert.equal(status.success.rows, 6);
+  assert.equal(status.success.unfinished, undefined);
+});
+
+test("a first fetch that stops halfway is told as unfinished, up to when it asked", async (context) => {
+  const rows = [event(2, now - hour), event(1, now - 9 * day)];
+  const stub = historyHarness(context, { adminKey: null, pageSize: 1, rows });
+  stub.control.fail = 404;
+  stub.control.failOn = 2;
+  const stopped = await stub.run(fetchOnce(stub));
+  assert.ok(stopped._tag === "Failure");
+  assert.match(stopped.failure.message, /HTTP 404/u);
+  // Asked once: asking again mends nothing here.
+  assert.equal(stub.requests.length, 2);
+  const status = await stub.run(call(historyStatus, {}));
+  assert.ok(status._tag === "Success");
+  assert.equal(status.success.rows, 1);
+  assert.equal(status.success.unfinished, true);
+  assert.ok(Date.parse(status.success.endedAt ?? "") >= now);
+  assert.match(status.success.lastError ?? "", /HTTP 404/u);
+  // The gateway's own upkeep went well, so nothing is wrong any more.
+  const upkeep = await stub.run(call(historySync, {}));
+  assert.equal(upkeep._tag, "Success");
+  const after = await stub.run(call(historyStatus, {}));
+  assert.ok(after._tag === "Success");
+  assert.equal(after.success.lastError, null);
+});
+
+test("another key for the ids, and another time zone, are refused before anything is asked or counted twice", async (context) => {
+  const stub = historyHarness(context, {
+    adminKey: null,
+    rows: [event(1, now - hour)],
+  });
+  const first = await stub.run(fetchOnce(stub));
+  assert.equal(first._tag, "Success");
+  const asked = stub.requests.length;
+  const otherZone = await stub.run(fetchOnce(stub, { timeZone: "Asia/Tokyo" }));
+  assert.ok(otherZone._tag === "Failure");
+  assert.match(otherZone.failure.message, /by UTC, not by Asia\/Tokyo/u);
+  const otherKey = await stub.run(
+    fetchHistory(given()).pipe(
+      Effect.provide(
+        Layer.merge(
+          stub.beside,
+          Layer.succeed(HistoryIdKey)(Redacted.make(Buffer.alloc(32, 2)))
+        )
+      )
+    )
+  );
+  assert.ok(otherKey._tag === "Failure");
+  assert.match(otherKey.failure.message, /written with another key/u);
+  assert.equal(stub.requests.length, asked);
+  const status = await stub.run(call(historyStatus, {}));
+  assert.ok(status._tag === "Success");
+  assert.equal(status.success.rows, 1);
+});
+
+test("the key stays redacted, and a missing, wrong or unknown field is refused", () => {
   assert.ok(!JSON.stringify(given()).includes(historyKey));
   assert.equal(Redacted.value(given().adminKey), historyKey);
+  const { historyRetentionDays: _, ...without } = input;
+  for (const wrong of [
+    without,
+    { ...input, timeZone: "Asia/Tokio" },
+    { ...input, retentionDays: 400 },
+    { ...input, adminKey: "" },
+  ]) {
+    assert.ok(Result.isFailure(decode(wrong)));
+  }
 });

@@ -8,8 +8,7 @@ import type { ImportRun } from "./history-db.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import { digest } from "./history-ids.ts";
 import { DAY_MS } from "./history-queries.ts";
-import type { HistoryQuotaSummary } from "./history-quota.ts";
-import { pruneHistoryToSize } from "./history-quota.ts";
+import type { MakeRoom } from "./history-quota.ts";
 import type { HistoryStoreExecute } from "./history-store.ts";
 import { readManagerDayCount, readManagerPage } from "./manager-history.ts";
 import type { ManagerRequestPolicy } from "./manager-history.ts";
@@ -27,7 +26,7 @@ export const reconcileHistory = (input: {
   readonly idKey: HistoryKey;
   readonly policy: ManagerRequestPolicy;
   readonly maxFileBytes: number;
-  readonly quota: HistoryQuotaSummary;
+  readonly makeRoom: MakeRoom;
   readonly days: number;
   readonly budget: number;
   readonly timeout: number;
@@ -48,7 +47,7 @@ export const reconcileHistory = (input: {
       pagePauseMs,
       policy,
       maxFileBytes,
-      quota,
+      makeRoom,
     } = input;
     const sweep = digest(source, timeZone);
     const claim = randomUUID();
@@ -128,7 +127,7 @@ export const reconcileHistory = (input: {
           0,
           maxFileBytes - page.bytes - SQLITE_PAGE_HEADROOM
         );
-        yield* pruneHistoryToSize(store, targetBytes, maxFileBytes, quota);
+        yield* makeRoom(targetBytes, maxFileBytes);
         rows += yield* store(
           "saveSweepPage",
           source,
@@ -138,7 +137,7 @@ export const reconcileHistory = (input: {
           cursor,
           page.events
         );
-        yield* pruneHistoryToSize(store, maxFileBytes, maxFileBytes, quota);
+        yield* makeRoom(maxFileBytes, maxFileBytes);
         if (day < active.through && requests < budget) {
           yield* Effect.sleep(pagePauseMs);
         }

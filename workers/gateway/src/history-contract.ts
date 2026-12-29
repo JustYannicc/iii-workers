@@ -255,7 +255,13 @@ const Status = Schema.Struct({
   endedAt: Schema.optionalKey(
     Instant.annotate({
       description:
-        "Set when the source has no key: the history is complete up to then, and nothing newer is fetched.",
+        "Set when the source has no key: up to when it was fetched. Nothing newer is.",
+    })
+  ),
+  unfinished: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Beside endedAt: the first fetch has not finished, so older requests are still missing.",
     })
   ),
   lastError: Schema.optionalKey(Schema.NullOr(Schema.String)),

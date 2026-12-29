@@ -37,7 +37,7 @@ Set `GATEWAY_INSTANCES` in the worker's environment to a JSON object keyed by in
 }
 ```
 
-The gateway bundle targets Node.js 24. It loads built-in SQLite only when the history store starts. For usage history, set `GATEWAY_HISTORY_ID_SECRET` to the name of a secrets entry containing a random 32-byte key encoded as 64 hexadecimal characters. The key never leaves the gateway, so list that name in no instance's `secrets` in `GATEWAY_INSTANCES`: the gateway refuses to resolve a history key that some destination may receive, and never sends it as a management or history key whatever the lists say. Give the secrets entry `gateway` as its only reader. Keep the key stable across restarts and restores so imports match retained rows. The older `GATEWAY_HISTORY_ID_KEY` environment variable still works when `GATEWAY_HISTORY_ID_SECRET` is unset; the secrets-backed value takes precedence when both are set. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. During the first sync, the gateway rekeys older rows and removes old refusal fingerprints. Set `GATEWAY_PRICES_URL` in the worker's environment to override the price catalogue at `https://models.dev/api.json`.
+The gateway bundle targets Node.js 24. It loads built-in SQLite only when the history store starts. For usage history, set `GATEWAY_HISTORY_ID_SECRET` to the name of a secrets entry containing a random 32-byte key encoded as 64 hexadecimal characters. The key never leaves the gateway, so list that name in no instance's `secrets` in `GATEWAY_INSTANCES`: the gateway refuses to resolve a history key that some destination may receive, and never sends it as a management or history key whatever the lists say. Give the secrets entry `gateway` as its only reader, beside `gateway-history` when you [fetch the history once](#fetching-it-once). Keep the key stable across restarts and restores so imports match retained rows. The older `GATEWAY_HISTORY_ID_KEY` environment variable still works when `GATEWAY_HISTORY_ID_SECRET` is unset; the secrets-backed value takes precedence when both are set. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. During the first sync, the gateway rekeys older rows and removes old refusal fingerprints. Set `GATEWAY_PRICES_URL` in the worker's environment to override the price catalogue at `https://models.dev/api.json`.
 
 The balancer always permits `gateway::balance::shares`. Set `GATEWAY_BALANCE_RULES` to a comma-separated list of additional function IDs the balancer may call.
 
@@ -105,7 +105,7 @@ Entry `default-gateway` in the default Compose namespace (`gateway` when started
 
 `url` is where `/v0/management/` is answered (a trailing `/v0/management` is ignored): the proxy itself, with `remote-management.allow-remote: true` and a key set, or a management front that forwards `/v0/management/` with its own copy of the proxy's key, such as CPA Manager Plus (then `managementKey` is the front's admin key). Store the key in iii's `secrets` worker with `gateway` among its consumers.
 
-Add each instance to the server definition with a reference for `managementKey`. The proxy list in Settings is read-only. Adding usage history also needs a reference for `history.adminKey`. Settings shows whether each reference is present and links to Connections. It leaves credential values and references out of the editor.
+Add each instance to the server definition with a reference for `managementKey`. The proxy list in Settings is read-only. Fetching usage history regularly also needs a reference for `history.adminKey`; [fetching it once](#fetching-it-once) needs none. Settings shows whether each reference is present and links to Connections. It leaves credential values and references out of the editor.
 
 The first instance is the default. The front door uses its `trafficUrl` or the origin of its `url`. The worker checks the configured origin and secret name against `GATEWAY_INSTANCES` before resolving a secret or opening a connection. `DestinationNotAllowed` names the instance and the setting to correct. The front door returns this error with HTTP 503.
 
@@ -125,7 +125,7 @@ When changing the collector’s connector and action catalogue, update `toolActi
 
 ## Usage history
 
-Set an instance's optional `history.url` to the CPA Manager Plus panel base URL and grant `gateway` access to the secret named by `history.adminKey`. The secret holds the Manager Plus admin key. After a 401 or 403, the gateway remembers the refusal in memory until the setting or secret value changes or the worker restarts.
+Set an instance's optional `history.url` to the CPA Manager Plus panel base URL and grant `gateway` access to the secret named by `history.adminKey`. The secret holds the Manager Plus admin key. To keep that key off the machine, leave `history.adminKey` out and [fetch the history once](#fetching-it-once). After a 401 or 403, the gateway remembers the refusal in memory until the setting or secret value changes or the worker restarts.
 
 An import starts after startup configuration arrives. One timer is re-armed after each sync, including a failed attempt, for when the history becomes stale. Reads use the data already saved. The first import pages backward in batches of 5,000 up to the retention cutoff, with `historyPagePauseMs` between pages. `historyMaxPageBytes` caps each response before JSON parsing; `historyMaxPagesPerSync` caps Manager Plus requests across pages, counts and previews in one sync. An interrupted backfill resumes from its saved cursor on the next sync. Each sync prunes rows older than `historyRetentionDays` in batches. SQLite reuses freed pages for new imports. Each committed page saves its cursor with its rows. Each incremental sync revisits the last covered day to pick up late arrivals. Scheduled syncs also compare counts on the last `historyReconcileDays` completed days in the configured time zone. A completed sweep waits a day before it runs again. The gateway asks for `events_page.limit: 1` to read `events.total_count` without timeline percentiles. Each run makes at most `historyReconcileRequests` reconciliation requests, within the overall page-request cap. A day with a different count is reread to add missing events. A deletion and insertion that cancel each other on the same day stay undetected. `historyMaxFileBytes` caps the history database and its WAL and shared-memory sidecars. When space is needed for a bounded page or the file reaches its quota, the gateway compacts SQLite, removes the oldest events until 15% of the space is free if that is not enough, and warns with the number pruned. Compacting needs free disk space of about twice the history’s size: one copy in SQLite’s temporary folder and one beside the file. It also fails while another program, such as a backup, reads the file. The first failure stops the sync before another event is removed, the status names it as the last error, and the next sync tries again. This can shorten the history below `historyRetentionDays`. Status exposes the first and last observed request, row counts by month in the configured time zone, the last completed sync and the last error. Manager Plus offers timestamp-ordered event pagination and the bounded count. [Pagination](https://github.com/cpamp-hq/cpamp/blob/e188cd8ac4a9ef7a9875d37480a301f29997905d/apps/manager-server/internal/repository/usageevent/analytics.go#L2604-L2625) · [Count](https://github.com/cpamp-hq/cpamp/blob/e188cd8ac4a9ef7a9875d37480a301f29997905d/apps/manager-server/internal/service/monitoring/service.go#L1323-L1335)
 
@@ -135,25 +135,28 @@ Manager Plus records each proxy attempt, including front-door traffic. The impor
 
 ### Fetching it once
 
-Manager Plus has one key, its admin key, which can also change the proxy's settings and accounts. To show earlier usage without keeping that key on the gateway's machine, leave `history.adminKey` out: the gateway then serves what is in its history file, keeps the file in order and fetches nothing. A command fills the file, run on the gateway's machine and as its user, with the worker's `III_URL` and `GATEWAY_*` environment:
+Manager Plus has one key, its admin key, which can also change the proxy's settings and accounts. To show earlier usage without keeping that key on the gateway's machine, leave `history.adminKey` out, with `"secrets": []` for the instance's `history` in `GATEWAY_INSTANCES`: the gateway then serves what is in its history file, keeps the file in order and fetches nothing. A command fills the file, run on the gateway's machine and as its user, with the worker's `III_URL` and `GATEWAY_*` environment:
 
 ```sh
 node dist/index.js history fetch < request.json
 ```
 
+Every field is required, and any other is refused:
+
 | Field on stdin | Meaning |
 | --- | --- |
 | `adminKey` | The Manager Plus admin key. It is held in memory only. |
 | `instance`, `url` | The instance's name and its `history.url`, as in the settings. The key goes to this address alone, and only if `GATEWAY_INSTANCES` has it as the instance's `history` origin. |
-| `timeZone`, `requestSeconds` | As in the settings. |
-| `historyRetentionDays`, `historyMaxFileBytes` and the other `history…` settings | Optional, with the settings' defaults. Pass the same values the gateway has. |
+| `timeZone`, `requestSeconds` | As in the settings. A file whose days follow another time zone is refused. |
+| `historyRetentionDays`, `historyMaxFileBytes` | As in the settings. The first says how far back to ask. At the second the command stops. |
 
-- **It is a process of its own,** so its memory is not the gateway's, and the gateway can run or restart meanwhile.
-- **It goes on where an earlier one stopped.** When Manager Plus is away it asks again every 30 seconds, 40 times at most. A refused key is sent once.
-- **A later fetch** takes the last covered day again and everything since. It has to use the same key for the ids. With `GATEWAY_HISTORY_ID_SECRET`, list `gateway-history` beside `gateway` among that secret's consumers: the command joins the engine under this name to read it, and for nothing else.
-- **It prints** the number of requests in the file and their span, or one line that says why it stopped, with exit code 1.
+- **It is a process of its own,** so its memory is not the gateway's, and the gateway can run or restart meanwhile. It first prints the file it writes to: this has to be the gateway's.
+- **It only adds requests.** Old ones are removed by the gateway alone, by its own `historyRetentionDays` and `historyMaxFileBytes`, with or without a key.
+- **It goes on where an earlier one stopped.** While Manager Plus is away, each request is asked again every 30 seconds for about twenty minutes. A refused key, or any other answer that waiting does not mend, ends it at once.
+- **A later fetch** takes the last covered day again and everything since. It needs the same key for the ids, and another one is refused. With `GATEWAY_HISTORY_ID_SECRET`, list `gateway-history` beside `gateway` among that secret's consumers and set `III_URL`: the command joins the engine under this name to read the secret, and for nothing else.
+- **At the end it prints** the number of requests in the file and their span, or one line that says why it stopped, with exit code 1.
 
-`gateway::history::status` then has `endedAt`, up to when the history is complete. The Models page shows its ranges up to that day and says so.
+`gateway::history::status` then has `endedAt`, up to when the history is complete, and `unfinished` while an interrupted fetch still lacks older requests. The Models page shows its ranges up to that day and says both. Once the end is more than a day old it shows no forecasts.
 
 ## Team usage certificates
 

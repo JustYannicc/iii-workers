@@ -17,26 +17,49 @@ import type { SummaryState } from "./summary-data.ts";
 import { SummaryForecasts } from "./summary-forecast.tsx";
 import { formatDayMonth } from "./summary-format.ts";
 import { Header, HistorySetup, Incident } from "./summary-header.tsx";
+import type { HistoryEnd } from "./summary-header.tsx";
 import { Kpis } from "./summary-kpis.tsx";
 import { Legend } from "./summary-legend.tsx";
 import { calendarDays } from "./summary-model.ts";
 import type { Breakdown } from "./summary-model.ts";
 import { summaryLabName } from "./summary-names.ts";
-import { sinceOption } from "./summary-range.ts";
+import { sinceOption, untilWhen } from "./summary-range.ts";
 import { WeeklyGauges } from "./weekly-gauges.tsx";
 
 const availableSummary = (summary: SummaryState["summary"] | undefined) =>
   summary?.ok === true ? summary.value : undefined;
 
-/** Until when the history was fetched, when nothing newer is. */
-const endOf = (state: SummaryState | undefined) =>
-  state?.status.ok === true ? state.status.value.endedAt : undefined;
+const endOf = (state: SummaryState | undefined): HistoryEnd | undefined => {
+  const status = state?.status.ok === true ? state.status.value : undefined;
+  return status?.endedAt === undefined
+    ? undefined
+    : { at: status.endedAt, unfinished: status.unfinished === true };
+};
+
+const dayMs = 86_400_000;
+/** "This week" and "next week" are said from where the history ends, so only while that is about now. */
+const canLookAhead = (ended: HistoryEnd | undefined, now: number) =>
+  ended === undefined ||
+  (!ended.unfinished && now - Date.parse(ended.at) < dayMs);
+
+/** The time the figures cover, in words. */
+const periodOf = (
+  { from, timezone, to }: PoolUsageSummaryResult,
+  isSince: boolean,
+  ended: HistoryEnd | undefined
+) => {
+  const until =
+    ended === undefined ? "" : ` up to ${formatDayMonth(to, timezone)}`;
+  return isSince
+    ? `since ${formatDayMonth(from, timezone)}${until}`
+    : `${ended === undefined ? "last " : ""}${calendarDays(from, to, timezone).length} days${until}`;
+};
 
 /** The range and metric choices, and what is wrong with the recorded requests right now. */
 const UsageHead = ({
   bounds,
   controls,
-  endedAt,
+  ended,
   noHistory,
   now,
   onHistory,
@@ -47,7 +70,7 @@ const UsageHead = ({
 }: {
   bounds: SummaryState["bounds"] | undefined;
   controls: SummaryControls;
-  endedAt: string | undefined;
+  ended: HistoryEnd | undefined;
   noHistory: boolean;
   now: number;
   onHistory: () => void;
@@ -64,10 +87,14 @@ const UsageHead = ({
       since={
         summary === undefined
           ? null
-          : sinceOption(summary.retainedFirstAt, now, summary.timezone)
+          : sinceOption(
+              summary.retainedFirstAt,
+              untilWhen(now, ended?.at),
+              summary.timezone
+            )
       }
       bounds={bounds}
-      endedAt={endedAt}
+      ended={ended}
       now={now}
     />
     {summary !== undefined && (
@@ -127,6 +154,7 @@ export const SummaryOverview = function SummaryOverview({
   const notSetUp =
     state?.status.ok === true && state.status.value.configured === false;
   const summary = notSetUp ? undefined : state?.summary;
+  const ended = endOf(state);
   const rows =
     view &&
     enoughRows(
@@ -154,7 +182,7 @@ export const SummaryOverview = function SummaryOverview({
         <UsageHead
           bounds={state?.bounds}
           controls={controls}
-          endedAt={endOf(state)}
+          ended={ended}
           noHistory={noHistory}
           now={now}
           onHistory={onHistory}
@@ -186,11 +214,11 @@ export const SummaryOverview = function SummaryOverview({
           <Kpis
             summary={summary.value}
             metric={controls.metric}
-            period={
-              controls.range.kind === "since"
-                ? `since ${formatDayMonth(summary.value.from, summary.value.timezone)}`
-                : `last ${calendarDays(summary.value.from, summary.value.to, summary.value.timezone).length} days`
-            }
+            period={periodOf(
+              summary.value,
+              controls.range.kind === "since",
+              ended
+            )}
           />
           <SummaryChart
             hasHistory={!noHistory}
@@ -207,14 +235,16 @@ export const SummaryOverview = function SummaryOverview({
             view={view}
             name={name}
           />
-          <SummaryForecasts
-            summary={summary.value}
-            metric={controls.metric}
-            name={name}
-            hasHistory={!noHistory}
-            error={state?.forecastError}
-            lab={(provider) => labIdentity(providers, provider)}
-          />
+          {canLookAhead(ended, now) && (
+            <SummaryForecasts
+              summary={summary.value}
+              metric={controls.metric}
+              name={name}
+              hasHistory={!noHistory}
+              error={state?.forecastError}
+              lab={(provider) => labIdentity(providers, provider)}
+            />
+          )}
         </div>
       )}
       <EnoughAccounts

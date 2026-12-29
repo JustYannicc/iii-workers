@@ -239,7 +239,10 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
             updating={usage.updating && usage.state !== undefined}
             readAgo={
               usage.old === true && usage.state !== undefined
-                ? agoText(Date.parse(usage.state.bounds.to), now)
+                ? agoText(
+                    usage.state.readAt ?? Date.parse(usage.state.bounds.to),
+                    now
+                  )
                 : undefined
             }
             view={view}

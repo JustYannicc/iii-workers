@@ -4,6 +4,7 @@ import path from "node:path";
 import { Context, Redacted } from "effect";
 
 import { SHARES_ID } from "./balance-settings.ts";
+import { busyTimeoutMs } from "./usage/history-schema.ts";
 
 export const HistoryFile = Context.Reference("gateway/HistoryFile", {
   defaultValue: () => {
@@ -16,6 +17,12 @@ export const HistoryFile = Context.Reference("gateway/HistoryFile", {
     );
   },
 });
+
+/** How long a write waits for another process's lock on the history file, in milliseconds. */
+export const HistoryBusyTimeout = Context.Reference(
+  "gateway/HistoryBusyTimeout",
+  { defaultValue: () => busyTimeoutMs }
+);
 
 export const BalanceRules = Context.Reference<ReadonlySet<string>>(
   "gateway/BalanceRules",

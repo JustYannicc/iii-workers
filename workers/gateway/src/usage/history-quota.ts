@@ -45,6 +45,12 @@ export const pruneHistoryToSize = (
     return result;
   });
 
+/** Sees to it that the file fits before and after a page: `targetBytes` now, `maxBytes` at most. */
+export type MakeRoom = (
+  targetBytes: number,
+  maxBytes: number
+) => Effect.Effect<unknown, HistoryReadFailure>;
+
 export const sayHistoryQuotaPrune = (summary: HistoryQuotaSummary) =>
   summary.rowsPruned === 0
     ? Effect.void
