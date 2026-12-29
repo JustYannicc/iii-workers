@@ -63,11 +63,13 @@ const textOf = async (file: File | undefined): Promise<string | undefined> => {
 
 /** Handing it over. The form's own button is the dialog's. */
 const BringStep = ({
+  another,
   formId,
   onGive,
   service,
   step,
 }: {
+  readonly another: string | undefined;
   readonly formId: string;
   /** What was pasted or chosen, once. */
   readonly onGive: (text: string) => void;
@@ -173,6 +175,7 @@ const BringStep = ({
         iii out too. Some sites tie it to one browser, and then it doesn&apos;t
         work here.
       </p>
+      {another !== undefined && <p className="text-pretty">{another}</p>}
       <Said said={said ?? step.said} />
     </form>
   );
@@ -297,6 +300,7 @@ export const OwnSteps = ({
   if (step.at === "bring") {
     return (
       <BringStep
+        another={brought.another}
         formId={formId}
         onGive={(text) => {
           brought.give(text);
