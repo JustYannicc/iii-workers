@@ -7,6 +7,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
 import { test, vi } from "vitest";
 
+import { checksFinished } from "../../src/contracts.ts";
 import { statusFrom } from "../../ui/src/one-flow/account-status.ts";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
@@ -137,14 +138,33 @@ test("asking again is the one thing its row offers and its sign-in counts as tak
   });
 });
 
-test("while connect still finds out whether it is used, Check now does not say that it works", async () => {
+test("while connect finds out whether it is used it is Checking, in no other tab, and Check now does not say that it works", async () => {
   const accounts = [accountOf("main")];
-  const { press, said } = await mount(accounts);
+  const { container, fire, line, press, said, tabs } = await mount(accounts);
   accounts[0] = accountOf("main", { use_checking: true });
   await press("Check now: main");
   await vi.waitFor(() => {
     assert.match([...said.values()].join(" "), /was checked/u);
   });
+  assert.match(line("main").textContent, /Checking/u);
+  assert.doesNotMatch(line("main").textContent, /Connected|Error|Check now/u);
+  // iii's own 1Password is the one that is connected.
+  assert.match(container.textContent, /1 of 2 connected\./u);
+  assert.deepEqual(tabs(), [
+    "All",
+    "Needs attention",
+    "Connected1",
+    "Available",
+  ]);
+  // The worker's last answer lacked it: it stays Connected, and is not said to work.
+  accounts[0] = accountOf("main", { use_missing: true });
+  await act(async () => {
+    await fire(checksFinished.id, {});
+  });
+  await vi.waitFor(() => {
+    assert.match(line("main").textContent, /Connected/u);
+  });
+  await press("Check now: main");
   assert.doesNotMatch([...said.values()].join(" "), /works/u);
   accounts[0] = accountOf("main");
   await press("Check now: main");

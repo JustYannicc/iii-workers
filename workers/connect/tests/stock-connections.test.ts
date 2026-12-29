@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import { listConnectionsLive } from "../src/connections-list.ts";
 import { listConnections } from "../src/contracts.ts";
+import { lastAnswersLayer } from "../src/last-answers.ts";
 import { operatorLayer } from "../src/operator.ts";
 import { sharedAnswersLayer } from "../src/shared-answers.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
@@ -71,6 +72,7 @@ const world = (
     Layer.provide([
       stockConnectionsLayer,
       sharedAnswersLayer,
+      lastAnswersLayer,
       operatorLayer({}),
     ]),
     Layer.provideMerge(engine)

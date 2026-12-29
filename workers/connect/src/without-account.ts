@@ -6,9 +6,10 @@ import { callerName, CurrentInvocation } from "iii-effect";
 
 import type { listServices, Service } from "./contracts.ts";
 import { Declaring } from "./declared-entries.ts";
+import { LastAnswers, readOf } from "./last-answers.ts";
+import { rereadPages } from "./pages-reread.ts";
 import { say } from "./said.ts";
 import type { Said } from "./said.ts";
-import { SharedAnswers } from "./shared-answers.ts";
 import type { Worked } from "./shared-answers.ts";
 
 type Shown = NonNullable<
@@ -40,22 +41,23 @@ export const whyNotOwnRead = Effect.fnUntraced(function* whyNotOwnRead({
   return why;
 });
 
-const stateOf = (answer: Option.Option<Worked>): Shown["state"] => {
-  if (Option.isNone(answer)) {
-    return "cant_check";
-  }
-  if (answer.value.works) {
+const stateOf = (answer: Worked): Shown["state"] => {
+  if (answer.works) {
     return "working";
   }
-  return answer.value.answered ? "not_working" : "cant_check";
+  return answer.answered ? "not_working" : "cant_check";
 };
 
-/** What works without an account now, by service, each asked of the service's own worker alone. */
+/**
+ * What works without an account, by service, as far as connect knows, unless `fresh` asks to wait. Each
+ * service's own worker alone is asked.
+ */
 export const workingWithout = Effect.fnUntraced(function* workingWithout(
   known: readonly Service[],
-  owners: ReadonlyMap<string, string>
+  owners: ReadonlyMap<string, string>,
+  fresh: boolean
 ) {
-  const { works } = yield* SharedAnswers;
+  const { reads } = yield* LastAnswers;
   const said = yield* Effect.forEach(
     known,
     ({ connecting, id }) =>
@@ -64,12 +66,23 @@ export const workingWithout = Effect.fnUntraced(function* workingWithout(
         if (without === undefined) {
           return [];
         }
-        const owner = owners.get(id);
-        const answer =
-          owner === undefined
-            ? Option.none()
-            : yield* works(owner, without.read);
-        const shown: Shown = { has: without.has, state: stateOf(answer) };
+        const { has, read } = without;
+        const worker = owners.get(id);
+        if (worker === undefined || !read.startsWith(`${worker}::`)) {
+          return [[id, { has, state: "cant_check" } satisfies Shown] as const];
+        }
+        const question = readOf({ read, worker }, "services", {
+          tell: rereadPages,
+          words: stateOf,
+        });
+        const answered = fresh
+          ? Option.some(yield* reads.anew(question))
+          : yield* reads.last(question);
+        const shown = Option.match(answered, {
+          // A page from before reads it as one that could not be checked, until it reads again.
+          onNone: (): Shown => ({ checking: true, has, state: "cant_check" }),
+          onSome: (answer): Shown => ({ has, state: stateOf(answer) }),
+        });
         return [[id, shown] as const];
       }),
     { concurrency: "unbounded" }

@@ -17,6 +17,7 @@ import {
 } from "./contracts.ts";
 import { titleOf } from "./display-name.ts";
 import { stepEnds } from "./ends.ts";
+import { LastAnswers } from "./last-answers.ts";
 import { forgetTold } from "./notices.ts";
 import { fromSaying, say } from "./said.ts";
 import { SharedAnswers } from "./shared-answers.ts";
@@ -215,6 +216,7 @@ export const stepsWorkersChangedLive = implement(stepsWorkersChanged, () =>
   // What stopped a sign-in may be what just connected: a no is asked again.
   Effect.gen(function* workersChanged() {
     yield* (yield* SharedAnswers).forgetRefusals;
+    yield* (yield* LastAnswers).stir;
     return {};
   })
 );

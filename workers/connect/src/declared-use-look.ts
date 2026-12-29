@@ -4,21 +4,22 @@
 // later. So an account is found not in use only once all of this holds: its copy is where the worker
 // should read it, as connect reads it back; its service took the sign-in just now; and two answers of
 // the worker, more than ten seconds apart, both lack it. That then stands until an answer has it.
-import { Clock, Context, Deferred, Effect, Layer, Option } from "effect";
-import type { Scope } from "effect";
+import { Clock, Deferred, Effect, Option } from "effect";
 import { withLogger } from "evlog/effect";
 
 import { membersOf, sameAccount, storedAccount } from "./accounts.ts";
-import type { AccountRecord } from "./accounts.ts";
 import { SERVICE_WAITS } from "./check-retry.ts";
 import { checkNow } from "./check.ts";
 import { readByOwner } from "./contracts.ts";
 import { copyState } from "./declared-active.ts";
 import { syncDeclared } from "./declared-copies.ts";
 import type { Handover, Taken } from "./declared-entries.ts";
+import { InUse, isKept, isLookedAt, note } from "./declared-use.ts";
+import type { AccountUse, Expected, Look } from "./declared-use.ts";
+import { LastAnswers } from "./last-answers.ts";
 import { rereadPages } from "./pages-reread.ts";
 import { SharedAnswers } from "./shared-answers.ts";
-import type { ActsAs } from "./shared-answers.ts";
+import type { Acting, ActsAs } from "./shared-answers.ts";
 
 /** An account's copy is handed over again for this at most once in this time. */
 const HANDED_AGAIN_MS = 10 * 60_000;
@@ -36,64 +37,9 @@ export interface Asked {
   readonly taken: Taken;
 }
 
-/** What is known of an account's use. Times are epoch ms. */
-export interface AccountUse {
-  /** Second looks that asked its service since something was last found of its use. */
-  asks: number;
-  /** A look found that the worker does not act as it, and no answer since had it. */
-  found: boolean;
-  handedAt: number;
-  /** What was found of it went, and the open pages were not told yet. */
-  hasGone: boolean;
-  /** The worker's last answer lacked it. */
-  isMissing: boolean;
-  lookedAt: number;
-  /** When an answer last had it. */
-  usedAt: number;
-}
-
-/** Lets go of what was found of an account. The next round tells the pages that are open. */
-export const letGo = (use: AccountUse): void => {
-  use.hasGone ||= use.found;
-  use.found = false;
-};
-
-/** An account whose copy the worker should act with. */
-export interface Expected {
-  readonly record: AccountRecord;
-  readonly use: AccountUse;
-}
-
-type Ids = Option.Option<ReadonlySet<string>>;
-
-interface Look {
-  /** What the worker says once the copies were handed over again: all that a list waits for. */
-  readonly answer: Deferred.Deferred<Ids>;
-  /** A list went out without that answer, so the open pages read again once it is there. */
-  isLate: boolean;
-}
-
-export class InUse extends Context.Service<
-  InUse,
-  {
-    readonly accounts: Map<string, AccountUse>;
-    /** The looks going on now, by the service's id. */
-    readonly looks: Map<string, Look>;
-    readonly scope: Scope.Scope;
-  }
->()("connect/InUse") {}
-
-export const inUseLayer = Layer.effect(
-  InUse,
-  Effect.gen(function* inUse() {
-    const scope = yield* Effect.scope;
-    return InUse.of({ accounts: new Map(), looks: new Map(), scope });
-  })
-);
-
 export const lacking = <A extends Expected>(
   expected: readonly A[],
-  ids: ReadonlySet<string>
+  { ids }: Acting
 ): readonly A[] =>
   expected.filter(({ record }) => !ids.has(record.identity.id));
 
@@ -162,7 +108,7 @@ const takenNow = Effect.fnUntraced(function* takenNow({ record }: Expected) {
   );
 });
 
-/** Takes the look, and says whether it found an account. Its lists have what they wait for early on. */
+/** Takes the look, and says whether it found an account. */
 const take = Effect.fnUntraced(function* take(
   asked: Asked,
   missing: readonly Expected[],
@@ -181,26 +127,26 @@ const take = Effect.fnUntraced(function* take(
       // Without its copy the worker can't act as it, whatever its settings: the finding goes. While
       // the store can't say, it stands.
       if (copy === "gone") {
-        letGo(each.use);
+        each.use.found = false;
       }
     } else if (copy === "held") {
       suspects.push(each);
     }
   }
   const began = yield* Clock.currentTimeMillis;
-  const first: Ids =
+  const first: Option.Option<Acting> =
     suspects.length > 0 || missing.some(({ use }) => use.found)
       ? yield* askWorker
       : Option.none();
   yield* Deferred.succeed(look.answer, first);
-  if (look.isLate) {
-    yield* rereadPages;
-  }
-  const still = Option.isSome(first) ? lacking(suspects, first.value) : [];
-  if (still.length === 0) {
+  const lacked = Option.isSome(first) ? lacking(suspects, first.value) : [];
+  if (lacked.length === 0) {
     return false;
   }
   yield* Effect.sleep(ASKED_APART);
+  // What became void meanwhile gets a look of its own, and its service is not asked for this one.
+  const { accounts } = yield* InUse;
+  const still = lacked.filter((each) => isKept(accounts, each));
   // The yes comes right before the last question: a service that went away meanwhile gives none. Its
   // check can renew the sign-in, so the copy is read back after it.
   const isReady = Effect.fnUntraced(function* isReady(each: Expected) {
@@ -214,6 +160,7 @@ const take = Effect.fnUntraced(function* take(
   if (Option.isNone(last)) {
     return false;
   }
+  note(confirmed, last.value);
   const found = lacking(confirmed, last.value).filter(
     ({ use }) => use.usedAt <= began
   );
@@ -234,24 +181,38 @@ const begin = Effect.fnUntraced(function* begin(
 ) {
   const { id } = asked.taken;
   const { looks, scope } = yield* InUse;
+  const { uses } = yield* LastAnswers;
   const look: Look = {
-    answer: Deferred.makeUnsafe<Ids>(),
-    isLate: false,
+    answer: Deferred.makeUnsafe<Option.Option<Acting>>(),
+    of: new Set(missing.map(({ use }) => use)),
   };
-  looks.set(id, look);
+  looks.add(look);
   yield* take(asked, missing, look).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning(
         `connect could not look again whether ${id}'s accounts are in use`,
         cause
-      ).pipe(Effect.as(false))
+      ).pipe(
+        Effect.as(false),
+        // A look that failed is none: the account is due for another.
+        Effect.tap(() =>
+          Effect.sync(() => {
+            for (const use of look.of) {
+              use.lookedAt = -Infinity;
+            }
+          })
+        )
+      )
     ),
     Effect.onExit(() =>
-      Effect.sync(() => looks.delete(id)).pipe(
+      Effect.sync(() => looks.delete(look)).pipe(
         Effect.andThen(Deferred.succeed(look.answer, Option.none()))
       )
     ),
-    Effect.flatMap((hasFound) => (hasFound ? rereadPages : Effect.void)),
+    // Now the row says what came of it: until then it said Checking.
+    Effect.flatMap((hasFound) =>
+      uses.changed(id, hasFound ? rereadPages : undefined)
+    ),
     withLogger("connect.look-in-use"),
     Effect.interruptible,
     Effect.forkIn(scope)
@@ -270,23 +231,22 @@ export const askedAgain = Effect.fnUntraced(function* askedAgain(
   const { looks } = yield* InUse;
   const now = yield* Clock.currentTimeMillis;
   // Only those that are due: one looked at every minute has no other's service asked as often.
-  const due = missing.filter(({ use }) => isDue(use, now));
-  if (!looks.has(taken.id) && due.length > 0) {
+  const due = missing.filter(
+    ({ use }) => isDue(use, now) && !isLookedAt(looks, use)
+  );
+  if (due.length > 0) {
     for (const { use } of due) {
       use.lookedAt = now;
     }
     yield* begin(asked, due);
   }
-  const look = looks.get(taken.id);
+  // Of several the last one, which is about whom nobody looked at yet.
+  const look = [...looks].findLast(({ of }) =>
+    missing.some(({ use }) => of.has(use))
+  );
   if (look === undefined || (yield* Deferred.isDone(look.answer))) {
     const answers = yield* SharedAnswers;
     return yield* answers.acting(taken.owner, actsAs, now - LACKS_HOLDS_MS);
   }
-  return yield* Deferred.await(look.answer).pipe(
-    Effect.onInterrupt(() =>
-      Effect.sync(() => {
-        look.isLate = true;
-      })
-    )
-  );
+  return yield* Deferred.await(look.answer);
 });

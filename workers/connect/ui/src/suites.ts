@@ -333,6 +333,8 @@ export interface AccountRow {
    * service takes it.
    */
   readonly notUsedBy?: string;
+  /** For a declared service: connect still finds out whether that part uses its sign-in. */
+  readonly useChecking?: true;
   /** What becomes of the copies kept for another account once this one is made the default. */
   readonly switchStops?: SwitchStops;
 }
@@ -894,6 +896,7 @@ const withoutState = (row: AccountRow): AccountRow => {
     checkEnded: _ended,
     deliveryPending: _pending,
     notUsedBy: _unused,
+    useChecking: _checking,
     proof: _proof,
     provedAt: _proved,
     seenAt: _seen,
@@ -943,6 +946,9 @@ const noteUnused = (
     )
   ) {
     row.notUsedBy = account.not_used_by;
+  }
+  if (account.use_checking === true) {
+    row.useChecking = true;
   }
 };
 

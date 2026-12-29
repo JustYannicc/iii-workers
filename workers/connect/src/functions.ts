@@ -84,7 +84,7 @@ import { defaultCopies, withDelivery } from "./declared-active.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { reconcileReviews, syncDeclared } from "./declared-copies.ts";
 import { startsOnPageOnly } from "./declared-gate.ts";
-import { askUseAnew, usesOf } from "./declared-in-use.ts";
+import { usesOf, voidUse } from "./declared-in-use.ts";
 import type { UseSaid } from "./declared-in-use.ts";
 import { takeOverKept } from "./declared-takeover.ts";
 import { deliverAll } from "./deliver.ts";
@@ -111,7 +111,7 @@ import { Operator } from "./operator.ts";
 import { isOwnLabel } from "./own-label.ts";
 import { isOwnId, seeingOwn } from "./own-services.ts";
 import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
-import { rereadPages } from "./pages-reread.ts";
+import { rereadConnections, rereadPages } from "./pages-reread.ts";
 import { shownTemplate } from "./path-template.ts";
 import { ownPlace } from "./place.ts";
 import { heedsUse } from "./proof.ts";
@@ -174,10 +174,17 @@ const withUse = (
   row: ServiceAccountRow,
   use: UseSaid | undefined
 ): ServiceAccountRow => {
-  if (use?.use === "unused") {
-    return { ...row, not_used_by: use.by, not_used_service: use.service };
+  if (use === undefined) {
+    return row;
   }
-  return use?.isChecking === true ? { ...row, use_checking: true } : row;
+  const { by, service, state } = use;
+  if (state === "unused") {
+    return { ...row, not_used_by: by, not_used_service: service };
+  }
+  if (state === "checking") {
+    return { ...row, use_checking: true };
+  }
+  return state === "missing" ? { ...row, use_missing: true } : row;
 };
 
 export const listAccountsLive = implement(listAccounts, (input) =>
@@ -334,7 +341,8 @@ export const checkAccountLive = implement(checkAccount, (input) =>
         () => "already_checking" as const
       );
       log.set({ connect: { result } });
-      yield* askUseAnew(suite);
+      // Only the page's row says what came of it, so nobody else has the worker asked or waits for it.
+      yield* voidUse(suite, record.account, yield* callerIs(appCaller(WORKER)));
     }
     return yield* publicAccount(yield* accountAt(suite, record.account));
   })
@@ -363,6 +371,7 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     // found. It is told by a call of its own: the schedule gives a round up after 30 seconds, and
     // then tells nobody who observes this function that it ran.
     yield* rereadPages;
+    yield* rereadConnections;
     yield* sweepLeaving;
     yield* lookThroughInputs;
     const known = yield* services.list;

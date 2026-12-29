@@ -106,9 +106,12 @@ const whyNotOf = (
 };
 
 const statusOf = (
-  { state, said }: NonNullable<Installation["status"]>,
+  { checking, state, said }: NonNullable<Installation["status"]>,
   name: string
 ): Status => {
+  if (checking === true) {
+    return { state: "checking" };
+  }
   if (state === "working") {
     return { state: "connected" };
   }

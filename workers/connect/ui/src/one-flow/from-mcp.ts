@@ -97,9 +97,16 @@ const whyBlocked = (
     : undefined;
 };
 
+/** Whether its accounts are still to be read, where no read of the page's ever ended. */
+const isUnread = (
+  { notYet, row }: McpServiceShown,
+  neverRead: boolean
+): boolean => neverRead && row === undefined && notYet === undefined;
+
 export const mcpServiceFrom = (
   shown: McpServiceShown,
-  reading: boolean
+  reading: boolean,
+  neverRead = false
 ): Service => {
   const service: Mutable<Service> = {
     automatic: true,
@@ -115,8 +122,29 @@ export const mcpServiceFrom = (
   if (blocked !== undefined) {
     service.blocked = blocked;
   }
+  if (isUnread(shown, neverRead)) {
+    service.unread = true;
+  }
   return service;
 };
+
+/** What stands for its accounts until they are read. */
+export const unreadMcp = (
+  shown: McpServiceShown,
+  neverRead = false
+): readonly Account[] =>
+  isUnread(shown, neverRead)
+    ? [
+        {
+          cannot: MENU,
+          // No server's name has a slash.
+          id: `${shown.id}/unread`,
+          name: "Accounts",
+          nameless: true,
+          status: CHECKING,
+        },
+      ]
+    : [];
 
 const statusOf = (row: McpAccountRow): Status => {
   if (row.by === "conflict") {

@@ -285,7 +285,10 @@ export const withoutEntry = ({ id, without }: SuiteRow): Account | undefined =>
         // No account's name has a slash.
         id: `${id}/without`,
         name: without.has,
-        status: WITHOUT_STATUS[without.state],
+        status:
+          without.checking === true
+            ? { state: "checking" }
+            : WITHOUT_STATUS[without.state],
       };
 
 /** Whether a problem ends with what an account's line says already. */

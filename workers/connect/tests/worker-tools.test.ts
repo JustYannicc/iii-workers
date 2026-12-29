@@ -20,6 +20,7 @@ import { test } from "vitest";
 import { workersList } from "../src/callees.ts";
 import { listConnectionsLive } from "../src/connections-list.ts";
 import { listConnections } from "../src/contracts.ts";
+import { lastAnswersLayer } from "../src/last-answers.ts";
 import { operatorLayer } from "../src/operator.ts";
 import { sharedAnswersLayer } from "../src/shared-answers.ts";
 import { stockConnectionsLayer } from "../src/stock-connections.ts";
@@ -82,6 +83,7 @@ const world = (
   const parts = Layer.mergeAll(
     stockConnectionsLayer,
     sharedAnswersLayer,
+    lastAnswersLayer,
     operatorLayer({ CONNECT_SENDERS: JSON.stringify(senders) }),
     runner
   ).pipe(Layer.provideMerge(engine));

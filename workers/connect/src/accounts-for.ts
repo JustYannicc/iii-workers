@@ -8,7 +8,7 @@ import { accountOrder, keyOf, services, suiteOf } from "./accounts.ts";
 import { isServiceAccount } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { sendersBeside } from "./owner-only.ts";
-import { serviceOwners } from "./service-owners.ts";
+import { ownersOf } from "./service-owners.ts";
 import { accountsIncludingSteps } from "./steps-accounts.ts";
 import { findStepService } from "./steps-records.ts";
 
@@ -29,9 +29,9 @@ export const usedBesides = Effect.fnUntraced(function* usedBesides(
   if (naming.length === 0) {
     return users;
   }
-  const ownerOf = yield* serviceOwners;
+  const owners = yield* ownersOf(registered.map(({ id }) => id));
   for (const service of naming) {
-    const worker = yield* ownerOf(service.id);
+    const worker = owners.get(service.id);
     const kept = registered.filter(
       (other) =>
         service.accounts_in?.includes(other.id) === true &&
@@ -40,7 +40,7 @@ export const usedBesides = Effect.fnUntraced(function* usedBesides(
     for (const other of kept) {
       const maySend =
         worker !== undefined &&
-        (worker === (yield* ownerOf(other.id)) ||
+        (worker === owners.get(other.id) ||
           (yield* sendersBeside(other)).includes(worker));
       if (maySend) {
         users.set(other.id, [...(users.get(other.id) ?? []), service.id]);

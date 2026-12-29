@@ -74,6 +74,7 @@ const accountForNextVisit = (account: Account, isUnsaid: boolean): Account => {
     kept_sign_in: _kept,
     sign_in_url: _address,
     use_checking: _checking,
+    use_missing: _missing,
     ...kept
   } = account;
   if (
@@ -81,6 +82,7 @@ const accountForNextVisit = (account: Account, isUnsaid: boolean): Account => {
     account.signing_in === undefined &&
     account.not_confirmed === undefined &&
     account.proof !== "checking" &&
+    account.use_checking === undefined &&
     // Never confirmed so far, which the page shows as a check that goes on.
     !(account.proof === "unreachable" && account.proved_at === undefined) &&
     account.removing === undefined

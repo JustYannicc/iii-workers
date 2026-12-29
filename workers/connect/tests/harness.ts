@@ -46,7 +46,7 @@ import { CallingWorker } from "../src/calling-worker.ts";
 import type { AccountEvent, linkNewKey, Service } from "../src/contracts.ts";
 import { credentialsLive } from "../src/credentials.ts";
 import { declaredAttemptsLive } from "../src/declared-attempts.ts";
-import { inUseLayer } from "../src/declared-use-look.ts";
+import { inUseLayer } from "../src/declared-use.ts";
 import { deviceSignInsLive } from "../src/device-sign-in.ts";
 import { discoveryLive } from "../src/discovered.ts";
 import { tokenStoreFailed } from "../src/failures.ts";
@@ -55,6 +55,7 @@ import { gitHubSignInsLive } from "../src/github-sign-in.ts";
 import { gitHubTokensLive } from "../src/github-tokens.ts";
 import { identityCenterLayer } from "../src/identity-center.ts";
 import { KEY_NAME } from "../src/kept-sign-ins.ts";
+import { lastAnswersLayer } from "../src/last-answers.ts";
 import { oauthLive } from "../src/oauth.ts";
 import { Operator } from "../src/operator.ts";
 import { pinSignInsLive } from "../src/pin-sign-in.ts";
@@ -532,6 +533,7 @@ const makeLayer = (
     stepSignInsLayer,
     sharedAnswersLayer,
     inUseLayer,
+    lastAnswersLayer,
     stockConnectionsLayer,
     tailscaleConfigurationLayer,
     declaredAttemptsLive,

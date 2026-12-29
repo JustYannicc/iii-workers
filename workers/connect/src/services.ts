@@ -1268,160 +1268,164 @@ const connectingOf = (
     : { connecting: rest };
 };
 
-export const listServicesLive = implement(listServices, ({ delivery }) =>
-  Effect.gen(function* listServicesHandler() {
-    const base = yield* publicUrl;
-    const records = yield* accountsOf();
-    const asked = yield* isPage;
-    // A successful retry replaces a refusal with a service. Read both before it can do so.
-    const [descriptions, refusals] = yield* Effect.all([
-      asked ? seeingOwn(services.list) : services.list,
-      refusedForPage(asked),
-    ]).pipe(registering);
-    const { offered: known, unserved: stopped } =
-      yield* listedServices(descriptions);
-    const unserved = stopped
-      .toSorted((a, b) => a.id.localeCompare(b.id))
-      .map((service) => ({
-        id: service.id,
-        name: service.name,
-        suite: suiteOf(service),
-        suite_name: suiteName(service),
-      }));
-    // Each service's worker: it names who reads a key its own worker reads, and a row another
-    // service is drawn on must be the same worker's.
-    const together = yield* knownAmong(known);
-    const { owners } = together;
-    // Who may send as its accounts besides its own worker, for the page to say.
-    const beside = new Map<string, readonly string[]>();
-    for (const service of known) {
-      const listed = yield* sendersBeside(service);
-      if (listed.length > 0) {
-        beside.set(service.id, listed);
-      }
-    }
-    const users = yield* usedBesides(known);
-    // Keys a person saved on the page and never connected: offered as one step on their row.
-    const store = yield* TokenStore;
-    // Offered only where connecting it is allowed (savedKeyUsable); elsewhere the row says to
-    // paste it again.
-    const saved = new Map<string, boolean>();
-    for (const service of known) {
-      const unconnected =
-        delivery !== false &&
-        service.auth.type === "api_key" &&
-        !records.some((record) => record.service === suiteOf(service));
-      const kept = unconnected
-        ? yield* store
-            .readersOf(savedKeyName(service.id))
-            .pipe(Effect.orElseSucceed(() => Option.none()))
-        : Option.none();
-      // A suite whose key only its owner reads connects a key only as pasted: the page asks again.
-      if (Option.isSome(kept)) {
-        saved.set(
-          service.id,
-          savedKeyUsable(service, known) &&
-            !known.some(
-              (member) =>
-                suiteOf(member) === suiteOf(service) && readByOwner(member)
-            )
-        );
-      }
-    }
-    // A declared service's row: whether its owner runs, and where its copy stands. The engine is
-    // asked who runs only when something is declared.
-    const declaredRows = new Map<
-      string,
-      Effect.Success<ReturnType<typeof declaredRow>>
-    >();
-    let workers: Effect.Success<typeof listedWorkers> | undefined;
-    for (const service of known) {
-      const declared = yield* acceptedFor(service.id);
-      if (declared !== undefined) {
-        workers ??= yield* listedWorkers;
-        declaredRows.set(
-          service.id,
-          yield* declaredRow(
-            service,
-            declared,
-            ownerState(declared, workers),
-            delivery !== false
-          )
-        );
-      } else if (yield* heldBack(service.id)) {
-        // Refused, or declared before a file that did not read: kept, and said so.
-        workers ??= yield* listedWorkers;
-        const owner = yield* recordedOwnerOf(service.id);
-        declaredRows.set(
-          service.id,
-          heldRow(nameRunning(Option.getOrUndefined(owner), workers))
-        );
-      }
-    }
-    // The workers a row may name: none for a declared service.
-    const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
-    const off = yield* SelfFetch.use((self) => self.last);
-    const taken = yield* takenNames;
-    const without = asked
-      ? yield* workingWithout(known, owners)
-      : new Map<string, never>();
-    // Only where connect's own service is listed: to whoever may know of it.
-    const forAgents = new Set(
-      known.some(({ id }) => isOwnId(id))
-        ? (yield* coveredAnywhere(known)).map(({ id }) => id)
-        : []
-    );
-    const offeredRows = {
-      ...refusals,
-      services: known
+export const listServicesLive = implement(
+  listServices,
+  ({ delivery, fresh = false }) =>
+    Effect.gen(function* listServicesHandler() {
+      const base = yield* publicUrl;
+      const records = yield* accountsOf();
+      const asked = yield* isPage;
+      // A successful retry replaces a refusal with a service. Read both before it can do so.
+      const [descriptions, refusals] = yield* Effect.all([
+        asked ? seeingOwn(services.list) : services.list,
+        refusedForPage(asked),
+      ]).pipe(registering);
+      const { offered: known, unserved: stopped } =
+        yield* listedServices(descriptions);
+      const unserved = stopped
         .toSorted((a, b) => a.id.localeCompare(b.id))
         .map((service) => ({
-          accounts: records
-            .filter(
-              (record) =>
-                record.service === suiteOf(service) &&
-                onOf(record)[service.id] !== undefined
-            )
-            .map((record) => record.account),
           id: service.id,
           name: service.name,
-          sign_in_url: signInUrl(base, service.id),
-          ...siteOf(service),
-          ...signInWithOf(service),
-          ...byCodeOf(service),
-          ...gitHubCliOf(service),
-          ...choiceShown(
-            service,
-            known.some(
-              (other) =>
-                other.id !== service.id && suiteOf(other) === suiteOf(service)
-            )
-          ),
-          ...inputsOf(service),
-          ...(forAgents.has(service.id)
-            ? { agent_tools: true as const }
-            : undefined),
-          // A declared row names no worker: not its owner, nor the one that reads its key.
-          ...keyOf(service, named.get(service.id)),
-          ...connectingOf(service, owners, known, base),
-          ...withoutOf(without.get(service.id)),
-          ...ownedBy(service, named),
-          ...addedByOf(service, together),
-          ...alsoSentBy(beside.get(service.id)),
-          ...accountsInOf(service.id, users),
-          ...declaredOf(declaredRows.get(service.id)),
-          ...savedKeyOf(service.id, saved),
-          ...shownByUse(service),
-          ...costOf(service, known),
-          ...nextAccountOf(suiteOf(service), records, taken),
-          ...askedOf(service, known),
           suite: suiteOf(service),
           suite_name: suiteName(service),
-          takes: takesOf(service),
-        })),
-    };
-    const listed =
-      unserved.length === 0 ? offeredRows : { ...offeredRows, unserved };
-    return Option.isSome(off) ? { ...listed, warning: off.value } : listed;
-  })
+        }));
+      // Each service's worker: it names who reads a key its own worker reads, and a row another
+      // service is drawn on must be the same worker's.
+      const together = yield* knownAmong(known);
+      const { owners } = together;
+      // Who may send as its accounts besides its own worker, for the page to say.
+      const beside = new Map<string, readonly string[]>();
+      for (const service of known) {
+        const listed = yield* sendersBeside(service);
+        if (listed.length > 0) {
+          beside.set(service.id, listed);
+        }
+      }
+      const users = yield* usedBesides(known);
+      // Keys a person saved on the page and never connected: offered as one step on their row.
+      const store = yield* TokenStore;
+      // Offered only where connecting it is allowed (savedKeyUsable); elsewhere the row says to
+      // paste it again.
+      const saved = new Map<string, boolean>();
+      for (const service of known) {
+        const unconnected =
+          delivery !== false &&
+          service.auth.type === "api_key" &&
+          !records.some((record) => record.service === suiteOf(service));
+        const kept = unconnected
+          ? yield* store
+              .readersOf(savedKeyName(service.id))
+              .pipe(Effect.orElseSucceed(() => Option.none()))
+          : Option.none();
+        // A suite whose key only its owner reads connects a key only as pasted: the page asks again.
+        if (Option.isSome(kept)) {
+          saved.set(
+            service.id,
+            savedKeyUsable(service, known) &&
+              !known.some(
+                (member) =>
+                  suiteOf(member) === suiteOf(service) && readByOwner(member)
+              )
+          );
+        }
+      }
+      // A declared service's row: whether its owner runs, and where its copy stands. The engine is
+      // asked who runs only when something is declared.
+      const declaredRows = new Map<
+        string,
+        Effect.Success<ReturnType<typeof declaredRow>>
+      >();
+      let workers: Effect.Success<typeof listedWorkers> | undefined;
+      for (const service of known) {
+        const declared = yield* acceptedFor(service.id);
+        if (declared !== undefined) {
+          workers ??= yield* listedWorkers;
+          declaredRows.set(
+            service.id,
+            yield* declaredRow(
+              service,
+              declared,
+              ownerState(declared, workers),
+              delivery !== false
+            )
+          );
+        } else if (yield* heldBack(service.id)) {
+          // Refused, or declared before a file that did not read: kept, and said so.
+          workers ??= yield* listedWorkers;
+          const owner = yield* recordedOwnerOf(service.id);
+          declaredRows.set(
+            service.id,
+            heldRow(nameRunning(Option.getOrUndefined(owner), workers))
+          );
+        }
+      }
+      // The workers a row may name: none for a declared service.
+      const named = new Map(
+        [...owners].filter(([id]) => !declaredRows.has(id))
+      );
+      const off = yield* SelfFetch.use((self) => self.last);
+      const taken = yield* takenNames;
+      const without = asked
+        ? yield* workingWithout(known, owners, fresh)
+        : new Map<string, never>();
+      // Only where connect's own service is listed: to whoever may know of it.
+      const forAgents = new Set(
+        known.some(({ id }) => isOwnId(id))
+          ? (yield* coveredAnywhere(known)).map(({ id }) => id)
+          : []
+      );
+      const offeredRows = {
+        ...refusals,
+        services: known
+          .toSorted((a, b) => a.id.localeCompare(b.id))
+          .map((service) => ({
+            accounts: records
+              .filter(
+                (record) =>
+                  record.service === suiteOf(service) &&
+                  onOf(record)[service.id] !== undefined
+              )
+              .map((record) => record.account),
+            id: service.id,
+            name: service.name,
+            sign_in_url: signInUrl(base, service.id),
+            ...siteOf(service),
+            ...signInWithOf(service),
+            ...byCodeOf(service),
+            ...gitHubCliOf(service),
+            ...choiceShown(
+              service,
+              known.some(
+                (other) =>
+                  other.id !== service.id && suiteOf(other) === suiteOf(service)
+              )
+            ),
+            ...inputsOf(service),
+            ...(forAgents.has(service.id)
+              ? { agent_tools: true as const }
+              : undefined),
+            // A declared row names no worker: not its owner, nor the one that reads its key.
+            ...keyOf(service, named.get(service.id)),
+            ...connectingOf(service, owners, known, base),
+            ...withoutOf(without.get(service.id)),
+            ...ownedBy(service, named),
+            ...addedByOf(service, together),
+            ...alsoSentBy(beside.get(service.id)),
+            ...accountsInOf(service.id, users),
+            ...declaredOf(declaredRows.get(service.id)),
+            ...savedKeyOf(service.id, saved),
+            ...shownByUse(service),
+            ...costOf(service, known),
+            ...nextAccountOf(suiteOf(service), records, taken),
+            ...askedOf(service, known),
+            suite: suiteOf(service),
+            suite_name: suiteName(service),
+            takes: takesOf(service),
+          })),
+      };
+      const listed =
+        unserved.length === 0 ? offeredRows : { ...offeredRows, unserved };
+      return Option.isSome(off) ? { ...listed, warning: off.value } : listed;
+    })
 );

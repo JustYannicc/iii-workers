@@ -45,6 +45,15 @@ export const vouched = (suite: SuiteRow): boolean =>
     suite.declared.readers !== "none");
 
 /**
+ * The default account, where the copy of the suite's only service follows it: that one alone says
+ * whether the server has a sign-in.
+ */
+export const followedAccount = (suite: SuiteRow): AccountRow | undefined =>
+  suite.services.length === 1 && suite.declared?.oneCopy === true
+    ? suite.accounts.find((row) => row.isDefault)
+    : undefined;
+
+/**
  * Whether a declared account waits on a sign-in or key on this page: its copy waits on a key kept
  * elsewhere, or it was signed in somewhere other than this page.
  */
@@ -132,7 +141,11 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
   }
   // One connect vouches for is done once its service answered, as any other row; until then it is
   // under All alone.
-  return vouched(suite) && !suite.accounts.some(proven) ? undefined : "done";
+  const followed = followedAccount(suite);
+  const isKnown = (followed === undefined ? suite.accounts : [followed]).some(
+    (row) => proven(row) && row.useChecking !== true
+  );
+  return vouched(suite) && !isKnown ? undefined : "done";
 };
 
 /**

@@ -22,6 +22,9 @@ export const CheckRetry = Schema.Struct({
   early: Schema.Boolean,
 });
 
+/** Minutes from one scheduled round of checks to the next (index.ts). */
+export const ROUND_MINUTES = 10;
+
 export type Wake = "start" | "store" | "timer";
 
 /** The longest pause a check is given before it is made again (PAID_WAITS' last). */

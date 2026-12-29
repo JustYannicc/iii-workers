@@ -13,6 +13,7 @@ import {
   cantCheck,
   declaredAccountLine,
   declaredStanding,
+  followedAccount,
   takesNoKey,
   vouched,
   waitsForApis,
@@ -237,6 +238,7 @@ export const canCheckNow = (suite: SuiteRow, row: AccountRow): boolean =>
   row.proof !== undefined &&
   row.proof !== "none" &&
   row.proof !== "checking" &&
+  row.useChecking !== true &&
   suite.readBy === undefined &&
   !cantCheck(suite, row);
 
@@ -357,7 +359,7 @@ export const noteOf = (
 
 /**
  * An account that works and whose credential is in use: not one whose copy waits on another key,
- * or is not confirmed to hold it, nor one its service cannot use until the person gives an input.
+ * or is not confirmed to hold it, nor one nobody knows yet to be used, nor one its service cannot use until the person gives an input.
  */
 const inUse = (row: AccountRow): boolean =>
   !row.needsPerson &&
@@ -366,18 +368,15 @@ const inUse = (row: AccountRow): boolean =>
   !failsUntilFixed(row) &&
   row.apisOff === undefined &&
   !lacksInput(row) &&
+  row.useChecking !== true &&
   !waitsOnPage(row);
 
 /**
- * The suite's accounts in use. Where the copy of its only service follows the default account, that
- * one alone says whether the server has a sign-in: another that still works gives it nothing.
+ * The suite's accounts in use. Where its copy follows the default account, another that still works
+ * gives the server nothing.
  */
 const accountsInUse = (suite: SuiteRow): readonly AccountRow[] => {
-  const follows =
-    suite.services.length === 1 && suite.declared?.oneCopy === true;
-  const chosen = follows
-    ? suite.accounts.find((row) => row.isDefault)
-    : undefined;
+  const chosen = followedAccount(suite);
   return chosen !== undefined && !inUse(chosen)
     ? []
     : suite.accounts.filter(inUse);

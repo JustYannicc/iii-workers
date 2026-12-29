@@ -57,6 +57,7 @@ import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { copyPasted } from "./declared-copies.ts";
 import { BegunOnPage } from "./declared-gate.ts";
+import type { InUse } from "./declared-use.ts";
 import { fromSaid, notBegun, signInFailed } from "./failures.ts";
 import { checkSoon } from "./first-checks.ts";
 import { askedOnly, askedScopes } from "./grant.ts";
@@ -867,7 +868,7 @@ const LATER = { is: "later" } as const;
 /** Sign-ins in progress at once. Past this, starting another is refused until some run out. */
 const MOST_ATTEMPTS = 200;
 
-type FinishEnv = AccountsEnv | CurrentSettings | HttpClient.HttpClient;
+type FinishEnv = AccountsEnv | CurrentSettings | HttpClient.HttpClient | InUse;
 
 /** A sign-in started: its consent page, the state that finishes it, and when it runs out. */
 export interface Started {
