@@ -1,7 +1,7 @@
 name: Pages, settings, writing help and covered details with iii's main
 on:
   push:
-    branches: ["proof/n36-main"]
+    branches: ["proof/n36-main*"]
 permissions:
   contents: read
   actions: read
