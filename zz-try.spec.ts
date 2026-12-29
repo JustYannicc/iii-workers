@@ -33,6 +33,7 @@ test('several files fit a link', async ({ page, stack }) => {
   put('packages/api/latch.ts', '// the latch\n')
   put('packages/storefront/src/components/greenhouse/settings/harvest.config.ts', '// store\n')
   put('packages/warehouse/src/components/greenhouse/settings/harvest.config.ts', '// warehouse\n')
+  for (let i = 1; i <= 9; i++) there(`rows/${i}/crate.ts`, `// crate ${i}\n`)
   for (let i = 1; i <= 11; i++) put(`packages/web/src/features/greenhouse-${i}/index.ts`, `// greenhouse ${i}\n`)
   there('src/press.ts', Array.from({ length: 30 }, (_, i) => `// press line ${i + 1}`).join('\n'))
   there('deep/down/cider.md', 'cider in the orchard\n')
@@ -70,7 +71,7 @@ test('several files fit a link', async ({ page, stack }) => {
     await ran('call-b', { command: 'ls', args: [], cwd: path.join(shop, 'packages/api') })
     await ran('call-c', { command: `cd ${path.join(path.dirname(shop), 'gone')} && ls` })
     await ran('call-d', { command: 'date' })
-    await said([{ type: 'text', text: 'I fixed [the press](src/press.ts:12). The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, the `plan.md` too, `latch.ts` is new, `index.ts` as well, `harvest.config.ts` is set, and `gone.ts` is no more.' }], 'end')
+    await said([{ type: 'text', text: 'I fixed [the press](src/press.ts:12). The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, the `plan.md` too, `latch.ts` is new, `index.ts` as well, `harvest.config.ts` is set, `crate.ts` full, and `gone.ts` is no more.' }], 'end')
     const page1 = await call('session::messages-tail', { session_id })
     say('left out', JSON.stringify(page1).split('"elided":true').length - 1)
     const asked: string[] = []
@@ -138,12 +139,21 @@ test('several files fit a link', async ({ page, stack }) => {
       await page.screenshot({ path: `${PICS}/5b-search.png` })
       await page.keyboard.press('Escape')
       await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(link('index.ts')).toBeFocused()
     })
     await step('5c the keyboard is back at the link after that', async () => {
       await link('index.ts').click()
       await expect(rows).toHaveCount(9)
       await page.keyboard.press('Escape')
       await expect(link('index.ts')).toBeFocused()
+    })
+    await step('5d more of them only in the other checkout', async () => {
+      await link('crate.ts').click()
+      await expect(rows).toHaveCount(8, { timeout: 15_000 })
+      await expect(menu.getByText('More files fit', { exact: true })).toBeVisible()
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${PICS}/5d-elsewhere.png` })
+      await page.keyboard.press('Escape')
     })
     await step('6 in dark mode', async () => {
       await page.emulateMedia({ colorScheme: 'dark' })
