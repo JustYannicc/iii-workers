@@ -19,7 +19,7 @@ function repo(name, slow) {
 const trees = (r) => readdirSync(r.home).filter((n) => n.startsWith('notes.')).sort()
 const hang = createServer(() => {}).listen(49504, '127.0.0.1')
 const browser = await chromium.launch(); let failed = 0
-async function scene(name, { slow = 4, box, on = true, remote = true, make = repo, size = 'desktop', folder = (r) => r.path }, act) {
+async function scene(name, { hold = {}, slow = 4, box, on = true, remote = true, make = repo, size = 'desktop', folder = (r) => r.path }, act) {
   const phone = size === 'phone', id = name.replace(/\W+/g, '-'), r = make(id, slow)
   call('harness::chat-settings::set', { patch: { worktrees: { new_chats: on, from_remote: remote } } }); call('harness::folders::upsert', { path: folder(r) })
   const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1200, height: 800 }, colorScheme: 'dark', deviceScaleFactor: 2, hasTouch: phone, isMobile: phone })
@@ -31,14 +31,16 @@ async function scene(name, { slow = 4, box, on = true, remote = true, make = rep
   const s = { r, page, is, note, creates: [], made: [], cancels: [], ensures: [], sends: [] }, asked = new Set()
   await page.routeWebSocket(/.*/, (ws) => {
     const server = ws.connectToServer()
-    ws.onMessage((raw) => { server.send(raw); let m; try { m = JSON.parse(raw) } catch { return }
+    ws.onMessage((raw) => { let m; try { m = JSON.parse(raw) } catch { return server.send(raw) }
+      if (hold.cancel && m.function_id === 'shell::worktree::setup::cancel') setTimeout(() => server.send(raw), hold.cancel); else server.send(raw)
       if (m.type !== 'invokefunction') return
       if (m.function_id === 'shell::worktree::create') { s.creates.push(m.data); asked.add(m.invocation_id) }
       if (m.function_id === 'shell::worktree::setup::cancel') s.cancels.push(m.data)
       if (m.function_id === 'session::ensure') s.ensures.push(m.data)
       if (m.function_id === 'harness::send') s.sends.push(m.data) })
-    server.onMessage((raw) => { ws.send(raw); let m; try { m = JSON.parse(raw) } catch { return }
-      if (m.type === 'invocationresult' && asked.delete(m.invocation_id)) s.made.push(m.result ?? m.error) })
+    server.onMessage((raw) => { let m; try { m = JSON.parse(raw) } catch { return ws.send(raw) }
+      const answers = m.type === 'invocationresult' && asked.delete(m.invocation_id); if (answers) s.made.push(m.result ?? m.error)
+      if (answers && hold.answer && s.made.length === 1) setTimeout(() => ws.send(raw), hold.answer); else ws.send(raw) })
   })
   Object.assign(s, { composer: page.getByLabel('message composer'), rows: page.locator('[data-message-role="user"]'), choice: page.locator('[data-new-chat-worktree] button') })
   s.until = async (read, ms = 60_000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await read()) return true; await wait(100) } return false }
@@ -90,12 +92,22 @@ await scene('stopped halfway', { slow: 20 }, async (s) => {
   await s.composer.click(); await s.go(); await inTree(s); s.is('sent again, it gets another one', s.creates.length === 2 && s.creates[1].setup !== s.creates[0].setup, s.creates)
 })
 // The worktree is done in the very moment of the Stop: cut off or handed out, but never both and never neither.
-for (const [n, at] of [2600, 2900, 3000, 3050, 3100, 3200, 3400].entries()) await scene(`done as it is stopped ${n + 1}`, { slow: 3 }, async (s) => {
+for (const [n, at] of [2650, 2700, 2740, 2780, 2820, 2860].entries()) await scene(`done as it is stopped ${n + 1}`, { slow: 3 }, async (s) => {
   await s.send('Just in time'); await s.until(() => trees(s.r).length === 1); await wait(at); const early = s.sends.length === 0; if (early) await s.stop().catch(() => {}); await wait(2500)
   if (s.sends.length > 0) return void s.note(`had gone out already at ${at} ms: ${JSON.stringify(trees(s.r))}`) || s.is('then its worktree stays', trees(s.r).length === 1, trees(s.r))
   s.note(`at ${at} ms: ${s.cancels.length} cancelled, on the disk ${JSON.stringify(trees(s.r))}, ${JSON.stringify(s.made.at(-1)).slice(0, 90)}`); s.is('the message is back', (await s.box()) === 'Just in time', await s.box())
   const [there] = trees(s.r); if (there) writeFileSync(`${s.r.home}/${there}/work.txt`, 'an hour of work'); await s.composer.click(); await s.go(); await inTree(s)
   if (there) s.is('the finished one is taken, with all that is in it', trees(s.r)[0] === there && readdirSync(`${s.r.home}/${there}`).includes('work.txt'), trees(s.r))
+})
+// The same moment for certain. The worker is done, for real, and the page does not know yet when Stop is pressed:
+// its answer is still on the way, or the cancel is and comes too late. The finished one has to stay, with all that is in it.
+for (const [name, hold, box] of [['the answer was on its way', { answer: 2500 }], ['the answer was on its way, new box', { answer: 2500 }, 'rich'], ['the cancel came too late', { cancel: 4000 }]]) await scene(`finished before the Stop, ${name}`, { slow: 3, hold, box }, async (s) => {
+  await s.send('Just in time'); await s.until(() => trees(s.r).length === 1); if (hold.answer) await s.until(() => s.made.length === 1); else await wait(1500)
+  s.is('the page still waits for it', s.sends.length === 0 && s.ensures.length === 0, [s.sends.length, s.ensures.length]); await s.stop()
+  s.is('the message is back', await s.until(async () => (await s.box()) === 'Just in time', 5000), await s.box()); await s.until(() => s.made.length === 1); const [there] = trees(s.r)
+  s.is('the worker had made it', !s.made[0]?.code && !!there && s.made[0].path.endsWith(there), [s.made[0], trees(s.r)]); s.is('it was asked to take it back, too late', s.cancels.length === 1, s.cancels); if (!there) return
+  writeFileSync(`${s.r.home}/${there}/work.txt`, 'an hour of work'); await wait(5000); s.is('nothing is taken away', readdirSync(`${s.r.home}/${there}`).includes('work.txt'), trees(s.r))
+  await s.composer.click(); await s.go(); await inTree(s); s.is('the next send works in that very one, with all that is in it', s.creates.length === 1 && trees(s.r)[0] === there && readdirSync(`${s.r.home}/${there}`).includes('work.txt') && s.where().includes(there), [s.creates.length, trees(s.r), s.sends.at(-1)])
 })
 await scene('sent again right after the Stop', { slow: 12 }, async (s) => {
   await s.send('At once'); await s.until(() => trees(s.r).length === 1); await wait(400); const [first] = trees(s.r); await s.stop(); await s.until(async () => (await s.box()) === 'At once', 5000); await s.composer.click(); await s.go()

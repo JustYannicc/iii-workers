@@ -1,7 +1,7 @@
 name: New chats in real git worktrees
 on:
   push:
-    branches: ["proof/real-worktrees-2"]
+    branches: ["proof/real-worktrees-3"]
 permissions:
   contents: read
   actions: read
@@ -10,14 +10,14 @@ env:
 jobs:
   try:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 70
     env:
       III_ENGINE_URL: ws://127.0.0.1:49500
       III_CONSOLE_URL: http://127.0.0.1:49501
     steps:
       - name: Get the page's commit and the scripts
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14551a32a630c8e442590b0e54b471b51c18aa64 && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 47221e98944a8bf4b666beb21f32b489e883d3a1 && git checkout -q FETCH_HEAD && git log --oneline -1
           git init -q "$RUNNER_TEMP/scripts" && git -C "$RUNNER_TEMP/scripts" fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git -C "$RUNNER_TEMP/scripts" checkout -q FETCH_HEAD
           mkdir -p "$RUNNER_TEMP/stack/home" "$RUNNER_TEMP/stack/agents"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -51,7 +51,7 @@ jobs:
       - name: Try
         run: |
           mkdir -p pics "$RUNNER_TEMP/repos" && cp "$RUNNER_TEMP/scripts/try/real.mjs" ade/web/node_modules/.try.mjs
-          PAGE_URL=http://localhost:49503/ SHOTS=$GITHUB_WORKSPACE/pics REPOS=$RUNNER_TEMP/repos III=$RUNNER_TEMP/iii timeout 2700 node ade/web/node_modules/.try.mjs
+          PAGE_URL=http://localhost:49503/ SHOTS=$GITHUB_WORKSPACE/pics REPOS=$RUNNER_TEMP/repos III=$RUNNER_TEMP/iii timeout 3000 node ade/web/node_modules/.try.mjs
       - name: Keep the logs
         if: always()
         run: mkdir -p pics && cp "$RUNNER_TEMP"/stack/*.log pics/ || true
