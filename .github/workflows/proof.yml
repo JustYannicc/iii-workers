@@ -9,7 +9,7 @@ jobs:
     name: cron
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env: { COMMIT: 396e3d97fc9d2dc152a7fd28d38707e1bb9db8be, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    env: { COMMIT: 3bac27d82cd061cf9ded5b87457833f43561d2c1, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - name: Get the commit
         run: |
