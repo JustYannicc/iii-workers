@@ -1,11 +1,11 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/mac-memory-2"]
+    branches: ["proof/mac-memory-3"]
 permissions:
   contents: read
 env:
-  COMMIT: 77a1de92f90ed6652593b372c1fb687016bef147
+  COMMIT: a1867eb9c7999a436f47f2292099d74d3113c2b5
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -17,15 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-24.04]
+        os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - name: How macOS's counters follow memory that is taken
-        if: runner.os == 'macOS'
+      - name: getmntinfo from two threads at once
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/count.c" "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/count.c"
-          sw_vers; cc -O1 -o "$RUNNER_TEMP/count" "$RUNNER_TEMP/count.c" && "$RUNNER_TEMP/count"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/m.c" "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/mounts.c"
+          cc -O1 -o "$RUNNER_TEMP/m" "$RUNNER_TEMP/m.c"; "$RUNNER_TEMP/m" || echo "it crashed: exit $?"
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
