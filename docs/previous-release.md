@@ -24,7 +24,7 @@ It unpacks the previous release's source beside this one and lets both work on o
 | Gateway outbox and Ledger | Every request is counted once, and a sealed quarter gives the same figures and prices |
 | Tool counts | A closed week is delivered once |
 | Access | Withdrawn keys stay withdrawn, enrollment history stays verified |
-| Watch | Holds and open warnings stay, no notice is sent twice, the forecast keeps its weeks |
+| Watch | Holds and open warnings stay, no notice is sent twice, the forecast keeps its weeks, and what a Claude account's answers said reads the same |
 | Vault | The empty record of a signed-out account is known |
 
 Where a figure is compared, such as a forecast or a price, a release is held against what it makes of its own data. A better rule changes both sides and fails nothing.

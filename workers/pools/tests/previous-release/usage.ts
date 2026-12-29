@@ -205,6 +205,83 @@ export const usageAcross = async (writes: Release, reads: Release) => {
   );
 };
 
+const refusedIn = (bucket: number) => [
+  { bucket, status: "denied", requests: 2 },
+  { bucket, status: "failed", requests: 1 },
+];
+// Requests that were refused before they had an account. This release writes them together with its
+// next pass, each as an attempt of its own that never left. Those still in the outbox at the
+// takeover have to arrive once. Their quarter gets no seal, as with any other request in it.
+export const refusalsAcross = async (writes: Release, reads: Release) => {
+  const db = await installed();
+  await takeOver(db, writes);
+  const refuse = ({ usage }: Writer) =>
+    Effect.all(
+      people.map((caller, index) =>
+        usage.refuse({
+          target: { model: "free", provider },
+          team: "team",
+          caller,
+          waitMs: 40,
+          // One for a full pool, the others because every account was full.
+          denied: index > 0,
+        })
+      )
+    );
+  const attempts = async () =>
+    await db.query(
+      `SELECT bucket::float8 AS bucket, turn->>'status' AS status, count(*)::int AS requests
+       FROM ledger_attempts GROUP BY 1, 2 ORDER BY 1, 2`
+    );
+  const closed = async () =>
+    await db.query(
+      `SELECT bucket::float8 AS bucket FROM ledger_intervals ORDER BY 1`
+    );
+  const first = start + quarter;
+  await db.as(
+    "pool_writer",
+    Effect.gen(function* leaveRefusals() {
+      const writer = yield* openWriter(writes, ["free"]);
+      yield* db.pass(first + 60_000);
+      yield* refuse(writer);
+      assert.equal(yield* writer.usage.writeRefusals, people.length);
+      yield* settle(writer);
+      yield* db.pass(first + quarter + 60_000);
+      yield* certify(writer);
+      yield* refuse(writer);
+      assert.equal(yield* writer.usage.writeRefusals, people.length);
+      assert.equal(writer.usage.lostRefusals(true), 0);
+      yield* writer.close;
+    })
+  );
+  assert.deepEqual(await attempts(), refusedIn(first));
+  assert.deepEqual(await closed(), [{ bucket: first }]);
+  assert.equal(await sealed(db, writes), people.length);
+  assert.equal(await sealed(db, reads), people.length);
+  await takeOver(db, reads);
+  await db.as(
+    "pool_writer",
+    Effect.gen(function* deliverRefusals() {
+      const writer = yield* openWriter(reads, ["free"]);
+      yield* settle(writer);
+      yield* db.pass(first + 3 * quarter + 60_000);
+      yield* certify(writer);
+      yield* writer.close;
+    })
+  );
+  assert.deepEqual(await attempts(), [
+    ...refusedIn(first),
+    ...refusedIn(first + quarter),
+  ]);
+  assert.deepEqual(await closed(), [
+    { bucket: first },
+    { bucket: first + 2 * quarter },
+  ]);
+  assert.equal(await sealed(db, reads), people.length);
+  assert.equal(await sealed(db, writes), people.length);
+  await checkForRestore(db, reads);
+};
+
 /**
  * What `reads` makes of a quarter of requests, their prices and a request still under way that
  * `writes` stored. Held against what it makes of its own, so a better rule changes both.

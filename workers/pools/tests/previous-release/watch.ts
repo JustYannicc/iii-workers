@@ -10,6 +10,7 @@ import { SqlClient } from "effect/sql";
 import { createLogger } from "evlog";
 import type { Generation } from "iii-effect-adapters/generation";
 
+import type { Route } from "../../../../packages/pool-routing/src/index.ts";
 import type { RecordedMinute } from "../../../watch/src/contracts.ts";
 import { readPool } from "../../../watch/tests/session-pools.ts";
 import { file } from "./database.ts";
@@ -26,9 +27,10 @@ import {
 } from "./pool.ts";
 import { current } from "./release.ts";
 import type { Release } from "./release.ts";
-import { quarter, route } from "./writer.ts";
+import { claudeLimits, quarter, route } from "./writer.ts";
 
 const minute = 60_000;
+const hour = 60 * minute;
 const week = 7 * 1440 * minute;
 const occurrence = "a".repeat(64);
 const provider = "codex";
@@ -52,24 +54,34 @@ const capabilities = [
     unavailableReason: "writer_unconfirmed",
   },
   { account: "unread", status: "unknown_quota" },
+  // Its provider refused a request, and the account takes none until it may be asked again.
+  { account: "waiting", status: "connected" },
 ] as const;
 
 type Observed = Omit<
   Parameters<Release["collector"]["capture"]>[2][number],
   "observedAt" | "provider"
 >;
+/** What the proxy reads of an account, for each of its models. */
+export type Read = (account: string, now: number) => readonly Route[];
+const codex: Read = (account, now) => [route(account, now)];
 const observe = async (
   db: Database,
   release: Release,
-  accounts: readonly Observed[] = capabilities
+  accounts: readonly Observed[] = capabilities,
+  read = codex
 ) => {
   const now = db.now();
+  const routes = accounts.flatMap(({ account }) => read(account, now));
   await db.as(
     "pool_sampler",
     release.collector.capture(
-      accounts.map(({ account }) => route(account, now)),
+      routes,
       {
-        streams: [{ provider, account: "serving", count: 2, retryAt: 0 }],
+        streams: [
+          { provider, account: "serving", count: 2, retryAt: 0 },
+          { provider, account: "waiting", count: 0, retryAt: now + hour },
+        ],
         // One request is paid for, and one is still under way.
         charges: [now, null].map((settledAt) => ({
           provider,
@@ -83,8 +95,10 @@ const observe = async (
       },
       accounts.map((row) => ({
         ...row,
-        provider,
-        observedAt: db.now(),
+        provider:
+          routes.find(({ account }) => account === row.account)?.provider ??
+          provider,
+        observedAt: now,
       })),
       "regular"
     )
@@ -159,12 +173,12 @@ const send = async (
 };
 
 // The accounts somebody has to look at. A release may word or add other warnings as it likes.
-const incidents = async (db: Database) =>
+export const incidents = async (db: Database) =>
   await db.query(
     `SELECT signal_key, state FROM pool_watch.watch_incidents
      WHERE kind = 'disconnected' ORDER BY signal_key`
   );
-const history = async (db: Database, release: Release) =>
+export const history = async (db: Database, release: Release) =>
   await db.as("pool_watch", release.collector.readings(0, db.now()));
 /** What a release makes of the one account whose limit is read. */
 const serving = (readings: readonly (typeof RecordedMinute.Type)[]) => {
@@ -237,7 +251,7 @@ const laterObservation = async (
 };
 
 // One release at a time runs the pool, and hands it over when it stops.
-const ownedBy =
+export const ownedBy =
   (db: Database) =>
   async <A>(release: Release, use: (token: Generation) => Promise<A>) => {
     await takeOver(db, release);
@@ -252,15 +266,16 @@ const ownedBy =
     await giveUp(db, release, token);
     return result;
   };
-const ticking =
+export const ticking =
   (db: Database) =>
   async (
     release: Release,
     token: Generation,
-    accounts?: readonly Observed[]
+    accounts?: readonly Observed[],
+    read?: Read
   ) => {
     db.at(db.now() + minute);
-    await observe(db, release, accounts);
+    await observe(db, release, accounts, read);
     supervise(token, db.now());
     await check(db, release, token);
   };
@@ -320,6 +335,7 @@ export const warningsAcross = async (writes: Release, reads: Release) => {
       { account: "signed-out", hold: "admin_disconnected" },
       { account: "unconfirmed", unavailable: true },
       { account: "unread", connected: true, unavailable: true },
+      { account: "waiting", connected: true },
     ].map(({ account, ...state }) => ({
       model: account,
       hold: undefined,
@@ -354,15 +370,30 @@ const saidOfAccounts = (texts: readonly string[]) =>
     /left out on purpose|Nobody can use|disconnected/u.test(text)
   );
 const knowsPaidUsage = (release: Release) => release === current;
+interface PaidUsage {
+  /** Claude's extra usage, else the credits of ChatGPT. */
+  readonly claude: boolean;
+  /** Whether its message went out before the takeover. */
+  readonly sent: boolean;
+  /** Whether it is the provider's only account. */
+  readonly alone: boolean;
+}
+const claudeAccount: Read = (account, now) => [
+  {
+    ...route(account, now),
+    provider: "claude",
+    windows: claudeLimits(account, now),
+  },
+];
 export const paidUsageAcross = async (
   writes: Release,
   reads: Release,
-  sentBefore: boolean,
-  alone: boolean
+  { claude, sent, alone }: PaidUsage
 ) => {
   const db = await installed();
   const owned = ownedBy(db);
   const tick = ticking(db);
+  const read = claude ? claudeAccount : undefined;
   const serves = { account: "serving", status: "connected" };
   const beside = alone ? [] : [serves];
   const out = [...beside, { account: "paid", status: "paid_usage" }];
@@ -373,9 +404,9 @@ export const paidUsageAcross = async (
     token: Generation,
     accounts = out
   ) => {
-    await tick(release, token, accounts);
-    await tick(release, token, accounts);
-    await tick(release, token, accounts);
+    await tick(release, token, accounts, read);
+    await tick(release, token, accounts, read);
+    await tick(release, token, accounts, read);
   };
   const open = async () =>
     await db.query(
@@ -384,11 +415,11 @@ export const paidUsageAcross = async (
 
   const first = await owned(writes, async (token) => {
     await minutes(writes, token);
-    return sentBefore ? await send(db, writes, token) : [];
+    return sent ? await send(db, writes, token) : [];
   });
   assert.equal(
     saidOfAccounts(first).length,
-    sentBefore && knowsPaidUsage(writes) ? told : 0
+    sent && knowsPaidUsage(writes) ? told : 0
   );
   const opened = await open();
   assert.equal(opened.length, knowsPaidUsage(writes) ? told : 0);
@@ -415,7 +446,7 @@ export const paidUsageAcross = async (
   // Told once: by whichever of the two knows it, or late by the one that has only to pass it on.
   assert.equal(
     saidOfAccounts(second).length,
-    sentBefore && knowsPaidUsage(writes) ? 0 : told
+    sent && knowsPaidUsage(writes) ? 0 : told
   );
   await checkForRestore(db, reads);
 
