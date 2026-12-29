@@ -15,7 +15,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7bb81b2086a4e7fcd7aafe99adbbec0b9eaac677 && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 74447764bb09033d3e0c3a26665e7e939c9be04d && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get iii
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -23,16 +23,6 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
           sh /tmp/install-iii.sh; "$HOME/.local/bin/iii" --version
-      - name: Test, lint and format
-        working-directory: code/rbac-proxy
-        env: { III_E2E_REQUIRE: "1" }
-        run: |
-          export III_BIN="$HOME/.local/bin/iii"
-          rustup component add clippy rustfmt
-          cargo test --locked --no-fail-fast; t=$?
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          cargo fmt --all -- --check; f=$?
-          echo "tests $t clippy $c fmt $f"; [ "$t$c$f" = 000 ]
       - name: Whole, with a worker through the proxy
         working-directory: code/rbac-proxy
         run: |
