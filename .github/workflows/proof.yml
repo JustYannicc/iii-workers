@@ -1,81 +1,68 @@
-name: A schedule waits for its limit, end to end, after a review
+name: Schedules in the console, on the newest main, and the sign-in scenario
 on:
   push:
-    branches: ["proof/schedules-16"]
+    branches: ["proof/schedules-17"]
 permissions:
   contents: read
 jobs:
-  prove:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "scenarios", dir: harness, also: "queue iii-directory session-manager context-manager cron state database", run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked -p harness-integration --all-targets -- -D warnings; b=$?; cargo test --locked -p harness-integration; d=$?; make integration-build INTEGRATION_PROFILE=debug; for s in INT-090 INT-060; do make integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s III_BIN=$III_ENGINE_BIN; d=$((d + $?)); done; exit $((a + b + d))" }
+  main:
+    name: harness and cron on the newest main
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    timeout-minutes: 75
+    env: { COMMIT: debaa049cabf2e5f332dec557cd45ba19507199e, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e815bff8ae898f10417bf9721e03319ab19f8e60 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Build the pages the workers embed
+      - name: Get the commit
         run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in ${{ matrix.dir }} ${{ matrix.also }}; do for page in ui native-ui; do if [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi; done; done
-      - name: Get the engine
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
         run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-      - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - name: Run it
-        working-directory: ${{ matrix.dir }}
-        shell: bash {0}
-        run: ${{ matrix.run }}
-      - name: Keep what a red scenario wrote
-        if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: scenarios
-          retention-days: 3
-          path: |
-            target/integration/**
-            harness/target/integration/**
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness cron
+      - name: Format, Clippy and tests of the harness and cron
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          set +e; cd harness; cargo fmt --all -- --check; f=$?
+          cargo clippy --locked --workspace --all-targets -- -D warnings; c=$?
+          cargo test --locked -p harness --lib --no-fail-fast; t=$?
+          cargo test --locked -p harness --test schemas --test foreign_session_status; s=$?
+          cargo test --locked -p harness-integration; i=$?
+          (cd ../cron && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib --bins); r=$?
+          echo "cron $r fmt $f clippy $c tests $t schemas $s suite $i"; [ $((f + c + t + s + i + r)) = 0 ]
+      - name: Cron's app
+        if: ${{ !cancelled() }}
+        run: pnpm --dir cron/native-ui typecheck && pnpm --dir cron/native-ui test
   signin:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "a sign-in ran out", dir: harness, also: "queue iii-directory session-manager context-manager cron state database", run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked -p harness-integration --all-targets -- -D warnings; b=$?; cargo test --locked -p harness-integration; d=$?; make integration-build INTEGRATION_PROFILE=debug; for s in INT-092 INT-090; do make integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s III_BIN=$III_ENGINE_BIN; d=$((d + $?)); done; exit $((a + b + d))" }
+    name: the sign-in scenario
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    timeout-minutes: 75
+    env: { COMMIT: 1d3e9166e810dd44d6bba6baf0afd6fc46fcdf10, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ceda0623281ec835447b6ab3e71f090d6bd3f67c && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Build the pages the workers embed
+      - name: Get the commit
         run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in ${{ matrix.dir }} ${{ matrix.also }}; do for page in ui native-ui; do if [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi; done; done
-      - name: Get the engine
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
         run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" queue iii-directory session-manager context-manager cron state database harness
+      - name: Engine
+        run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-      - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - name: Run it
-        working-directory: ${{ matrix.dir }}
-        shell: bash {0}
-        run: ${{ matrix.run }}
-      - name: Keep what a red scenario wrote
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: The scenarios' own tests, and the one with the new number
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          (cd harness && cargo fmt --all -- --check && cargo test --locked -p harness-integration)
+          make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
+          make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=INT-097
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: sign-in
-          retention-days: 3
-          path: |
-            target/integration/**
-            harness/target/integration/**
+        with: { name: evidence, path: target/integration, retention-days: 3 }
