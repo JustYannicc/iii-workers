@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f430b6b34ecc9f52592b82e8d1fceb197219303e && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5cb3f3f4cc0d0527dba894d3b9e9ff99b971685b && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the pages the workers embed
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
