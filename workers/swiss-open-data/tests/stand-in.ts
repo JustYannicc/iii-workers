@@ -95,6 +95,8 @@ export const run = async <A, E>(
     readonly webOnlyReads?: boolean;
     /** Every event the worker raises fails with this code: the engine away, or refusing it. */
     readonly failRaises?: "TIMEOUT" | "FORBIDDEN";
+    /** Whether something observes the worker's events; it does unless this says no. */
+    readonly observed?: boolean;
     /** Every key the worker deletes from the state worker fails, as when it does not answer. */
     readonly failStateDeletes?: boolean;
   } = {}
@@ -120,6 +122,7 @@ export const run = async <A, E>(
     Layer.provideMerge(keyValueStore({ scope: "swiss-open-data" })),
     Layer.provideMerge(
       testLayer({
+        observed: () => options.observed !== false,
         intercept: ({ dispatch, functionId, payload }, proceed) => {
           if (functionId === "state::delete") {
             stateDeletes.push(payload);

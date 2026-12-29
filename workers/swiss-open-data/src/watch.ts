@@ -3,10 +3,15 @@
 // notice or warning it has not seen. What it has seen is kept in iii's state, so a restart does not
 // raise everything again; the first check only remembers, so turning watching on does not flood
 // observers with what was already there. Turning a watch off forgets, so turning it on again
-// starts the same way.
+// starts the same way. While nothing observes an event, its check doesn't run either.
 import { Effect, Option, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { EvlogLogger, raise as raiseEvent, saidOnce } from "iii-effect";
+import {
+  EvlogLogger,
+  isObserved,
+  raise as raiseEvent,
+  saidOnce,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -135,9 +140,34 @@ const due = (kind: Kind, minutes: number, now: number, manual: boolean) =>
 /** Which kinds were forgotten since watching them was turned off, so forgetting runs once. */
 const forgotten = { disruptions: false, warnings: false };
 
+const EVENTS = { disruptions: onDisruption, warnings: onWarning };
+
 /**
- * One kind: forgotten once after watching it is turned off (tried again at each tick until it
- * works); checked when due, and again at the next tick if it failed.
+ * How long nothing may observe an event before what was raised is forgotten: longer than an
+ * observer is away for a restart, and short enough that a new one is not told of what is long known.
+ */
+const UNHEARD_MS = 60 * 60_000;
+/** Since when nothing observes each event. */
+const unheardSince: Record<Kind, number | undefined> = {
+  disruptions: undefined,
+  warnings: undefined,
+};
+
+/** Whether the event is heard: not right now (`away`), or not for so long that nobody waits for it. */
+const hearing = (kind: Kind, now: number) =>
+  Effect.gen(function* heardAtAll() {
+    if (yield* isObserved(EVENTS[kind])) {
+      unheardSince[kind] = undefined;
+      return "heard" as const;
+    }
+    unheardSince[kind] ??= now;
+    return now - unheardSince[kind] < UNHEARD_MS ? "away" : "unheard";
+  });
+
+/**
+ * One kind: forgotten once after watching it is turned off, or after nothing has observed it for
+ * long (tried again at each tick until it works); checked when due, and again at the next tick if
+ * it failed. A run by hand checks whether or not something observes.
  */
 const watchKind = <E extends { readonly message: string }, R>(
   kind: Kind,
@@ -146,7 +176,9 @@ const watchKind = <E extends { readonly message: string }, R>(
   run: Effect.Effect<number, E, R>
 ) =>
   Effect.gen(function* watchKindOnce() {
-    if (minutes === 0) {
+    const now = Date.now();
+    const heard = manual ? "heard" : yield* hearing(kind, now);
+    if (minutes === 0 || heard === "unheard") {
       if (!forgotten[kind]) {
         const forgot = yield* forget(kind).pipe(
           saidOnce(`forgetting the ${kind} seen`)
@@ -157,8 +189,10 @@ const watchKind = <E extends { readonly message: string }, R>(
       }
       return null;
     }
+    if (heard === "away") {
+      return null;
+    }
     forgotten[kind] = false;
-    const now = Date.now();
     if (!due(kind, minutes, now, manual)) {
       return null;
     }
@@ -196,7 +230,7 @@ export const watch = schedule(
   {
     cron: Result.getOrThrow(cronForInterval("5 minutes")),
     description:
-      "Checks SBB's disruptions and MeteoSwiss's warnings as often as the settings ask, and raises swiss-open-data::on-disruption and on-warning for what is new. Run by the engine's cron; run by hand it checks every watch that is on.",
+      "Checks SBB's disruptions and MeteoSwiss's warnings as often as the settings ask, while something observes swiss-open-data::on-disruption or on-warning, and raises them for what is new. Run by the engine's cron; run by hand it checks every watch that is on.",
     id: "swiss-open-data::watch",
   },
   ({ manual }) =>

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { Schema } from "effect";
 import { memoryState } from "iii-effect";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { Disruption, WarningEvent } from "../src/contracts.ts";
 import { linesOf } from "../src/disruptions.ts";
@@ -159,6 +159,47 @@ test("a watch turned off forgets, so turning it on again only remembers", async 
   );
   success(again.result);
   assert.equal(again.raised.length, 0);
+});
+
+const minutes = (count: number) => {
+  vi.setSystemTime(Date.now() + count * 60_000);
+};
+
+test("nothing is asked while nobody listens: a short silence loses no notice, a long one starts afresh", async () => {
+  vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const state = memoryState();
+  let notices = [notice("1", "Line S9 is")];
+  const answers = () => ({
+    json: { results: notices, total_count: notices.length },
+  });
+  const tick = async (observed: boolean) => {
+    minutes(5);
+    const { raised, sent } = await run(
+      watchOnce(false),
+      answers,
+      { watch_disruptions_minutes: 5 },
+      { observed, state }
+    );
+    return { asked: sent.length > 0, raised: raised.length };
+  };
+  assert.deepEqual(await tick(true), { asked: true, raised: 0 });
+
+  notices = [notice("2", "Line S5 is"), ...notices];
+  assert.deepEqual(await tick(false), { asked: false, raised: 0 });
+  minutes(30);
+  assert.deepEqual(await tick(false), { asked: false, raised: 0 });
+  assert.deepEqual(await tick(true), { asked: true, raised: 1 });
+
+  notices = [notice("3", "Line S8 is"), ...notices];
+  assert.deepEqual(await tick(false), { asked: false, raised: 0 });
+  minutes(60);
+  assert.deepEqual(await tick(false), { asked: false, raised: 0 });
+  assert.deepEqual(await tick(true), { asked: true, raised: 0 });
+  notices = [notice("4", "Line S7 is"), ...notices];
+  assert.deepEqual(await tick(true), { asked: true, raised: 1 });
 });
 
 const quiet = () => ({ json: { results: [], total_count: 0 } });

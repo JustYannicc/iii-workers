@@ -55,14 +55,14 @@ export const settings = defineSettings({
     watch_disruptions_minutes: count(0, 1440)
       .annotate({
         description:
-          "How often to check SBB for disruptions, with 0 stopping the checks.",
+          "How often to check SBB for disruptions while something listens for them, with 0 stopping the checks.",
         title: "Disruption check interval (minutes)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     watch_warnings_minutes: count(0, 1440)
       .annotate({
         description:
-          "How often to check MeteoSwiss for weather warnings, downloading about 9 MB each time, with 0 stopping the checks.",
+          "How often to check MeteoSwiss for weather warnings while something listens for them, downloading about 9 MB each time, with 0 stopping the checks.",
         title: "Weather warning check interval (minutes)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
