@@ -1,38 +1,55 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/weak-signal-1"]
+    branches: ["proof/saved-list-bot-4"]
 permissions:
   contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
 jobs:
-  sdk:
-    name: "the browser SDK's tests, types and a real engine"
+  green:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "an open chat keeps its limits, three times", cold: true, at: c4dfacd0bffd3f1d6cb038d6ecd651fe2d3e714b, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
+          - { name: "everything the cold start step runs", cold: true, at: c4dfacd0bffd3f1d6cb038d6ecd651fe2d3e714b, folder: ade, run: "(cd web && pnpm test:cold-start)" }
+          - { name: "everything the cold start step runs, with 3435", cold: true, at: f5d85c384e0525021d787557729f850fe7404ae9, folder: ade, run: "(cd web && pnpm test:cold-start)" }
+          - { name: "types, style and page tests of 3217 and 3550", at: c4dfacd0bffd3f1d6cb038d6ecd651fe2d3e714b, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx e2e/stress/chat-traffic.spec.ts e2e/stress/address.ts && pnpm exec vitest run)" }
+          - { name: "types, style and page tests of 3435", at: f5d85c384e0525021d787557729f850fe7404ae9, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chats.ts src/hooks/use-saved-chats.test.tsx && pnpm exec vitest run)" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { III_TELEMETRY_ENABLED: "false" }
+    timeout-minutes: 90
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 2c9450b08c00e1644905965f643c7cae4e1762f8 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Packages
-        run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...'
-      - name: Get the engine
+      - name: Build the worker's pages, if it has any
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+      - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin"
-          echo "III_BIN=$bin" >> "$GITHUB_ENV"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Types and unit tests
-        working-directory: sdk/packages/node/iii-browser
-        run: pnpm exec tsc --noEmit && pnpm exec vitest run
-      - name: On a real engine
-        env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: The ADE and a browser
+        if: matrix.cold
         run: |
-          cp "$III_BIN" ./iii && chmod +x ./iii
-          bash scripts/start-iii.sh --config sdk/fixtures/config-test.yaml --port 49199
-          cd sdk/packages/node/iii-browser && pnpm exec vitest run --config vitest.integration.config.ts tests/integration/dead-connection.test.ts
+          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
+          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
+          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml
+          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
