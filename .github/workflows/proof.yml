@@ -11,8 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "build harness of #3554", commit: 8bed9b688e80ec4400e12851f287d5ad0c46abb5, dir: harness }
-          - { name: "build iii-directory of #3554", commit: 8bed9b688e80ec4400e12851f287d5ad0c46abb5, dir: iii-directory }
+          - { name: "build web of #2755", commit: 21eec19379712626495f51b66e7971985746e2c9, dir: web }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -36,11 +35,11 @@ jobs:
         working-directory: ${{ matrix.dir }}
         run: |
           cargo build --release --locked --bin ${{ matrix.dir }}
-          mkdir -p "$RUNNER_TEMP/out" && cp target/release/${{ matrix.dir }} "$RUNNER_TEMP/out/" && cp -r prompts "$RUNNER_TEMP/out/prompts"
+          mkdir -p "$RUNNER_TEMP/out" && cp target/release/${{ matrix.dir }} "$RUNNER_TEMP/out/"
           cd "$RUNNER_TEMP/out" && echo ${{ matrix.commit }} > COMMIT && sha256sum ${{ matrix.dir }} | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.dir }}-3554
+          name: ${{ matrix.dir }}-build
           path: ${{ runner.temp }}/out
           retention-days: 7
           if-no-files-found: error
