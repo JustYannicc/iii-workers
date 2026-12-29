@@ -21,7 +21,7 @@ jobs:
         run: |
           mkdir work && cd work && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7a72b4ce7169a18240fbbb03875c033b5f97bbb && git checkout -q FETCH_HEAD
           git apply --index ../proof/test.patch && git diff --cached --stat
-          test "$(git write-tree)" = a31fce4f89b94e81825895a94cbac27c299bc0f2
+          test "$(git write-tree)" = 1f292594dbb278308914efdf1da5ea8bfde8bb7c
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the pages of everything that is compiled
@@ -52,7 +52,7 @@ jobs:
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
   e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       SKIP_UI_BUILD: "1"
@@ -63,7 +63,7 @@ jobs:
         run: |
           mkdir work && cd work && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7a72b4ce7169a18240fbbb03875c033b5f97bbb && git checkout -q FETCH_HEAD
           git apply --index ../proof/test.patch && git diff --cached --stat
-          test "$(git write-tree)" = a31fce4f89b94e81825895a94cbac27c299bc0f2
+          test "$(git write-tree)" = 1f292594dbb278308914efdf1da5ea8bfde8bb7c
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the pages of everything that is compiled
@@ -78,11 +78,13 @@ jobs:
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           dirname "$bin" >> "$GITHUB_PATH"
       - name: Build and test, as the pull request's workflow does
+        timeout-minutes: 15
         working-directory: work
         run: |
           rustup show active-toolchain || rustup toolchain install
           acp-client/tests/e2e/run-tests.sh
       - name: Again, to see that it holds
+        timeout-minutes: 6
         working-directory: work
         run: for i in 1 2 3 4; do acp-client/tests/e2e/run-tests.sh --no-build || exit 1; done
       - name: The logs when it failed
