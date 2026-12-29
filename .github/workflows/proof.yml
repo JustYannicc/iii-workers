@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/small-questions-3"]
+    branches: ["proof/chat-traffic-3"]
 permissions:
   contents: read
 env:
@@ -16,8 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "a page opens with one whole list at most, and the startup limits", cold: true, at: fef4eaac77801232d60940ccae0e36cc2c7e1aeb, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts cold-start -g 'whole function list' --repeat-each 4 && pnpm test:cold-start)" }
-          - { name: "types and every test of the page", at: fef4eaac77801232d60940ccae0e36cc2c7e1aeb, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec vitest run && pnpm --dir ../../packages/traces-ui test)" }
+          - { name: "an open chat keeps its limits, six times", cold: true, at: 93759410314344a079c3272e4e3404200ff1471f, folder: ade, run: "(cd web && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/chat-traffic.spec.ts && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 6)" }
+          - { name: "everything the cold start step runs", cold: true, at: 93759410314344a079c3272e4e3404200ff1471f, folder: ade, run: "(cd web && pnpm test:cold-start)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
