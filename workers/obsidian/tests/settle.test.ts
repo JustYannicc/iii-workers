@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
@@ -20,6 +21,8 @@ import {
 } from "../src/contracts.ts";
 import { deviceOf } from "../src/devices.ts";
 import { gitIn, no, ok, vault } from "./vault-run.ts";
+
+const REAL_GIT = execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
 
 // What settling a conflict may do to a vault: only what the person chose, for the notes they were
 // shown, whatever else the change that waits had in it.
@@ -540,32 +543,44 @@ test("the change's side of a note is not taken once the folder it came with is t
   assert.equal(await at(root, "X.md"), "a note\n");
 });
 
-/** What is written next is written at this second of one minute. */
-const second = (count: number) => {
-  const time = `2026-01-01T00:00:0${count}Z`;
-  vi.stubEnv("GIT_AUTHOR_DATE", time);
-  vi.stubEnv("GIT_COMMITTER_DATE", time);
+/**
+ * Puts a clock on the path that git is started from: what it writes next is written at the second of
+ * one minute that `clock` was last set to, but for what the worker dates itself.
+ */
+const clock = async () => {
+  const bin = await vault({
+    git: `#!/bin/sh
+now=$(cat "$(dirname "$0")/now")
+GIT_AUTHOR_DATE="\${GIT_AUTHOR_DATE:-$now}" GIT_COMMITTER_DATE="\${GIT_COMMITTER_DATE:-$now}" exec "${REAL_GIT}" "$@"
+`,
+  });
+  await chmod(nodePath.join(bin, "git"), 0o755);
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+  return async (count: number) => {
+    await writeFile(nodePath.join(bin, "now"), `2026-01-01T00:00:0${count}Z`);
+  };
 };
 
 test("the version that was turned down is in the note's history, by its time, and can be restored from there", async () => {
   onTestFinished(() => {
     vi.unstubAllEnvs();
   });
-  second(1);
+  const second = await clock();
+  await second(1);
   const root = await vault({ "Note.md": "title\n", "Other.md": "other\n" });
   const base = await headOf(root);
-  second(2);
+  await second(2);
   const { head } = await pushed(root, base, "laptop", { "Note.md": "first\n" });
-  second(3);
+  await second(3);
   const { conflict } = await pushed(root, base, "phone", {
     "Note.md": "phone\n",
   });
   // The vault goes on while the phone's change waits, with this note and with others.
-  second(4);
+  await second(4);
   await pushed(root, head, "tablet", { "Other.md": "more\n" });
-  second(5);
+  await second(5);
   await pushed(root, head, "laptop", { "Note.md": "second\n" });
-  second(6);
+  await second(6);
   await ok(
     root,
     call(resolve, {
