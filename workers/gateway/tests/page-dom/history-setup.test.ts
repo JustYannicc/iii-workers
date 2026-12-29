@@ -66,7 +66,7 @@ const open = async (
   db: DatabaseSync | null = null
 ) => {
   const range = {
-    from: (endedAt === undefined ? SAMPLE_NOW : Date.parse(endedAt)) - 90 * day,
+    from: (endedAt === undefined ? SAMPLE_NOW : Date.parse(endedAt)) - 89 * day,
     to: endedAt === undefined ? SAMPLE_NOW : Date.parse(endedAt),
   };
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -192,8 +192,9 @@ test("a history that is no longer fetched is read up to its end, and the page sa
     )?.length,
     1
   );
+  // The limits below have forecasts of their own, which do not come from this history.
   assert.doesNotMatch(
-    text,
+    container.querySelector("[data-summary-as-of]")?.textContent ?? "",
     /last \d+ (?:days|weeks)|This week|Next week|Forecast/iu
   );
   assert.ok(asked.length > 0);

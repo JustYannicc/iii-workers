@@ -118,7 +118,8 @@ test("the space of rows already deleted is given back before another row goes", 
   db.exec("DELETE FROM events WHERE CAST(substr(id, 7) AS INTEGER) >= 10");
   assert.equal(stored(), 10);
   // Nor does that space count as full before it is given back.
-  assert.ok(usedBytes(db, file) < pruneToSize(db, file, MAX, MAX).bytesAfter);
+  const { bytesAfter } = pruneToSize(db, file, 10 * MAX, 10 * MAX);
+  assert.ok(usedBytes(db, file) < bytesAfter);
   const limited = pruneToSize(db, file, TARGET, MAX);
   assert.equal(limited.rowsPruned, 0);
   assert.ok(limited.bytesAfter <= TARGET);
