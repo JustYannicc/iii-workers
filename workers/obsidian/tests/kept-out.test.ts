@@ -563,7 +563,6 @@ const BYTES = {
 } satisfies Record<string, Buffer>;
 const converting = async (root: string) => {
   await writeFile(at(root, ".gitattributes"), ATTRIBUTES);
-  gitIn(root, "config", "filter.shout.clean", "tr a-z A-Z");
 };
 /** A file's bytes at a revision, as a device reads them. */
 const heldAt = (revision: string, path: string) =>
@@ -609,7 +608,9 @@ test("a vault whose history has converted text gets the files as they are, once,
   );
   const commit = await olderVault(root);
   await converting(root);
+  gitIn(root, "config", "filter.shout.clean", "tr a-z A-Z");
   const before = commit();
+  gitIn(root, "config", "--unset", "filter.shout.clean");
   // Changed by hand since, before the worker was updated.
   await writeFile(at(root, "Home.md"), "by hand\n");
 

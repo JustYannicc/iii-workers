@@ -9,7 +9,7 @@
 //   the ref moves. A crash between moving main and following leaves the ref behind, and the next
 //   call finishes the follow; nothing in the folder is ever reset.
 import { existsSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
@@ -31,7 +31,8 @@ import {
   treeOf,
 } from "./repository.ts";
 import type { Author, Landing } from "./repository.ts";
-import { folderTree, keepBytes, keepsBytes } from "./staged.ts";
+import { folderTree, keepBytes, keepsBytes, stillKeepBytes } from "./staged.ts";
+import { replaceFile } from "./whole-file.ts";
 
 const MARK = "obsidian.vault";
 const SERVER: Author = {
@@ -86,6 +87,7 @@ const HAND = "Changes made in the folder";
  */
 export const absorbFolder = (dir: string, what = HAND) =>
   Effect.gen(function* absorbFolderEffect() {
+    yield* stillKeepBytes(dir);
     let inTheWay: string | undefined;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const tree = yield* folderTree(dir);
@@ -234,12 +236,10 @@ export const openRepository = (dir: string) =>
             yield* git(dir, ["config", key, value]);
           }
           // Hidden files and folders (.obsidian, .trash, .DS_Store) stay out of the vault.
-          yield* Effect.promise(async () => {
-            await writeFile(
-              nodePath.join(dir, ".git", "info", "exclude"),
-              ".*\n"
-            );
-          });
+          yield* replaceFile(
+            nodePath.join(dir, ".git", "info", "exclude"),
+            ".*\n"
+          );
           yield* git(dir, ["symbolic-ref", "HEAD", "refs/heads/main"]);
           yield* git(dir, ["config", MARK, "true"]);
         }

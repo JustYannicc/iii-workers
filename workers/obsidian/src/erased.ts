@@ -2,14 +2,13 @@
 // is missing. A missing object is damage unless this list names it: only then may a tree be written
 // or a merge made without it, so a repository that lost something else still says so.
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
 
 import type { GitFailed } from "./git.ts";
 import { git, gitText } from "./git.ts";
+import { ownText } from "./whole-file.ts";
 
 /** One id and the time a line. It is never shown: a short text can be guessed from its id. */
 export const listAt = (dir: string) =>
@@ -25,8 +24,7 @@ export const blobId = (content: Buffer) =>
 /** The ids of every text erased from this vault. */
 export const erasedOf = (dir: string) =>
   Effect.promise(async () => {
-    const path = listAt(dir);
-    const text = existsSync(path) ? await readFile(path, "utf-8") : "";
+    const text = await ownText(listAt(dir));
     return new Set(
       text.split("\n").flatMap((line) => {
         const [blob = ""] = line.split(" ");
