@@ -1,0 +1,88 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  suite:
+    name: Console, all tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ff102415efcda52e080ca29e094a33bb12f952db && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web typecheck
+      - if: "!cancelled()"
+        run: cd ade/web && pnpm exec biome check public/manifest.webmanifest public/sw.js src/App.tsx src/components/chat/AgentPicker.tsx src/components/chat/ChatSettingsSheet.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/chat/LexicalShell.ios.test.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/LexicalShell.tsx src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/MessageList.pull.test.tsx src/components/chat/MessageList.tsx src/components/chat/ModelPicker.tsx src/components/chat/NewChatDialog.tsx src/components/chat/QueuedStrip.tsx src/components/chat/SharedInStrip.test.tsx src/components/chat/SharedInStrip.tsx src/components/chat/SystemPromptPicker.tsx src/components/chat/tail-scroll.ts src/components/shadcn/alert-dialog.tsx src/components/shadcn/dialog.tsx src/components/shadcn/dropdown-menu.tsx src/components/shadcn/input.test.tsx src/components/shadcn/input.tsx src/components/shadcn/popover.tsx src/components/shadcn/select.tsx src/components/shadcn/sheet.tsx src/components/ui/Annotations.tsx src/components/ui/ImageViewer.tsx src/components/ui/PageSidebar.tsx src/components/ui/Selector.tsx src/components/workspace/TabStrip.tsx src/hooks/use-close-on-back.test.tsx src/hooks/use-close-on-back.ts src/hooks/use-media-query.ts src/hooks/use-opened-for.test.tsx src/hooks/use-opened-for.ts src/hooks/use-pull-hides-keyboard.test.tsx src/hooks/use-pull-hides-keyboard.ts src/lib/attachments/from-files.ts src/lib/composer-insert.ts src/lib/launch-shortcuts.test.ts src/lib/launch-shortcuts.ts src/lib/send-key.ts src/lib/share-text.ts src/lib/shared-in.ts src/lib/software-keyboard.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
+      - if: "!cancelled()"
+        run: sudo apt-get install -y -q ripgrep >/dev/null && bash scripts/check-terminology.sh
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web lint:design
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web test
+  phone:
+    name: What a phone does, in Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ff102415efcda52e080ca29e094a33bb12f952db && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web exec playwright install --with-deps chromium
+      - name: Get the scripts
+        run: mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - run: |
+          cd "$RUNNER_TEMP/proof/look"; bad=0
+          for p in return back share pull strip; do echo "== $p"; node look.mjs $p chromium || { echo "RED $p"; bad=1; }; done
+          echo "== share-into"; node share-into.mjs || { echo "RED share-into"; bad=1; }
+          exit $bad
+        env: { WEB: "${{ github.workspace }}/ade/web" }
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: look-phone, path: "${{ runner.temp }}/proof/look/out", retention-days: 5 }
+  open:
+    name: The built console, opened by a shortcut (${{ matrix.what }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: the group, commit: ff102415efcda52e080ca29e094a33bb12f952db, back: "", key: group }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade session-manager
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1 && (cd ade && cargo build --locked) && cd session-manager && cargo build --locked
+      - name: An engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh
+          for n in 1 2 3; do sh "$RUNNER_TEMP/iii.sh" && break; sleep 20; done
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: pnpm --dir ade/web exec playwright install --with-deps chromium
+      - name: Get the scripts
+        run: mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - name: Open it
+        env: { BACK: "${{ matrix.back }}" }
+        run: |
+          bin() { ls "$PWD/$1/target/debug/$1" "$PWD/target/debug/$1" 2>/dev/null | head -1; }
+          export CONTEXT_ENGINE_BIN="$III_ENGINE_BIN" CONTEXT_SESSION_BIN="$(bin session-manager)" CONTEXT_CONSOLE_BIN="$(bin ade)"
+          mkdir -p "$RUNNER_TEMP/proof/look/out" && export LOOK_OUT="$RUNNER_TEMP/proof/look/out"
+          cp "$RUNNER_TEMP"/proof/look/zz-shortcuts.spec.ts ade/web/e2e/
+          cd ade/web && pnpm exec playwright test zz-shortcuts --reporter=list
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "look-${{ matrix.key }}", path: "${{ runner.temp }}/proof/look/out", retention-days: 5 }
