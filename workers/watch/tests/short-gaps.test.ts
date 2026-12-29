@@ -184,6 +184,42 @@ test("the real capture stores what these pools make up", async () => {
   assert.equal(rows.length, stored.length);
 });
 
+test("an account that is signed out is stored without limits, whatever the proxy says", async () => {
+  // The proxy still gives its limits here. The capture leaves them out.
+  const from = start + 20 * minute;
+  const stored = await capturedPool(
+    {
+      ...pools.Claude,
+      signedOut: (when, account) => account === 0 && when > from,
+    },
+    40
+  );
+  const signedOut = stored.filter((row) =>
+    row.routes.some((r) => !r.connected)
+  );
+  assert.equal(signedOut.length, 19);
+  for (const { routes } of signedOut) {
+    assert.ok(routes.every((r) => r.connected || r.windows.length === 0));
+  }
+  // So no gap beside such an account is filled, though both edges say the same.
+  assert.equal(filledIn(stored.filter((_, i) => i !== 30)).length, 0);
+  assert.equal(filledIn(stored.filter((_, i) => i !== 10)).length, 1);
+});
+
+test("a stored account that somebody holds back can't have limits", () => {
+  const held = {
+    ...route(start, [100, 100], "a"),
+    connected: false,
+    healthy: false,
+    hold: { kind: "admin_disconnected" },
+  };
+  assert.throws(() => sample(start, [held]), {
+    message: "Private quota history unavailable",
+  });
+  const [own] = sample(start, [{ ...held, windows: [] }]).routes;
+  assert.equal(own?.windows.length, 0);
+});
+
 // Two accounts, an hour of them, with a gap after the thirtieth minute. The end
 // of the five hours is given in minutes.
 interface Two {

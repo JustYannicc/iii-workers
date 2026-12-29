@@ -37,8 +37,8 @@ interface Proof extends Edges {
   readonly ends: ReadonlyMap<string, number>;
 }
 
-// Every account of the provider was read. One that is signed out or held back has
-// no balances either.
+// Every account of the provider was read. A capture stores one that is signed out
+// or held back without any limit.
 const isWhole = (row: Reading | undefined, provider: string) =>
   row !== undefined &&
   row.unavailable !== true &&
