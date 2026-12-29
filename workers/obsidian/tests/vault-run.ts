@@ -69,13 +69,29 @@ export const holding = (root: string, word: string) => {
 /** The on-head hints the stand-in devices received, in the current run. */
 export const hinted: { device: string; head: string }[] = [];
 
+/** The settings of a vault at `root`. */
+export const valuesFor = (root: string, agentsFolder = "") => ({
+  agentName: "Agent",
+  agentsFolder,
+  binDays: 30,
+  dailyFolder: "",
+  dailyFormat: "YYYY-MM-DD",
+  excluded: [],
+  folder: root,
+  maxFileBytes: 64,
+  searchLimit: 20,
+  timeZone: "UTC",
+});
+
 /** Serves every function, plus stand-ins for devices' on-head hints that record each call. */
 export const run = async <A, E>(
   root: string,
   effect: Effect.Effect<A, E, IIIWorker>,
   agentsFolder = "",
   /** Stands in for approval-gate; the calls then come from the agent harness, as it expects. */
-  gate?: GateStandIn
+  gate?: GateStandIn,
+  /** The worker the calls come from; none when absent. */
+  from = gate === undefined ? undefined : "harness"
 ) => {
   const events: WideEvent[] = [];
   hinted.length = 0;
@@ -86,28 +102,14 @@ export const run = async <A, E>(
         return {};
       })
     );
-  const caller =
-    gate === undefined ? undefined : { caller: { worker: "harness" } };
+  const caller = from === undefined ? undefined : { caller: { worker: from } };
   const worker = serve(
     ...all,
     stand("laptop"),
     stand("phone"),
     ...(gate === undefined ? [] : [gate.consume])
   ).pipe(
-    Layer.provide(
-      settings.of({
-        agentName: "Agent",
-        agentsFolder,
-        binDays: 30,
-        dailyFolder: "",
-        dailyFormat: "YYYY-MM-DD",
-        excluded: [],
-        folder: root,
-        maxFileBytes: 64,
-        searchLimit: 20,
-        timeZone: "UTC",
-      })
-    ),
+    Layer.provide(settings.of(valuesFor(root, agentsFolder))),
     Layer.provideMerge(
       testLayer({
         ...caller,
@@ -144,6 +146,15 @@ export const no = async <A, E>(
     assert.fail(`expected a failure, got ${JSON.stringify(result.success)}`);
   }
   return result.failure;
+};
+
+/** Calls as the worker's page does, from a tab of the console. */
+export const onPage = async <A, E>(
+  root: string,
+  effect: Effect.Effect<A, E, IIIWorker>
+) => {
+  const { result } = await run(root, effect, "", undefined, "browser:tab");
+  return result;
 };
 
 /** The failures of calls that must all fail, in one run. */
