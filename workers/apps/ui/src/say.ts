@@ -103,8 +103,12 @@ export const whyNot = (failure: Error | undefined): string => {
       ? "It started too often within an hour. It may be starting itself."
       : "It already ran for this.";
   }
-  // It ran, and only its answer was lost: started once more, an automation would run twice.
-  if (failure instanceof CallFailed && ranUnwritten(failure)) {
+  // It ran, and only its answer was lost or could not be read here: started once more, an automation
+  // would run twice.
+  if (
+    failure instanceof CallFailed &&
+    (ranUnwritten(failure) || failure.code === "invalid_output")
+  ) {
     return "This may have gone through, but its answer couldn't be read. Look before you try again.";
   }
   return "iii did not answer. Try again.";

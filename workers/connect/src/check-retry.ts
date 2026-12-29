@@ -254,7 +254,7 @@ const foundNobody = (error: Error) =>
       NOT_TAKEN.has(error.code)));
 
 /**
- * Whether no byte of a request that failed went out: its address was not found, or nobody there took the
+ * Whether nobody took a request that failed: its address was not found, or nobody there took the
  * connection. Stricter than `neverLeft`, since a worker tells people by it that nothing was sent.
  */
 export const reachedNobody = (

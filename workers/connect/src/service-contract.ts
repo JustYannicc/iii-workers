@@ -81,7 +81,7 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
     not_sent: Schema.optionalKey(
       Schema.Literal(true).annotate({
         description:
-          "Nothing of the request went out: the service's address was not found, or nobody there took the connection. Left out, it says nothing either way.",
+          "The service did not take the request: its address was not found, or nobody there took the connection. Left out, it says nothing either way.",
       })
     ),
     reason: SaidReason,
