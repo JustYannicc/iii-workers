@@ -1,0 +1,65 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  III_RELEASE_TAG: iii/v0.28.0
+jobs:
+  end-sessions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e45789b3026a0d2532dc038ba364bd19c496641a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get iii
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh; "$HOME/.local/bin/iii" --version
+      - name: Test, lint and format
+        working-directory: code/rbac-proxy
+        env: { III_E2E_REQUIRE: "1" }
+        run: |
+          export III_BIN="$HOME/.local/bin/iii"
+          rustup component add clippy rustfmt
+          t=0; c=0; f=0; cargo test --locked --no-fail-fast || t=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings || c=$?
+          cargo fmt --all -- --check || f=$?
+          echo "tests $t clippy $c fmt $f"; [ "$t$c$f" = 000 ]
+      - name: The new test ran and skipped nothing
+        working-directory: code/rbac-proxy
+        run: |
+          export III_BIN="$HOME/.local/bin/iii"
+          cargo test --locked --test integration -- --exact the_named_worker_ends_a_keys_sessions_and_nobody_else_does --nocapture > /tmp/new.txt 2>&1 && r=0 || r=$?
+          cat /tmp/new.txt; [ $r = 0 ] && grep -q '1 passed' /tmp/new.txt && ! grep -q 'skipping' /tmp/new.txt
+      - name: Whole, with the repaired case
+        working-directory: code
+        run: |
+          export III_BIN="$HOME/.local/bin/iii"
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4a90fd1f1330cfc4e4069163c8faedf44fcc1695 && git checkout -q FETCH_HEAD -- rbac-proxy/tests/e2e/workers/harness/src/cases.ts
+          cd rbac-proxy && cargo build --locked --release && bash tests/e2e/run-tests.sh
+  repaired-case-on-main:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4a90fd1f1330cfc4e4069163c8faedf44fcc1695 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get iii
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh; "$HOME/.local/bin/iii" --version
+      - name: Whole, and the harness' types
+        working-directory: code/rbac-proxy
+        run: |
+          export III_BIN="$HOME/.local/bin/iii"
+          cargo build --locked --release && bash tests/e2e/run-tests.sh
+          cd tests/e2e/workers/harness && npx --no-install tsc --noEmit -p .
