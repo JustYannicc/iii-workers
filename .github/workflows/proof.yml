@@ -1,0 +1,20 @@
+name: What a page nobody looks at costs
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Measure five rounds
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node --version; google-chrome --version; nproc
+          CHROME="$(readlink -f "$(command -v google-chrome)")"; [ -x "$(dirname "$CHROME")/chrome" ] && CHROME="$(dirname "$CHROME")/chrome"
+          export CHROME; ROUNDS=5 node measure.mjs
