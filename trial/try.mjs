@@ -132,7 +132,8 @@ try {
   r = await verify(people.bo)
   check('Bo, of the admins\' group, is one', r.ok?.name === 'bo' && r.ok.admin === true, r)
   if (!before.shown || !r.shown) throw new Error('nobody to go on with')
-  const parts = (shown) => shown.split('~')
+  // The sign-in's ID token and the newest one, which is left out while it is the same.
+  const parts = (shown) => { const [first, newest] = shown.split('~'); return [first, newest || first] }
   const signedIn = claims(parts(before.shown)[0])
   console.log(`     an ID token's claims: ${Object.keys(signedIn).join(', ')}`)
 
