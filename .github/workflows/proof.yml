@@ -1,0 +1,39 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "web: types, design lint, style", dir: ade/web, run: "pnpm exec tsc -b --noEmit && pnpm lint:design && pnpm exec biome check src/components/workspace/BrandMark.tsx src/components/workspace/BrandMark.test.tsx src/components/workspace/BrandMark.stories.tsx src/components/workspace/StageArt.tsx src/components/workspace/WorkspaceHeader.tsx src/components/engine/EngineHost.tsx src/hooks/use-running-versions.ts src/hooks/use-running-versions.test.tsx src/lib/home-runtime.ts src/lib/release-stage.ts src/lib/release-stage.test.ts" }
+          - { name: "web: tests 1 of 3", dir: ade/web, run: "pnpm exec vitest run --shard=1/3 --maxWorkers=4" }
+          - { name: "web: tests 2 of 3", dir: ade/web, run: "pnpm exec vitest run --shard=2/3 --maxWorkers=4" }
+          - { name: "web: tests 3 of 3", dir: ade/web, run: "pnpm exec vitest run --shard=3/3 --maxWorkers=4" }
+          - { name: "ade: fmt, clippy, tests", dir: ade, rust: true, run: "pnpm --dir web build && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "icons and words", dir: ., run: "python3 .github/scripts/iii_mark.py check && pip install -q pytest && python3 -m pytest -q .github/scripts/tests/test_iii_mark.py && sudo apt-get install -y -qq ripgrep && scripts/check-terminology.sh" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b52eb0c24a86d1a99ad2b8e67f1a48ce7bdfe641 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: matrix.dir != '.'
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages and pages
+        if: matrix.dir != '.'
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade harness
+      - name: Rust
+        if: matrix.rust
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        run: ${{ matrix.run }}
