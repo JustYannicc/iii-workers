@@ -89,6 +89,7 @@ export interface ToolRow {
   note?: string
   /** A server turned off for all of iii: no switch here turns it on. */
   turnedOff?: true
+  managed?: true
   /** False when only its switch is left, null while its list isn't read. */
   installed: boolean | null
 }
@@ -148,6 +149,7 @@ function serverRow(server: McpServerEntry): ToolRow {
     name: server.name,
     description: server.title ?? '',
     places: server.target ? [server.target] : [],
+    ...(server.managed ? { managed: true } : {}),
     ...(server.disabled ? { turnedOff: true } : {}),
     installed: true,
   }

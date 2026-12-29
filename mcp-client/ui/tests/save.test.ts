@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import type { ExtensionIii } from '@iii-dev/console-ui'
+import { describe, expect, it, vi } from 'vitest'
 import type { Api } from '../src/api'
 import { mapAsJson, readMapEdit } from '../src/config-model'
+import { finishSwitches, saveConnection } from '../src/project-scope'
 import {
   approveEntry,
   asksGate,
@@ -501,5 +503,74 @@ describe('shareEntry', () => {
     const f = fake({ confirm: false })
     expect(await shareEntry(f.deps, 'linear', refs)).toEqual(false)
     expect(f.calls).toEqual(['confirm'])
+  })
+})
+
+describe('adding a server for one project', () => {
+  const update = 'harness::projects::update'
+  const set = 'harness::chat-settings::set'
+  const project = { id: 'p1', tools: { servers: { linear: true } } }
+  const settings = { tools: { servers: { linear: false } } }
+  function form(opts?: Parameters<typeof fake>[0]) {
+    const { deps, calls } = fake(opts)
+    const call = vi.fn(async (fn: string, _payload: unknown) => {
+      calls.push(fn)
+      return fn === update ? { project } : { settings }
+    })
+    const iii = { call } as unknown as ExtensionIii
+    deps.api.iii = iii
+    const save = (id: string) => saveConnection(deps, 'linear', SPEC.linear, null, id)
+    return { deps, calls, call, iii, save }
+  }
+
+  it('finishes the approved write before switching on in the project, then off in general', async () => {
+    const { save, calls, call } = form({ blockCount: 1 })
+    expect(await save('p1')).toMatchObject({ saved: true, unfinished: null })
+    expect(calls).toEqual([
+      'validate', 'blockCount', 'confirm', 'removeBlock', 'approve:linear:fp1', 'write:linear', update, set,
+    ])
+    expect(call.mock.calls).toEqual([[update, project], [set, { patch: settings }]])
+  })
+
+  it('leaves the switches alone for Every project and when saving fails or is declined', async () => {
+    const all = form()
+    expect((await all.save('')).saved).toBe(true)
+    expect(all.call).not.toHaveBeenCalled()
+    const declined = form({ confirm: false })
+    expect((await declined.save('p1')).saved).toBe(false)
+    expect(declined.call).not.toHaveBeenCalled()
+    const failed = form()
+    failed.deps.api.writeEntry = async () => { throw new Error('write failed') }
+    await expect(failed.save('p1')).rejects.toThrow('write failed')
+    expect(failed.call).not.toHaveBeenCalled()
+  })
+
+  it('does not switch off everywhere until the project confirms its switch', async () => {
+    const { save, iii, call } = form()
+    call.mockResolvedValueOnce({ project: { ...project, tools: { servers: { linear: false } } } })
+    const { saved, unfinished } = await save('p1')
+    expect(saved).toBe(true)
+    expect(unfinished?.step).toBe('project')
+    expect(call.mock.calls).toEqual([[update, project]])
+    expect(await finishSwitches(iii, unfinished!)).toBeNull()
+    expect(call.mock.calls.slice(1)).toEqual([[update, project], [set, { patch: settings }]])
+  })
+
+  it('names the server still on everywhere and retries just the second write', async () => {
+    const { save, iii, calls, call } = form()
+    call.mockResolvedValueOnce({ project }).mockRejectedValueOnce(new Error('Disk full'))
+    const { saved, unfinished } = await save('p1')
+    expect(saved).toBe(true)
+    expect(unfinished?.message).toContain('Still on everywhere: “linear”. Disk full')
+    calls.length = 0
+    expect(await finishSwitches(iii, unfinished!)).toBeNull()
+    expect(calls).toEqual([set])
+    expect(call.mock.calls.at(-1)).toEqual([set, { patch: settings }])
+  })
+
+  it('reports uncertainty after a timeout', async () => {
+    const { save, call } = form()
+    call.mockResolvedValueOnce({ project }).mockRejectedValueOnce({ code: 'TIMEOUT', message: 'Invocation timeout' })
+    expect((await save('p1')).unfinished?.message).toContain("couldn't tell")
   })
 })

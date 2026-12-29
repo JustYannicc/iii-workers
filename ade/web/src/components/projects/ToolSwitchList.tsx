@@ -56,6 +56,7 @@ export function ToolSwitchList({
   hint,
   error,
   inForm = false,
+  projectId,
 }: {
   kinds: readonly ToolKind[]
   /** The switches this table edits: their names show even when not installed. */
@@ -73,6 +74,8 @@ export function ToolSwitchList({
    * frame, and the names with a switch come first.
    */
   inForm?: boolean
+  /** A new project gets an id only once it is saved. */
+  projectId?: string
 }) {
   const ids = useId()
   const catalog = useToolCatalog(true)
@@ -110,12 +113,18 @@ export function ToolSwitchList({
           const { state, rows: listed } = catalog[kind]
           const unread = state === 'missing' || state === 'failed'
           const shown = filterToolRows(rows[kind], query)
+          const empty =
+            inForm && kind === 'servers'
+              ? 'No MCP servers yet.'
+              : NOTES[kind].ready
           const note =
-            state !== 'ready' || rows[kind].length === 0
+            state !== 'ready'
               ? NOTES[kind][state]
-              : shown.length === 0
-                ? 'Nothing matches.'
-                : null
+              : !rows[kind].length
+                ? empty
+                : shown.length === 0
+                  ? 'Nothing matches.'
+                  : null
           return (
             <section
               key={kind}
@@ -124,13 +133,22 @@ export function ToolSwitchList({
               aria-labelledby={`${ids}-${kind}`}
               className="flex min-w-0 flex-col gap-2"
             >
-              <div className="flex items-baseline justify-between gap-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <h3
                   id={`${ids}-${kind}`}
                   className="text-sm font-semibold text-ink"
                 >
                   {HEADINGS[kind]}
                 </h3>
+                {kind === 'servers' && inForm && state !== 'missing' ? (
+                  projectId ? (
+                    <ServerLink context={{ addForProject: projectId }} />
+                  ) : (
+                    <p className="text-xs text-ink-faint">
+                      Save the project first to add an MCP server here.
+                    </p>
+                  )
+                ) : null}
                 {controlLabel && shown.length > 0 ? (
                   <span aria-hidden className="text-xs text-ink-faint">
                     {controlLabel}
@@ -143,6 +161,7 @@ export function ToolSwitchList({
                     <ToolRowItem
                       key={row.key}
                       row={row}
+                      edit={inForm && row.kind === 'servers' && !!row.installed}
                       control={control(row)}
                       hint={hint?.(row)}
                       error={error?.(row)}
@@ -175,13 +194,41 @@ export function ToolSwitchList({
   )
 }
 
+/** Keep the dialog and its unsaved choices open. The list refreshes on return. */
+function ServerLink({
+  context,
+}: {
+  context: { server: string } | { addForProject: string }
+}) {
+  const edit = 'server' in context
+  return (
+    <Button
+      size="sm"
+      variant={edit ? 'link' : 'secondary'}
+      nativeButton={false}
+      aria-label={edit ? `Edit ${context.server}` : undefined}
+      render={
+        <a
+          href={hashForWorkerPage('mcp-client', 'mcp-client-servers', context)}
+          target="_blank"
+          rel="noopener noreferrer"
+        />
+      }
+    >
+      {edit ? 'Edit' : 'Add an MCP server'}
+    </Button>
+  )
+}
+
 function ToolRowItem({
   row,
+  edit,
   control,
   hint,
   error,
 }: {
   row: ToolRow
+  edit: boolean
   control: ReactNode
   hint?: string
   error?: string
@@ -206,6 +253,13 @@ function ToolRowItem({
             </span>
           ) : null}
           {row.installed === false ? <Badge>Not installed</Badge> : null}
+          {edit ? (
+            row.managed ? (
+              <Badge>Managed by another worker</Badge>
+            ) : (
+              <ServerLink context={{ server: row.name }} />
+            )
+          ) : null}
         </div>
         {row.description ? (
           <p className="line-clamp-2 text-xs leading-5 wrap-anywhere text-ink-faint">

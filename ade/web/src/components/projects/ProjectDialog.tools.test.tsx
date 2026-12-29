@@ -4,6 +4,7 @@ import { act, createContext, useContext } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/shadcn/tooltip'
+import { workerRouteFromHash } from '@/hooks/use-hash-route'
 import { seedChatProjectsForTests } from '@/hooks/use-chat-projects'
 import {
   resetChatSettingsForTests,
@@ -111,7 +112,11 @@ async function flush() {
   })
 }
 
-async function render(project: ChatProject | null = web, open = true) {
+async function render(
+  project: ChatProject | null = web,
+  open = true,
+  projects = project ? [project] : [],
+) {
   if (!root) {
     host = document.body.appendChild(document.createElement('div'))
     root = createRoot(host)
@@ -123,7 +128,7 @@ async function render(project: ChatProject | null = web, open = true) {
           open={open}
           onOpenChange={onOpenChange}
           project={project}
-          projects={project ? [project] : []}
+          projects={projects}
           conversations={[]}
           initialFolders={['/home/u/new']}
         />
@@ -216,6 +221,81 @@ afterEach(() => {
 })
 
 describe("the project's skills and servers", () => {
+  it('opens Add and Edit in another tab and keeps the project draft', async () => {
+    await render()
+    typeName('renamed')
+    await press('Show')
+    choose('alpha', 'off')
+    const links = [
+      ...document.querySelectorAll<HTMLAnchorElement>('[data-project-tools] a'),
+    ]
+    expect(links.map((a) => a.textContent)).toEqual([
+      'Add an MCP server',
+      'Edit',
+    ])
+    expect(links.map((a) => workerRouteFromHash(a.hash))).toEqual([
+      {
+        scope: 'mcp-client',
+        pageId: 'mcp-client-servers',
+        context: { addForProject: web.id },
+      },
+      {
+        scope: 'mcp-client',
+        pageId: 'mcp-client-servers',
+        context: { server: 'linear' },
+      },
+    ])
+    for (const link of links) {
+      expect(link.target).toBe('_blank')
+      expect(link.rel).toContain('noopener')
+    }
+    engine.answers['mcp-client::servers::list'] = () => ({
+      servers: [{ name: 'new-server', manual: true }],
+    })
+    await render(web, true, [
+      { ...web, updated_at_ms: 1, tools: { servers: { 'new-server': true } } },
+    ])
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await flush()
+    expect(dropdown('new-server')?.value).toBe('on')
+    expect(dropdown('alpha')?.value).toBe('off')
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(sent(UPDATE, SET)).toEqual([])
+    await press('Save')
+    expect(sent(UPDATE)).toEqual([
+      [
+        UPDATE,
+        { id: web.id, name: 'renamed', tools: { skills: { alpha: false } } },
+      ],
+    ])
+  })
+
+  it('asks to save a new project first', async () => {
+    engine.answers['mcp-client::servers::list'] = () => ({ servers: [] })
+    await render(null)
+    await press('Show')
+    expect(section()?.textContent).toContain('Save the project first')
+    expect(section()?.querySelector('a')).toBeNull()
+  })
+
+  it('can add the first server to a saved project', async () => {
+    engine.answers['mcp-client::servers::list'] = () => ({ servers: [] })
+    await render()
+    await press('Show')
+    expect(section()?.querySelector('a')?.textContent).toBe('Add an MCP server')
+  })
+
+  it('does not offer Edit for a missing server or one owned by another worker', async () => {
+    engine.answers['mcp-client::servers::list'] = () => ({
+      servers: [{ name: 'managed', manual: false }],
+    })
+    await render({ ...web, tools: { servers: { missing: false } } })
+    await press('Show')
+    expect(section()?.querySelector('[data-tool-row] a')).toBeNull()
+  })
+
   it('is absent on a harness that cannot switch them', async () => {
     seedChatProjectsForTests([web])
     await render()

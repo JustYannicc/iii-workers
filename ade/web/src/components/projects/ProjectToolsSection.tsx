@@ -34,6 +34,7 @@ const focusOnMount = (button: HTMLButtonElement | null) => button?.focus()
  * name off in the Chat settings.
  */
 export function ProjectToolsSection({
+  projectId,
   kinds,
   stored,
   draft,
@@ -45,6 +46,7 @@ export function ProjectToolsSection({
   stillOn,
   saving,
 }: {
+  projectId?: string
   kinds: readonly ToolKind[]
   /** The project's own switches, as saved. */
   stored: ToolSwitches
@@ -131,6 +133,7 @@ export function ProjectToolsSection({
           )}
           <ToolSwitchList
             inForm
+            projectId={projectId}
             kinds={kinds}
             switched={stored}
             hint={(row) =>

@@ -29,6 +29,8 @@
   The project dialog (new and edit) has the same table with a choice per name: as everywhere (it
   says whether that is on or off), on here, off here, or only in this project, which also switches
   the name off in general.
+- **Add or edit an MCP server from a project.** Under "Skills and servers", open the MCP client
+  in a new tab without losing your changes. A new server starts with just that project selected.
 - **A chat in Claude Code, Codex or another agent takes the name its agent gives it.** The first
   words stay as its title only until then (`title_by: "client"`).
 - **A chat that only reads says so.** An investigation of Sentinel's is held to the functions it
