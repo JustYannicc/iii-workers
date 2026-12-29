@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 12346214a54b657f1289547a9cb97c5c89a5ac12 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 834e05766485240996b7616b2939343baa27871c && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" provider-claude-code
@@ -24,7 +24,7 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           cargo fmt --check; a=$?
           cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
-          for t in what_came_before_goes_with_the_message_after_a_stopped_one what_came_before_goes_with_the_message_after_an_escape_in_the_terminal what_the_person_sends_instead_brings_it_or_not a_fresh_session_knows_no_message_that_may_be_put_back; do grep -q "$t ... ok" "$RUNNER_TEMP/tests.log" || { echo "$t did not pass"; b=1; }; done
+          for t in what_came_before_goes_with_the_message_after_a_stopped_one what_came_before_goes_with_the_message_after_an_escape_in_the_terminal a_message_sent_into_the_turn_does_not_stand_for_what_came_before what_the_person_sends_instead_brings_it_or_not a_fresh_session_knows_no_message_that_may_be_put_back; do grep -q "$t ... ok" "$RUNNER_TEMP/tests.log" || { echo "$t did not pass"; b=1; }; done
           cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
           echo "== without the fix, the test has to fail"
           sed -i 's/s.typed.is_none() && s.earlier/s.earlier/' src/cli/earlier.rs && ! git diff --quiet -- src/cli/earlier.rs || exit 1
