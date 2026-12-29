@@ -204,6 +204,21 @@ test("sendHeld keeps its rule within the service and stops where the service is 
   assert.deepEqual(abroad.seen, []);
 });
 
+test("a redirect whose query gives a name twice has no place in the rule's words, so it is the answer", async () => {
+  const { home, kit, leadsTo, run } = await signedIn();
+  leadsTo("/api/me?tag=a&tag=b");
+  let isAsked = false;
+  const stopped = await run(
+    kit.sendHeld({ method: "GET", path: "/to/302" }, (to) => {
+      isAsked = true;
+      return anywhere(to);
+    })
+  );
+  assert.equal(refusalOf(stopped).status, 302);
+  assert.equal(isAsked, false);
+  assert.deepEqual(home.seen, ["GET /to/302"]);
+});
+
 test("sendHeldWithHeaders hands on the headers of the answer it ends with, and asks there for the same kind", async () => {
   const { home, kit, leadsTo, run } = await signedIn();
   leadsTo("/api/me");
