@@ -23,7 +23,7 @@ A device keeps a P-256 key that never leaves it, and signs in with it for a bear
 | Request | Body | Answers `200` with |
 | --- | --- | --- |
 | `POST /v1/key/value` | `{}` | `{"random","ends_at"}`: a value to sign, good once and for 30 seconds |
-| `POST /v1/key/code` | `{"code","says","proof"}`, purpose `capture-pair` | `{"nr"}`: the key is on the list now. `code` is what `keys new` printed, `says` the device's name, 1 to 60 characters without control characters |
+| `POST /v1/key/code` | `{"code","says","proof"}`, purpose `capture-pair` | `{"nr"}`: the key is on the list now. `code` is what `keys new` printed, `says` the device's name, 1 to 60 characters without control characters or a web address |
 | `POST /v1/key/session` | `{"proof"}`, purpose `capture-connect` | `{"bearer","ends_at"}`: good for 15 minutes |
 
 Times are Unix milliseconds. A body has a `Content-Length` of at most 8 KiB. A request with an `Origin` header is `403`: no page signs in here.
@@ -51,7 +51,7 @@ A refusal is `401` with `{"code"}`:
 | `TAKEN_BACK` | the key was on the list and was taken off, for good |
 | `NOT_LET_IN` | the key isn't on the list |
 | `BAD_PROOF` | the signature, the clock or the value isn't good: get a new value and sign again |
-| `UNKNOWN_CODE` | no such code, too late, or too many wrong ones |
+| `UNKNOWN_CODE` | the code is wrong, used, too old or for another device, or five wrong ones came before it |
 | `SESSION_OVER` | the bearer ran out, or never was one: sign in again |
 | `KEY_NEEDED` | the listener wants a key from this device |
 
@@ -61,7 +61,7 @@ A bearer that isn't good is refused even where none is needed. An `Authorization
 
 With `CAPTURE_KEY_REQUIRED=yes` a request without a bearer is `KEY_NEEDED`, unless exactly one `X-Forwarded-For` header holds exactly one of the addresses in `CAPTURE_KEY_EXEMPT`.
 
-Taking a device off counts from its next request on, and ends its running transfers within about a second. If the list can't be read, a request with a bearer is `503`.
+Taking a device off counts from its next request on, and ends its running transfers within about a second. An upload whose last byte had arrived by then is still kept, and its answer is lost. If the list can't be read, or its file was moved or replaced while the worker runs, a request with a bearer and signing in are `503` until the worker starts again.
 
 ## Routes
 

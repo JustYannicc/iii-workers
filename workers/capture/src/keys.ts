@@ -1,13 +1,13 @@
 // Devices with keys of their own at the listener: who a request is from, and the three requests
 // a device signs in with. The login check stands before all of this and stays as it is.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isIP } from "node:net";
 
 import { Effect, Schema } from "effect";
 
 import { CaptureError } from "./contracts.ts";
-import { isName } from "./key-list.ts";
+import { addressOf, isName } from "./key-list.ts";
 import type { KeyList } from "./key-list.ts";
+import { tellOfDevices } from "./key-notice.ts";
 import type { KeyPlace } from "./key-place.ts";
 import { makeValues, ProofSchema, WITHIN_MS } from "./key-proof.ts";
 import { BEARER, makeSessions } from "./key-sessions.ts";
@@ -63,12 +63,23 @@ const read = <A>(req: IncomingMessage, expected: Schema.Decoder<A>) =>
     })
   );
 
+/** Said wherever the list fails: nobody with a key gets in until a person looks. */
+export const listAway = Effect.logError(
+  "The list of device keys can't be read, so no device with a key gets in. Look at CAPTURE_KEY_FILE, then start Capture again."
+);
+
 /** Ask the list. One that can't be read is `unavailable`. */
 const ask = <A>(question: () => A) =>
   Effect.try({
     catch: () => new CaptureError({ reason: "unavailable" }),
     try: question,
-  });
+  }).pipe(Effect.tapError(() => listAway));
+
+/** Where a request comes from. The proxy writes this header itself, from the device it talks to. */
+const fromOf = (req: IncomingMessage) => {
+  const [address = "", ...more] = req.headersDistinct["x-forwarded-for"] ?? [];
+  return more.length === 0 ? addressOf(address) : undefined;
+};
 
 export const makeKeys = (place: KeyPlace, list: KeyList) => {
   const values = makeValues(place.address);
@@ -83,8 +94,15 @@ export const makeKeys = (place: KeyPlace, list: KeyList) => {
       if (!values.proven("capture-pair", proof, now)) {
         return refused("BAD_PROOF");
       }
-      const nr = yield* ask(() => list.letIn(code, proof.key, says, now));
-      return nr === undefined ? refused("UNKNOWN_CODE") : good({ nr });
+      const nr = yield* ask(() =>
+        list.letIn({ code, from: fromOf(req), key: proof.key, says }, now)
+      );
+      if (nr === undefined) {
+        return refused("UNKNOWN_CODE");
+      }
+      yield* Effect.logWarning("A device was let in with a key.", { nr });
+      yield* Effect.forkDetach(tellOfDevices(list));
+      return good({ nr });
     });
 
   const signIn = (req: IncomingMessage) =>
@@ -160,13 +178,8 @@ export const makeKeys = (place: KeyPlace, list: KeyList) => {
       if (!place.required) {
         return;
       }
-      // The proxy writes this header itself, from the device it talks to.
-      const from = req.headersDistinct["x-forwarded-for"] ?? [];
-      const [address = ""] = from;
-      const family = isIP(address);
-      return from.length === 1 &&
-        family !== 0 &&
-        place.exempt.check(address, family === 6 ? "ipv6" : "ipv4")
+      const from = fromOf(req);
+      return from !== undefined && place.exempt.has(from)
         ? undefined
         : ("KEY_NEEDED" satisfies Refusal);
     },

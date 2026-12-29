@@ -2,12 +2,14 @@
 // only way to let a device in or to take one off: on the engine every program could do it.
 import { Effect } from "effect";
 
+import { fingerprint } from "./key-list.ts";
 import type { KeyList } from "./key-list.ts";
-import { keyPlace, openList } from "./key-place.ts";
+import { addressesOf, keyPlace, openList } from "./key-place.ts";
 
-const USAGE = `keys new         a code that lets one device in, once, for ten minutes
-keys list        the devices and when they were let in
-keys remove NR   take a device off; its transfers end within seconds
+const USAGE = `keys new                 a code that lets one device in, once, for ten minutes
+keys new --for ADDRESS   the same, only from this address (or several, with commas)
+keys list                the devices, their fingerprints and when they were let in
+keys remove NR           take a device off; its transfers end within seconds
 `;
 
 interface Terminal {
@@ -18,40 +20,88 @@ interface Terminal {
 const day = (time: number) =>
   `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
-const run = (list: KeyList, args: readonly string[], terminal: Terminal) => {
-  const [what, which, ...more] = args;
-  if (what === "new" && which === undefined) {
-    if (!terminal.isTerminal) {
-      terminal.say("A code is only shown in a terminal, never in a pipe.\n");
-      return 1;
-    }
-    const { code, endsAt } = list.newCode(Date.now());
-    terminal.say(`${code}\nGood once, until ${day(endsAt)}.\n`);
-    return 0;
+/** `keys new`. A code that any device could use goes to a person's eyes only. */
+const makeCode = (
+  list: KeyList,
+  machines: readonly string[],
+  terminal: Terminal
+) => {
+  if (machines.length === 0 && !terminal.isTerminal) {
+    terminal.say(
+      "A code is only shown in a terminal. Into a pipe goes one for a single device: keys new --for ADDRESS\n"
+    );
+    return 1;
   }
-  if (what === "list" && which === undefined) {
-    const devices = list.devices();
-    for (const { let_in_at, nr, says, taken_back_at } of devices) {
-      const gone =
-        taken_back_at === null ? "" : `, taken off ${day(taken_back_at)}`;
-      terminal.say(`${nr}  ${says}  let in ${day(let_in_at)}${gone}\n`);
-    }
-    if (devices.length === 0) {
-      terminal.say("No device was let in yet.\n");
-    }
-    return 0;
+  const { code, endsAt } = list.newCode(Date.now(), machines);
+  terminal.say(
+    terminal.isTerminal
+      ? `${code}\nGood once, until ${day(endsAt)}.\n`
+      : `${code}\n`
+  );
+  return 0;
+};
+
+const listDevices = (list: KeyList, terminal: Terminal) => {
+  const devices = list.devices();
+  for (const { key, let_in_at, nr, says, taken_back_at } of devices) {
+    const gone =
+      taken_back_at === null ? "" : `, taken off ${day(taken_back_at)}`;
+    terminal.say(
+      `${nr}  ${fingerprint(key)}  ${says}  let in ${day(let_in_at)}${gone}\n`
+    );
   }
-  if (
-    what === "remove" &&
-    /^[1-9]\d{0,8}$/u.test(which ?? "") &&
-    more.length === 0
-  ) {
-    const done = list.takeBack(Number(which), Date.now());
-    terminal.say(done ? `${which} is off.\n` : `No device ${which} is in.\n`);
-    return done ? 0 : 1;
+  if (devices.length === 0) {
+    terminal.say("No device was let in yet.\n");
   }
-  terminal.say(USAGE);
-  return 2;
+  return 0;
+};
+
+const remove = (
+  list: KeyList,
+  nr: string,
+  terminal: Terminal,
+  required: boolean
+) => {
+  const done = list.takeBack(Number(nr), Date.now());
+  terminal.say(done ? `${nr} is off.\n` : `No device ${nr} is in.\n`);
+  if (!required) {
+    terminal.say(
+      "CAPTURE_KEY_REQUIRED isn't yes here: without a key it can still come in with the login alone.\n"
+    );
+  }
+  return done ? 0 : 1;
+};
+
+/** What was asked for, or nothing when it is none of the commands. */
+const chosen = (
+  list: KeyList,
+  args: readonly string[],
+  terminal: Terminal,
+  required: boolean
+) => {
+  const [, which = ""] = args;
+  switch (`${args[0]} ${args.length}`) {
+    case "new 1": {
+      return makeCode(list, [], terminal);
+    }
+    case "new 3": {
+      const machines = which === "--for" ? addressesOf(args[2] ?? "") : [];
+      return machines === undefined || machines.length === 0
+        ? null
+        : makeCode(list, machines, terminal);
+    }
+    case "list 1": {
+      return listDevices(list, terminal);
+    }
+    case "remove 2": {
+      return /^[1-9]\d{0,8}$/u.test(which)
+        ? remove(list, which, terminal, required)
+        : null;
+    }
+    default: {
+      return null;
+    }
+  }
 };
 
 /** Run the command. The process's exit code. */
@@ -70,7 +120,11 @@ export const keyCommand = (
     }
     const list = yield* openList(place);
     try {
-      return run(list, args, terminal);
+      const code = chosen(list, args, terminal, place.required);
+      if (code === null) {
+        terminal.say(USAGE);
+      }
+      return code ?? 2;
     } finally {
       list.close();
     }
