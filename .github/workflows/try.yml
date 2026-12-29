@@ -1,29 +1,33 @@
-name: Try and test two public commits
+name: Try and test a public commit
 on:
   push:
-    branches: ["proof/n14-touch-**"]
+    branches: ["proof/n14-filter-words-**"]
 permissions:
   contents: read
   actions: read
 jobs:
-  web:
-    name: "Console: types, lint and tests, ${{ matrix.what }}"
-    strategy: { fail-fast: false, matrix: { include: [{ what: touch, commit: 05252c205b85a03252af23397d333449f8c18e71, base: HEAD~1 }] } }
+  rust:
+    name: "ADE worker: format, tests, Clippy, and the program"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    timeout-minutes: 60
+    env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 10 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q ${{ matrix.commit }} && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0bb1be10540401dcb35986c7e3101fff84493f4f && git checkout -q 0bb1be10540401dcb35986c7e3101fff84493f4f && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; cargo build --locked --manifest-path ade/Cargo.toml && ls -la ade/target/debug/ade
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: ade, path: ade/target/debug/ade, retention-days: 3 }
+      - run: cargo test --locked --manifest-path ade/Cargo.toml
       - if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web test
+        run: cargo clippy --locked --manifest-path ade/Cargo.toml --all-targets -- -D warnings
       - if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d ${{ matrix.base }} HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
+        run: cargo fmt --manifest-path ade/Cargo.toml -- --check
   try:
+    needs: rust
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { include: [{ part: traces, commit: 05252c205b85a03252af23397d333449f8c18e71 }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ part: contract, commit: 0bb1be10540401dcb35986c7e3101fff84493f4f }] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -34,6 +38,9 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: ade, path: new }
+      - run: cp new/ade bin/ade && chmod +x bin/ade
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
       # They are only fetched when the browser doesn't start without them.

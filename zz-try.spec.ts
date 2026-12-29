@@ -790,3 +790,11 @@ test('stays: a page closed beside a chat stays closed, its sub-agent keeps it', 
   console.log('TRY failed steps stays', JSON.stringify(failed))
   expect(failed).toEqual([])
 })
+
+test('contract: the open function as the engine hands it to an agent', async ({ stack }) => {
+  const info = await stack.invoke('engine::functions::info', { function_id: 'ade::workspace::open' })
+  mkdirSync(PICS, { recursive: true })
+  writeFileSync(path.join(PICS, 'contract.json'), JSON.stringify(info, null, 1))
+  expect(JSON.stringify(info)).toContain('opening traces one by one')
+  expect(JSON.stringify(info)).toContain('To show several, leave it out')
+})
