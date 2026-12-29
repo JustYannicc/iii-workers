@@ -16,6 +16,12 @@ jobs:
           - { name: "mcp-client: on a real engine", commit: 66e95ea4496242d9014576ee10dd1c5f5db7d291, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
           - { name: "mcp-client: Clippy, formatting", commit: 66e95ea4496242d9014576ee10dd1c5f5db7d291, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
           - { name: "mcp-client: red without its two checks", commit: 66e95ea4496242d9014576ee10dd1c5f5db7d291, dir: mcp-client, run: "sed -i 's/if !first.may_answer =>/if false \\&\\& !first.may_answer =>/; s/if asks_for_secret(parts) =>/if false \\&\\& asks_for_secret(parts) =>/' src/answer_first.rs; test $(git diff --numstat -- src/answer_first.rs | cut -f1) = 2 || exit 1; cargo test --locked --all-features --no-fail-fast --test forms > out 2>&1; tail -n 30 out; grep -q 'an_accept_without_may_answer_asks_the_person ... FAILED' out && grep -q 'a_form_about_a_secret_is_never_accepted_by_a_function ... FAILED' out" }
+          - { name: "provider-claude-code: its tests", commit: 6c4f474b153cee7a46eaa36ada1bbdd26e642151, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "provider-claude-code: Clippy, formatting", commit: 6c4f474b153cee7a46eaa36ada1bbdd26e642151, dir: provider-claude-code, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "provider-claude-code: red without the silent gate's part", commit: 6c4f474b153cee7a46eaa36ada1bbdd26e642151, dir: provider-claude-code, run: "sed -i '/=> Some(Self::Unsure),/d' src/cli/chat_mode.rs; test $(git diff --numstat -- src/cli/chat_mode.rs | cut -f2) = 1 || exit 1; cargo test --locked --all-features --no-fail-fast --lib chat_mode > out 2>&1; tail -n 40 out; grep -q 'a_first_turn_whose_mode_nobody_could_tell_asks ... FAILED' out && grep -q 'claude_code_runs_in_the_mode_picked_in_its_chat ... FAILED' out" }
+          - { name: "harness: its tests", commit: 6c4f474b153cee7a46eaa36ada1bbdd26e642151, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness: Clippy, formatting", commit: 6c4f474b153cee7a46eaa36ada1bbdd26e642151, dir: harness, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "console: tests, types, style of what changed", commit: 6c4f474b153cee7a46eaa36ada1bbdd26e642151, dir: ade/web, run: "pnpm exec vitest run src/lib/skip-permissions.test.ts src/lib/icon-size-conformance.test.ts; t=$?; pnpm typecheck; y=$?; pnpm exec biome check $CHANGED; exit $((t + y + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -34,8 +40,10 @@ jobs:
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
           echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
       - name: Install the packages and build the pages the worker embeds
-        if: false
+        if: matrix.dir == 'ade/web'
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for w in ${{ matrix.dir }} ${{ matrix.dir == 'approval-gate' && 'state' || '' }} ${{ matrix.also }}; do
@@ -43,13 +51,10 @@ jobs:
               if [ "$w" != ade/web ] && [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi
             done
           done
-      - uses: actions/setup-node@v4
-        if: true
-        with: { node-version: 22, package-manager-cache: false }
       - name: The pages of the worker and of those it depends on
-        if: true
+        if: matrix.dir != 'ade/web'
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" mcp-client
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
       - name: Get the engine the tests start
         if: matrix.dir != 'ade/web'
         run: |
