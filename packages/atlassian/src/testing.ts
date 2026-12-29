@@ -69,6 +69,7 @@ export const productTestWorker = (options: {
   readonly scopes?: readonly string[];
 }) => {
   const sent: Sent[] = [];
+  const readingPosts: string[] = [];
   const events: WideEvent[] = [];
   const looked: string[] = [];
   // Whether connect::accounts::list answers; a test turns it off.
@@ -122,6 +123,9 @@ export const productTestWorker = (options: {
         // As connect sends it: a templated path filled in from its params.
         const input = asSent(asked);
         sent.push(input);
+        if (asked.method === "POST" && asked.reads === true) {
+          readingPosts.push(input.path);
+        }
         const account = yield* accountFor(input);
         const answer =
           options.token === true &&
@@ -186,5 +190,13 @@ export const productTestWorker = (options: {
   /** Run an effect, usually a `call` of one of the functions, and get its result. */
   const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
     await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(layer)));
-  return { connectAnswers, events, looked, run, sent };
+  return {
+    connectAnswers,
+    events,
+    looked,
+    /** The paths of the POSTs that told connect that they only read, in order. */
+    readingPosts,
+    run,
+    sent,
+  };
 };
