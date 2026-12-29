@@ -1,0 +1,41 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  home:
+    name: home, the gist functions with main merged in (#2700)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OURS: 53d607e2ffa7158bfdf96ca8de68b499f0c7174c
+      MAIN: 087e9903c51ccdef78582d3d1f7a589f0155fe14
+      TREE: c4fdcb2190977b2b98d35be492a31ed15b64c29f
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Merge the two commits
+        run: |
+          git init -q .
+          git fetch -q --filter=blob:none https://github.com/iii-hq/workers.git "$MAIN"
+          git fetch -q --filter=blob:none https://github.com/JustYannicc/workers.git "$OURS"
+          git remote add origin https://github.com/iii-hq/workers.git
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git checkout -q "$MAIN"
+          git -c user.name=proof -c user.email=proof@example.com merge -q --no-ff -m merge "$OURS"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" home
+      - name: Format, Clippy, tests
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          set +e; cd home; cargo fmt --all -- --check; f=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          cargo test --locked --all-features --no-fail-fast; t=$?
+          echo "fmt $f clippy $c tests $t"; [ $((f + c + t)) = 0 ]
