@@ -1,0 +1,30 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "types", run: "pnpm typecheck" }
+          - { name: "style of the changed files", run: "F=$(git -C ../.. diff-tree --no-commit-id --name-only -r HEAD -- ade/web/src | sed 's#^ade/web/##'); echo \"$F\"; pnpm exec biome check $F; b=$?; pnpm exec eslint $F; e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo \"biome $b eslint $e words $t\"; [ $((b + e + t)) = 0 ]" }
+          - { name: "tests, sidebar", run: "pnpm exec vitest run src/components/sidebar" }
+          - { name: "tests, chat, lib and hooks", run: "pnpm exec vitest run src/components/chat src/lib src/hooks" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 3844f43166fdb89bde6c5a1e79426514ecfc9434 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: sudo apt-get install -y ripgrep >/dev/null; npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        run: |
+          set +e
+          ${{ matrix.run }}
