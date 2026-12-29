@@ -427,6 +427,9 @@ const appFrom = (suite: SuiteRow, client: OAuthApp): App => {
   if (client.knowsAddress === true) {
     app.knowsRedirect = true;
   }
+  if (client.agents !== undefined) {
+    app.agents = client.agents;
+  }
   return app;
 };
 

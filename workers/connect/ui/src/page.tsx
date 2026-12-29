@@ -30,7 +30,13 @@ import { useCallback, useMemo, useState, useEffect } from "react";
 import type { ReactNode } from "react";
 
 import type { mcpAccountsList } from "../../src/contracts.ts";
-import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
+import {
+  appForPage,
+  appSend,
+  inputSend,
+  keyForPage,
+  keySend,
+} from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { inputAloud } from "./ahead-words.ts";
 import { useInstallations } from "./app-settings.ts";
@@ -846,17 +852,13 @@ export const AccountsPage = ({
           await discard({ suite, ref });
         });
       },
-      saveApp: async (suite, { secret, ...app }) => {
-        // The secret goes in a holder the call empties, so the atom keeps nothing of it.
+      saveApp: async (suite, app) => {
+        // The secrets go in holders the call empties, so the atom keeps nothing of them.
         await sends.run(appSend(suite), async () => {
-          await save(
-            secret === undefined
-              ? { ...app, suite }
-              : { ...app, secret: pastedOnce(secret), suite }
-          );
+          await save(appForPage(suite, app));
         });
       },
-      saveAppAndSignIn: async (suite, { secret, ...app }) => {
+      saveAppAndSignIn: async (suite, app) => {
         await sends.run(appSend(suite), async () => {
           const input: Mutable<Action["input"]> = { ...suite.connect.input };
           if (app.site !== undefined) {
@@ -864,16 +866,10 @@ export const AccountsPage = ({
           }
           // The form showed the address to allow, beside the button the person pressed.
           const action: Action = { ...suite.connect, confirmed: true, input };
-          const given = {
-            ...app,
+          await save({
+            ...appForPage(suite, app),
             signIn: signInFrom(suite, action, "here"),
-            suite,
-          };
-          await save(
-            secret === undefined
-              ? given
-              : { ...given, secret: pastedOnce(secret) }
-          );
+          });
         });
       },
     }),

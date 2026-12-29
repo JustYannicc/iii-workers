@@ -156,7 +156,7 @@ export const signInOf = (
   changed: Partial<ToolSignIn> = {}
 ): ToolSignIn => ({
   id: "one",
-  madeFor: { origin: new URL(TOOLS_URL).origin, service: "notes" },
+  madeFor: { service: "notes", url: TOOLS_URL },
   token: Redacted.make(token),
   ...changed,
 });

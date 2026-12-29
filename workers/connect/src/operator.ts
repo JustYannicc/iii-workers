@@ -26,6 +26,9 @@
 // CONNECT_SIGN_IN_HERE_LOOPBACK 1 lets a sign-in open in iii's browser with public_url an http
 //                      address on this machine (127.0.0.1, localhost), for a scratch engine. Unset:
 //                      only an https public_url.
+// CONNECT_AGENT_SIGN_IN 1 lets an account be signed in once more for agents, where a service's own
+//                      tools take only an app marked for them (Google). Unset: nothing of it is
+//                      offered, and nothing is asked for.
 // CONNECT_DESCRIPTIONS_FILE A JSON file, relative to connect's working directory or absolute, of
 //                      services no worker registers: { "services": [ { "owner", "version"?,
 //                      "description", "store_as"?: { "secret", "readers": [] | [owner] },
@@ -53,6 +56,8 @@ import { tailnetOf } from "./sites.ts";
 type McpEndpoint = { readonly url: string } | { readonly invalid: string };
 
 export interface OperatorChoices {
+  /** Whether an account may have a sign-in for agents beside its own. */
+  readonly agentSignIn: boolean;
   readonly deliverTo: Readonly<Record<string, readonly string[]>>;
   readonly allowLogins: readonly string[];
   readonly httpWorker: string;
@@ -176,6 +181,7 @@ export const operatorFromEnv = (
   const httpWorker = (env.CONNECT_HTTP_WORKER ?? "").trim();
   const keepers = listOf(env.CONNECT_WEB_SESSION_KEEPERS);
   return {
+    agentSignIn: (env.CONNECT_AGENT_SIGN_IN ?? "").trim() === "1",
     allowLogins,
     consoles: consolesFrom(env.CONNECT_CONSOLE_URLS).consoles,
     deliverTo,

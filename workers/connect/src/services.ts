@@ -41,6 +41,7 @@ import {
   heldBack,
   suiteRefused,
   inFile,
+  declaredFor,
 } from "./declared-entries.ts";
 import { closedSuite } from "./declared-gate.ts";
 import {
@@ -61,6 +62,13 @@ import { whyNotMediaOrigins } from "./media.ts";
 import { newAppUrl } from "./new-app-link.ts";
 import { Operator } from "./operator.ts";
 import { freeName } from "./own-label.ts";
+import {
+  coveredAnywhere,
+  isOwnId,
+  seeingOwn,
+  takesOwn,
+  toolsWorkerOf,
+} from "./own-services.ts";
 import { sendersBeside } from "./owner-only.ts";
 import { checkCosts, launchCheckOf } from "./proof.ts";
 import {
@@ -772,6 +780,9 @@ export const whyNot = (given: Service): Said | undefined => {
   if (given.suite !== undefined && !NAME_PATTERN.test(given.suite.name)) {
     return say("services.bad-suite-name");
   }
+  if (takesOwn(given)) {
+    return say("services.own");
+  }
   const badSite = whyNotSite(given);
   if (badSite !== undefined) {
     return badSite;
@@ -936,6 +947,39 @@ const whyNotOwnerRead = Effect.fnUntraced(function* whyNotOwnerRead(
     : say("services.owner-read-worker", { service: nameOf(service) });
 });
 
+/** Why a description of tools a sign-in for agents covers cannot come from this caller, if it cannot. */
+const whyNotToolsFrom = Effect.fnUntraced(function* whyNotToolsFrom(
+  service: Service
+) {
+  const worker = yield* toolsWorkerOf(service);
+  if (worker === undefined) {
+    return;
+  }
+  const caller = (yield* Declaring)
+    ? (yield* declaredFor(service.id))?.owner
+    : yield* callerName;
+  if (caller === undefined) {
+    // A hiccup and no refusal, as for a closed suite above: its kit tries again.
+    return yield* Effect.die(
+      new Error("connect could not tell which worker registers this service")
+    );
+  }
+  // The worker of the product, or the one whoever runs the engine pinned in its place.
+  return service.id === worker &&
+    caller === ((yield* PinnedOwners)[service.id] ?? worker)
+    ? undefined
+    : say("services.agent-tools-worker", { service: nameOf(service) });
+});
+
+/** Why this caller cannot register the service as it is described, if it cannot: the first reason. */
+const whyNotFrom = Effect.fnUntraced(function* whyNotFrom(service: Service) {
+  return (
+    (readByOwner(service) ? yield* whyNotOwnerRead(service) : undefined) ??
+    (yield* whyNotToolsFrom(service)) ??
+    (yield* whyNotOwnRead(service))
+  );
+});
+
 export const registerServiceLive = implement(registerService, (service) =>
   Effect.gen(function* registerServiceHandler() {
     if (!Schema.is(ServiceId)(service.id)) {
@@ -1008,15 +1052,9 @@ export const registerServiceLive = implement(registerService, (service) =>
         say("services.owner-reads-listed", { service: nameOf(service) })
       );
     }
-    if (readByOwner(service)) {
-      const why = yield* whyNotOwnerRead(service);
-      if (why !== undefined) {
-        return yield* serviceRejected(why);
-      }
-    }
-    const read = yield* whyNotOwnRead(service);
-    if (read !== undefined) {
-      return yield* serviceRejected(read);
+    const notFromHere = yield* whyNotFrom(service);
+    if (notFromHere !== undefined) {
+      return yield* serviceRejected(notFromHere);
     }
     return yield* stored(service);
   }).pipe(
@@ -1219,7 +1257,7 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
     const asked = yield* isPage;
     // A successful retry replaces a refusal with a service. Read both before it can do so.
     const [descriptions, refusals] = yield* Effect.all([
-      services.list,
+      asked ? seeingOwn(services.list) : services.list,
       refusedForPage(asked),
     ]).pipe(registering);
     const { offered: known, unserved: stopped } =
@@ -1308,6 +1346,12 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
     const without = asked
       ? yield* workingWithout(known, owners)
       : new Map<string, never>();
+    // Only where connect's own service is listed: to whoever may know of it.
+    const forAgents = new Set(
+      known.some(({ id }) => isOwnId(id))
+        ? (yield* coveredAnywhere(known)).map(({ id }) => id)
+        : []
+    );
     const offeredRows = {
       ...refusals,
       services: known
@@ -1335,6 +1379,9 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
             )
           ),
           ...inputsOf(service),
+          ...(forAgents.has(service.id)
+            ? { agent_tools: true as const }
+            : undefined),
           // A declared row names no worker: not its owner, nor the one that reads its key.
           ...keyOf(service, named.get(service.id)),
           ...connectingOf(service, owners, known, base),

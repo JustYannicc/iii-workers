@@ -125,6 +125,9 @@ export const signInFrom = (
   row: AccountRow | undefined,
   given: Given
 ): Action => {
+  if (given.part === true && row?.partEnded !== undefined) {
+    return row.partEnded.renew;
+  }
   const { input: started, ...rest } = startOf(suite, row);
   const { site, region } = given.asked;
   const base: Mutable<SignInInput> = { ...started };
@@ -192,7 +195,7 @@ const freeAppName = (service: string, apps: readonly App[]): string => {
 export const appInputFrom = (
   suite: SuiteRow,
   apps: readonly App[],
-  { clientId, makeDefault, name, secret, site }: AppGiven,
+  { agents, clientId, makeDefault, name, secret, site }: AppGiven,
   editing: string | undefined
 ): AppInput => {
   const input: Mutable<AppInput> = {
@@ -214,6 +217,10 @@ export const appInputFrom = (
   if (makeDefault === true) {
     input.makeDefault = true;
   }
+  if (agents !== undefined) {
+    input.agents =
+      agents.secret === "" ? { clientId: agents.clientId } : agents;
+  }
   return input;
 };
 
@@ -225,6 +232,8 @@ export interface Standing {
   readonly kept?: boolean;
   readonly opening: boolean;
   readonly own: string | undefined;
+  /** It signs in only what belongs to the account and had ended: the account itself worked all along. */
+  readonly part?: boolean;
   readonly problem: string | null;
   /** Whether the lists are being read again, so an account may stand as it did before. */
   readonly reading?: boolean;
@@ -293,6 +302,14 @@ export const endedAs = (name: string, mine: Account | undefined): Happened => {
 };
 
 /**
+ * Whether what belongs to the account has ended still. The account says it works either way, so only
+ * its part being back is the end of a sign-in for that alone.
+ */
+const stillEnded = (suite: SuiteRow, own: string | undefined): boolean =>
+  suite.accounts.find(({ account }) => account === own)?.partEnded !==
+  undefined;
+
+/**
  * What happened to it since: nothing yet while its answer is on its way. An ended sign-in is known
  * by its account, never by a sentence: the new one, or the one that signed in again and works.
  */
@@ -301,6 +318,7 @@ export const standingOf = ({
   kept = false,
   opening,
   own,
+  part,
   problem,
   reading = false,
   suite,
@@ -330,6 +348,11 @@ export const standingOf = ({
   // A key given once makes no account to wait for.
   if (suite.declared?.kind === "one_time") {
     return { type: "kept" };
+  }
+  if (part === true && stillEnded(suite, own)) {
+    return reading
+      ? { type: "checking" }
+      : { said: NOT_FINISHED, type: "stopped" };
   }
   const accounts = accountsFrom(suite);
   const mine = accounts.find(({ id }) =>
@@ -365,6 +388,11 @@ export interface Open {
   /** What the sign-in was started with, to open its tab again. */
   readonly given?: Given;
 }
+
+/** Whether it signs in only what belongs to the account (Given's `part`). */
+const partOf = ({ given }: Open): Pick<Standing, "part"> => ({
+  part: given?.part === true,
+});
 
 /** The app a save ended with, once the lists have it. */
 const savedApp = (
@@ -430,6 +458,7 @@ export const flowNow = ({
       kept: open.kept ?? false,
       opening: sending,
       own,
+      ...partOf(open),
       problem,
       reading,
       suite,

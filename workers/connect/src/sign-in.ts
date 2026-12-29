@@ -42,7 +42,10 @@ import type {
   Person,
   Renewed,
 } from "./accounts.ts";
-import { apartOf, appSuite, sharesApp } from "./apart.ts";
+import { sweepAgents } from "./agents-account.ts";
+import { coveredBy } from "./agents-plan.ts";
+import type { ToolsAsked } from "./agents-plan.ts";
+import { apartOf, appSuite, isForAgents, sharesApp } from "./apart.ts";
 import { identityBinding, whoIs } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
 import { Attempts } from "./attempts.ts";
@@ -74,6 +77,8 @@ import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { OAuth } from "./oauth.ts";
 import type { OAuthNotSetUp, Tokens } from "./oauth.ts";
 import { Operator } from "./operator.ts";
+import { agentsOn, isOwnId, seeingOwn } from "./own-services.ts";
+import { rereadPages } from "./pages-reread.ts";
 import { provedBy } from "./proof.ts";
 import { reviewExtras } from "./review-scopes.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
@@ -105,6 +110,10 @@ const namesOf = (named: readonly Service[]): Said => {
 
 /** A sign-in someone started and has not finished. Kept through a restart too (kept-sign-ins.ts). */
 interface Attempt {
+  /** For a sign-in for agents: the account it goes with, and what it asks for. */
+  readonly agents?:
+    | { readonly account_id: string; readonly tools: ToolsAsked }
+    | undefined;
   /** Its tab is known only after it started. */
   origin: Origin;
   /** Brought back after a restart: its record is what says that it was not used yet. */
@@ -403,15 +412,32 @@ const union = (lists: readonly (readonly string[])[]): string[] => [
   ...new Set(lists.flat()),
 ];
 
-/** Whether everything a service needs was granted. */
-const grants = (service: OAuthService, granted: readonly string[]) =>
-  service.auth.scopes.every((scope) => granted.includes(scope));
+/**
+ * Whether everything a service needs was granted. A sign-in for agents needs what the tools of at
+ * least one service do.
+ */
+const grants = (
+  service: OAuthService,
+  granted: readonly string[],
+  agents: Attempt["agents"]
+) =>
+  service.auth.scopes.every((scope) => granted.includes(scope)) &&
+  (agents === undefined ||
+    Object.keys(coveredBy(agents.tools, granted)).length > 0);
 
 /** Who the provider need not ask to choose: whoever began the press, or renews a grant kept apart. */
 const hintFor = (
-  { existing, renew, service }: Effect.Success<ReturnType<typeof signInPlan>>,
+  {
+    agents,
+    existing,
+    renew,
+    service,
+  }: Effect.Success<ReturnType<typeof signInPlan>>,
   going: Going | undefined
 ) => {
+  if (agents !== undefined) {
+    return agents.ordinary.identity.id;
+  }
   if (going !== undefined) {
     return going.sofar.record.identity.id;
   }
@@ -433,6 +459,48 @@ const strays = (
   going.page !== page ||
   (existing !== undefined &&
     asked.some((member) => movedSince(member, existing).length > 0));
+
+/** Whose a sign-in for agents will be, and what it asks for; nothing of any other. */
+const agentsAttempt = Effect.fnUntraced(function* agentsAttempt({
+  agents,
+}: Effect.Success<ReturnType<typeof signInPlan>>) {
+  return agents === undefined
+    ? undefined
+    : {
+        account_id: yield* accountIdOf(agents.ordinary),
+        tools: agents.tools,
+      };
+});
+
+/**
+ * The name a press goes on under: the person's in the next suite, and for agents that of the very
+ * account it will go with.
+ */
+const nameOfNext = Effect.fnUntraced(function* nameOfNext(
+  suite: string,
+  sofar: AccountRecord
+) {
+  const account = isForAgents(suite)
+    ? (yield* accountsOf(appSuite(suite))).find((each) =>
+        samePerson(each, sofar)
+      )
+    : undefined;
+  return (
+    account?.account ??
+    (yield* nameFor(suite, sofar.identity.id, sofar.account))
+  );
+});
+
+/**
+ * Whether a new account gets its name only once it is known who signed in. One for agents has the
+ * name of the account it goes with, given as it began.
+ */
+const isNamedNow = ({ agents, service }: Attempt) =>
+  agents === undefined && sharesApp(suiteOf(service));
+
+/** Before a sign-in for agents: what a removal could not end would be taken for this account's. */
+const sweptFor = (given: Service) =>
+  isForAgents(suiteOf(given)) ? sweepAgents : Effect.void;
 
 /** What the first page of a press has behind and before it. */
 const firstOf = ({ later }: Effect.Success<ReturnType<typeof signInPlan>>) => ({
@@ -1048,6 +1116,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         going?: Going
       ) {
         yield* mayStart(given);
+        yield* sweptFor(given).pipe(
+          Effect.provideService(Credentials, credentials)
+        );
         const named = givenNamed === true;
         if (!isOAuth(given)) {
           return yield* signInFailed(
@@ -1140,6 +1211,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           begunBefore ?? (yield* states.start(given.id, expiresAt));
         yield* progress.until(expiresAt);
         const attempt: Attempt = {
+          agents: yield* agentsAttempt(plan),
           origin: yield* StartedFrom,
           progress,
           account,
@@ -1152,7 +1224,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           scopes: started.scopes,
           service,
           services: asked,
-          renew: renew === true,
+          renew: plan.renew,
           replace: replacing !== undefined,
           replaces: replacing,
           onPage: yield* BegunOnPage,
@@ -1177,6 +1249,48 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         return begun;
       });
 
+      /**
+       * What the record of a sign-in for agents says of whose it is and which tools it is for; nothing
+       * for any other. Its account must still be there, the same person's, with something on that was
+       * granted: read under the app's lock, as a removal ends what was saved before it.
+       */
+      const goesWith = Effect.fnUntraced(function* goesWith(
+        { agents, service, site }: Attempt,
+        granted: readonly string[],
+        identity: AccountRecord["identity"]
+      ) {
+        if (agents === undefined) {
+          return {};
+        }
+        const gone = signInFailed("expired", say("sign-in.agents-gone"));
+        if (!(yield* agentsOn)) {
+          return yield* signInFailed("not_set_up", say("sign-in.agents-off"));
+        }
+        const app = appSuite(suiteOf(service));
+        const account = (yield* accountsOf(app)).find(
+          (record) => record.account_id === agents.account_id
+        );
+        if (account === undefined) {
+          return yield* gone;
+        }
+        if (!samePerson(account, { identity, site })) {
+          return yield* signInFailed(
+            "wrong_person",
+            say("sign-in.wrong-person", { suite: suiteNameOf({ id: app }) })
+          );
+        }
+        const on = onOf(account);
+        const covered = Object.entries(coveredBy(agents.tools, granted)).filter(
+          ([id]) => Object.hasOwn(on, id)
+        );
+        return covered.length === 0
+          ? yield* gone
+          : {
+              tools_for: Object.fromEntries(covered),
+              with_account: agents.account_id,
+            };
+      });
+
       /** Checks a finished sign-in against the account as it is now, and saves it. */
       const keep = Effect.fnUntraced(function* keep(
         attempt: Attempt,
@@ -1187,6 +1301,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         identity: Effect.Success<ReturnType<typeof whoSignedIn>>
       ) {
         const { service } = attempt;
+        const forAgents = yield* goesWith(attempt, granted, identity);
         const suite = suiteOf(service);
         const others = yield* accountsOf(suite);
         const existing = others.find(
@@ -1275,7 +1390,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const onBeside = yield* onFor(beside);
         // Only now is it known who the new account is.
         const account =
-          existing === undefined && sharesApp(suite)
+          existing === undefined && isNamedNow(attempt)
             ? yield* nameFor(suite, identity.id, attempt.account)
             : attempt.account;
         const accountId = yield* accountIdOf(existing);
@@ -1316,6 +1431,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           ...saved,
           identity,
           ...identityBinding(first),
+          ...forAgents,
           ...provedBy(first, connectedNow),
           ...signInBinding(service),
           ...namedBy(existing, attempt.named),
@@ -1442,7 +1558,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             askedOnly([...said, ...(tokens.shown ?? [])], attempt.scopes),
         });
         const given = attempt.services.filter((member) =>
-          grants(member, granted)
+          grants(member, granted, attempt.agents)
         );
         const left = attempt.services.filter(
           (member) => !given.includes(member)
@@ -1640,7 +1756,6 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         before: Finished
       ) {
         const lacking = [...before.lacking];
-        const { identity } = before.record;
         for (const [index, wanted] of attempt.later.entries()) {
           const standing = yield* standingOf(
             before.record,
@@ -1654,11 +1769,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             continue;
           }
           const sofar: Finished = { ...before, ...without(lacking) };
-          const opened = yield* nameFor(
-            suiteOf(first),
-            identity.id,
-            sofar.record.account
-          ).pipe(
+          const opened = yield* nameOfNext(suiteOf(first), sofar.record).pipe(
             Effect.flatMap((name) =>
               start(
                 first,
@@ -1706,6 +1817,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               url,
             };
             return { ...sofar, next };
+          }
+          if (isForAgents(suiteOf(first))) {
+            // Its app has no client for agents, say: nothing of the account is off for that.
+            lacking.push(...group);
+            continue;
           }
           // Nobody was asked for these: they are said to be missing even while the store is away.
           lacking.push(
@@ -1921,9 +2037,15 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             withheld.length > 0 &&
             (sofar !== undefined || attempt.later.length > 0)
           ) {
+            // Only an open page is told that connect's own service was not given.
+            const told = result.lacking.flatMap(({ id, name }) =>
+              isOwnId(id) ? [] : [name]
+            );
+            // By the title it had then: a rename since tells every open page by itself.
             yield* savedAfterwards(
-              // By the title it had then: a rename since tells every open page by itself.
-              sayWithout(suiteName(service), went.record, withheld)
+              told.length === 0
+                ? rereadPages
+                : sayWithout(suiteName(service), went.record, told)
             );
           }
           yield* attempt.progress.done(record.account);
@@ -2045,7 +2167,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             renew,
             replace,
             clientRef
-          ).pipe(Effect.map((started) => started.url)),
+          ).pipe(
+            Effect.map((started) => started.url),
+            seeingOwn
+          ),
         forget: (state, why) =>
           Effect.gen(function* forget() {
             // Its answer came: it is being saved, or ended by itself.
@@ -2112,7 +2237,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           state === undefined || !STATE.test(state) || known(state)
             ? Effect.succeed(UNKNOWN)
             : revive(state, place),
-        start: press,
+        // A person's press, or what comes back of it: connect's own service is among what it is for.
+        start: (...given) => press(...given).pipe(seeingOwn),
         startByToken,
         finish: Effect.fn("signIn.finish")(function* finish(params) {
           const at = yield* Clock.currentTimeMillis;
@@ -2146,7 +2272,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               })
             )
           );
-        }),
+        }, seeingOwn),
       });
     })
   );

@@ -40,6 +40,7 @@ import { canSignInHereFn, hasConsentPage, signInHereFn } from "./contracts.ts";
 import type { NotHere, Service } from "./contracts.ts";
 import { BegunOnPage, consented } from "./declared-gate.ts";
 import { Operator } from "./operator.ts";
+import { seeingOwn } from "./own-services.ts";
 import { servedBy } from "./redirects.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -628,7 +629,7 @@ export const canSignInHereLive = implement(canSignInHereFn, (input) =>
       log.set({ connect: { here: answer.why } });
     }
     return answer;
-  })
+  }).pipe(seeingOwn)
 );
 
 export const signInHereLive = implement(signInHereFn, (input) =>
@@ -752,5 +753,5 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       outcome: "opened" as const,
       tab,
     };
-  })
+  }).pipe(seeingOwn)
 );

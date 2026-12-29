@@ -182,3 +182,87 @@ test("a guide is never said to be where the person finds their app", () => {
   assert.equal(link?.href, guide);
   assert.equal(link?.textContent.trim(), "Where to get the app");
 });
+
+const FOR_AGENTS = {
+  ...app,
+  agents: {
+    clientId: "agents-client",
+    how: "Make a second one in the same project.",
+    secretSet: true,
+  },
+};
+
+test("the part for agents is there only for an app that may have one, and closed", () => {
+  assert.ok(!draw(app).container.textContent.includes("For agents"));
+  assert.ok(!draw(undefined).container.textContent.includes("For agents"));
+  const { container, field } = draw(FOR_AGENTS);
+  const part = [...container.querySelectorAll("details")].find((each) =>
+    each.textContent.includes("For agents")
+  );
+  assert.equal(part?.open, false);
+  assert.ok(part.textContent.includes(FOR_AGENTS.agents.how));
+  assert.equal(field("Client ID for agents").value, "agents-client");
+  // A secret that is there is never shown.
+  assert.equal(field("Client Secret for agents").value, "");
+  assert.equal(
+    field("Client Secret for agents").placeholder,
+    "Leave empty to keep it"
+  );
+});
+
+test("what was not typed for agents is not sent, and a secret goes with its id", () => {
+  const untouched = draw(FOR_AGENTS);
+  assert.equal(untouched.save(), undefined);
+  assert.equal(untouched.saved[0]?.agents, undefined);
+
+  const rotated = draw(FOR_AGENTS);
+  type(rotated.field("Client Secret for agents"), "new-agents-secret");
+  assert.equal(rotated.save(), undefined);
+  assert.deepEqual(rotated.saved[0]?.agents, {
+    clientId: "agents-client",
+    secret: "new-agents-secret",
+  });
+  assert.equal(rotated.saved[0].secret, "");
+  assert.equal(rotated.field("Client Secret for agents").value, "");
+
+  const { agents: _set, ...none } = FOR_AGENTS;
+  const first = draw({
+    ...none,
+    agents: { how: FOR_AGENTS.agents.how, secretSet: false },
+  });
+  type(first.field("Client Secret"), "the-apps-secret");
+  type(first.field("Client Secret for agents"), "a-secret");
+  assert.equal(first.save(), "Give the Client ID for agents too.");
+  assert.deepEqual(first.saved, []);
+  // Neither has to be pasted again for that.
+  assert.equal(first.field("Client Secret").value, "the-apps-secret");
+  assert.equal(first.field("Client Secret for agents").value, "a-secret");
+  type(first.field("Client ID for agents"), "agents-client");
+  assert.equal(first.save(), undefined);
+  assert.deepEqual(
+    first.saved.map(({ agents, secret }) => ({ agents, secret })),
+    [
+      {
+        agents: { clientId: "agents-client", secret: "a-secret" },
+        secret: "the-apps-secret",
+      },
+    ]
+  );
+});
+
+test("a client for agents is not saved without a secret of its own", () => {
+  const SAID = "Give the Client Secret for agents too.";
+  const first = draw({
+    ...FOR_AGENTS,
+    agents: { how: FOR_AGENTS.agents.how, secretSet: false },
+  });
+  type(first.field("Client ID for agents"), "agents-client");
+  assert.equal(first.save(), SAID);
+  assert.deepEqual(first.saved, []);
+
+  // The secret that is saved is the other client's.
+  const another = draw(FOR_AGENTS);
+  type(another.field("Client ID for agents"), "another-client");
+  assert.equal(another.save(), SAID);
+  assert.deepEqual(another.saved, []);
+});

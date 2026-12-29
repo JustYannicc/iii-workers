@@ -35,7 +35,6 @@ import {
   FIRST,
   notes,
   PRIVATE,
-  published,
   SECOND,
   signInOf,
   TOOLS_URL,
@@ -408,7 +407,9 @@ test("over real sockets no redirect is followed, neither away nor within the ser
     const { exit } = await sending({
       fetch: globalThis.fetch,
       service,
-      signIn: signInOf(FIRST, { madeFor: { origin: at, service: "notes" } }),
+      signIn: signInOf(FIRST, {
+        madeFor: { service: "notes", url: `${at}/mcp/v1` },
+      }),
     });
     assert.deepEqual(saidOf(failureOf(exit)), {
       is: { _tag: "ServiceRefused", code: "other", status: 307 },
@@ -501,6 +502,13 @@ test.each([
     service: movedTools("https://elsewhere.example.com/mcp/v1"),
     what: "tools.url moved",
   },
+  {
+    on: { notes: API },
+    reason: /moved to another address/u,
+    // The person agreed to one address, not to everything at its host.
+    service: movedTools("https://tools.example.com/mcp/v2"),
+    what: "tools.url moved within its host",
+  },
 ])("nothing is sent once $what", async ({ on, reason, service }) => {
   const asked: string[] = [];
   const { exit } = await sending({
@@ -518,23 +526,13 @@ test.each([
   assert.deepEqual(asked, []);
 });
 
-test("a tools.url at another path of the same origin stays agreed to", async () => {
-  const url = "https://tools.example.com/mcp/v2";
-  const { exit } = await sending({
-    answer: answered,
-    published: { ...published, url },
-    service: movedTools(url),
-  });
-  assert.ok(Exit.isSuccess(exit), String(exit));
-});
-
 test.each([
   {
-    madeFor: { origin: "https://elsewhere.example.com", service: "notes" },
+    madeFor: { service: "notes", url: "https://elsewhere.example.com/mcp/v1" },
     what: "another address",
   },
   {
-    madeFor: { origin: "https://tools.example.com", service: "other" },
+    madeFor: { service: "other", url: TOOLS_URL },
     what: "another service",
   },
 ])("a renewed sign-in made for $what is not sent", async ({ madeFor }) => {
@@ -847,6 +845,7 @@ test("a description whose tools connect cannot hold to is not registered", () =>
     assert.match(refused({ url }), /^api\.tools takes/u, url);
   }
   assert.match(refused({ names: ["send", "send"] }), /^api\.tools/u);
+  assert.match(refused({ scopes: ["send", "send"] }), /^api\.tools/u);
   assert.match(refused({ day: { time_zone: "Nowhere/Else" } }), /^api\.tools/u);
   assert.match(
     refused({ day: { counts: { other: 2 }, time_zone: "UTC" } }),

@@ -7,6 +7,8 @@ import * as Schema from "effect/Schema";
 
 /** The most tools a description may name. */
 const MOST_NAMED = 100;
+/** The most permissions a description may ask for its tools. */
+const MOST_SCOPES = 20;
 
 const Codes = Schema.Array(
   Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,64}$/u))
@@ -84,6 +86,14 @@ export const ServiceTools = Schema.Struct({
       description:
         "The tools the service's worker calls. Connect refuses any other before anything is sent.",
     }),
+  scopes: Schema.optionalKey(
+    Schema.Array(Schema.NonEmptyString)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(MOST_SCOPES))
+      .annotate({
+        description:
+          "What a sign-in for agents asks for to call these tools, as the service lists it for its MCP server. Which tools such a sign-in covers, with which of these, is written in connect (apart.ts); a description that says scopes for one of them is taken from that product's own worker alone.",
+      })
+  ),
   url: Schema.String.annotate({
     description:
       "The service's MCP server (stateless, protocol 2026-07-28): one HTTPS address, or plain HTTP on this machine, as base_url may be. The sign-in for tools is sent to no other. No redirect from it is followed.",

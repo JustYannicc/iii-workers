@@ -16,7 +16,8 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { safeAddress } from "./addresses.ts";
-import { appSuite, sharesApp } from "./apart.ts";
+import { agentsAskedToo, agentsLast, agentsPlan } from "./agents-plan.ts";
+import { appSuite, isForAgents, sharesApp } from "./apart.ts";
 import { callbackUri } from "./callback.ts";
 import { isOAuth } from "./contracts.ts";
 import type { OAuthService } from "./contracts.ts";
@@ -28,6 +29,7 @@ import type { Client } from "./oauth-clients.ts";
 import { operatorAt } from "./oauth.ts";
 import type { OAuth } from "./oauth.ts";
 import { freeName } from "./own-label.ts";
+import { coveredServices, isOwnId, seeingOwn } from "./own-services.ts";
 import { movedAddress } from "./pages.ts";
 import { ownPlace } from "./place.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
@@ -60,14 +62,16 @@ const clientToStart = Effect.fnUntraced(function* clientToStart(
 /** The services named that belong to other suites signing in through the same app, by suite. */
 const laterOf = Effect.fnUntraced(function* laterOf(
   service: OAuthService,
-  named: readonly string[]
+  named: readonly string[],
+  /** Whether the sign-in for agents is one of them, named or not. */
+  forAgents: boolean
 ) {
   const suite = suiteOf(service);
   const others: OAuthService[] = [];
-  for (const member of yield* services.list) {
+  for (const member of yield* seeingOwn(services.list)) {
     const own = suiteOf(member);
     if (
-      named.includes(member.id) &&
+      (isOwnId(member.id) ? forAgents : named.includes(member.id)) &&
       own !== suite &&
       appSuite(own) === appSuite(suite) &&
       isOAuth(member) &&
@@ -82,12 +86,69 @@ const laterOf = Effect.fnUntraced(function* laterOf(
       others.push(member);
     }
   }
-  return [
+  return agentsLast([
     ...Map.groupBy(
       others.toSorted((a, b) => a.id.localeCompare(b.id)),
       suiteOf
     ).values(),
-  ];
+  ]);
+});
+
+/** What a press asks for after its first page. */
+const laterFor = Effect.fnUntraced(function* laterFor(
+  service: OAuthService,
+  asked: readonly OAuthService[],
+  given: {
+    readonly existing: AccountRecord | undefined;
+    readonly named: readonly string[];
+    readonly renew: boolean;
+  }
+) {
+  if (!sharesApp(suiteOf(service))) {
+    return [];
+  }
+  // Those of a suite kept apart from this one get a grant of their own, in the same press. A
+  // renewal renews one grant, and the one for agents with it where that has ended too.
+  const named = given.renew ? [] : given.named;
+  const on = given.existing === undefined ? {} : onOf(given.existing);
+  const added = asked.filter(({ id }) => !Object.hasOwn(on, id));
+  const covers = (yield* coveredServices(asked, suiteOf(service))).length > 0;
+  const isAlone = named.every((id) => isOwnId(id) || Object.hasOwn(on, id));
+  if (!covers && added.length === 0 && named.some(isOwnId) && isAlone) {
+    // Nothing else was asked for: the account's own page would come instead, and replace its grant.
+    return yield* signInFailed("not_set_up", say("sign-in.agents-nothing"));
+  }
+  const forAgents =
+    covers &&
+    (named.some(isOwnId) ||
+      (yield* agentsAskedToo(given.existing, added, given.renew)));
+  return yield* laterOf(service, named, forAgents);
+});
+
+/** The plan of a sign-in for agents alone, which comes after everything else. */
+const planForAgents = Effect.fnUntraced(function* planForAgents(
+  given: OAuthService,
+  account: string,
+  found: {
+    readonly chosen: string | undefined;
+    readonly existing: AccountRecord | undefined;
+  }
+) {
+  const { clientRef, ordinary, service, tools } = yield* agentsPlan(
+    given,
+    suiteOf(given),
+    account
+  );
+  return {
+    ...found,
+    agents: { ordinary, tools },
+    asked: [service],
+    clientRef,
+    later: [],
+    // A new grant whole each time, for what is on now: never what an older one had.
+    renew: false,
+    service,
+  };
 });
 
 export const signInPlan = Effect.fnUntraced(function* signInPlan(
@@ -112,6 +173,12 @@ export const signInPlan = Effect.fnUntraced(function* signInPlan(
     (record) => record.account === account
   );
   const chosen = yield* siteOf(given, account, existing, site, yield* ownPlace);
+  if (isForAgents(suite)) {
+    return yield* planForAgents(atSite(given, chosen), account, {
+      chosen,
+      existing,
+    });
+  }
   const service = atSite(given, chosen);
   // Only services explicitly requested must allow a start. A member already on
   // still needs its scopes in the replacement grant, even when it cannot start.
@@ -138,14 +205,14 @@ export const signInPlan = Effect.fnUntraced(function* signInPlan(
     );
   }
   const clientRef = yield* clientToStart(service, existing, givenClient);
-  // Those of a suite kept apart from this one get a grant of their own, in the same press. A
-  // renewal renews one grant.
-  const later =
-    renew === true || !sharesApp(suite)
-      ? []
-      : yield* laterOf(service, turnOn ?? []);
+  const later = yield* laterFor(service, asked, {
+    existing,
+    named: turnOn ?? [],
+    renew: renew === true,
+  });
 
   return {
+    agents: undefined,
     later,
     asked,
     chosen,
@@ -244,6 +311,7 @@ export const firstSignIns = (
     return [
       describeTab(
         {
+          agents: undefined,
           asked: [service],
           chosen: undefined,
           clientRef: app.client_ref,

@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 
 import { Effect, Option, Schema, Semaphore } from "effect";
 
-import { appSuite } from "./apart.ts";
+import { appSuite, isForAgents } from "./apart.ts";
 import { collection } from "./records.ts";
 
 /** The single OAuth app kept per suite before clients had names. Its address can still be bound on first use. */
@@ -31,6 +31,12 @@ export const operatorClients = collection(
   OperatorClient
 );
 
+/** An app's second client, marked for agents at the provider: no app of its own, and gone with it. */
+const AgentsClient = Schema.Struct({
+  client_id: Schema.String,
+  client_secret: Schema.optionalKey(Schema.String),
+});
+
 /** One OAuth client of a suite. Its secret is a reference (`secret://NAME`), never the value. */
 export const OAuthClient = Schema.Struct({
   /** Connect's own id for it: random, never the service's client id. */
@@ -40,6 +46,7 @@ export const OAuthClient = Schema.Struct({
   client_secret: Schema.optionalKey(Schema.String),
   registered_redirect_uri: Schema.optionalKey(Schema.String),
   signs_in_at: Schema.optionalKey(Schema.String),
+  agents: Schema.optionalKey(AgentsClient),
   /** Absent on the client read from before names, until it is first changed. */
   created_at: Schema.optionalKey(Schema.String),
   updated_at: Schema.optionalKey(Schema.String),
@@ -73,10 +80,21 @@ const fromLegacy = (app: typeof OperatorClient.Type): Clients => ({
 });
 
 /**
- * A suite's clients: its record, or the client from before names, or none. Writes nothing. A suite
- * kept apart has none of its own: here and in every write below, its clients are the other suite's.
+ * An app's clients as a suite signs in with them: its own, or, for a suite that signs in for agents,
+ * the ones for agents in their place, without the apps that have none.
  */
-export const clientsOf = Effect.fnUntraced(function* clientsOf(suite: string) {
+export const asSuite = (view: Clients, suite: string): Clients =>
+  isForAgents(suite)
+    ? {
+        clients: view.clients.flatMap(
+          ({ agents, client_secret: _own, ...client }) =>
+            agents === undefined ? [] : [{ ...client, ...agents }]
+        ),
+      }
+    : view;
+
+/** A suite's clients as they are kept, which is what a write changes. */
+const keptClients = Effect.fnUntraced(function* keptClients(suite: string) {
   const stored = yield* suiteClients.get(appSuite(suite));
   if (Option.isSome(stored)) {
     return stored.value;
@@ -86,6 +104,13 @@ export const clientsOf = Effect.fnUntraced(function* clientsOf(suite: string) {
     onSome: fromLegacy,
   });
 });
+
+/**
+ * A suite's clients: its record, or the client from before names, or none. Writes nothing. A suite
+ * kept apart has none of its own: here and in every write below, its clients are the other suite's.
+ */
+export const clientsOf = (suite: string) =>
+  keptClients(suite).pipe(Effect.map((view) => asSuite(view, suite)));
 
 /** Whether the suite's clients are still the one read from before names: nothing written yet. */
 export const stillLegacy = Effect.fnUntraced(function* stillLegacy(
@@ -117,6 +142,71 @@ export const byClientId = (
 ) =>
   view.clients.find(
     (client) => client.client_id === clientId && clientServes(client, at)
+  );
+
+/** One client id with its secret: an app's own, or its one for agents. */
+export interface Held {
+  readonly client_ref: string;
+  readonly agents: boolean;
+  readonly client_id: string;
+  readonly client_secret?: string;
+  readonly signs_in_at?: string;
+}
+
+const isSameHeld = (
+  a: Pick<Held, "agents" | "client_ref">,
+  b: Pick<Held, "agents" | "client_ref">
+) => a.client_ref === b.client_ref && a.agents === b.agents;
+
+const secretOf = (secret: string | undefined) =>
+  secret === undefined ? {} : { client_secret: secret };
+
+/** An app's own client id, and its one for agents where it has one. */
+export const heldBy = (client: Client): readonly Held[] => {
+  const { agents, client_ref, signs_in_at: at } = client;
+  const place = at === undefined ? {} : { signs_in_at: at };
+  const own: Held = {
+    agents: false,
+    client_id: client.client_id,
+    client_ref,
+    ...place,
+    ...secretOf(client.client_secret),
+  };
+  return agents === undefined
+    ? [own]
+    : [
+        own,
+        {
+          agents: true,
+          client_id: agents.client_id,
+          client_ref,
+          ...place,
+          ...secretOf(agents.client_secret),
+        },
+      ];
+};
+
+/** Every client id of the suite but `except`, an app's own and those for agents alike. */
+export const heldBesides = (
+  view: Clients,
+  except?: Pick<Held, "agents" | "client_ref">
+): readonly Held[] =>
+  view.clients
+    .flatMap(heldBy)
+    .filter((held) => except === undefined || !isSameHeld(held, except));
+
+/** Whether one of them has this client id where a client signs in; an unknown place is any. */
+export const hasId = (
+  held: readonly Held[],
+  clientId: string,
+  at: string | undefined
+) =>
+  held.some(
+    (each) =>
+      each.client_id === clientId &&
+      (at === undefined ||
+        each.signs_in_at === undefined ||
+        each.signs_in_at === at)
   );
 
 /** The first client at each sign-in address is its default. Removing it promotes the next. */
@@ -253,7 +343,7 @@ export const changeClients = <W>(
   Effect.gen(function* changeSuiteClients() {
     for (let attempt = 0; attempt < MOST_CREATES; attempt += 1) {
       if (yield* stillLegacy(suite)) {
-        const before = yield* clientsOf(suite);
+        const before = yield* keptClients(suite);
         const next = change(before);
         if ("refused" in next) {
           return { _tag: "refused", why: next.refused } satisfies Changed<W>;
@@ -328,8 +418,8 @@ export const bindPlace = Effect.fnUntraced(function* bindPlace(
 /** Every client secret reference any suite's clients name, old and new: never a key's. */
 export const clientSecrets = Effect.gen(function* clientSecrets() {
   const named = (yield* suiteClients.list).flatMap((view) =>
-    view.clients.flatMap((client) =>
-      client.client_secret === undefined ? [] : [client.client_secret]
+    heldBesides(view).flatMap(({ client_secret: secret }) =>
+      secret === undefined ? [] : [secret]
     )
   );
   const legacy = (yield* operatorClients.list).flatMap((app) =>

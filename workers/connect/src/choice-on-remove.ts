@@ -15,6 +15,8 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { isForAgents } from "./apart.ts";
+import { isOwnId } from "./own-services.ts";
 import { rechosen } from "./service-choice.ts";
 
 /**
@@ -46,12 +48,18 @@ export const keepChoice = Effect.fnUntraced(function* keepChoice(
   record: AccountRecord
 ) {
   // One from before marks says nothing of when: it is not made newer than it was.
-  const marked = Object.entries(record.left_out_marks ?? {});
+  // The sign-in for agents goes with this account: what was said of it is no choice for another.
+  const marked = Object.entries(record.left_out_marks ?? {}).filter(
+    ([id]) => !isOwnId(id)
+  );
   if (marked.length === 0) {
     return;
   }
   const beside = (yield* accountsOfApp(record.service)).filter(
-    (other) => other.service !== record.service && samePerson(other, record)
+    (other) =>
+      other.service !== record.service &&
+      !isForAgents(other.service) &&
+      samePerson(other, record)
   );
   const on = onAmong(beside, yield* services.list);
   const marks = new Map(marked.filter(([id]) => !on.includes(id)));

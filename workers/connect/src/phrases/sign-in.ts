@@ -35,6 +35,14 @@ export const signInPhrases = {
     "{{suite}} changed while this account was being signed in, so nothing of it was kept. Start the sign-in again.",
   "sign-in.renewal-lost":
     "{{suite}} changed while this account was being signed in again, so nothing of it was kept. Sign in again from its row.",
+  "sign-in.agents-alone":
+    "This goes with an account of {{suite}} that is connected. Connect that first, then try again.",
+  "sign-in.agents-off":
+    "Signing accounts in for agents is switched off on this server.",
+  "sign-in.agents-nothing":
+    "None of the services on for this account has tools for agents, so there is nothing to ask for.",
+  "sign-in.agents-gone":
+    "The account this was for was removed or changed meanwhile, so nothing was connected for agents.",
   "sign-in.expired":
     "This sign-in took too long or was already finished. Start it again from the Connections page in iii's console.",
   "sign-in.declined":

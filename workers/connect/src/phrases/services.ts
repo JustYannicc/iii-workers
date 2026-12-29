@@ -4,6 +4,10 @@ import type { Phrases } from "../said-spec.ts";
 export const servicesPhrases = {
   "services.withings-description":
     "Withings requires its OAuth endpoints, a confidential app, rotating grants and body.userid.",
+  "services.agent-tools-worker":
+    "{{service}} cannot be in the sign-in for agents: what those tools need is said by their product's own worker alone, so leave api.tools.scopes out",
+  "services.own":
+    "that id or suite is connect's own, so no worker's service can have it",
   "services.bad-id":
     "a service id needs 1 to 32 lowercase letters, digits or dashes, starting with a letter or digit",
   "services.words":

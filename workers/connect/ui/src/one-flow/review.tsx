@@ -107,11 +107,14 @@ export const ReviewLines = ({
           each one.
         </p>
       )}
-      {pages.apart.map(({ because, name, suite: apart }) => (
-        <p key={apart}>
-          {name} gets its own page. {because}
-        </p>
-      ))}
+      {pages.apart.map(({ because, ended, name, suite: apart }) =>
+        // What belongs to the account says so on its own line of the list.
+        ended === undefined ? (
+          <p key={apart}>
+            {name} gets its own page. {because}
+          </p>
+        ) : null
+      )}
       {review?.moves.map(({ name, from, to }) => (
         <p key={`${name} ${from}`}>
           {name} moved from {from} to {to}.

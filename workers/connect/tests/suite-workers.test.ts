@@ -68,9 +68,10 @@ const taking = (id: string, base = mail.api.base_url): Service => ({
   name: "Notes helper",
 });
 
-/** One service of a made-up suite nobody else has, by its id. */
+/** One service of a made-up suite nobody else has, by its id: with none of Gmail's own tools. */
 const team = (id: string): Service => ({
   ...mail,
+  api: { base_url: mail.api.base_url },
   id,
   name: id,
   suite: { id: "team", name: "Team" },

@@ -102,6 +102,12 @@ const wantsOf = (suite: SuiteRow, row: AccountRow): Wants | undefined => {
     if (row.proof === "unpaid" && !row.needsPerson && !isStuck(suite, row)) {
       return { what: "payment" };
     }
+    if (
+      row.partEnded !== undefined &&
+      statusFrom(suite, row).fix?.does === "part"
+    ) {
+      return { said: row.partEnded.said, what: "part" };
+    }
     // Where its row says something else first, that is what to do, not this.
     return row.apisOff !== undefined && statusFrom(suite, row).apis === true
       ? apisWanted(row.apisOff)

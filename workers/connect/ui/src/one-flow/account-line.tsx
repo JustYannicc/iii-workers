@@ -88,9 +88,12 @@ const AccountLines = ({
   readonly now: number;
 }) => {
   const known = linesOf(about);
-  const checked = linesOf([workedWords(status, now), status.said]).filter(
-    (line) => !known.includes(line)
-  );
+  const worked = workedWords(status, now);
+  // Check now stands behind the last of them. It checks the account, not what belongs to it and has
+  // ended: there it goes behind when the account last worked.
+  const said =
+    status.fix?.does === "part" ? [status.said, worked] : [worked, status.said];
+  const checked = linesOf(said).filter((line) => !known.includes(line));
   const last = checked.pop();
   const drawn = (line: string) => (
     <span className={LINE} key={line}>
@@ -499,7 +502,10 @@ export const AccountLine = ({
   const actsOn = entries.some((entry) => !cannot.includes(entry));
   /** Its button's work is not a sign-in, so it is there also where none can start. */
   const fixes =
-    fix?.does === "confirm" || fix?.does === "app" || fix?.does === "switch-on";
+    fix?.does === "confirm" ||
+    fix?.does === "app" ||
+    fix?.does === "part" ||
+    fix?.does === "switch-on";
   const signIn = fixes
     ? onFix
     : () => {

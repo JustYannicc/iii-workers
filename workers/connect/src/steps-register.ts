@@ -11,6 +11,7 @@ import { callerName, CurrentInvocation } from "iii-effect";
 import { membersOf, publicUrl, services, signInUrl } from "./accounts.ts";
 import type { StepsDescription } from "./contracts.ts";
 import { serviceRejected } from "./failures.ts";
+import { takesOwn } from "./own-services.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
 import { knowService, nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -47,6 +48,9 @@ export const whyNotSteps = (
 ): Said | undefined => {
   if (!NAME_PATTERN.test(given.name)) {
     return say("services.bad-name");
+  }
+  if (takesOwn(given)) {
+    return say("services.own");
   }
   if (sent.top.some((key) => !DESCRIPTION_KEYS.has(key) && !fromEngine(key))) {
     return say("steps.description-only");

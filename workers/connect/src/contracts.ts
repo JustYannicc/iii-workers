@@ -2753,10 +2753,22 @@ export const listServices = defineFunction({
         apart: Schema.optionalKey(
           Schema.Struct({
             because: Schema.String,
+            ended: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "Only for one that belongs to an account of that suite and goes with it: it has no row of its own, and this is what the account's row says once it has ended.",
+              })
+            ),
             with: ServiceId,
           }).annotate({
             description:
               "Its suite is kept apart from another whose OAuth app it signs in through: that suite, and why the provider is asked for it on a page of its own. One press signs in to both.",
+          })
+        ),
+        agent_tools: Schema.optionalKey(
+          Schema.Literal(true).annotate({
+            description:
+              "A sign-in for agents covers its tools: turning it on asks for agents too on an account that has that sign-in. For the page, where whoever runs the engine switched it on.",
           })
         ),
         sends_to: Schema.optionalKey(
@@ -5028,6 +5040,18 @@ const ClientName = Schema.String.check(
 });
 
 const ClientState = Schema.Struct({
+  agents: Schema.optionalKey(
+    Schema.Struct({
+      client_id: Schema.optionalKey(Schema.String),
+      how: Schema.String.annotate({
+        description: "How it is made at the service, for the person.",
+      }),
+      secret_set: Schema.Boolean,
+    }).annotate({
+      description:
+        "Its second client, marked for agents at the service, which only a sign-in for agents uses. Present where the suite's apps may have one here; without client_id none is set.",
+    })
+  ),
   first_sign_ins: Schema.optionalKey(
     Schema.Array(ProviderReview).annotate({
       description:
@@ -5224,10 +5248,19 @@ export const addClient = defineFunction({
 export const updateClient = defineFunction({
   callers: "app",
   description:
-    "Changes one OAuth client of a suite: its name, its secret (accounts keep working and renew with the new secret), whether it is the default, or its client id, which is refused while any account signed in with it: add a new client instead. A change that fails leaves the client as it was. For connect's own page.",
+    "Changes one OAuth client of a suite: its name, its client for agents where the suite's apps may have one, its secret (accounts keep working and renew with the new secret), whether it is the default, or its client id, which is refused while any account signed in with it: add a new client instead. A change that fails leaves the client as it was. For connect's own page.",
   error: Schema.Union([UnknownService, ServiceRejected]),
   id: "connect::clients::update",
   input: Schema.Struct({
+    agents: Schema.optionalKey(
+      Schema.Struct({
+        client_id: Schema.String.check(Schema.isMinLength(1)),
+        secret: Schema.optionalKey(GivenClientSecret),
+      }).annotate({
+        description:
+          "The app's second client, marked for agents at the service. Its id is no other client's, this one's own included, and stays while an account is signed in for agents with it; without secret the one it has is kept.",
+      })
+    ),
     client_id: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
     client_ref: ClientRef,
     make_default: Schema.optionalKey(Schema.Literal(true)),

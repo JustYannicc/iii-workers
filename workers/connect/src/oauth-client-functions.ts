@@ -13,6 +13,7 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { isForAgents } from "./apart.ts";
 import { callbackUri } from "./callback.ts";
 import {
   addClient,
@@ -27,19 +28,26 @@ import { serviceRejected } from "./failures.ts";
 import { checkSoon } from "./first-checks.ts";
 import { notKept, secretFor, secretShared } from "./kept-client-secrets.ts";
 import type { GivenSecret } from "./kept-client-secrets.ts";
-import { boundAccounts, prepareAnswer } from "./oauth-client-list.ts";
+import {
+  agentsClientHere,
+  boundAccounts,
+  prepareAnswer,
+} from "./oauth-client-list.ts";
 import {
   byClientId,
   byRef,
   changeClients,
   withClientBindings,
   clientsOf,
+  hasId,
+  heldBesides,
+  heldBy,
   putClient,
   freeName,
   freshRef,
   nameTaken,
 } from "./oauth-clients.ts";
-import type { Client, Clients } from "./oauth-clients.ts";
+import type { Client, Clients, Held } from "./oauth-clients.ts";
 import { ownPlace } from "./place.ts";
 import { awaitsAppSecret, worksWithoutSecret } from "./proof.ts";
 import { say, suiteNameOf } from "./said.ts";
@@ -110,6 +118,12 @@ const commitWithAccounts = (
     return { after, records };
   }).pipe(withClientBindings);
 
+/** An app's own client id with its secret, or its one for agents. */
+const heldOf = (client: Client | undefined, agents: boolean) =>
+  client === undefined
+    ? undefined
+    : heldBy(client).find((held) => held.agents === agents);
+
 const withSecret = (client: Client, reference: string | undefined): Client => {
   if (reference !== undefined) {
     return { ...client, client_secret: reference };
@@ -148,7 +162,12 @@ const setDefault = Effect.fnUntraced(function* setDefault(
   const reference =
     given === undefined
       ? undefined
-      : yield* secretFor(given, { at, sited, suite }, view, before);
+      : yield* secretFor(
+          given,
+          { at, sited, suite },
+          view,
+          heldOf(before, false)
+        );
   const stamp = yield* now;
   const registered = callbackUri(yield* publicUrl);
   const addedRef = freshRef();
@@ -168,7 +187,22 @@ const setDefault = Effect.fnUntraced(function* setDefault(
       };
     }
     const ref = same?.client_ref ?? addedRef;
-    if (reference !== undefined && secretShared(current, reference, ref)) {
+    // An app's one for agents signs nobody in for anything else.
+    if (
+      hasId(
+        heldBesides(current).filter((held) => held.agents),
+        clientId,
+        at
+      )
+    ) {
+      return {
+        refused: say("oauth-clients.id-taken", { suite: suiteNameOf(service) }),
+      };
+    }
+    if (
+      reference !== undefined &&
+      secretShared(current, reference, { agents: false, client_ref: ref })
+    ) {
       return {
         refused: say("oauth-clients.secret-shared", {
           suite: suiteNameOf(service),
@@ -270,9 +304,9 @@ export const addClientLive = implement(addClient, (input) =>
       if (nameTaken(current, input.name)) {
         return say("oauth-clients.name-taken", { suite: said });
       }
-      return byClientId(current, input.client_id, at) === undefined
-        ? undefined
-        : say("oauth-clients.id-taken", { suite: said });
+      return hasId(heldBesides(current), input.client_id, at)
+        ? say("oauth-clients.id-taken", { suite: said })
+        : undefined;
     };
     const early = whyNot(view);
     if (early !== undefined) {
@@ -333,6 +367,30 @@ const suiteFor = Effect.fnUntraced(function* suiteFor(given: string) {
   return { service, suite };
 });
 
+interface GivenIds {
+  readonly agents?: { readonly client_id: string };
+  readonly client_id?: string;
+}
+
+/** An app with the client ids given, its own and its one for agents, and each one's secret kept. */
+const withIds = (client: Client, given: GivenIds): Client => {
+  const next = { ...client, client_id: given.client_id ?? client.client_id };
+  return given.agents === undefined
+    ? next
+    : {
+        ...next,
+        agents: { ...client.agents, client_id: given.agents.client_id },
+      };
+};
+
+/** Whether an id an app was just given is another client's there, or the app's own other one's. */
+const takesAnothers = (after: Clients, before: Client, next: Client) =>
+  heldBy(next).some(
+    (held) =>
+      held.client_id !== heldOf(before, held.agents)?.client_id &&
+      hasId(heldBesides(after, held), held.client_id, held.signs_in_at)
+  );
+
 export const updateClientLive = implement(updateClient, (input) =>
   Effect.gen(function* updateClientHandler() {
     const log = yield* EvlogLogger;
@@ -352,38 +410,52 @@ export const updateClientLive = implement(updateClient, (input) =>
       if (input.name !== undefined && nameTaken(current, input.name, ref)) {
         return say("oauth-clients.name-taken", { suite: said });
       }
-      if (
-        input.client_id === undefined ||
-        input.client_id === client.client_id
-      ) {
-        return undefined;
-      }
       // A client id is the client's identity at the service: an account's refresh token works
       // only with the one it was issued to, so it never changes under an account.
-      const bound = boundAccounts(current, client, records, service).length;
-      if (bound > 0) {
-        return say(
-          bound === 1 ? "oauth-clients.id-bound-one" : "oauth-clients.id-bound",
-          { count: bound }
-        );
+      const next = withIds(client, input);
+      if (next.client_id !== client.client_id) {
+        const bound = boundAccounts(current, client, records, service).length;
+        if (bound > 0) {
+          return say(
+            bound === 1
+              ? "oauth-clients.id-bound-one"
+              : "oauth-clients.id-bound",
+            { count: bound }
+          );
+        }
       }
-      const taken = current.clients.some(
-        (other) =>
-          other.client_ref !== ref &&
-          other.client_id === input.client_id &&
-          (other.signs_in_at === undefined ||
-            client.signs_in_at === undefined ||
-            other.signs_in_at === client.signs_in_at)
-      );
-      return taken ? say("oauth-clients.id-taken", { suite: said }) : undefined;
+      const agentsBefore = client.agents?.client_id;
+      if (
+        agentsBefore !== undefined &&
+        agentsBefore !== next.agents?.client_id
+      ) {
+        const forAgents = records.filter((record) =>
+          isForAgents(record.service)
+        );
+        if (boundAccounts(current, client, forAgents, service).length > 0) {
+          return say("oauth-clients.agents-bound", { suite: said });
+        }
+      }
+      return takesAnothers(putClient(current, next, false), client, next)
+        ? say("oauth-clients.id-taken", { suite: said })
+        : undefined;
     };
     if (
+      input.agents === undefined &&
       input.name === undefined &&
       input.client_id === undefined &&
       input.secret === undefined &&
       input.make_default === undefined
     ) {
       return yield* serviceRejected(say("oauth-clients.nothing"));
+    }
+    if (
+      input.agents !== undefined &&
+      (yield* agentsClientHere(suite)) === undefined
+    ) {
+      return yield* serviceRejected(
+        say("oauth-clients.no-agents", { suite: said })
+      );
     }
     const early = whyNot(view, yield* accountsOfApp(suite));
     if (early !== undefined) {
@@ -393,54 +465,72 @@ export const updateClientLive = implement(updateClient, (input) =>
     const at =
       before?.signs_in_at ??
       (service.site === undefined ? signsInAt(service.auth) : undefined);
-    if (input.secret !== undefined && at === undefined) {
+    const secrets = [input.secret, input.agents?.secret];
+    if (at === undefined && secrets.some((given) => given !== undefined)) {
       return yield* serviceRejected(
         say("services.apps-one-site", { suite: said })
       );
     }
-    const reference =
-      input.secret === undefined || at === undefined
-        ? undefined
-        : yield* secretFor(
-            input.secret,
+    const referenceFor = (
+      given: GivenSecret | undefined,
+      held: Held | undefined
+    ) =>
+      given === undefined || at === undefined
+        ? Effect.undefined
+        : secretFor(
+            given,
             { at, sited: service.site !== undefined, suite },
             view,
-            before
+            held
           );
+    const reference = yield* referenceFor(input.secret, heldOf(before, false));
+    const agentsReference = yield* referenceFor(
+      input.agents?.secret,
+      heldOf(before, true)
+    );
     const stamp = yield* now;
     const active = callbackUri(yield* publicUrl);
     const answer = yield* prepareAnswer(suite);
     const committed = yield* commitWithAccounts(suite, (current, records) => {
-      const why =
-        whyNot(current, records) ??
-        (reference !== undefined && secretShared(current, reference, ref)
-          ? say("oauth-clients.secret-shared", { suite: said })
-          : undefined);
+      const why = whyNot(current, records);
       const client = byRef(current, ref);
       if (why !== undefined || client === undefined) {
         return {
           refused: why ?? say("oauth-clients.unknown", { suite: said }),
         };
       }
-      // A name-only change changes the name alone: the id, the secret and the default stay.
-      const changed: Types.Mutable<Client> = { ...client, updated_at: stamp };
+      // A name-only change changes the name alone: the ids, the secrets and the default stay.
+      const changed: Types.Mutable<Client> = {
+        ...withIds(client, input),
+        updated_at: stamp,
+      };
       if (input.name !== undefined) {
         changed.name = input.name.trim();
       }
-      if (input.client_id !== undefined) {
-        if (input.client_id !== client.client_id) {
-          changed.registered_redirect_uri = active;
-          // Another app, where apps have no secret: the old one's would go along with its id.
-          if (service.connecting?.app_from?.no_secret === true) {
-            delete changed.client_secret;
-          }
+      if (changed.client_id !== client.client_id) {
+        changed.registered_redirect_uri = active;
+        // Another app, where apps have no secret: the old one's would go along with its id.
+        if (service.connecting?.app_from?.no_secret === true) {
+          delete changed.client_secret;
         }
-        changed.client_id = input.client_id;
       }
       if (reference !== undefined) {
         changed.client_secret = reference;
       }
-      return { ok: putClient(current, changed, input.make_default === true) };
+      if (agentsReference !== undefined && changed.agents !== undefined) {
+        changed.agents = { ...changed.agents, client_secret: agentsReference };
+      }
+      const after = putClient(current, changed, input.make_default === true);
+      const shared = [
+        { agents: false, client_ref: ref, given: reference },
+        { agents: true, client_ref: ref, given: agentsReference },
+      ].some(
+        ({ given, ...held }) =>
+          given !== undefined && secretShared(after, given, held)
+      );
+      return shared
+        ? { refused: say("oauth-clients.secret-shared", { suite: said }) }
+        : { ok: after };
     });
     yield* recheck(suite);
     yield* tellClients(suite);

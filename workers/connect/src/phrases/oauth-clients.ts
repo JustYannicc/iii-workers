@@ -20,6 +20,10 @@ export const oauthClientsPhrases = {
     "{{suite}} requires a client secret. Enter it with the client ID.",
   "oauth-clients.secret-shared":
     "that client secret is another OAuth client's of {{suite}}: each client keeps its own",
+  "oauth-clients.no-agents":
+    "{{suite}} takes no client for agents here, so nothing was changed",
+  "oauth-clients.agents-bound":
+    "agents use an account through this client, so its client id cannot change: turn {{suite}}'s tools for agents off on every such account first",
   "oauth-clients.nothing": "nothing to change was given",
   "oauth-clients.raced":
     "{{suite}}'s OAuth clients kept changing meanwhile, so nothing was changed. Try again.",

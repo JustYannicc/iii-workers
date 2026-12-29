@@ -2412,16 +2412,34 @@ const takeOnce = (pasted: PastedOnce) => {
 };
 
 /** The atom keeps its last argument. It must never keep a plain secret. */
-export interface AppGiven extends Omit<AppInput, "secret"> {
+export interface AppGiven extends Omit<AppInput, "agents" | "secret"> {
   readonly suite: SuiteRow;
   readonly secret?: PastedOnce;
+  readonly agents?: { readonly clientId: string; readonly secret?: PastedOnce };
   /** The sign-in to start with the app once it is saved. */
   readonly signIn?: SignInStart;
 }
 
 const PASTE_AGAIN = "Paste the client secret again.";
 
+/** The app's client for agents as connect takes it; nothing where its secret is gone already. */
+const agentsOf = ({
+  clientId,
+  secret,
+}: NonNullable<AppGiven["agents"]>):
+  | NonNullable<typeof updateClient.input.Type.agents>
+  | undefined => {
+  if (secret === undefined) {
+    return { client_id: clientId };
+  }
+  const pasted = takeOnce(secret);
+  return pasted === undefined
+    ? undefined
+    : { client_id: clientId, secret: { pasted } };
+};
+
 const writeApp = ({
+  agents: givenAgents,
   clientId,
   clientRef,
   makeDefault,
@@ -2468,6 +2486,13 @@ const writeApp = ({
   }
   if (current?.clientId !== clientId) {
     update.client_id = clientId;
+  }
+  if (givenAgents !== undefined) {
+    const agents = agentsOf(givenAgents);
+    if (agents === undefined) {
+      return Effect.fail(new SaidHere({ message: PASTE_AGAIN }));
+    }
+    update.agents = agents;
   }
   return call(updateClient, update, { timeout: WRITE_TIMEOUT });
 };

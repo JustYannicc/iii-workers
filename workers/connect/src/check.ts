@@ -32,7 +32,7 @@ import {
   workedNow,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { sharesApp } from "./apart.ts";
+import { isForAgents, sharesApp } from "./apart.ts";
 import { askApisOf } from "./api-states.ts";
 import {
   asksSuiteWith,
@@ -810,6 +810,10 @@ const attempt = Effect.fnUntraced(function* attempt(
   owner: { readonly service: string; readonly account: string },
   settled: Effect.Effect<void>
 ) {
+  // Made by a person's own press alone, never from what the store holds.
+  if (isForAgents(owner.service)) {
+    return;
+  }
   yield* settled;
   // Most notices are connect's own renewals, of an account that works: one read says so.
   const first = yield* storedAccount(owner);
@@ -1431,9 +1435,13 @@ const sweep = Effect.fnUntraced(function* sweep(round: Round) {
               record,
               round === "store" ? "store" : "timer"
             );
-      return Option.toArray(result).map(
-        (outcome) => [keyOf(record.service, record.account), outcome] as const
-      );
+      // Whoever asks for a round is told of no sign-in for agents: its account's row says it.
+      return isForAgents(record.service)
+        ? []
+        : Option.toArray(result).map(
+            (outcome) =>
+              [keyOf(record.service, record.account), outcome] as const
+          );
     }),
     { concurrency: 1 }
   );

@@ -297,6 +297,86 @@ const Default = ({
     </label>
   );
 
+/**
+ * The app's second client, for agents: folded away, since nothing but a sign-in for agents needs it.
+ * Its secret keeps the same rules as the app's own.
+ */
+const ForAgents = ({
+  agents,
+  fieldRef,
+}: {
+  readonly agents: NonNullable<App["agents"]>;
+  readonly fieldRef: ReturnType<typeof useSecret>["fieldRef"];
+}) => {
+  const id = useId();
+  return (
+    <details className="group">
+      <summary className="text-muted-foreground flex cursor-pointer items-center gap-1">
+        <ChevronRightIcon
+          aria-hidden
+          className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+        />
+        For agents
+      </summary>
+      <div className="flex flex-col gap-4 pt-3">
+        <p className="text-muted-foreground text-pretty">{agents.how}</p>
+        <Field>
+          <FieldLabel htmlFor={id}>Client ID for agents</FieldLabel>
+          <Input
+            autoComplete="off"
+            defaultValue={agents.clientId}
+            id={id}
+            name="agents-client-id"
+            spellCheck={false}
+          />
+        </Field>
+        <SecretInput
+          fieldRef={fieldRef}
+          label="Client Secret for agents"
+          placeholder={
+            agents.secretSet ? "Leave empty to keep it" : "None saved"
+          }
+        />
+      </div>
+    </details>
+  );
+};
+
+/** The id for agents as typed: nothing where that client stays as it is. */
+const agentsIdTyped = (
+  form: FormData,
+  editing: App | undefined,
+  isFilled: boolean
+): string | undefined => {
+  const clientId = typed(form, "agents-client-id");
+  return editing?.agents === undefined ||
+    (!isFilled && (clientId === "" || clientId === editing.agents.clientId))
+    ? undefined
+    : clientId;
+};
+
+/**
+ * Why the client for agents cannot be saved, looked at before any secret is taken. One without its
+ * secret would be refused only after the person said yes at the service.
+ */
+const whyNotAgents = (
+  clientId: string | undefined,
+  editing: App | undefined,
+  isFilled: boolean
+): string | undefined => {
+  if (clientId === undefined) {
+    return;
+  }
+  if (clientId === "") {
+    return "Give the Client ID for agents too.";
+  }
+  const { agents } = editing ?? {};
+  const isKept = agents?.secretSet === true && agents.clientId === clientId;
+  return isFilled || isKept
+    ? undefined
+    : "Give the Client Secret for agents too.";
+};
+
 export const AppForm = ({
   editing,
   formId,
@@ -316,6 +396,7 @@ export const AppForm = ({
 }) => {
   const id = useId();
   const { fieldRef, take, wasCleared } = useSecret();
+  const forAgents = useSecret();
   const [problem, setProblem] = useState<string>();
   const [site, setSite] = useState(givenSite);
   const [wrongSite, setWrongSite] = useState<string>();
@@ -325,10 +406,17 @@ export const AppForm = ({
       id={formId}
       onSubmit={(event) => {
         event.preventDefault();
-        const given = appTyped(new FormData(event.currentTarget), editing);
+        const form = new FormData(event.currentTarget);
+        const given = appTyped(form, editing);
         // Checked before the secret is taken: neither is a reason to paste that again.
         const whySite = appSite && whyNotSiteOf(appSite, site);
-        const why = whyNotSaved(given);
+        const isFilled = forAgents.isFilled();
+        const agentsId = agentsIdTyped(form, editing, isFilled);
+        const why =
+          whyNotSaved(given) ??
+          (!isFilled && forAgents.wasCleared()
+            ? CLEARED
+            : whyNotAgents(agentsId, editing, isFilled));
         setWrongSite(whySite);
         setProblem(why);
         if (whySite !== undefined || why !== undefined) {
@@ -339,11 +427,14 @@ export const AppForm = ({
           setProblem(CLEARED);
           return;
         }
-        onSave(
-          appSite === undefined
-            ? { ...given, secret }
-            : { ...given, secret, site: site.trim() }
-        );
+        const app: Mutable<AppGiven> = { ...given, secret };
+        if (agentsId !== undefined) {
+          app.agents = { clientId: agentsId, secret: forAgents.take() };
+        }
+        if (appSite !== undefined) {
+          app.site = site.trim();
+        }
+        onSave(app);
       }}
     >
       <FieldGroup>
@@ -383,6 +474,9 @@ export const AppForm = ({
             label="Client Secret"
             placeholder={editing && secretHint(editing, service)}
           />
+        )}
+        {editing?.agents !== undefined && (
+          <ForAgents agents={editing.agents} fieldRef={forAgents.fieldRef} />
         )}
         {editing !== undefined && <Default app={editing} others={others} />}
         <Said said={problem} />

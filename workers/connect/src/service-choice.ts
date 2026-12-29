@@ -294,7 +294,12 @@ export const wordsOf = (service: Words): Words => {
 interface ChoiceShown extends Words {
   readonly sends_to?: string;
   readonly not_for?: readonly string[];
-  readonly apart?: NonNullable<ReturnType<typeof apartOf>>;
+  readonly apart?: {
+    readonly because: string;
+    readonly ended?: string;
+    readonly name: string;
+    readonly with: string;
+  };
 }
 
 /** What the page's checklist says of a service. */
@@ -311,7 +316,11 @@ export const choiceShown = (service: Service, shared: boolean) => {
     shown.not_for = service.not_for;
   }
   if (apart !== undefined) {
-    shown.apart = apart;
+    const { because, name, own, with: other } = apart;
+    shown.apart =
+      own === undefined
+        ? { because, name, with: other }
+        : { because, ended: own.ended, name, with: other };
   }
   return shown;
 };

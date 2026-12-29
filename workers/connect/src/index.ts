@@ -22,6 +22,7 @@ import manifest from "../package.json" with { type: "json" };
 import { accountDeviceLive } from "./account-device.ts";
 import { Announce, PublicUrl } from "./accounts.ts";
 import { agentKeyMadePageLive, agentKeyPageLive } from "./agent-key-page.ts";
+import { agentToolSignIns } from "./agent-tool-sign-ins.ts";
 import { amazonSignInsLive } from "./amazon-sign-in.ts";
 import { amazonStandIn } from "./amazon-sites.ts";
 import { amazonLayer } from "./amazon.ts";
@@ -189,7 +190,6 @@ import { stockConnectionsLayer } from "./stock-connections.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import { callToolLive } from "./tool-call.ts";
 import { toolCountsLive } from "./tool-counts.ts";
-import { noToolSignIns } from "./tool-sign-in.ts";
 import { findVaultKeysLive, useVaultKeyLive } from "./vault-keys.ts";
 import { webCancelLive } from "./web-cancel.ts";
 import {
@@ -539,6 +539,8 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
   Layer.provideMerge(signInTabsLive),
   Layer.provideMerge(signInsLive),
   Layer.provideMerge(selfFetchLayer),
+  // Without CONNECT_AGENT_SIGN_IN no account has one, and connect::call-tool sends nothing.
+  Layer.provideMerge(agentToolSignIns),
   Layer.provideMerge(discoveryLive),
   Layer.provideMerge(credentialsLive),
   Layer.provideMerge(identityCenterLayer()),
@@ -562,8 +564,6 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
       declaredAttemptsLive,
       attemptsLive,
       refusalsLive,
-      // No account has a sign-in for tools yet, so connect::call-tool sends nothing.
-      noToolSignIns,
       toolCountsLive,
       // CONNECT_DESCRIPTIONS_FILE, read once, now.
       Layer.succeed(Declared, loadDeclarations(process.env))

@@ -172,6 +172,10 @@ const useKept = (
 const afterGone = (isGone: boolean, onPress: () => void): Retry | undefined =>
   isGone ? { onPress, words: "Add account" } : undefined;
 
+/** The way on from a sign-in for what belongs to the account alone: that again, not the account's. */
+const partAgain = ({ part }: Given, onPress: () => void): Retry | undefined =>
+  part === true ? { onPress, words: "Try again" } : undefined;
+
 /** The try that waits, so that another one waits anew. */
 const attemptOf = ({ wait }: Entrance): string | undefined => wait?.attempt;
 
@@ -361,10 +365,17 @@ export const SuiteFlow = ({
       onStopWaiting(way.suite);
     }
   };
+  /** Signs in again only what belongs to the account and has ended. */
+  const startPart = (way: Entrance, row: AccountRow) => {
+    const part: Given = { ...NOTHING_ASKED, part: true };
+    start(way, openFor(way.suite, row, undefined, part), part, row.account);
+  };
   const fix = (way: Entrance, { id, status }: Account) => {
     const row = rowIn(way.suite, id);
     if (row === undefined || status.fix?.does === "sign-in") {
       begin(way, id);
+    } else if (status.fix?.does === "part") {
+      startPart(way, row);
     } else if (status.fix?.does === "give" || status.fix?.does === "app") {
       setNeeds({ account: id, needs: status.fix.does, way: way.suite.id });
     } else if (status.fix?.does === "remove") {
@@ -492,9 +503,16 @@ export const SuiteFlow = ({
             begin(entranceOf(way));
           }}
           openTab={page.openTab}
-          retry={afterGone(isGone, () => {
-            begin(entrance);
-          })}
+          retry={
+            afterGone(isGone, () => {
+              begin(entrance);
+            }) ??
+            partAgain(given, () => {
+              if (own !== undefined) {
+                startPart(entrance, own);
+              }
+            })
+          }
           saving={isInert}
           service={service}
           signsInNext={signsInNext}

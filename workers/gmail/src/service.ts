@@ -104,6 +104,12 @@ export const service = defineService({
       // https://developers.google.com/workspace/gmail/api/reference/quota, "Gmail MCP toolset quotas"
       counts: { search_threads: 10 },
       names: Object.keys(TOOL_MARKS),
+      scopes: [
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.compose",
+        "https://www.googleapis.com/auth/gmail.modify",
+        "https://www.googleapis.com/auth/gmail.settings.basic",
+      ],
       url: "https://gmailmcp.googleapis.com/mcp/v1",
     }),
     // What only the person holds: given once on the Connections page, put in the request by

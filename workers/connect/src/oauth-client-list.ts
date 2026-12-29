@@ -16,12 +16,18 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { appSuite } from "./apart.ts";
+import { agentsClientHow, appSuite } from "./apart.ts";
 import { callbackUri, configuredBase } from "./callback.ts";
 import { hasConsentPage, listClients } from "./contracts.ts";
 import type { OAuthService } from "./contracts.ts";
 import { serviceRejected } from "./failures.ts";
-import { boundTo, clientServes, clientsOf, pickFor } from "./oauth-clients.ts";
+import {
+  asSuite,
+  boundTo,
+  clientServes,
+  clientsOf,
+  pickFor,
+} from "./oauth-clients.ts";
 import type { Client, Clients } from "./oauth-clients.ts";
 import { Operator } from "./operator.ts";
 import { ownPlace } from "./place.ts";
@@ -77,7 +83,9 @@ export const boundAccounts = (
         record.client_ref === undefined
           ? signsInAt(atSite(service, record.site).auth)
           : undefined;
-      return boundTo(view, client, record, address) ? [record.account] : [];
+      return boundTo(asSuite(view, record.service), client, record, address)
+        ? [record.account]
+        : [];
     })
   ),
 ];
@@ -107,6 +115,34 @@ const clientSite = (
     : {};
 };
 
+/** How a suite's app gets a client for agents, where it may be given one here. */
+export const agentsClientHere = (suite: string) =>
+  Operator.pipe(
+    Effect.map(({ agentSignIn }) =>
+      agentSignIn ? agentsClientHow(suite) : undefined
+    )
+  );
+
+/** What a row says of its client for agents, nothing where it may have none here. */
+const agentsShown = (
+  { agents }: Client,
+  how: string | undefined
+): Pick<Row, "agents"> => {
+  if (how === undefined) {
+    return {};
+  }
+  return {
+    agents:
+      agents === undefined
+        ? { how, secret_set: false }
+        : {
+            client_id: agents.client_id,
+            how,
+            secret_set: agents.client_secret !== undefined,
+          },
+  };
+};
+
 /** A suite's rows: one per client, the default first, or the suite's own when it has none. */
 const suiteRows = (
   members: readonly OAuthService[],
@@ -117,7 +153,8 @@ const suiteRows = (
   view: Clients,
   place: Place,
   /** The names a new account cannot have, by suite. */
-  taken: ReadonlyMap<string, readonly string[]>
+  taken: ReadonlyMap<string, readonly string[]>,
+  forAgents: string | undefined
 ) => {
   const [first] = members;
   const registers =
@@ -143,6 +180,7 @@ const suiteRows = (
       ...base,
       ...site,
       ...firstSignIn,
+      ...agentsShown(client, forAgents),
       accounts_bound: boundAccounts(view, client, records, first),
       ...recordedRedirect(
         redirect.redirect_uri,
@@ -201,7 +239,8 @@ const clientRows = Effect.fnUntraced(function* clientRows() {
           accounts.get(suite) ?? [],
           yield* clientsOf(suite),
           place,
-          taken
+          taken,
+          yield* agentsClientHere(suite)
         );
       }),
     { concurrency: "unbounded" }
@@ -235,6 +274,7 @@ export const prepareAnswer = Effect.fnUntraced(function* prepareAnswer(
   const redirect = yield* redirects;
   const place = yield* ownPlace;
   const taken = yield* takenNames;
+  const forAgents = yield* agentsClientHere(suite);
   return (view: Clients, ref: string, records: readonly AccountRecord[]) => {
     const rows = suiteRows(
       members,
@@ -244,7 +284,8 @@ export const prepareAnswer = Effect.fnUntraced(function* prepareAnswer(
       records,
       view,
       place,
-      taken
+      taken,
+      forAgents
     );
     const found = rows.find((row) => row.client_ref === ref);
     if (found?.client_id === undefined) {

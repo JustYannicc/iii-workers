@@ -9,7 +9,8 @@ import { Effect, Option, Predicate, Redacted } from "effect";
 import { clientSecretName, keepClientSecret } from "./client-secrets.ts";
 import { serviceRejected } from "./failures.ts";
 import { bindClientSecret } from "./key-bindings-store.ts";
-import type { Client, Clients } from "./oauth-clients.ts";
+import { heldBesides } from "./oauth-clients.ts";
+import type { Clients, Held } from "./oauth-clients.ts";
 import { say, suiteNameOf } from "./said.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 
@@ -58,15 +59,14 @@ const storeFresh = Effect.fnUntraced(function* storeFresh(
 /** A client's secret as given: a reference, or the value pasted on connect's page. */
 export type GivenSecret = string | { readonly pasted: string };
 
-/** Whether another client of the suite than `except` already names this secret. */
+/** Whether another client of the suite than `except`, one for agents included, names this secret. */
 export const secretShared = (
   view: Clients,
   reference: string,
-  except?: string
+  except?: Pick<Held, "agents" | "client_ref">
 ) =>
-  view.clients.some(
-    (client) =>
-      client.client_ref !== except && client.client_secret === reference
+  heldBesides(view, except).some(
+    ({ client_secret: secret }) => secret === reference
   );
 
 /**
@@ -83,7 +83,7 @@ export const secretFor = Effect.fnUntraced(function* secretFor(
     readonly sited: boolean;
   },
   view: Clients,
-  before: Client | undefined
+  before: Held | undefined
 ) {
   if (!Predicate.isString(given)) {
     // A state call that fails is a defect in connect's records: said as the same fixed refusal.
@@ -96,11 +96,10 @@ export const secretFor = Effect.fnUntraced(function* secretFor(
   if (name === undefined) {
     return yield* serviceRejected(say("services.client-secret-is-sign-in"));
   }
-  if (secretShared(view, given, before?.client_ref)) {
+  if (secretShared(view, given, before)) {
     if (
-      view.clients.some(
-        (client) =>
-          client.client_secret === given && client.signs_in_at !== place.at
+      heldBesides(view).some(
+        (held) => held.client_secret === given && held.signs_in_at !== place.at
       )
     ) {
       return yield* serviceRejected(say("client-secrets.kept-for-else"));

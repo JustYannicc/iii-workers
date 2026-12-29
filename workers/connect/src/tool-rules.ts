@@ -54,6 +54,7 @@ export const whyNotTools = ({ api, auth, site }: Service): Said | undefined => {
   }
   return auth.type === "oauth2" &&
     isServer(tools.url) &&
+    new Set(tools.scopes).size === (tools.scopes ?? []).length &&
     new Set(tools.names).size === tools.names.length &&
     areErrors(tools.errors) &&
     isDay(tools) &&

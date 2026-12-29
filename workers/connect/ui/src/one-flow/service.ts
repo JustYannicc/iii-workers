@@ -4,6 +4,7 @@
 
 import { openly } from "../called.ts";
 import type { Called } from "../called.ts";
+import type { OAuthApp } from "../suites.ts";
 import type { AskedFor } from "./ahead.ts";
 import type { MenuEntry } from "./flow.ts";
 import type { Status } from "./status.ts";
@@ -152,6 +153,8 @@ export interface App {
   readonly noSecret?: true;
   /** It has none and needs none. */
   readonly needsNoSecret?: true;
+  /** Its second client, for agents, where the service's apps may have one: none is set without an id. */
+  readonly agents?: OAuthApp["agents"];
   /** An account signs in through it: it cannot be removed, nor become another app. */
   readonly inUse?: true;
   /** What the accounts that sign in through it go by, each with connect's name for it. */
@@ -233,6 +236,8 @@ export interface Given {
   readonly leftOut: readonly string[];
   /** What to add to an account that is there. */
   readonly turnsOn?: readonly string[];
+  /** Signs in again only what belongs to the account and has ended. */
+  readonly part?: true;
 }
 
 /** What the app's form hands on, the secret as pasted. */
@@ -243,6 +248,8 @@ export interface AppGiven {
   readonly name?: string;
   /** New accounts sign in through it from now on. */
   readonly makeDefault?: true;
+  /** Its client for agents, where something of that was typed. */
+  readonly agents?: { readonly clientId: string; readonly secret: string };
   /** The site it was made at, for a service whose apps belong to one. */
   readonly site?: string;
 }

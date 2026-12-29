@@ -65,7 +65,14 @@ export const onNow = (suite: SuiteRow, row: AccountRow): readonly string[] =>
 export const usesFrom = (suite: SuiteRow, row?: AccountRow): readonly Use[] => {
   const on = row === undefined ? [] : onNow(suite, row);
   const offered = row?.turnOn.map(({ service }) => service);
-  const listed: readonly ServiceChoice[] = suite.choices ?? suite.services;
+  const all: readonly ServiceChoice[] = suite.choices ?? suite.services;
+  const listed = all.filter(
+    // What belongs to an account is on its list alone, where it has it or can get it.
+    ({ apart, id }) =>
+      apart?.ended === undefined ||
+      on.includes(id) ||
+      offered?.includes(id) === true
+  );
   return listed.map((each) => {
     const use: Mutable<Use> = { id: each.id, name: each.name };
     const about = aboutOf(suite, each, row);
