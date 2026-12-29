@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: f633a28b7286a54ae68d482b9f459fe7f191cabe
+  COMMIT: 8b34d8b6cda20968a0fa80bca1d369def023b01c
   III_TELEMETRY_ENABLED: "false"
   STORYBOOK_DISABLE_TELEMETRY: "1"
 jobs:
@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - { what: types, run: 'pnpm exec tsc -b --noEmit' }
-          - { what: lint, run: 'pnpm lint:design && pnpm exec biome check src/components/chat/Message.tsx src/components/chat/chat-name/ChatName.tsx src/components/chat/chat-name/FoldedMessageHeader.tsx src/components/chat/chat-name/SentByChatMessage.test.tsx src/components/chat/chat-name/SentByChatMessage.tsx src/components/chat/chat-name/SentMessages.stories.tsx src/components/observer-activity/grouping.test.ts src/components/observer-activity/grouping.ts src/components/observer-activity/model.test.ts src/components/observer-activity/model.ts' }
+          - { what: lint, run: 'pnpm lint:design && pnpm exec biome check src/components/chat/chat-name/ChatName.tsx src/components/chat/chat-name/FoldedMessageHeader.tsx src/components/chat/chat-name/SentByChatMessage.test.tsx src/components/chat/chat-name/SentByChatMessage.tsx' }
           - { what: tests 1 of 3, run: 'pnpm exec vitest run --shard=1/3' }
           - { what: tests 2 of 3, run: 'pnpm exec vitest run --shard=2/3' }
           - { what: tests 3 of 3, run: 'pnpm exec vitest run --shard=3/3' }
