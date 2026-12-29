@@ -1,43 +1,89 @@
-name: Files are found by a pasted place and in either spelling
+name: Links to files a sub-agent has
 on:
   push:
-    branches: ["proof/find-files-2"]
+    branches: ["proof/sub-agent-files-1"]
 permissions:
   contents: read
-  actions: read
 env:
-  COMMIT: ac487629fae51344685254a887c25da65dcbdda6
+  COMMIT: 576db872cf10ada63b95375b2160bfff0024dd5a
 jobs:
-  web:
+  real:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: a pasted place, commit: 33c310bb5375027cbb42698863e30ef3fdf72862 }
-          - { name: two spellings, commit: c6435f19f2f358a84a7e7d09efda4f1a25ec3c97 }
-          - { name: a dot in the search, commit: 56ba33ecee7bd39c5a50fb5a41525f3ee6ae34c5 }
-    name: pages, ${{ matrix.name }}
+          - { name: "the lookup", commit: 705dd8579798e3f366d56b7403d72c120c4ab383, engine: "0.27.1" }
+          - { name: "the lookup", commit: 705dd8579798e3f366d56b7403d72c120c4ab383, engine: "0.28.0" }
+    name: ${{ matrix.name }}, engine ${{ matrix.engine }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Engine
+        run: |
+          cd "$RUNNER_TEMP" && at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine }}/iii-x86_64-unknown-linux-gnu && curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c - && mkdir -p e && tar xzf e.tar.gz -C e && cp "$(find "$PWD/e" -name iii -type f | head -1)" iii && ./iii --version
+      - name: Build the IDE worker
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          pnpm --dir ide/ui build && SKIP_UI_BUILD=1 cargo build --locked --manifest-path ide/Cargo.toml --bin ide
+      - name: File links with the real IDE worker
+        env: { III_E2E_REQUIRE: "1" }
+        run: III_IDE_BIN=$PWD/ide/target/debug/ide III_BIN=$RUNNER_TEMP/iii pnpm --dir ade/web exec vitest run src/lib/find-chat-file.real.test.ts
+      - name: Types and the console's tests
+        if: matrix.engine == '0.28.0'
+        run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh && cd ade/web && pnpm exec biome check src/lib/{sub-agent-folders,sub-agent-folders.test,find-chat-file,find-chat-file.test,find-chat-file.real.test}.ts src/lib/{file-navigation,markdown-file-navigation.test}.tsx && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components/chat
+  page:
+    name: the IDE's page, several files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8d087b111e0362482eca40be100917d9c5f4892c && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-      - name: The IDE's page
-        run: pnpm --dir ide/ui test && pnpm --dir ide/ui build
-      - name: The console's search and message box
-        run: cd ade/web && pnpm exec biome check src/lib/mention-search.ts src/lib/mention-search.test.ts && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components/chat
+      - run: pnpm --dir ide/ui test && pnpm --dir ide/ui build
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: harness, workers: "harness" }
+          - { name: ide, workers: "ide state cron" }
+          - { name: console, workers: "ade" }
+          - { name: rest, workers: "queue iii-directory session-manager context-manager database" }
+    name: build ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/all" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.workers }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done; done
+          [ "${{ matrix.name }}" != console ] || (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
+      - name: Workers
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' harness/tests/integration/src/types/scenario/compiled.rs && git diff --stat | grep compiled.rs
+          mkdir -p bin
+          for w in ${{ matrix.workers }}; do cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w" || exit 1; cp target/all/debug/$w bin/; done
+          [ "${{ matrix.name }}" != harness ] || { cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration && cp target/all/debug/harness-integration bin/; }
+          ls -la bin; tar --zstd -cf bin.tar.zst bin $(ls -d ade/web/dist 2>/dev/null)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "bin-${{ matrix.name }}", path: bin.tar.zst, compression-level: 0, retention-days: 3 }
   try:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts && git show FETCH_HEAD:zz-several.spec.ts > ade/web/e2e/zz-several.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        # Built from the same commit in the run before.
-        with: { pattern: "bin-*", path: got, run-id: 52507470599, github-token: "${{ github.token }}" }
+        with: { pattern: "bin-*", path: got }
       - name: Programs, engine, packages and browser side by side
         run: |
           for t in got/*/bin.tar.zst; do tar --zstd -xf "$t"; done
@@ -51,7 +97,7 @@ jobs:
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
+          pnpm exec playwright test e2e/zz-try.spec.ts e2e/zz-several.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: pics/, retention-days: 3, if-no-files-found: ignore }

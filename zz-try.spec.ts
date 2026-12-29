@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, openSession, test } from './harness-stack'
@@ -9,23 +9,28 @@ test.setTimeout(240_000)
 const REPO = process.env.TRY_REPO as string
 const BIN = process.env.TRY_BIN as string
 const PICS = process.env.TRY_PICS as string
-const [COMPOSED, DECOMPOSED] = ['\u{dc}bersicht', 'U\u{308}bersicht']
 
-test('a pasted place, and names in two spellings', async ({ page, stack }) => {
+test('a link to a file only a sub-agent has', async ({ page, stack }) => {
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
-  const shop = path.join(mkdtempSync('/tmp/garden-'), 'garden')
+  const top = mkdtempSync('/tmp/garden-')
+  const shop = path.join(top, 'garden')
   const put = (file: string, text: string) => {
-    mkdirSync(path.dirname(path.join(shop, file)), { recursive: true })
-    writeFileSync(path.join(shop, file), text)
+    mkdirSync(path.dirname(path.join(top, file)), { recursive: true })
+    writeFileSync(path.join(top, file), text)
   }
-  put('.git/HEAD', 'ref: refs/heads/main\n')
-  put('src/pty.rs', Array.from({ length: 2000 }, (_, i) => `// pty line ${i + 1} end`).join('\n'))
-  put('src/pty_tests.rs', '// the tests\n')
-  put('docs/plan.txt', 'the plan\n')
-  put('src/gate.js', 'garden.open(1)\n')
-  put(`docs/${DECOMPOSED}.txt`, 'saved by Finder\n')
-  put(`notes/${COMPOSED}.txt`, 'typed by hand\n')
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: shop, stdio: 'pipe' })
+  put('garden/src/gate.ts', '// the gate of the garden\n')
+  put('garden/docs/plan.md', 'the plan of the garden\n')
+  git('init', '-q', '-b', 'main')
+  git('add', '.')
+  git('commit', '-qm', 'first')
+  for (const tree of ['one', 'two', 'late']) git('worktree', 'add', '-q', '-b', `agent-${tree}`, path.join(top, tree))
+  put('one/docs/found.md', 'what the first one found\n')
+  put('one/src/gate.ts', '// the gate the first one changed\n')
+  put('one/docs/both.md', 'both, the first\n')
+  put('two/docs/both.md', 'both, the second\n')
+  put('late/docs/late.md', 'came later\n')
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
   const ide = spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], { cwd: shop, stdio: ['ignore', log, log] })
   const failed: string[] = []
@@ -53,78 +58,48 @@ test('a pasted place, and names in two spellings', async ({ page, stack }) => {
       await page.waitForTimeout(1_000)
     }
     await call('session::patch-meta', { session_id, set: { fs_scope: { root: shop } } })
-    await call('session::append', { session_id, message: { role: 'assistant', content: [{ type: 'text', text: 'The plan is in [the plan](docs/plan.txt).' }], stop_reason: 'end', model: 'made-up', provider: 'made-up', timestamp: Date.now() } })
-    await openSession(page, stack)
-    const goTo = page.getByRole('combobox', { name: 'Go to file' })
-    const files = page.getByRole('listbox', { name: 'Files' }).getByRole('option')
-    const paste = async (text: string) => {
-      await page.getByText('the plan').first().waitFor({ timeout: 10_000 })
-      await page.locator('.monaco-editor').first().click()
-      await page.keyboard.press('Alt+p')
-      await goTo.fill(text)
+    const helper = async (tree: string) => {
+      const folder = path.join(top, tree)
+      const made = await call('session::create', { title: tree, metadata: { parent_session_id: session_id, spawned_by: session_id, fs_scope: { root: folder }, worktree: { branch: `agent-${tree}`, folder } } })
+      say('sub-agent', tree, made.error ?? 'made')
     }
-    await step('1 the IDE opens', async () => {
-      await page.getByRole('button', { name: 'the plan', exact: true }).first().click()
-      await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20_000 })
+    await helper('one')
+    await helper('two')
+    await page.waitForTimeout(50)
+    await call('session::append', { session_id, message: { role: 'assistant', content: [{ type: 'text', text: 'The first one wrote [the find](docs/found.md) and `./docs/found.md`. It changed [the gate](src/gate.ts). Each has [its own](docs/both.md). Nothing in [the last](docs/late.md).' }], stop_reason: 'end', model: 'made-up', provider: 'made-up', timestamp: Date.now() } })
+    await page.waitForTimeout(1_100)
+    await helper('late')
+    await openSession(page, stack)
+    const link = (name: string) => page.getByRole('button', { name, exact: true }).first()
+    const text = (words: string) => page.locator('.monaco-editor, .shui-markdown-preview').getByText(words).first()
+    const rows = page.getByRole('menu', { name: 'Files this link can mean' }).getByRole('menuitem')
+    await step('1 a file only the sub-agent has', async () => {
+      await link('the find').click()
+      await expect(text('what the first one found')).toBeVisible({ timeout: 20_000 })
     })
-    await step('2 a place in Go to file', async () => {
-      await paste('src/pty.rs:1234')
-      await expect(files.first()).toContainText('pty.rs', { timeout: 10_000 })
-      say('rows', await files.allTextContents())
-      await page.screenshot({ path: `${PICS}/2-dialog.png` })
-      await page.keyboard.press('Enter')
-      await expect(page.getByText('// pty line 1234 end')).toBeVisible({ timeout: 10_000 })
+    await step('2 one that the chat has too', async () => {
+      await link('the gate').click()
+      await expect(text('the gate of the garden')).toBeVisible({ timeout: 15_000 })
+      await expect(rows).toHaveCount(0)
     })
-    await step('3 the same file at another line, with the whole path', async () => {
-      await paste(`${shop}/src/pty.rs:77:4`)
-      await expect(files.first()).toContainText('pty.rs', { timeout: 10_000 })
-      await page.keyboard.press('Enter')
-      await expect(page.getByText('// pty line 77 end')).toBeVisible({ timeout: 10_000 })
-      await expect(page.getByText('// pty line 1234 end')).toHaveCount(0)
+    await step('3 the same with a dot and a slash', async () => {
+      await page.getByRole('button', { name: /found\.md/ }).first().click()
+      await expect(text('what the first one found')).toBeVisible({ timeout: 15_000 })
     })
-    await step('4 an umlaut typed as one character', async () => {
-      await paste(COMPOSED.toLowerCase())
-      await expect(files).toHaveCount(2, { timeout: 10_000 })
-      say('rows', await files.allTextContents())
-      await page.screenshot({ path: `${PICS}/4-dialog.png` })
-      await files.filter({ hasText: 'docs/' }).click()
-      await expect(page.getByText('saved by Finder').first()).toBeVisible({ timeout: 10_000 })
-    })
-    await step('5 a place in the palette', async () => {
-      await page.keyboard.press('Control+k')
-      const field = page.getByRole('dialog').getByRole('combobox').or(page.getByRole('dialog').getByRole('textbox')).first()
-      await field.fill('#src/pty.rs:1500')
-      const row = page.getByRole('dialog').getByRole('button').filter({ hasText: 'pty.rs' }).first()
-      await expect(row).toBeVisible({ timeout: 10_000 })
-      await page.screenshot({ path: `${PICS}/5-palette.png` })
-      await row.click()
-      await expect(page.getByText('// pty line 1500 end')).toBeVisible({ timeout: 10_000 })
-    })
-    await step('6 the @ menu', async () => {
-      const box = page.locator('[data-lexical-editor="true"]').first()
-      await box.click()
-      await page.keyboard.type(`Read @${COMPOSED}`, { delay: 20 })
-      const rows = page.getByRole('option').filter({ hasText: /bersicht/ }).or(page.getByRole('menuitem').filter({ hasText: /bersicht/ }))
-      await expect(rows).toHaveCount(2, { timeout: 10_000 })
-      await page.screenshot({ path: `${PICS}/6-menu.png` })
-      await rows.filter({ hasText: 'docs' }).click()
-      await expect(box).toContainText('bersicht')
-      say('box', await box.textContent())
-    })
-    await step('7 text with a dot and a bracket', async () => {
-      await page.getByRole('button', { name: 'the plan', exact: true }).first().click()
-      await page.keyboard.press('Control+k')
-      await page.getByRole('dialog').getByRole('textbox').fill('>search in files')
-      await page.getByRole('dialog').getByRole('button', { name: /Search in files/ }).first().click()
-      const field = page.getByRole('textbox', { name: 'Search query' })
-      await field.fill('garden.open(')
-      await field.press('Enter')
-      await expect(page.getByText('gate.js').first()).toBeVisible({ timeout: 10_000 })
+    await step('4 two sub-agents have one', async () => {
+      await link('its own').click()
+      await expect(rows).toHaveCount(2, { timeout: 15_000 })
+      say('rows', await rows.allTextContents())
       await page.waitForTimeout(300)
-      await page.screenshot({ path: `${PICS}/7-search.png` })
-      await field.fill('garden.shut(')
-      await field.press('Enter')
-      await expect(page.getByText('gate.js')).toHaveCount(0, { timeout: 10_000 })
+      await page.screenshot({ path: `${PICS}/4-menu.png` })
+      await rows.filter({ hasText: 'two' }).click()
+      await expect(text('both, the second')).toBeVisible({ timeout: 15_000 })
+    })
+    await step('5 one that started after the reply', async () => {
+      await link('the last').click()
+      await page.waitForTimeout(3_000)
+      await expect(page.getByText('came later')).toHaveCount(0)
+      await expect(rows).toHaveCount(0)
     })
     expect(failed).toEqual([])
   } finally {
