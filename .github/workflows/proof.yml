@@ -1,0 +1,36 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  cron:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "cron, a chat for one run has its own mark (#3017)", commit: a5436cc26a1393458029dc3921f89677005a4129 }
+          - { name: "cron, the same with quiet runs (#3019)", commit: 933d5fbe5aea92bebba08ddf1acf31ea0b933b7d }
+    env:
+      COMMIT: ${{ matrix.commit }}
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Page
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" cron
+      - name: Format, Clippy, tests
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          set +e; cd cron; cargo fmt --all -- --check; f=$?
+          cargo clippy --locked --all-targets -- -D warnings; c=$?
+          cargo test --locked --lib --bins; t=$?
+          echo "fmt $f clippy $c tests $t"; [ $((f + c + t)) = 0 ]
