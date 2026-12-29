@@ -1,0 +1,39 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/usage-real-harness"]
+permissions:
+  contents: read
+env:
+  COMMIT: 850465735e9035b9c4aa0da93c29df88d035cbc0
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
+jobs:
+  build:
+    name: ${{ matrix.worker }}, built with the numbers by day
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { worker: harness, test: "cargo test --locked --lib usage_daily" }
+          - { worker: usage, test: "cargo test --locked --test counting" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build its page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - name: Build and test it
+        working-directory: ${{ matrix.worker }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin ${{ matrix.worker }}
+          ${{ matrix.test }}
+          strip target/debug/${{ matrix.worker }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.worker }}", path: "${{ matrix.worker }}/target/debug/${{ matrix.worker }}", retention-days: 1 }
