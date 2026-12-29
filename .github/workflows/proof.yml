@@ -9,26 +9,6 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  web:
-    name: Escape closes the usage limits first, tests of the chat and types
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 21476d8e0dc926bba271e42c18f62fde90c68142 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        shell: bash {0}
-        run: |
-          pnpm typecheck; t=$?
-          pnpm exec vitest run src/components/chat src/hooks 2>&1 | tee "$RUNNER_TEMP/tests.log" | tail -60; a=${PIPESTATUS[0]}
-          pnpm exec biome check src/components/chat/ChatView.tsx src/components/chat/ChatView.usage-escape.test.tsx src/hooks/use-usage-limits.ts; b=$?
-          echo "== without the change, the test has to fail"
-          sed -i 's/enabled: () => usageShown,/enabled: () => false,/' src/components/chat/ChatView.tsx && ! git diff --quiet || exit 1
-          pnpm exec vitest run --reporter=json --outputFile="$RUNNER_TEMP/without.json" src/components/chat/ChatView.usage-escape; node -e "const r=require(process.argv[1]);process.exit(r.numFailedTests===1&&r.numTotalTests===1?0:1)" "$RUNNER_TEMP/without.json"; c=$?
-          echo "types $t, tests $a, style $b, counter-check $c"
-          exit $((t + a + b + c))
   harness:
     name: harness, ${{ matrix.what }}, all tests, Clippy
     runs-on: ubuntu-24.04
@@ -37,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: a goal with the turns of the settings, commit: a1dd1317d99e18181d9df5656883cb50465b5e98, test: a_goal_runs_as_many_turns_as_the_settings_say }
+          - { what: a goal with the turns of the settings, commit: 178c56f4e271176fb280d773fe89569a48276bdf, test: a_goal_runs_as_many_turns_as_the_settings_say }
     env: { SKIP_UI_BUILD: "1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
