@@ -29,12 +29,22 @@ export const identityName = (account: Account) => {
   return readable(identity.name);
 };
 
+/** An account as the list has it, with what connect displays it by. */
+type Displayed = Account & { readonly display_name?: string };
+
 /**
  * An account's email, or its phone number, which counts as one here: the page reads it nowhere else.
- * connect says an email by itself, and one from before says it only as who the account is.
+ * connect says an email by itself, else as who the account is. One the person gave beside a key can
+ * stand only in what it displays, which is theirs to choose once they gave the account a name.
  */
-export const emailOf = (account: Account): string | undefined =>
-  [account.identity.email, identityName(account)].find(isDetail);
+export const emailOf = (account: Displayed): string | undefined =>
+  [
+    account.identity.email,
+    identityName(account),
+    account.named === true || account.title !== undefined
+      ? undefined
+      : account.display_name,
+  ].find(isDetail);
 
 /**
  * The same for a website, which connect knows by its own name alone: the email of the app's account it
@@ -64,7 +74,7 @@ const slugOf = (name: string) =>
     .replaceAll(/-+$/gu, "");
 
 export const accountNames = (
-  account: Account & { readonly display_name?: string },
+  account: Displayed,
   service: string,
   members: readonly { readonly name: string; readonly id: string }[],
   peers: readonly Account[],

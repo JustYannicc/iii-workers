@@ -458,6 +458,26 @@ export const appsFrom = (suite: SuiteRow): readonly App[] =>
 const SIGNS_IN: Account["cannot"] = ["again", "app"];
 const KEY_ON_SERVER = "Only whoever runs this server can change this now.";
 /**
+ * Whether a row says its account's fixed name: of several, the person has to know which one an
+ * approval means. The email it goes by tells that of ada-example-com, unless another one's email
+ * makes that name too: then nothing else on the page says which of them is ada-example-com and which
+ * ada-example-com-2.
+ */
+const saysFixedName = (
+  { accounts, live }: SuiteRow,
+  { account, email = "" }: AccountRow,
+  { tag }: Called
+): boolean =>
+  accounts.length > 1 &&
+  tag !== account &&
+  (live === true ||
+    !isMadeFrom(account, email) ||
+    accounts.some(
+      (other) =>
+        other.account !== account && isMadeFrom(account, other.email ?? "")
+    ));
+
+/**
  * Who it is once renamed, the other name an approval may ask about it by, what was given with its key, who may
  * use it, and why it needs a sign-in.
  */
@@ -469,17 +489,14 @@ const aboutOf = (
 ): readonly string[] =>
   [
     // Live an email or a phone number stands covered above these, else whoever it is stands there
-    // readable. A website is its app account's.
+    // readable: but no login where the email is known. A website is its app account's.
     suite.live !== true ||
     row.appAccount !== undefined ||
+    row.email !== undefined ||
     called.details.includes(accountTitle(row).who ?? "")
       ? undefined
       : accountTitle(row).who,
-    // Of several, the person has to know which one an approval means. The email it goes by tells
-    // that of ada-example-com.
-    suite.accounts.length > 1 &&
-    called.tag !== row.account &&
-    (suite.live === true || !isMadeFrom(row.account, row.email ?? ""))
+    saysFixedName(suite, row, called)
       ? `Approvals may call it ${row.account}.`
       : undefined,
     // With no name to tell it by, the day it was added does.

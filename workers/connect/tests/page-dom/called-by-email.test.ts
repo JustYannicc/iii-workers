@@ -319,6 +319,33 @@ test("the fixed name an approval may use is said only where it isn't made from t
   );
 });
 
+test.each([
+  ["one email", "ada@example.com", "ada@example.com 2"],
+  ["one email, written another way", "Ada@Example.com", "Ada@Example.com"],
+  ["two that make one name", "ada-bo@example.com", "ada-bo@example.com"],
+])(
+  "of two accounts with %s each says its fixed name, which nothing else on the page tells",
+  async (what, second, called) => {
+    const first =
+      what === "two that make one name"
+        ? "ada.bo@example.com"
+        : "ada@example.com";
+    const made = first.replaceAll(/[@.]/gu, "-");
+    // The first was removed and connected again, so its number went to the one that stayed.
+    const { container } = await show({
+      accounts: [
+        { ...signedIn("music", first, 1), account: `${made}-2` },
+        { ...signedIn("music", second, 2), account: made },
+        { ...signedIn("music", "cleo@example.com", 3) },
+      ],
+    });
+    const says = (name: string) => lineOf(container, name).textContent;
+    assert.ok(says(first).includes(`Approvals may call it ${made}-2.`));
+    assert.ok(says(called).includes(`Approvals may call it ${made}.`));
+    assert.doesNotMatch(says("cleo@example.com"), /Approvals/u);
+  }
+);
+
 test("switching the mode leaves no email in the field of an open Rename", async () => {
   const { container } = await show({
     accounts: [ADA, { ...BO, title: "bo.work@example.com" }],

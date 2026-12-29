@@ -92,6 +92,23 @@ test("a name of the person's comes first, with the email or who it is beside it"
   );
 });
 
+test("an email given beside a key comes before the login its service says, unless the person named it", () => {
+  // connect says it in what it displays alone, where it has no other word for it.
+  const beside = who("main", 1, { name: "ada-dev" }, { display_name: ADA });
+  assert.deepEqual(calledOf([beside]), [[ADA, "ada-dev"]]);
+  assert.deepEqual(calledOf([beside], true), [["Account", ADA]]);
+  const named = who("main", 1, { name: "ada-dev" }, { title: BO });
+  assert.deepEqual(calledOf([named]), [[BO, "ada-dev"]]);
+});
+
+test("on a shared screen a login is covered where connect says the email but not what it displays", () => {
+  const { display_name: _older, ...row } = who("main", 1, {
+    email: ADA,
+    name: "ada-dev",
+  });
+  assert.deepEqual(calledOf([row], true), [["Account", ADA]]);
+});
+
 test("a name made from the email is the email", () => {
   assert.deepEqual(
     calledOf([
