@@ -1,51 +1,69 @@
+# As iii's own jobs for these three SDKs, with an engine built from the same commit.
 name: Proof of a public commit
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
+env:
+  COMMIT: cee03050aef34c1c2f87eea604dcc3c12ff846da
+  III_TELEMETRY_ENABLED: "false"
+  GET: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
 jobs:
+  build:
+    name: build the engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: eval "$GET"
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked -p iii --bin iii && cp target/debug/iii iii
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: iii-binary, path: iii, retention-days: 3, if-no-files-found: error }
   test:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: Node and browser
+          - name: Node
             run: |
-              npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts
-              pnpm --filter @iii-dev/observability build; pnpm --filter @iii-dev/helpers build
-              pnpm exec biome check sdk/packages/node/iii/src sdk/packages/node/iii-browser/src sdk/packages/node/iii/tests/observe-local-dispatch.test.ts sdk/packages/node/iii-browser/tests/observe-local-dispatch.test.ts
-              pnpm --filter iii-sdk exec tsc --noEmit; pnpm --filter iii-browser-sdk exec tsc --noEmit
-              (cd sdk/packages/node/iii && pnpm exec vitest run tests/observe-)
-              (cd sdk/packages/node/iii-browser && pnpm exec vitest run)
-          - name: Node's and the browser's new test fail without the fix
+              pnpm --filter iii-sdk exec tsc --noEmit && pnpm --filter iii-sdk build
+              start config-test 49199 engine; start config-bridge-backend 49198 backend; start config-bridge 49197 bridge
+              pnpm --filter iii-sdk test
+          - name: Browser
             run: |
-              npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts
-              pnpm --filter @iii-dev/observability build; pnpm --filter @iii-dev/helpers build
-              for p in iii iii-browser; do
-                cd "$GITHUB_WORKSPACE/sdk/packages/node/$p"
-                sed -i '/Once more: other code may have run/,+1d' src/iii.ts; ! git diff --quiet -- src/iii.ts
-                pnpm exec vitest run tests/observe-local-dispatch.test.ts > "$RUNNER_TEMP/out" 2>&1 && exit 1
-                grep "Tests " "$RUNNER_TEMP/out"; grep "1 failed" "$RUNNER_TEMP/out"; grep "FAIL.*right after the connection confirmed it" "$RUNNER_TEMP/out"
-              done
+              python3 scripts/sync-browser-observe.py --check
+              pnpm --filter iii-browser-sdk exec tsc --noEmit && pnpm --filter iii-browser-sdk build
+              pnpm --filter iii-browser-sdk test
+              start config-test 49199 engine
+              pnpm --filter iii-browser-sdk test:integration
           - name: Python
             run: |
-              pipx install uv; cd sdk/packages/python/iii && uv sync --frozen --all-extras
-              uv run --no-sync ruff check src tests/test_observe_local_dispatch.py
-              uv run --no-sync pytest -q -o addopts="" tests/test_observe_*.py tests/test_worker_metadata.py
+              start config-test 49199 engine
+              cd sdk/packages/python/iii; uv run ruff check src; uv run mypy src; uv run pytest -q
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      COMMIT: 5ab110f87cd668b2efa00d70b19916b8625c12f2
-      III_URL: ws://127.0.0.1:9
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_TELEMETRY_ENABLED: "false"
+    timeout-minutes: 30
     steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: eval "$GET"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: iii-binary }
+      - name: Install
+        run: |
+          chmod +x iii
+          if [ "${{ matrix.name }}" = Python ]; then pipx install uv && cd sdk/packages/python/iii && uv sync --extra dev; exit; fi
+          npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile
+          pnpm --filter @iii-dev/observability build && pnpm --filter @iii-dev/helpers build
       - name: Run it
         shell: bash
+        env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
         run: |
           set -eo pipefail
+          start() { bash scripts/start-iii.sh --config "sdk/fixtures/$1.yaml" --port "$2" --pid-file "/tmp/iii-$3.pid" --log-file "/tmp/iii-$3.log"; }
           ${{ matrix.run }}
+      - name: The engine's last lines
+        if: failure()
+        run: tail -n 40 /tmp/iii-engine.log || true
