@@ -3,18 +3,73 @@
 // with its size and SHA-256 as GitHub lists them. Run again when the release gains models:
 //   pnpm --filter provider-sherpa catalog
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { Schema } from "effect";
 
 import { describe } from "../src/families.ts";
-import type { CatalogEntry } from "../src/families.ts";
+import type { CatalogEntry, ModelFile } from "../src/families.ts";
 
 const RELEASES = ["tts-models", "asr-models"].map(
   (tag) =>
     `https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/${tag}`
 );
+
+/**
+ * Models fetched file by file: k2-fsa put another bundle of them in the release under the same
+ * name more than once, and an address with a commit in it cannot change. The files are the ones
+ * of the bundle that the commit holds.
+ */
+const FIXED = {
+  "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8": {
+    files: [
+      {
+        bytes: 5303,
+        path: "README.md",
+        sha256:
+          "a71c034be8a4809dbd68500be96e9ba5a263a5dd384a1736337f19b44d0b439e",
+      },
+      {
+        bytes: 117_408,
+        path: "bpe.vocab",
+        sha256:
+          "41d5e71b3591642eff088151efd7acd4e750124cc0054c8ba9fa3245187a4804",
+      },
+      {
+        bytes: 11_845_274,
+        path: "decoder.int8.onnx",
+        sha256:
+          "1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922",
+      },
+      {
+        bytes: 653_312_951,
+        path: "encoder.int8.onnx",
+        sha256:
+          "11c856ea0e80397aeff33bdb14ff80e7adf67d331da1797626a9c57b16aa1250",
+      },
+      {
+        bytes: 6_355_277,
+        path: "joiner.int8.onnx",
+        sha256:
+          "8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2",
+      },
+      {
+        bytes: 93_939,
+        path: "tokens.txt",
+        sha256:
+          "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+      },
+    ],
+    url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d",
+  },
+} satisfies Readonly<
+  Record<string, { readonly url: string; readonly files: readonly ModelFile[] }>
+>;
+
+const fixedOf = (id: string) =>
+  Object.entries(FIXED).find(([name]) => name === id)?.[1];
 
 const Release = Schema.Struct({ id: Schema.Int });
 
@@ -70,7 +125,18 @@ for (const asset of released.flat()) {
     continue;
   }
   const described = describe(id);
-  if (described !== undefined) {
+  const fixed = fixedOf(id);
+  if (described !== undefined && fixed !== undefined) {
+    const sums = fixed.files.map((file) => `${file.sha256}  ${file.path}\n`);
+    entries.push({
+      ...described,
+      bytes: fixed.files.reduce((sum, file) => sum + file.bytes, 0),
+      files: fixed.files,
+      id,
+      sha256: createHash("sha256").update(sums.join("")).digest("hex"),
+      url: fixed.url,
+    });
+  } else if (described !== undefined) {
     entries.push({
       ...described,
       bytes: asset.size,

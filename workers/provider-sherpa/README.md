@@ -91,6 +91,8 @@ Failures of the three functions the router calls start with iii's own code where
 
 The bundle is downloaded from the release, through a `.part` file a broken download resumes from, and its SHA-256 is checked against the digest GitHub lists for the release. Python's `tarfile` unpacks it with its `data` filter, which refuses anything that would land outside the folder. It goes into place only once it is whole, marked with `.provider-sherpa-installed`. A restarted worker forgets an install under way, and the next call resumes its download. The catalog (`src/catalog.json`) is written from the release by `pnpm --filter provider-sherpa catalog`.
 
+Parakeet Ultra comes file by file instead, from an address with a commit in it, each file checked against its own SHA-256 in the catalog. The release has replaced that bundle under the same name several times, and a pin on the bundle failed with `checksum_mismatch` each time. A model that is installed already stays as it is.
+
 ## Permissions
 
 `speak`, `transcribe`, `voices` and `models::list` change nothing. `models::install` and `models::remove` change only this worker's model folder: disk and bandwidth on its machine, nobody else's things (`onBehalf: "nobody_else"`). The router's own calls are denied to agents. The event is private: only the worker raises it, and a chat may observe it. See `iii-permissions.yaml`.

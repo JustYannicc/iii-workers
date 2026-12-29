@@ -5,32 +5,18 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import {
-  Context,
-  Deferred,
-  Duration,
-  Effect,
-  Fiber,
-  Layer,
-  Option,
-  Schedule,
-} from "effect";
-import { isObserved, raise, saidOnce } from "iii-effect";
+import { Context, Deferred, Effect, Layer, Option } from "effect";
+import type { Duration } from "effect";
+import { saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
-import { modelProgress, SherpaFailed } from "./contracts.ts";
-import type { Stage } from "./contracts.ts";
-import { discard, download } from "./download.ts";
+import type { SherpaFailed } from "./contracts.ts";
+import { discard } from "./download.ts";
 import { Engine } from "./engine.ts";
+import { failure, fetchedInto, onDisk, tell } from "./fetching.ts";
+import type { Progress } from "./fetching.ts";
 import { Router } from "./router.ts";
 import { isInstalled, MARKER, markerText, Models } from "./store.ts";
-
-export interface Progress {
-  readonly model: string;
-  stage: Stage;
-  received_bytes: number;
-  readonly total_bytes: number;
-}
 
 interface Job {
   readonly progress: Progress;
@@ -61,40 +47,11 @@ export class Installs extends Context.Service<
   }
 >()("provider-sherpa/Installs") {}
 
-const failure = (
-  reason: SherpaFailed["reason"],
-  message: string,
-  model: string
-) => new SherpaFailed({ message, model, reason });
-
 const beingRemoved = (model: string) =>
   failure(
     "installing",
     `${model} is being removed; install it once that ends`,
     model
-  );
-
-/** A step in the model folder; one that fails says so, typed, as `disk_failed`. */
-const onDisk = (model: string, step: string, run: () => Promise<void>) =>
-  Effect.tryPromise({
-    catch: () =>
-      failure(
-        "disk_failed",
-        `${step} failed in the model folder; check that SHERPA_MODELS_DIR is writable and has room`,
-        model
-      ),
-    try: run,
-  });
-
-/** Tell whoever observes provider::sherpa::on-model-progress how an install stands. */
-const tell = (progress: Progress, message: string | null = null) =>
-  Effect.gen(function* tellObservers() {
-    if (yield* isObserved(modelProgress)) {
-      yield* raise(modelProgress, { ...progress, message });
-    }
-  }).pipe(
-    saidOnce("provider-sherpa telling observers of an install"),
-    Effect.asVoid
   );
 
 export const installsLive = Layer.effect(
@@ -108,66 +65,28 @@ export const installsLive = Layer.effect(
     const jobs = new Map<string, Job>();
     const removals = new Set<string>();
 
+    const fetchModel = fetchedInto(models.folder, (model, archive, into) =>
+      engine.run("unpack", { archive, into }, model)
+    );
+
     const work = (job: Job) =>
       Effect.gen(function* runInstall() {
         const { progress } = job;
         const entry = yield* models.entry(progress.model);
         const { folder } = models;
-        const archive = path.join(folder, ".downloads", `${entry.id}.tar.bz2`);
         const staging = path.join(folder, ".staging", entry.id);
         yield* onDisk(entry.id, "Making the download folder", async () => {
-          await mkdir(path.dirname(archive), { recursive: true });
+          await mkdir(path.join(folder, ".downloads"), { recursive: true });
         });
         yield* tell(progress);
-        // Tell observers how far the download is every few seconds while it runs.
-        const ticker = yield* tell(progress).pipe(
-          Effect.repeat(Schedule.spaced(Duration.seconds(3))),
-          Effect.forkScoped
-        );
-        const fetched = yield* Effect.tryPromise({
-          catch: (cause) =>
-            failure(
-              "download_failed",
-              `the download stopped (${cause instanceof Error ? cause.message : "unknown"}); install again to resume it`,
-              entry.id
-            ),
-          try: async (signal) =>
-            await download({
-              into: archive,
-              progress: (received) => {
-                progress.received_bytes = received;
-              },
-              signal,
-              total: entry.bytes,
-              url: entry.url,
-            }),
-        }).pipe(Effect.ensuring(Fiber.interrupt(ticker)));
-        progress.stage = "verifying";
-        yield* tell(progress);
-        if (fetched.sha256 !== entry.sha256) {
-          yield* onDisk(entry.id, "Deleting the bad download", async () => {
-            await discard(archive);
-          });
-          return yield* failure(
-            "checksum_mismatch",
-            `the download's SHA-256 is not the release's (${entry.sha256}); it was deleted, install again`,
-            entry.id
-          );
-        }
-        progress.stage = "unpacking";
-        yield* tell(progress);
-        yield* onDisk(entry.id, "Clearing the staging folder", async () => {
-          await rm(staging, { force: true, recursive: true });
-        });
         const target = path.join(folder, entry.id);
-        // A failed unpack leaves the checked bundle for the next try, and no half-unpacked folder.
-        yield* engine.run("unpack", { archive, into: staging }, entry.id).pipe(
-          Effect.andThen(
+        yield* fetchModel(entry, progress, staging).pipe(
+          Effect.tap(() =>
             onDisk(entry.id, "Clearing the model's old folder", async () => {
               await rm(target, { force: true, recursive: true });
             })
           ),
-          Effect.andThen(
+          Effect.flatMap((from) =>
             Effect.tryPromise({
               catch: () =>
                 failure(
@@ -176,7 +95,7 @@ export const installsLive = Layer.effect(
                   entry.id
                 ),
               try: async () => {
-                await rename(path.join(staging, entry.id), target);
+                await rename(from, target);
               },
             })
           ),
@@ -196,7 +115,9 @@ export const installsLive = Layer.effect(
         );
         // Best effort: the model is installed; a bundle left behind is only disk.
         yield* Effect.promise(async () => {
-          await discard(archive).catch(() => null);
+          await discard(
+            path.join(folder, ".downloads", `${entry.id}.tar.bz2`)
+          ).catch(() => null);
         });
         yield* models.forget(entry.id);
         // The model is installed whatever the router says; it hears again when it next starts.

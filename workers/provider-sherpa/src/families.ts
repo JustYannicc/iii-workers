@@ -16,11 +16,25 @@ export interface CatalogEntry {
   /** Piper's own grade, from its name: x_low, low, medium or high. */
   readonly quality?: string;
   readonly bytes: number;
+  /** Of the release's bundle, or of the list of `files`. */
   readonly sha256: string;
+  /** The release's bundle, or the folder `files` are in. */
   readonly url: string;
+  /** The model's files, for one that is fetched file by file and not as a bundle. */
+  readonly files?: readonly ModelFile[];
 }
 
-export type Described = Omit<CatalogEntry, "id" | "bytes" | "sha256" | "url">;
+/** One file of a model, by its path in the model's folder. */
+export interface ModelFile {
+  readonly path: string;
+  readonly bytes: number;
+  readonly sha256: string;
+}
+
+export type Described = Omit<
+  CatalogEntry,
+  "id" | "bytes" | "files" | "sha256" | "url"
+>;
 
 /** Supertonic 3's languages, as its README and sherpa-onnx's `lang` list name them. */
 export const SUPERTONIC_3_LANGUAGES = [
