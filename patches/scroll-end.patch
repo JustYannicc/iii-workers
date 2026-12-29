@@ -1,0 +1,308 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index f72a005af1..d0cb6c726b 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -17,6 +17,9 @@
+   worker's manager token to the page's `secrets::set`, `access`, `import` and `delete` calls. A
+   `secrets` worker from before the token gets the calls unchanged. Update the ADE before
+   `secrets`: with an older ADE, a newer `secrets` refuses to store a key from the Console.
++- **"Scroll to end" in a chat you've scrolled up.** The button that said "latest" is a small round
++  pill now, and the command palette calls it the same. Pressing it no longer takes the caret out of
++  the message box, so a phone's keyboard stays open.
+ - Opening the console no longer installs `voice` in the background. Click the
+   microphone in the composer to install it and start dictation.
+ 
+diff --git a/ade/web/e2e/keyboard-first.spec.ts b/ade/web/e2e/keyboard-first.spec.ts
+index 3f56b3b13b..7f8a465a88 100644
+--- a/ade/web/e2e/keyboard-first.spec.ts
++++ b/ade/web/e2e/keyboard-first.spec.ts
+@@ -39,9 +39,7 @@ test('the keyboard reaches the chat, the panes and every page command through 
+   const palette = page.getByRole('dialog')
+   await palette.getByRole('textbox').fill('>latest')
+   await expect(
+-    palette
+-      .getByRole('button', { name: /Scroll to latest message/ })
+-      .locator('kbd'),
++    palette.getByRole('button', { name: /Scroll to end/ }).locator('kbd'),
+   ).toHaveText('End')
+   await palette.getByRole('textbox').fill('>focus message box')
+   const row = palette.getByRole('button', { name: /Focus message box/ })
+diff --git a/ade/web/e2e/stress/transcript-window.spec.ts b/ade/web/e2e/stress/transcript-window.spec.ts
+index 81cde9c517..65609184b3 100644
+--- a/ade/web/e2e/stress/transcript-window.spec.ts
++++ b/ade/web/e2e/stress/transcript-window.spec.ts
+@@ -313,7 +313,7 @@ test.describe('transcript window', () => {
+       await settle(page)
+     }
+     const worst = await worstCoverage(page, async () => {
+-      await page.getByRole('button', { name: 'jump to latest message' }).click()
++      await page.getByRole('button', { name: 'Scroll to end' }).click()
+       await page.waitForTimeout(800)
+     })
+     expect(worst).toBeGreaterThan(0.5)
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index aa9db9d43a..a5fe4e2d18 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -4417,9 +4417,9 @@ export function ChatView({
+       },
+       {
+         id: 'latest',
+-        title: 'Scroll to latest message',
+-        detail: 'Jump to the end of the conversation',
+-        keywords: ['bottom', 'end', 'scroll', 'tail'],
++        title: 'Scroll to end',
++        detail: 'Jump to the latest message of the conversation',
++        keywords: ['bottom', 'latest', 'scroll', 'tail'],
+         shortcut: 'End',
+         run: () => {
+           const list = viewRef.current?.querySelector<HTMLElement>(
+diff --git a/ade/web/src/components/chat/MessageList.scroll-to-end.test.tsx b/ade/web/src/components/chat/MessageList.scroll-to-end.test.tsx
+new file mode 100644
+index 0000000000..cb9acbd838
+--- /dev/null
++++ b/ade/web/src/components/chat/MessageList.scroll-to-end.test.tsx
+@@ -0,0 +1,83 @@
++// @vitest-environment jsdom
++
++import { act } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import type { Message } from '@/types/chat'
++import { MessageList } from './MessageList'
++
++vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++
++const messages: Message[] = [
++  { id: 'question', role: 'user', content: 'Go on', createdAt: 0 },
++  {
++    id: 'answer',
++    role: 'assistant',
++    content: 'A long answer',
++    stopReason: 'end',
++    createdAt: 0,
++  },
++]
++
++let root: Root
++let list: HTMLElement
++const pill = () =>
++  [...document.querySelectorAll('button')].find(
++    (button) => button.textContent === 'Scroll to end',
++  )
++
++beforeEach(() => {
++  const host = document.body.appendChild(document.createElement('div'))
++  const writing = document.body.appendChild(document.createElement('textarea'))
++  writing.id = 'writing'
++  root = createRoot(host)
++  act(() =>
++    root.render(
++      <TooltipProvider>
++        <MessageList messages={messages} />
++      </TooltipProvider>,
++    ),
++  )
++  list = host.querySelector('[data-message-list]') as HTMLElement
++  Object.defineProperty(list, 'scrollHeight', { value: 1000 })
++  Object.defineProperty(list, 'clientHeight', { value: 300 })
++})
++afterEach(() => {
++  act(() => root.unmount())
++  document.body.replaceChildren()
++})
++
++const scrollUp = () =>
++  act(() => {
++    list.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))
++  })
++
++it('shows once the reader scrolls up, and goes when it is pressed', () => {
++  expect(pill()).toBeUndefined()
++  scrollUp()
++  expect(pill()).toBeDefined()
++  act(() => pill()?.click())
++  expect(pill()).toBeUndefined()
++  expect(list.scrollTop).toBe(700)
++})
++
++it('leaves the caret in the message box', () => {
++  scrollUp()
++  const writing = document.getElementById('writing')
++  writing?.focus()
++  const down = new Event('pointerdown', { bubbles: true, cancelable: true })
++  act(() => {
++    pill()?.dispatchEvent(down)
++  })
++  expect(down.defaultPrevented).toBe(true)
++  act(() => pill()?.click())
++  expect(document.activeElement).toBe(writing)
++})
++
++it('hands the focus to the transcript when the key press was on it', () => {
++  scrollUp()
++  pill()?.focus()
++  act(() => pill()?.click())
++  expect(document.activeElement).toBe(list)
++})
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index a7509dc065..e3de54f17b 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -1,4 +1,4 @@
+-import { ArrowDown, ChevronDown } from '@iii-workers/icons'
++import { ChevronDown } from '@iii-workers/icons'
+ import { useVirtualizer } from '@tanstack/react-virtual'
+ import { AnimatePresence, motion } from 'motion/react'
+ import {
+@@ -259,6 +259,7 @@ interface MessageListProps {
+ 
+ const ACTIVITY_RESULT_DWELL_MS = 250
+ const NO_QUESTIONS: readonly string[] = []
++const TEXT_BOX = '[contenteditable="true"], textarea, input'
+ 
+ /**
+  * How far above the viewport the top sentinel counts as "reached". A page is
+@@ -1466,7 +1467,11 @@ export function MessageList({
+     transitionTailState('following')
+     const container = containerRef.current
+     if (!container) return
+-    container.focus({ preventScroll: true })
++    // Somebody who is writing goes on writing; from anywhere else the arrow
++    // keys scroll the transcript now.
++    if (!document.activeElement?.closest(TEXT_BOX)) {
++      container.focus({ preventScroll: true })
++    }
+     landingUntilRef.current = performance.now() + JUMP_LANDING_MS
+     container.style.overflowY = 'hidden'
+     writeScrollTop(container, tailScrollTarget(container))
+@@ -1974,13 +1979,11 @@ export function MessageList({
+               hasPendingApproval ? handleJumpToAction : handleJumpToLatest
+             }
+             aria-label={
+-              hasPendingApproval
+-                ? 'jump to action required'
+-                : 'jump to latest message'
++              hasPendingApproval ? 'jump to action required' : undefined
+             }
+-            icon={<ArrowDown aria-hidden="true" className="text-current" />}
++            icon={<ChevronDown aria-hidden="true" />}
+           >
+-            {hasPendingApproval ? 'action required' : 'latest'}
++            {hasPendingApproval ? 'action required' : 'Scroll to end'}
+           </JumpPill>
+         </div>
+       ) : null}
+diff --git a/ade/web/src/components/chat/background/BackgroundItemView.tsx b/ade/web/src/components/chat/background/BackgroundItemView.tsx
+index ec9a00988d..22d0468482 100644
+--- a/ade/web/src/components/chat/background/BackgroundItemView.tsx
++++ b/ade/web/src/components/chat/background/BackgroundItemView.tsx
+@@ -1,6 +1,7 @@
+ import {
+   ArrowDown,
+   ArrowDownToLine,
++  ChevronDown,
+   Copy,
+   LoaderCircle,
+   Square,
+@@ -719,7 +720,7 @@ function MonitorFeed({
+         {fresh > 0 ? (
+           <JumpPill
+             className="absolute bottom-2 left-1/2 -translate-x-1/2"
+-            icon={<ArrowDown aria-hidden="true" className="size-4" />}
++            icon={<ChevronDown aria-hidden="true" />}
+             onClick={() => setFollowing(true)}
+           >
+             {fresh} new · jump to latest
+diff --git a/ade/web/src/components/chat/background/MonitorCard.tsx b/ade/web/src/components/chat/background/MonitorCard.tsx
+index 87e10ef3e7..1e9685aa31 100644
+--- a/ade/web/src/components/chat/background/MonitorCard.tsx
++++ b/ade/web/src/components/chat/background/MonitorCard.tsx
+@@ -1,7 +1,7 @@
+ import { useDateTimeFormat } from '@iii-dev/console-ui/hooks'
+ import {
+   Activity,
+-  ArrowDown,
++  ChevronDown,
+   ChevronRight,
+   LoaderCircle,
+   Square,
+@@ -260,7 +260,7 @@ function MonitorCardEvents({ events }: { events: readonly MonitorEvent[] }) {
+       {fresh > 0 ? (
+         <JumpPill
+           className={cn('absolute right-2 bottom-1.5')}
+-          icon={<ArrowDown aria-hidden="true" className="size-4" />}
++          icon={<ChevronDown aria-hidden="true" />}
+           data-monitor-new={fresh}
+           onClick={() => setFollowing(true)}
+         >
+diff --git a/ade/web/src/components/ui/JumpPill.tsx b/ade/web/src/components/ui/JumpPill.tsx
+index 13d165ef2e..27450c3595 100644
+--- a/ade/web/src/components/ui/JumpPill.tsx
++++ b/ade/web/src/components/ui/JumpPill.tsx
+@@ -1,17 +1,18 @@
+ import type { ComponentProps, ReactNode } from 'react'
+-import { buttonVariants } from '@/components/ui/Button'
++import { buttonVariants } from '@/components/shadcn/button'
+ import { cn } from '@/lib/utils'
+ 
+-// viewport: phone chrome — the sm and md utilities here are the console's
+-// phone-vs-desktop presentation (touch sizes, 16px text, sheet vs popover),
+-// not pane layout; see viewport-breakpoint-conformance.test.ts.
++// viewport: phone chrome — the sm utilities here are the console's
++// phone-vs-desktop presentation (touch sizes, 14px text), not pane layout;
++// see viewport-breakpoint-conformance.test.ts.
+ 
+ /**
+- * The frosted pill that floats over a scrolled list and jumps somewhere in
+- * it ("latest", "action required", "1 question to answer"). 36px on touch
+- * (with a 48px hit area), 32px with a fine pointer. `tone="warn"` paints the
+- * words in the warning ink for something that blocks the agent. Callers
+- * pass layout only; the look lives here.
++ * The small round pill that floats over a scrolled list and jumps somewhere
++ * in it ("Scroll to end", "action required", "3 new"). It is the page's own
++ * colour, a little see-through where the browser can blur what is behind it.
++ * 28px on a phone, 24px beside a mouse, with the button's 44px hit area under
++ * a finger. `tone="warn"` paints the words in the warning ink for something
++ * that blocks the agent. Callers pass layout only; the look lives here.
+  */
+ export function JumpPill({
+   icon,
+@@ -19,6 +20,7 @@ export function JumpPill({
+   className,
+   children,
+   type = 'button',
++  onPointerDown,
+   ...props
+ }: ComponentProps<'button'> & {
+   icon: ReactNode
+@@ -30,17 +32,21 @@ export function JumpPill({
+       data-slot="jump-pill"
+       data-tone={tone}
+       className={cn(
+-        buttonVariants({ variant: 'pill', size: 'sm' }),
+-        'iii-ui-motion-overlay relative h-9 shrink-0 rounded-lg bg-panel-raised/80 pr-3 pl-2.5 font-medium text-base shadow-raised ring-1 ring-border backdrop-blur-md sm:h-8 sm:text-body',
+-        tone === 'warn' && 'text-warn',
++        buttonVariants({ variant: 'ghost', size: 'xs' }),
++        "iii-ui-motion-overlay h-7 gap-1.5 rounded-full border-border/60 bg-background text-sm shadow-sm backdrop-blur-lg hover:border-border hover:bg-background supports-backdrop-filter:bg-background/80 sm:h-control-xs sm:text-xs [&_svg:not([class*='size-'])]:size-3.5",
++        tone === 'warn'
++          ? 'text-warn hover:text-warn'
++          : '[&_svg]:text-ink-faint',
+         className,
+       )}
++      onPointerDown={(event) => {
++        // The caret stays where it is: a jump must not end the writing, nor
++        // put a phone's keyboard away.
++        event.preventDefault()
++        onPointerDown?.(event)
++      }}
+       {...props}
+     >
+-      <span
+-        className="absolute top-1/2 left-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+-        aria-hidden="true"
+-      />
+       {icon}
+       <span>{children}</span>
+     </button>
