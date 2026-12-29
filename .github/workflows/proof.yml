@@ -10,10 +10,8 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        commit: [6aeb02526ae8692f2ed32d32ac0385333fef7059, cdebcabf43072dbfa01f5e1eda00ef36d0fb4b1a]
-        run: [chat-1, chat-2, rest, switching]
-        include:
-          - { commit: 6aeb02526ae8692f2ed32d32ac0385333fef7059, run: page }
+        commit: [7e02e82c835b018e530f5ade7e4f594d366c4982]
+        run: [chat-1, chat-2, switching]
     name: ${{ matrix.run }} ${{ matrix.commit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
