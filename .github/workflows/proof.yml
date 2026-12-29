@@ -1,0 +1,59 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  j0:
+    name: types and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 60e34299187bc274f64ad24be992b389a7ec5524 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && node_modules/.bin/biome check --files-ignore-unknown=true --no-errors-on-unmatched $(git diff --relative --name-only --diff-filter=d HEAD^2 HEAD -- .)
+  j1:
+    name: console tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 60e34299187bc274f64ad24be992b389a7ec5524 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run
+  j2:
+    name: the narrow composer in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 60e34299187bc274f64ad24be992b389a7ec5524 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/composer-width.spec.ts
