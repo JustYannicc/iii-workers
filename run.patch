@@ -1,18 +1,16 @@
-From 3503685151ffadad67d597f1d730952821e49791 Mon Sep 17 00:00:00 2001
-From: Yannic Charlon <52761674+JustYannicc@users.noreply.github.com>
-Date: Tue, 29 Dec 2026 11:22:36 +0100
-Subject: [PATCH] fix(cron): a run ends when its chat is deleted
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
----
- cron/README.md   |  2 +-
- cron/src/fire.rs | 38 ++++++++++++++++++++++++++++++++++++++
- 2 files changed, 39 insertions(+), 1 deletion(-)
-
 diff --git a/cron/README.md b/cron/README.md
-index 9fd0ac0537..d105738a13 100644
+index 9fd0ac0537..9ce2989a56 100644
 --- a/cron/README.md
 +++ b/cron/README.md
+@@ -164,7 +164,7 @@ iii call cron::schedules::create --json '{
+ | `name` | required | Up to 120 characters. |
+ | `expression` | required | As for `cron::on-tick`. |
+ | `timezone` | `UTC` | The IANA timezone the expression is read in ([daylight saving](#reading-the-schedules)). |
+-| `target` | required | `{ function_id, namespace?, input? }`: calls the function with `input`, exactly as given; without one, or with `null`, with `{}`. Or `{ agent: { prompt, model?, profile?, session_id? } }`: sends the prompt to an agent, in a chat of the schedule's own unless `session_id` names one. A chat of its own needs a `model`, or a `profile` that names one: `cron::schedules::agents` lists both. |
++| `target` | required | `{ function_id, namespace?, input? }`: calls the function with `input`, exactly as given; without one, or with `null`, with `{}`. Or `{ agent: { prompt, model?, profile?, session_id? } }`: sends the prompt to an agent, in a chat of the schedule's own unless `session_id` names one. When somebody deletes its own, the next run makes a new one. A chat of its own needs a `model`, or a `profile` that names one: `cron::schedules::agents` lists both. |
+ | `enabled` | `true` | |
+ | `missed` | `skip` | What to do about fires that passed while nothing could run them: `skip`, or `run_once` on return, however many there were. The history shows them either way. |
+ | `overlap` | `skip` | What to do about a fire while a run is in progress: `skip`, or `queue` (up to 100 wait their turn). One run at a time, always. With `run_once`, a fire that comes while a late run waits for the one in progress is made up for by that late run, not skipped. |
 @@ -207,7 +207,7 @@ Every code but `OUTCOME_UNKNOWN` means nothing was changed: the request is check
  | `status` | What happened |
  |---|---|
@@ -23,7 +21,7 @@ index 9fd0ac0537..d105738a13 100644
  | `interrupted` | This worker, the engine, the target's worker or the harness stopped before the answer. The target may have done its work or not. `error` says which. |
  | `skipped` | The fire came while the run before it was in progress; or somebody asked for it not to run, `skipped_by: { name?, session_id? }`. |
 diff --git a/cron/src/fire.rs b/cron/src/fire.rs
-index 6052de0e5d..ff21b07c0c 100644
+index 6052de0e5d..64b6b47aa3 100644
 --- a/cron/src/fire.rs
 +++ b/cron/src/fire.rs
 @@ -13,6 +13,7 @@ pub const HARNESS_FIRE_FN: &str = "harness::schedules::fire";
@@ -34,32 +32,69 @@ index 6052de0e5d..ff21b07c0c 100644
  pub const FUNCTION_INFO_FN: &str = "engine::functions::info";
  
  /// What the engine answers for a call whose worker went away before its own
-@@ -251,6 +252,9 @@ impl Firing<'_> {
+@@ -88,23 +89,33 @@ pub struct Firing<'a> {
+     /// asked for by hand came with.
+     pub authority: Option<&'a Authority>,
+     pub run_id: &'a str,
++    /// The chat it goes to, when it starts an agent.
++    pub chat: Option<&'a str>,
+     /// Epoch ms.
+     pub scheduled_at: i64,
+ }
+ 
+-/// The chat of a schedule that starts an agent: the one it names, or its own.
+-pub fn chat_of(definition: &Definition) -> Option<String> {
++/// The chat of a schedule that starts an agent: the one it names, or its own,
++/// which the run `chat_from` made anew if one was deleted.
++pub fn chat_of(definition: &Definition, chat_from: Option<&str>) -> Option<String> {
+     match &definition.target {
+-        Work::Agent { agent } => Some(
+-            agent
+-                .session_id
+-                .clone()
+-                .unwrap_or_else(|| format!("cron-{}", definition.id)),
+-        ),
++        Work::Agent { agent } => {
++            Some(agent.session_id.clone().unwrap_or_else(|| match chat_from {
++                Some(run) => format!("cron-{}-{run}", definition.id),
++                None => format!("cron-{}", definition.id),
++            }))
++        }
+         Work::Function(_) => None,
+     }
+ }
+ 
++/// Whether a chat was deleted. `false` when nobody can say.
++pub async fn is_gone(bus: &dyn Bus, session_id: &str) -> bool {
++    let request = json!({ "session_id": session_id });
++    let call = Outgoing::new(SESSION_GET_FN, request, STATUS_TIMEOUT);
++    bus.call(call).await.is_ok_and(|chat| chat.is_null())
++}
++
+ impl Firing<'_> {
+     /// Makes the call and waits for how it went.
+     pub async fn run(&self, bus: &dyn Bus) -> Outcome {
+@@ -193,7 +204,7 @@ impl Firing<'_> {
+     async fn wake(&self, bus: &dyn Bus, agent: &AgentWork) -> Outcome {
+         let deadline = Instant::now() + self.timeout();
+         let within = |most: Duration| most.min(deadline.duration_since(Instant::now()));
+-        let Some(session_id) = chat_of(self.definition) else {
++        let Some(session_id) = self.chat.map(str::to_string) else {
+             return Outcome::Failed("the schedule has no chat".to_string());
+         };
+         // Without an `idempotency_key`: the harness takes a send with one for a
+@@ -251,6 +262,10 @@ impl Firing<'_> {
                  if let Some(outcome) = status.as_ref().and_then(ended) {
                      return outcome;
                  }
++                // Its turn went with it: nothing is left that could end.
 +                if status.is_some_and(|s| s.is_null()) && is_gone(bus, &session_id).await {
 +                    return Outcome::Failed("its chat was deleted".to_string());
 +                }
              }
          };
          tokio::time::timeout_at(deadline, follow)
-@@ -271,6 +275,14 @@ async fn status(bus: &dyn Bus, session_id: &str, patience: Duration) -> Option<V
-         .ok()
- }
- 
-+/// Whether a chat `harness::status` knows nothing of was deleted: its turn went
-+/// with it, and nothing is left that could end.
-+async fn is_gone(bus: &dyn Bus, session_id: &str) -> bool {
-+    let request = json!({ "session_id": session_id });
-+    let call = Outgoing::new(SESSION_GET_FN, request, STATUS_TIMEOUT);
-+    bus.call(call).await.is_ok_and(|chat| chat.is_null())
-+}
-+
- /// How an agent's work ended, from `harness::status`. `None` while it works,
- /// is observing something, or waits for a person. A harness from before the
- /// rename reports `observing` as `expects_wake`.
-@@ -380,6 +392,8 @@ mod tests {
+@@ -380,6 +395,8 @@ mod tests {
      struct Harness {
          sends: Result<Value, &'static str>,
          statuses: Mutex<VecDeque<Value>>,
@@ -68,7 +103,7 @@ index 6052de0e5d..ff21b07c0c 100644
          calls: Mutex<Vec<Outgoing>>,
          /// How long each answer takes.
          slow: Duration,
-@@ -390,6 +404,7 @@ mod tests {
+@@ -390,6 +407,7 @@ mod tests {
              Self {
                  sends: Ok(json!({ "accepted": true })),
                  statuses: Mutex::new(statuses.iter().cloned().collect()),
@@ -76,7 +111,7 @@ index 6052de0e5d..ff21b07c0c 100644
                  calls: Mutex::default(),
                  slow: Duration::ZERO,
              }
-@@ -415,6 +430,8 @@ mod tests {
+@@ -415,6 +433,8 @@ mod tests {
                      statuses.pop_front();
                  }
                  Ok(next)
@@ -85,7 +120,15 @@ index 6052de0e5d..ff21b07c0c 100644
              } else {
                  self.sends.clone().map_err(|message| Error::Remote {
                      code: "INVALID_REQUEST".to_string(),
-@@ -546,6 +563,27 @@ mod tests {
+@@ -459,6 +479,7 @@ mod tests {
+             definition,
+             authority: None,
+             run_id: "r1",
++            chat: chat_of(definition, None).as_deref(),
+             scheduled_at: 1000,
+         }
+         .run(harness)
+@@ -546,6 +567,27 @@ mod tests {
          );
      }
  
@@ -113,6 +156,266 @@ index 6052de0e5d..ff21b07c0c 100644
      /// The time a run may take is of all of it, the asking included.
      #[tokio::test(start_paused = true)]
      async fn a_slow_harness_takes_no_longer_than_the_run_may() {
--- 
-2.55.0
-
+diff --git a/cron/src/keeper.rs b/cron/src/keeper.rs
+index 8665d7cbe4..5d66a95816 100644
+--- a/cron/src/keeper.rs
++++ b/cron/src/keeper.rs
+@@ -32,8 +32,10 @@ use tokio::task::JoinHandle;
+ 
+ use crate::bus::{Bus, Outgoing};
+ use crate::cadence::Cadence;
+-use crate::definition::{self, Authority, Definition, Missed, Overlap, Refusal, Wanted};
+-use crate::fire::{Firing, HARNESS_RELEASE_FN, Outcome, chat_of, target_is_there};
++use crate::definition::{
++    self, AgentWork, Authority, Definition, Missed, Overlap, Refusal, Wanted, Work,
++};
++use crate::fire::{Firing, HARNESS_RELEASE_FN, Outcome, chat_of, is_gone, target_is_there};
+ use crate::log::{Asker, Gap, Log, MAX_PER_DAY_ONE_BY_ONE, Run, RunNews, RunStatus, Skip};
+ use crate::records::{Records, SCHEDULES, Unavailable, runs_of};
+ use crate::schedules::Store;
+@@ -1285,6 +1287,21 @@ impl Keeper {
+         Ok(())
+     }
+ 
++    /// The schedule's own chat, when somebody deleted it after a run.
++    async fn deleted_chat(&self, entry: &Entry) -> Option<String> {
++        let (definition, log) = (entry.definition(), entry.log());
++        let Work::Agent {
++            agent: AgentWork {
++                session_id: None, ..
++            },
++        } = &definition.target
++        else {
++            return None;
++        };
++        let chat = chat_of(&definition, log.chat_from.as_deref())?;
++        (log.went_to(&chat) && is_gone(self.bus.as_ref(), &chat).await).then_some(chat)
++    }
++
+     /// Writes down that the run starts, before it does. A claim State may
+     /// have written without saying so is tried again under the same id.
+     async fn claim(
+@@ -1300,6 +1317,7 @@ impl Keeper {
+         let mut run = Run::new(new_id(), RunStatus::Running, at);
+         run.late = matches!(cause, Cause::Late(_));
+         let gap_id = new_id();
++        let deleted_chat = self.deleted_chat(entry).await;
+         // Known before it is written: whoever makes up for lost time
+         // meanwhile must not take it for a run nobody waits for.
+         lock(&entry.alive).insert(run.id.clone());
+@@ -1311,9 +1329,15 @@ impl Keeper {
+             let held = self.as_stored(entry).await;
+             let started_at = Some(now_ms());
+             let decide = |definition: &Definition, log: &Log| {
++                let chat = chat_of(definition, log.chat_from.as_deref());
++                let with_new_chat = (deleted_chat.is_some() && chat == deleted_chat).then(|| Log {
++                    chat_from: Some(run.id.clone()),
++                    ..log.clone()
++                });
++                let log = with_new_chat.as_ref().unwrap_or(log);
+                 let run = Run {
+                     started_at,
+-                    session_id: chat_of(definition),
++                    session_id: chat_of(definition, log.chat_from.as_deref()),
+                     ..run.clone()
+                 };
+                 // Also the one an earlier try wrote: the last fire of a
+@@ -1399,6 +1423,7 @@ impl Keeper {
+                 definition: &definition,
+                 authority,
+                 run_id: &run.id,
++                chat: run.session_id.as_deref(),
+                 scheduled_at: run.scheduled_at.or(run.started_at).unwrap_or_default(),
+             }
+             .run(self.bus.as_ref())
+diff --git a/cron/src/keeper/tests.rs b/cron/src/keeper/tests.rs
+index 12d099830c..142e034ad6 100644
+--- a/cron/src/keeper/tests.rs
++++ b/cron/src/keeper/tests.rs
+@@ -10,7 +10,7 @@ use iii_sdk::errors::Error;
+ 
+ use super::*;
+ use crate::bus::Answer;
+-use crate::definition::{FunctionWork, Work};
++use crate::definition::FunctionWork;
+ 
+ mod skip;
+ 
+diff --git a/cron/src/keeper/tests/edges.rs b/cron/src/keeper/tests/edges.rs
+index 33e790207c..7478930cfd 100644
+--- a/cron/src/keeper/tests/edges.rs
++++ b/cron/src/keeper/tests/edges.rs
+@@ -1215,3 +1215,62 @@ async fn an_older_fire_does_not_take_a_newer_one_back_from_the_late_run() {
+     drop(turn);
+     keeper.shutdown();
+ }
++
++/// No chat gets the id of a deleted one again: the schedule goes on in a new
++/// one, and stays in it.
++#[tokio::test(flavor = "multi_thread")]
++async fn a_schedule_whose_own_chat_was_deleted_makes_a_new_one() {
++    let world = World::new();
++    world.serves("harness::send", Duration::ZERO, Err(("BUSY", "not now")));
++    let keeper = start(&world).await;
++    let of_chat = |chosen: Option<&str>| Wanted {
++        target: Some(Work::Agent {
++            agent: AgentWork {
++                prompt: "Look at the failed runs".to_string(),
++                session_id: chosen.map(str::to_string),
++                profile: None,
++                model: Some("m".to_string()),
++            },
++        }),
++        ..wanted(HOURLY)
++    };
++    let there = || Ok(json!({ "meta": {} }));
++    for chosen in [None, Some("chat-7")] {
++        let id = create(&keeper, of_chat(chosen)).await;
++        let mut went_to = Vec::new();
++        let answers = [
++            Ok(Value::Null),
++            there(),
++            Ok(Value::Null),
++            Err(("GONE", "?")),
++        ];
++        for (nth, chat) in (1u64..).zip(answers) {
++            world.serves("session::get", Duration::ZERO, chat);
++            let run = keeper.run_now(&id, None).await.unwrap().run;
++            until("it ended", || log(&keeper, &id).totals.failed == nth).await;
++            went_to.push((run.session_id.unwrap(), run.id));
++        }
++        let own = format!("cron-{id}");
++        let expected = match chosen {
++            Some(chosen) => [
++                chosen.to_string(),
++                chosen.into(),
++                chosen.into(),
++                chosen.into(),
++            ],
++            None => {
++                let third = format!("{own}-{}", went_to[2].1);
++                [own.clone(), own, third.clone(), third]
++            }
++        };
++        let chats: Vec<_> = went_to.iter().map(|(chat, _)| chat.clone()).collect();
++        assert_eq!(chats, expected, "{chosen:?}");
++        let sent = world.calls_of("harness::send");
++        let sent: Vec<_> = sent[sent.len() - 4..]
++            .iter()
++            .map(|call| call.payload["session_id"].as_str().unwrap())
++            .collect();
++        assert_eq!(sent, expected);
++    }
++    keeper.shutdown();
++}
+diff --git a/cron/src/log.rs b/cron/src/log.rs
+index 9b1c4f3ebd..78c87ca0f6 100644
+--- a/cron/src/log.rs
++++ b/cron/src/log.rs
+@@ -271,6 +271,10 @@ pub struct Log {
+     pub runs: Vec<Run>,
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+     pub hours: Vec<Hour>,
++    /// The run that made the schedule's own chat anew, since the one before
++    /// was deleted: no chat gets the id of a deleted one again.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub chat_from: Option<String>,
+ }
+ 
+ /// Fires nothing ran.
+@@ -361,6 +365,13 @@ impl Log {
+         self.runs.len() >= KEPT_RUNS
+     }
+ 
++    /// Whether a run it still knows of went to the chat `session_id`.
++    pub fn went_to(&self, session_id: &str) -> bool {
++        let runs = self.active.iter().chain(&self.latest).chain(&self.runs);
++        runs.filter_map(|run| run.session_id.as_deref())
++            .any(|chat| chat == session_id)
++    }
++
+     /// Whether the run `id` is in it, answered or not.
+     pub fn holds(&self, id: &str) -> bool {
+         self.active.iter().chain(&self.runs).any(|run| run.id == id)
+diff --git a/cron/src/schedules.rs b/cron/src/schedules.rs
+index 88e57dd73c..1aa2601df2 100644
+--- a/cron/src/schedules.rs
++++ b/cron/src/schedules.rs
+@@ -720,7 +720,7 @@ impl Planned {
+             origin: Origin::Saved,
+             name: Some(definition.name.clone()),
+             owner: owner_of(definition.authority.as_ref(), definition.owned_since),
+-            target: Some(target_row(definition, false)),
++            target: Some(target_row(&kept, false)),
+             expression: definition.expression.clone(),
+             cadence,
+             filter: None,
+@@ -1055,7 +1055,7 @@ fn broken_row(broken: &Broken) -> ScheduleRow {
+ }
+ 
+ /// What a saved schedule runs; what it is called with only when `whole`.
+-fn target_row(definition: &Definition, whole: bool) -> RowTarget {
++fn target_row(Kept { definition, log }: &Kept, whole: bool) -> RowTarget {
+     match &definition.target {
+         Work::Function(target) => RowTarget::Function(Target {
+             function_id: target.function_id.clone(),
+@@ -1066,7 +1066,7 @@ fn target_row(definition: &Definition, whole: bool) -> RowTarget {
+             agent: AgentRow {
+                 prompt: whole.then(|| agent.prompt.clone()),
+                 session_id: agent.session_id.clone(),
+-                chat: chat_of(definition),
++                chat: chat_of(definition, log.chat_from.as_deref()),
+                 profile: agent.profile.clone(),
+                 model: agent.model.clone(),
+             },
+@@ -1196,7 +1196,7 @@ impl Schedules {
+                     "the saved schedule cannot be read",
+                 )
+             })?;
+-        row.target = Some(target_row(&kept.definition, true));
++        row.target = Some(target_row(kept, true));
+         Ok(row)
+     }
+ 
+@@ -1743,7 +1743,11 @@ mod tests {
+         // Read back by whoever calls it, as any other row.
+         let read: ScheduleRow = serde_json::from_value(row.clone()).unwrap();
+         assert_eq!(serde_json::to_value(&read).unwrap(), row);
+-        let whole = serde_json::to_value(target_row(&definition, true)).unwrap();
++        let kept = Kept {
++            definition: Arc::new(definition),
++            log: Arc::default(),
++        };
++        let whole = serde_json::to_value(target_row(&kept, true)).unwrap();
+         assert_eq!(whole["input"], json!({ "secret": "x" }));
+     }
+ 
+diff --git a/cron/src/schedules/tests/edges.rs b/cron/src/schedules/tests/edges.rs
+index 635b785232..066e386933 100644
+--- a/cron/src/schedules/tests/edges.rs
++++ b/cron/src/schedules/tests/edges.rs
+@@ -204,19 +204,22 @@ fn the_next_run_is_after_what_was_dealt_with() {
+ /// apart.
+ #[test]
+ fn the_chat_a_schedule_makes_is_not_one_that_was_chosen() {
+-    let agent = |more: Value| {
++    let agent_after = |more: Value, log: Value| {
+         let mut agent = json!({ "prompt": "Look at the failed runs", "model": "m" });
+         for (key, value) in more.as_object().unwrap() {
+             agent[key] = value.clone();
+         }
+         let target = json!({ "target": { "agent": agent } });
+-        row(&of("0 0 9 * * *", target, json!({})))["target"]["agent"].clone()
++        row(&of("0 0 9 * * *", target, log))["target"]["agent"].clone()
+     };
++    let agent = |more: Value| agent_after(more, json!({}));
+     assert_eq!(agent(json!({})), json!({ "model": "m", "chat": "cron-s1" }));
+     assert_eq!(
+         agent(json!({ "session_id": "s-7" })),
+         json!({ "model": "m", "chat": "s-7", "session_id": "s-7" })
+     );
++    let made_anew = agent_after(json!({}), json!({ "chat_from": "r2" }));
++    assert_eq!(made_anew, json!({ "model": "m", "chat": "cron-s1-r2" }));
+ }
+ 
+ /// The five times it shows are not the five it could clash at.

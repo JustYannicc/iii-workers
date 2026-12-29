@@ -1,4 +1,4 @@
-name: A scheduled run ends when its chat is deleted
+name: Deleting the chat of a schedule does not stop the schedule
 on:
   push:
     branches: ["proof/schedules-23"]
