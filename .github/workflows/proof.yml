@@ -16,11 +16,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "chat traffic: as it is", cold: true, at: f3db87c5e89b803ea0efd3605ce20909c88c315c, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
-          - { name: "chat traffic: with 2685", cold: true, at: db1e9012e4135f4ba5acad09cca1ca3b768d729b, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
-          - { name: "chat traffic: with 2870", cold: true, at: 6f3c1b4da28d61c0bf0fe1261f084534f6380178, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
-          - { name: "chat traffic: with 3009", cold: true, at: 394872cd970d247eab2700782ab43a555bef2fa1, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
-          - { name: "chat traffic: with all three", cold: true, at: , folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
+          - { name: "an open chat keeps its limits, six times", cold: true, at: f079e4605a2f52e0f7267a6b2f738760c9e0ef3b, folder: ade, run: "(cd web && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 6 && pnpm test:cold-start)" }
+          - { name: "only measured: with 2685", cold: true, at: 6300b8b36bb52318679335c8cdca0f43e2a1d6e4, folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
+          - { name: "only measured: with 2870", cold: true, at: 38e29f0042a700391452208927a0e55eceb0a435, folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
+          - { name: "only measured: with 3009", cold: true, at: f9671278ceff098e53ebc8e2d290f14b10afb3bd, folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
+          - { name: "only measured: with all three", cold: true, at: , folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
