@@ -156,6 +156,8 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Run them
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
           bash "$RUNNER_TEMP/policy.sh"
