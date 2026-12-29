@@ -1,28 +1,33 @@
-name: Deleting the chat of a schedule does not stop the schedule
+name: Schedules that check first and stay quiet, to try in a console
 on:
   push:
-    branches: ["proof/schedules-24"]
+    branches: ["proof/schedules-28"]
 permissions:
   contents: read
 jobs:
-  cron:
-    name: cron
+  build:
+    name: build ${{ matrix.worker }}
+    strategy:
+      fail-fast: false
+      matrix: { worker: [cron, harness, session-manager] }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    env: { WORKER: "${{ matrix.worker }}", SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false" }
     steps:
-      - name: iii's main and the patch
+      - name: The base and the patch
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
-          git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 74447764bb09033d3e0c3a26665e7e939c9be04d && git checkout -q FETCH_HEAD
-          git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1705d05c046a3bf817df36bb912ac5bdf312a2a3 && git checkout -q FETCH_HEAD
+          git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat | tail -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" cron
-      - name: Format, Clippy and tests
+          bash "$RUNNER_TEMP/pages.sh" "$WORKER"
+      - name: Build
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd cron && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --lib --bins
+          cd "$WORKER" && cargo build --locked --release --bin "$WORKER" && ls -la "target/release/$WORKER"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "${{ matrix.worker }}", path: "${{ matrix.worker }}/target/release/${{ matrix.worker }}", retention-days: 3, if-no-files-found: error }
