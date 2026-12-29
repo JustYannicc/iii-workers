@@ -350,9 +350,18 @@ index 9b1c4f3ebd..5a061a96be 100644
      pub fn holds(&self, id: &str) -> bool {
          self.active.iter().chain(&self.runs).any(|run| run.id == id)
 diff --git a/cron/src/schedules.rs b/cron/src/schedules.rs
-index 88e57dd73c..403711d688 100644
+index 88e57dd73c..582723ed65 100644
 --- a/cron/src/schedules.rs
 +++ b/cron/src/schedules.rs
+@@ -27,7 +27,7 @@ use serde_json::{Value, json};
+ 
+ use crate::agents::{self, AGENTS_DESCRIPTION, AGENTS_FN, AgentsRequest, AgentsResponse};
+ use crate::cadence::{Cadence, Fires, widest_gap};
+-use crate::definition::{Authority, Definition, Missed, Overlap, Work, codes::NO_FUTURE_FIRE};
++use crate::definition::{Authority, Missed, Overlap, Work, codes::NO_FUTURE_FIRE};
+ use crate::describe::{Description, Viewer, describe, describe_for};
+ use crate::fire::chat_of;
+ use crate::keeper::{Broken, Keeper, Kept};
 @@ -720,7 +720,7 @@ impl Planned {
              origin: Origin::Saved,
              name: Some(definition.name.clone()),
@@ -389,7 +398,15 @@ index 88e57dd73c..403711d688 100644
          Ok(row)
      }
  
-@@ -1743,7 +1743,11 @@ mod tests {
+@@ -1486,6 +1486,7 @@ pub fn register(iii: &Arc<IIIClient>, schedules: Arc<Schedules>) -> Vec<Function
+ mod tests {
+     use super::*;
+     use crate::cadence::tests::utc;
++    use crate::definition::Definition;
+ 
+     mod edges;
+ 
+@@ -1743,7 +1744,11 @@ mod tests {
          // Read back by whoever calls it, as any other row.
          let read: ScheduleRow = serde_json::from_value(row.clone()).unwrap();
          assert_eq!(serde_json::to_value(&read).unwrap(), row);

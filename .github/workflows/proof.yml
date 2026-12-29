@@ -1,7 +1,7 @@
 name: Deleting the chat of a schedule does not stop the schedule
 on:
   push:
-    branches: ["proof/schedules-23"]
+    branches: ["proof/schedules-24"]
 permissions:
   contents: read
 jobs:
