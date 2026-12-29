@@ -19,7 +19,7 @@ jobs:
       - run: eval "$GET"
       - run: |
           rustup show active-toolchain || rustup toolchain install
-          cargo build --locked -p iii --bin iii && cp target/debug/iii iii
+          cargo build --locked -p iii --bin iii --all-features && cp target/debug/iii iii
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with: { name: iii-binary, path: iii, retention-days: 3, if-no-files-found: error }
   test:
