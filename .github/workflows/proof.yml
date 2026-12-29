@@ -1,34 +1,19 @@
-name: Proof of a public commit
+name: Proof of two public commits
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-env:
-  SKIP_UI_BUILD: "1"
-  III_TELEMETRY_ENABLED: "false"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  suites:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: harness format, Clippy and every test
-            dir: harness
-            run: "cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast"
-          - name: the new tests fail without the fix
-            dir: harness
-            run: |
-              sed -i 's/if !op.keep_jobs {/if false {/' src/functions/delete_session_tree.rs
-              git diff --stat
-              cargo test --locked --test delete_session_tree -- deletion_ends_the_background > /tmp/h 2>&1
-              grep -hE '^test |panicked|test result|^error' /tmp/h
-              grep -q 'deletion_ends_the_background.*FAILED' /tmp/h
+  engine:
+    name: the harness tests that need a real engine
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 98415bedf01a7c42b8672e45672140374b800e11 && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -38,46 +23,39 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" harness
-      - name: Run it
-        working-directory: ${{ matrix.dir }}
-        run: |
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-          set +e
-          ${{ matrix.run }}
-  real:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "real stack, before: every command runs on", commit: 74447764bb09033d3e0c3a26665e7e939c9be04d, want: "chat helper kept other" }
-          - { name: "real stack, now: only the kept one and another chat's run on", commit: 98415bedf01a7c42b8672e45672140374b800e11, want: "kept other" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v5
-        with: { path: tool }
-      - name: Get the commit
-        run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
-        working-directory: w
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" state queue session-manager harness ide
       - name: Engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Build the workers
-        working-directory: w
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Tests
+        working-directory: harness
         run: |
           rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
-          mkdir -p "$RUNNER_TEMP/bin"
-          for x in state queue session-manager harness ide; do (cd $x && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo build --locked --bin $x) && cp "$RUNNER_TEMP/target/debug/$x" "$RUNNER_TEMP/bin/"; done
-      - name: Delete the chat
-        run: node tool/try.mjs "$RUNNER_TEMP/bin" "$III_BIN" "${{ matrix.want }}"
+          cargo test --locked --all-features --no-fail-fast --test accounts_engine --test ask_relay_engine --test configuration_engine --test observe_engine --test observe_namespace_engine
+  page:
+    name: the page's types and the tests of what deletes a chat
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a1717bef2c6c17b63e0b365cfb25774de790b0e7 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Style of the changed files
+        run: npx --yes @biomejs/biome@2.4.10 check ade/web/src/components/chat/{LeftServers,ChatPanel,ChatPanel.removal.test}.tsx ade/web/src/lib/sessions/delete-tree{,.test}.ts
+      - name: Types
+        if: ${{ !cancelled() }}
+        working-directory: ade/web
+        run: pnpm typecheck
+      - name: ESLint of the changed files
+        if: ${{ !cancelled() }}
+        working-directory: ade/web
+        run: pnpm exec eslint src/components/chat/LeftServers.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatPanel.removal.test.tsx src/lib/sessions/delete-tree.ts src/lib/sessions/delete-tree.test.ts
+      - name: Tests
+        if: ${{ !cancelled() }}
+        working-directory: ade/web
+        run: pnpm exec vitest run src/components/chat src/lib/sessions src/hooks
