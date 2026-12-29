@@ -1,0 +1,54 @@
+# #3346, #3360 and #3476 with iii's main merged in: what a pipe refuses, and the tests of every worker that compiles
+# iii-permissions.yaml in.
+name: Three workers and what a pipe refuses
+on:
+  push:
+    branches: ["proof/own-workers-pipe-**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
+jobs:
+  green:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "3360 oauth: fp, approval-gate, workflow, opengantry, oauth", at: a554e794f24adf81af0e9ce244dcbaa0e33ab693, own: oauth }
+          - { name: "3476 ID tokens: fp, approval-gate, workflow, opengantry, oauth", at: 08e651c2ca4dbe8219264fbd2919f17120963815, own: oauth }
+          - { name: "3346 reader: fp, approval-gate, workflow, opengantry, reader", at: a627de4f94bcaf861f112d2f73a445d59593554d, own: reader }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" fp approval-gate workflow ${{ matrix.own }}
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Test all of them, and say which are red
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          red=""
+          for w in fp approval-gate workflow ${{ matrix.own }}; do
+            echo "::group::$w"; (cd "$w" && cargo test --locked --all-features --no-fail-fast) || red="$red $w"; echo "::endgroup::"
+          done
+          echo "::group::opengantry"; (cd opengantry && pnpm install --frozen-lockfile --ignore-workspace && pnpm test) || red="$red opengantry"; echo "::endgroup::"
+          (cd fp && cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings) || red="$red fp-lint"
+          [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
