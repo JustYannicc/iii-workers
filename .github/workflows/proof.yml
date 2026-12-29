@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: cc317e653de1a64878d1d9d3f5f316613d487cd2
+  SOURCE: e519d11b666fb3e21a1ae40a1f3a487e07d76234
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -42,8 +42,10 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           rustup component add clippy rustfmt
           cargo fmt --all -- --check
-          cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo test --locked --all-features
+          result=0
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          cargo test --locked --all-features --no-fail-fast || result=1
+          exit "$result"
       - name: Real OpenCode with a local model
         if: matrix.test != 'rust'
         working-directory: acp-client
