@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - &code
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 4da5038bc815b05d62af8be5dca6a2de1958d2db && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git 45fb8140bb21079a37e97b080784c177fe7e1126 && git checkout -q FETCH_HEAD
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
@@ -31,12 +31,12 @@ jobs:
       - name: style of the changed files (errors that were there before don't count)
         if: always()
         run: |
-          for S in HEAD~1 HEAD; do git checkout -q $S 2>/dev/null || true; done; git checkout -q 4da5038bc815b05d62af8be5dca6a2de1958d2db
-          C=$(git diff --name-only --diff-filter=d HEAD~1 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
+          for S in HEAD~2 HEAD; do git checkout -q $S 2>/dev/null || true; done; git checkout -q 45fb8140bb21079a37e97b080784c177fe7e1126
+          C=$(git diff --name-only --diff-filter=d HEAD~2 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
           pnpm exec biome format $C
-          now=$(pnpm exec biome lint --reporter=github $C 2>/dev/null | grep -c '^::error' || true); git stash -q 2>/dev/null || true; git checkout -q HEAD~1
+          now=$(pnpm exec biome lint --reporter=github $C 2>/dev/null | grep -c '^::error' || true); git stash -q 2>/dev/null || true; git checkout -q HEAD~2
           before=$(pnpm exec biome lint --reporter=github $(for f in $C; do [ -f $f ] && echo $f; done) 2>/dev/null | grep -c '^::error' || true)
-          echo "lint errors: $before before, $now now"; [ $now -le $before ]; git checkout -q 4da5038bc815b05d62af8be5dca6a2de1958d2db
+          echo "lint errors: $before before, $now now"; [ $now -le $before ]; git checkout -q 45fb8140bb21079a37e97b080784c177fe7e1126
         working-directory: ade/web
       - name: design rules
         if: always()
