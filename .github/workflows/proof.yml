@@ -1,41 +1,13 @@
 name: A schedule that starts fresh in its chat, tried in a console
 on:
   push:
-    branches: ["proof/schedules-31"]
+    branches: ["proof/schedules-36"]
 permissions:
   contents: read
+  actions: read
 env: { III_TELEMETRY_ENABLED: "false", SKIP_UI_BUILD: "1" }
 jobs:
-  build:
-    name: build ${{ matrix.worker }}
-    strategy:
-      matrix:
-        include:
-          - { worker: cron, base: 1705d05c046a3bf817df36bb912ac5bdf312a2a3 }
-          - { worker: harness, base: 48f8d1abf50f00fa1bf707675533c646330023f3 }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { WORKER: "${{ matrix.worker }}", BASE: "${{ matrix.base }}" }
-    steps:
-      - name: The base and the patch
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$WORKER.patch"
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$BASE" && git checkout -q FETCH_HEAD
-          git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat | tail -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" "$WORKER"
-      - name: Build
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cd "$WORKER" && cargo build --locked --release --bin "$WORKER"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "${{ matrix.worker }}", path: "${{ matrix.worker }}/target/release/${{ matrix.worker }}", retention-days: 3, if-no-files-found: error }
   look:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -48,12 +20,13 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { path: programs }
+        with: { run-id: 52548700583, github-token: "${{ github.token }}", path: programs }
       - name: Packages and a browser
         run: |
           set -o pipefail; cd tree && npm install -g pnpm@11.13.1 && pnpm install --no-frozen-lockfile --ignore-scripts | tail -2
           cd ade/web && for n in 1 2 3; do timeout 300 node_modules/.bin/playwright install --with-deps chromium && break; echo again; done
       - name: iii
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"

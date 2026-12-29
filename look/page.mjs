@@ -6,7 +6,7 @@ const step = async (name, run) => { try { const seen = await run(); console.log(
 const browser = await chromium.launch()
 const open = async (scheme = 'dark') => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, timezoneId: 'Europe/Paris', locale: 'en-GB' })
-  const page = await context.newPage(); page.setDefaultTimeout(15_000); page.on('pageerror', (e) => console.log('PAGE ERROR', e.message.slice(0, 300)))
+  await context.addInitScript(() => localStorage.setItem('iii-chat-list-view', JSON.stringify({ kinds: ['user', 'automation'] }))); const page = await context.newPage(); page.setDefaultTimeout(15_000); page.on('pageerror', (e) => console.log('PAGE ERROR', e.message.slice(0, 300)))
   await page.goto(url, { timeout: 90_000, waitUntil: 'domcontentloaded' }); await page.getByLabel('message composer').first().waitFor({ timeout: 90_000 }); await page.waitForTimeout(4_000); return page
 }
 await open().then((p) => p.context().close(), (e) => console.log('warming up:', e.message.split('\n')[0]))
