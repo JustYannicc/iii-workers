@@ -13,7 +13,13 @@ const open = async (phone, theme) => {
   page.on('console', (m) => m.type() === 'error' && noise.add(m.text().slice(0, 160)))
   return page
 }
-const settle = async (page) => { await page.locator('.configuration-surface').waitFor({ timeout: 60000 }); await page.waitForTimeout(1500) }
+const LOADING = '.configuration-surface [data-slot="skeleton"], .configuration-surface .animate-pulse'
+const settle = async (page) => {
+  await page.locator('.configuration-surface').waitFor({ timeout: 60000 })
+  await page.waitForTimeout(1200)
+  await page.waitForFunction((q) => !document.querySelector(q), LOADING, { timeout: 25000 }).catch(() => failed.push(`still loading: ${page.url()}`))
+  await page.waitForTimeout(500)
+}
 const go = async (page, url) => { await page.goto('about:blank'); await page.goto(url, { waitUntil: 'domcontentloaded' }); await settle(page) }
 const item = (page, name) => page.getByRole('complementary', { name: 'Settings navigation' }).getByRole('button', { name, exact: true })
 try {
@@ -26,9 +32,8 @@ try {
     await go(page, `${BEFORE}#/configuration`); await page.screenshot({ path: `${OUT}/before-general-${end}.png` })
     if (phone) { await go(page, `${BEFORE}#/configuration/workers`); await page.screenshot({ path: `${OUT}/before-menu-${end}.png` }) }
     else { await go(page, `${BEFORE}#/configuration/workers/llm-router`); await page.screenshot({ path: `${OUT}/before-worker-${end}.png` }) }
-    for (const name of ['general', 'appearance', 'chat', 'agents', 'permissions', 'projects', 'all-workers', 'workers/llm-router', 'workers/ide', 'workers/voice', 'workers/browser', ...(phone ? ['workers'] : [])]) {
+    for (const name of ['general', 'appearance', 'chat', 'harnesses', 'permissions', 'projects', 'all-workers', 'workers/llm-router', 'workers/ide', 'workers/voice', 'workers/browser', ...(phone ? ['workers'] : [])]) {
       await go(page, `${AFTER}#/configuration${name === 'general' ? '' : `/${name}`}`)
-      if (name === 'workers/llm-router') await page.waitForTimeout(2500)
       await page.screenshot({ path: `${OUT}/after-${name === 'workers' ? 'menu' : name.replace('workers/', '')}-${end}.png` })
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
       if (wide > 0) failed.push(`${name} ${end}: ${wide}px too wide`)
@@ -40,6 +45,7 @@ try {
   const menu = await page.getByRole('complementary', { name: 'Settings navigation' }).innerText()
   console.log('       menu:', menu.replace(/\n+/g, ' | '))
   await check('no technical name in the menu', !/default|·/i.test(menu))
+  await check('no empty page', page.goto(`${AFTER}#/configuration/harnesses`).then(() => page.getByRole('heading', { name: 'Harnesses', level: 2 }).waitFor({ timeout: 20000 })))
   for (const [name, title] of [['Appearance', 'Appearance'], ['Providers', 'Providers'], ['Workers', 'Workers'], ['General', 'General']]) {
     await check(`a click on ${name} opens it`, item(page, name).click({ timeout: 8000 }).then(() => page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor({ timeout: 8000 })))
     await check(`${name} is marked in the menu`, page.locator('[aria-current="page"]', { hasText: name }).first().waitFor({ timeout: 4000 }))
