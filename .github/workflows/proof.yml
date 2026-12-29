@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-look-windows"]
+    branches: ["proof/n22-look-windows-2"]
 permissions:
   contents: read
 jobs:
@@ -28,7 +28,8 @@ jobs:
         run: |
           git config --global user.name t; git config --global user.email t@example.com
           sed -i 's/pub use event::{ChangedArgs, ON_CHANGED_FN_ID};/pub use event::{ChangedArgs, Feed, ON_CHANGED_FN_ID};\n#[allow(unused_imports)]\npub use create::create as create_now;/' ide/src/repository/mod.rs
-          git diff --stat
+          sed -i 's|^pub fn of_git(printed: \&str) -> Failure {|&\n    eprintln!("GIT SAID: {printed:?}");|' ide/src/repository/failure.rs
+          git diff
           cat > ide/tests/look.rs <<'RUST'
           use std::path::{Path, PathBuf};
           use std::process::Command;
@@ -45,8 +46,15 @@ jobs:
           }
 
           fn cfg() -> Arc<ShellConfig> {
+              with(true, &[])
+          }
+
+          fn with(inherit: bool, allow: &[&str]) -> Arc<ShellConfig> {
               let mut cfg = ShellConfig::default();
               cfg.fs.allow_unjailed = true;
+              cfg.env.inherit = inherit;
+              cfg.env.allow.extend(allow.iter().map(|name| name.to_string()));
+              println!("env: {:?}", cfg.env);
               Arc::new(cfg)
           }
 
@@ -55,10 +63,10 @@ jobs:
               all.map(|entry| entry.unwrap().path()).collect()
           }
 
-          async fn start(clones: &Clones, dir: &Path, url: &str) -> String {
+          async fn start(clones: &Clones, dir: &Path, url: &str, cfg: Arc<ShellConfig>) -> String {
               let path = dir.join("projects").join("web").to_string_lossy().into_owned();
               let ask = CloneRequest { url: url.into(), path, key: None, older_files_later: false };
-              let started = clones.start(ask, cfg()).await.unwrap().clone;
+              let started = clones.start(ask, cfg).await.unwrap().clone;
               println!("started {started:?}");
               started.id
           }
@@ -75,15 +83,29 @@ jobs:
               }
           }
 
-          #[tokio::test]
-          async fn a_small_repository_is_cloned() {
-              let dir = dir("clone");
+          async fn cloned(name: &str, cfg: Arc<ShellConfig>) {
+              let dir = dir(name);
               let clones = Clones::new(dir.join("own"), Feed::new(None));
-              let id = start(&clones, &dir, "https://github.com/octocat/Hello-World.git").await;
+              let id = start(&clones, &dir, "https://github.com/octocat/Hello-World.git", cfg).await;
               let ended = until(&clones, &id, |s| !s.state.is_active()).await;
               println!("beside: {:?}", beside(&dir));
               assert_eq!(ended.state, State::Done);
               assert!(dir.join("projects/web/README").exists());
+          }
+
+          #[tokio::test]
+          async fn a_clone_with_the_whole_environment() {
+              cloned("whole", with(true, &[])).await;
+          }
+
+          #[tokio::test]
+          async fn b_clone_with_the_defaults() {
+              cloned("defaults", with(false, &[])).await;
+          }
+
+          #[tokio::test]
+          async fn c_clone_with_the_defaults_and_systemroot() {
+              cloned("systemroot", with(false, &["SystemRoot"])).await;
           }
 
           #[tokio::test]
@@ -106,7 +128,7 @@ jobs:
               println!("before: {:?}", gits());
               let dir = dir("stop");
               let clones = Clones::new(dir.join("own"), Feed::new(None));
-              let id = start(&clones, &dir, "https://github.com/git/git.git").await;
+              let id = start(&clones, &dir, "https://github.com/git/git.git", cfg()).await;
               until(&clones, &id, |s| !s.state.is_active() || s.received_bytes.is_some_and(|b| b > 1 << 20)).await;
               println!("while it runs: {:?}", gits());
               clones.stop(&id).await.unwrap();
