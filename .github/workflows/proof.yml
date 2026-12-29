@@ -13,12 +13,14 @@ jobs:
         run:
           - cargo test --locked --no-fail-fast
           - cargo fmt --all -- --check; a=$?; cargo clippy --locked --all-targets -- -D warnings; exit $((a + $?))
+          - cd ../crates/browser-sign-ins && env -u DBUS_SESSION_BUS_ADDRESS cargo test --locked --no-fail-fast
+          - cd ../crates/browser-sign-ins && cargo test --locked --no-fail-fast --no-default-features; a=$?; cargo fmt -- --check; b=$?; cargo clippy --locked --all-targets -- -D warnings; c=$?; cargo clippy --locked --all-targets --no-default-features -- -D warnings; exit $((a + b + c + $?))
           - cd .. && pnpm --dir browser/ui test && pnpm --dir browser/native-ui typecheck && pnpm --dir browser/native-ui test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 0c60a8542d30f117aa86601ee1e05fbbaf7c37a2
+      COMMIT: ec251bdb7b2aeab9440c09f5eee7cb41a36d2559
       FOLDER: browser
       ALSO: ""
       SKIP_UI_BUILD: "1"
