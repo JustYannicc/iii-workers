@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: e69e5019b9f46a354756a4d1c73f0efcc2bf2561
+  COMMIT: 22c02d839abf52321def38ee96c482647e64c11c
 jobs:
   look:
     name: Settings before and after, and what a click does
@@ -17,7 +17,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
-          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs; git show "$GITHUB_SHA:time.mjs" > ade/web/time.mjs; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: iii's engine and its released workers
@@ -40,6 +40,15 @@ jobs:
       - name: Look
         working-directory: ade/web
         run: timeout 900 node look.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+      - name: The key card's time, here and on iii's main
+        if: always()
+        working-directory: ade/web
+        run: |
+          timeout 240 node time.mjs released http://127.0.0.1:27631/ || true
+          timeout 240 node time.mjs this-commit http://127.0.0.1:27633/ || true
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 70c07ea107f964148425210c6118b0e78ab7a749 && git checkout -q FETCH_HEAD -- src
+          III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27634 --strictPort > "$RUNNER_TEMP/vite-main.log" 2>&1 &
+          sleep 15; timeout 240 node time.mjs iii-main http://127.0.0.1:27634/ || tail -20 "$RUNNER_TEMP/vite-main.log"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }

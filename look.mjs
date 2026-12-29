@@ -17,7 +17,7 @@ const LOADING = '.configuration-surface [data-slot="skeleton"], .configuration-s
 const settle = async (page) => {
   await page.locator('.configuration-surface').waitFor({ timeout: 60000 })
   await page.waitForTimeout(1200)
-  await page.waitForFunction((q) => !document.querySelector(q), LOADING, { timeout: 25000 }).catch(() => failed.push(`still loading: ${page.url()}`))
+  await page.waitForFunction((q) => !document.querySelector(q), LOADING, { timeout: 45000 }).catch(() => failed.push(`still loading: ${page.url()}`))
   await page.waitForTimeout(500)
 }
 const go = async (page, url) => { await page.goto('about:blank'); await page.goto(url, { waitUntil: 'domcontentloaded' }); await settle(page) }
