@@ -87,8 +87,6 @@ export interface AggregateHistoryOptions {
   readonly readings: readonly Reading[];
   readonly enrollment: EnrollmentTimeline;
   readonly operations: readonly OperationalBucket[];
-  /** Quarters without a record that the plan of a provider may do without. */
-  readonly vouched?: ReadonlyMap<string, ReadonlySet<number>>;
   readonly providers: readonly ProviderTerms[];
   readonly timezone?: string;
   /** JavaScript weekday numbering, with Sunday as zero. Defaults to Monday. */
@@ -1390,13 +1388,10 @@ const operationsForPeriod = (
 const operationsComplete = (
   operations: readonly OperationalBucket[],
   from: number,
-  to: number,
-  vouched?: ReadonlySet<number>
+  to: number
 ): boolean => {
   const observed = new Set(operations.map((operation) => operation.bucket));
-  return expectedBuckets(from, to).every(
-    (bucket) => observed.has(bucket) || vouched?.has(bucket) === true
-  );
+  return expectedBuckets(from, to).every((bucket) => observed.has(bucket));
 };
 
 const sampleFresh = (
@@ -1484,12 +1479,7 @@ const gaugeStart = (
   let next = weeks.at(-1)?.to ?? input.now;
   for (const { from, to } of weeks.toReversed()) {
     if (
-      !operationsComplete(
-        input.operations,
-        from,
-        to,
-        input.vouched?.get(provider)
-      ) ||
+      !operationsComplete(input.operations, from, to) ||
       !enrollmentExposure(input.enrollment, from, to, input.timezone).covered ||
       !routeCoverage(readings, provider, from, to, gap, true)
     ) {
@@ -1987,17 +1977,14 @@ const aggregate = (
       range.from,
       range.to
     );
+    const opsComplete = operationsComplete(
+      input.operations,
+      range.from,
+      range.to
+    );
     const providerRows: Record<string, ProviderPeriod> = {};
-    const recorded = (provider = "") =>
-      operationsComplete(
-        input.operations,
-        range.from,
-        range.to,
-        input.vouched?.get(provider)
-      );
     let allProvidersCovered = true;
     for (const provider of providers) {
-      const opsComplete = recorded(provider);
       const own = rowsOf(provider);
       const providerReadings = own.filter(
         (reading) =>
@@ -2076,7 +2063,7 @@ const aggregate = (
     const complete =
       range.to <= input.now &&
       enrollment.covered &&
-      recorded() &&
+      opsComplete &&
       allProvidersCovered;
     return {
       ...range,

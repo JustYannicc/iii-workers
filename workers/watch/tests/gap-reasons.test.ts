@@ -109,7 +109,7 @@ const gaps = {
     ...whole,
     counters: whole.counters.filter((row) => row.bucket !== bucket),
   },
-  "a restart": without(whole, inThirdWeek, inThirdWeek + 40 * minute),
+  "a restart": without(whole, inThirdWeek, inThirdWeek + 5 * minute),
   "an account that could not be read": edited(
     whole,
     inThirdWeek,
@@ -149,9 +149,9 @@ test("refused work beside a gap stays refused work", () => {
 });
 
 test("two gaps that leave no two weeks in a row are told as missing minutes", () => {
-  const first = without(whole, start + 9 * day, start + 9 * day + 40 * minute);
+  const first = without(whole, start + 9 * day, start + 9 * day + 5 * minute);
   const { row } = read(
-    without(first, start + 23 * day, start + 23 * day + 40 * minute)
+    without(first, start + 23 * day, start + 23 * day + 5 * minute)
   );
   assert.equal(row?.reason, missingMinutes);
   assert.equal(row.minimumAccounts, undefined);
@@ -300,7 +300,7 @@ test("a team that joined is no missing minute", () => {
 });
 
 test("refused work counts in a week without full enrolment too", () => {
-  const gap = without(joined, start + 23 * day, start + 23 * day + 40 * minute);
+  const gap = without(joined, start + 23 * day, start + 23 * day + 5 * minute);
   const { row } = read(refused(gap, start + 2 * day));
   assert.notEqual(row?.reason, missingMinutes);
 });
@@ -311,7 +311,7 @@ test("a pool with one closed week needs the second, whatever is missing", () => 
     history: whole.history.filter((r) => r.at >= start + 20 * day),
   };
   const { row } = read(
-    without(young, start + 23 * day, start + 23 * day + 40 * minute)
+    without(young, start + 23 * day, start + 23 * day + 5 * minute)
   );
   assert.equal(
     row?.reason,
@@ -320,7 +320,7 @@ test("a pool with one closed week needs the second, whatever is missing", () => 
 });
 
 test("after a gap, only an account that is really unread is told as such", () => {
-  const gap = without(whole, inThirdWeek, inThirdWeek + 40 * minute);
+  const gap = without(whole, inThirdWeek, inThirdWeek + 5 * minute);
   const waits = read(
     changed(gap, whole.now, Infinity, (r) => ({ ...r, healthy: false }))
   );

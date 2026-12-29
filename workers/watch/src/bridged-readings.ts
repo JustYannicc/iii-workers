@@ -18,8 +18,7 @@ const ended = (w: WindowReading, at: number) =>
 // Once the date has passed, the limit is whole and no clock runs until the
 // next use. A limit that still runs keeps the time of its real answer, since
 // the plan estimates what nobody saw from there.
-/** A balance that is carried on to a later minute. */
-export const carried = (w: WindowReading, at: number): WindowReading =>
+const carried = (w: WindowReading, at: number): WindowReading =>
   ended(w, at)
     ? {
         ...w,

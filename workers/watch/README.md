@@ -350,7 +350,7 @@ The internal, read-only `watch::forecast` answers the gateway only, the same way
 
 ### After a stop
 
-A short gap costs nothing where the readings around it show what was used in it, see [below](#a-gap-of-up-to-half-an-hour). Any other two readings two minutes or more apart, or a quarter hour without a sealed record, make their week incomplete. Every restart causes the second. If only the step between two complete weeks is missing, both stay complete and belong to different runs. An incomplete week proves nothing, so Watch plans each unbroken run of two or more complete weeks as if it were the whole history:
+Two readings two minutes or more apart, unless it was only [a lost minute](#a-lost-minute), or a quarter hour without a sealed record, make their week incomplete. Every restart causes the second. If only the step between two complete weeks is missing, both stay complete and belong to different runs. An incomplete week proves nothing, so Watch plans each unbroken run of two or more complete weeks as if it were the whole history:
 
 - **Forecast:** the highest account count of the runs, shown as a minimum (**≥**). The exact count returns when the incomplete week leaves the last four.
 - **Gauge:** the strictest run, always marked as an upper bound. Its count of weeks adds up all runs, so four weeks can mean two runs of two.
@@ -360,25 +360,17 @@ A short gap costs nothing where the readings around it show what was used in it,
 
 For a run that other weeks follow, Watch estimates no use after its last reading. A run compares its use per week and per limit period with the limits, so a shortage that only the minute replay finds is missing from the minimum. Two incomplete weeks, or a stop across a week boundary, can leave no run of two weeks, and the forecast then stays in learning. The last week also counts as incomplete until its last quarters are sealed.
 
-### A gap of up to half an hour
+### A lost minute
 
-One lost minute, a short restart of the database or a planned stop leaves the exact count and the gauge as they are, if on every Claude or Codex account of the provider the readings before and after the gap belong together. Watch then fills the missing minutes for the plan with the last balances, and what the balances lost counts in the first minute after the gap. The stored minutes do not change.
+One or two captures can fail while the pool goes on, for example because the database was away for a moment. That costs neither the exact count nor the gauge if the readings around the gap account for it. Watch then fills the missing minutes for the plan with the last balances, and what the balances lost counts in the first minute after the gap. The stored minutes do not change.
 
-- **A limit that did not end in the gap** proves all of its use by what it lost, however long the gap was.
-- **A limit that ended in it** can have been used after its last reading, and no reading shows that. What the account’s other limit lost across the gap tells how much: the five hours for a week, the common week for five hours. Watch multiplies it by what one point of the other limit cost in this period, and counts rounding against the pool. A week for a single model family can’t be told that way, since other models use the five hours too, so it only passes if the account did nothing. It never adds more than the last reading left. **This is the only place where Watch converts one limit into another.** Percentages of different ceilings are no common amount. Here both belong to one account and one period, and the result can only add use. If another gap leaves only a minimum, this part is left out of it, since a minimum must never be more than the team needs.
-- **The gap** ends with the first minute that has every account again. All gaps within five hours together may last half an hour. That is a tenth of five hours, so if the work of that time never came, it is half of a reserve of 20% at an even pace.
+This needs a gap of less than four minutes between two readings that both have every Claude or Codex account of the provider. On each account
 
-It stays a bound, as described above, if
+- the plan is the same, no balance rose without its date passing, and the dates fit
+- no limit ended more than a minute after the last reading, unless it was empty. It could have been used until then, and no reading shows that. A limit that ended sooner would not have been read again without the gap either
+- no limit lost more than the reserve leaves on an account
 
-- an account came, went, changed its plan or is not back, a balance rose without its date passing, or a date does not fit
-- both limits of an account ended in the gap, the other one is missing, or it fell although less than two points of it were used in that period
-- one account lost more across the gap than the reserve leaves on an account
-- the gap touches the end of a calendar week
-- the quarters without a sealed record are more than four in a row, or the readings don’t show that there was room in them
-
-**What the last point means:** a restart leaves quarters without a seal, and Watch can’t see in them whether a request was refused. It takes them as quarters in which nobody was refused _for lack of room_ if two accounts could take a request for every model in each stored minute, from the last reading before them to the first one after, each with a tenth of every limit left after everything booked and reserved, if no two accounts stopped taking requests between two readings, and if no two used up all they had left before a limit ended in the gap. That does not show that nobody was refused for another reason. The same evidence counts beside a single lost minute. A quarter without a seal away from any gap stays missing.
-
-**What can still make the count too low:** use hidden by whole percents on a limit that ended, up to one point of the other limit, and a refill of less than a tenth ahead of its date, which looks like a [booking](#large-requests-within-five-hours). Use beside the pool can’t be told apart from the pool’s own and counts as use, as in every other minute.
+Otherwise the week stays incomplete, as after a stop. So it does if the gap lies over the end of a calendar week, if gaps within five hours together last more than half an hour, or if a quarter hour in it has no sealed record. A stop of the pool always leaves one of those, so **a stop still costs the exact count for four to five weeks**, however short it is.
 
 ### An account that was not read
 

@@ -157,19 +157,13 @@ export const prepareCapacity = (
   if (countsCodex) {
     counted.add("codex");
   }
-  const {
-    least,
-    rows: history,
-    vouched,
-  } = fillShortGaps(balanced, {
+  // Only a lost minute or two that the readings around it account for.
+  const history = fillShortGaps(balanced, {
     counted,
-    counters,
     reserve: policy.reserve,
-    seen: readings,
     weeks: completedWeeks(now, 4, policy.zone, policy.weekStartsOn),
   });
   const options = {
-    vouched,
     deferred: counted,
     now,
     periodCount: 4,
@@ -187,16 +181,12 @@ export const prepareCapacity = (
   const aggregate = currentHistory({ ...options, readings: history });
   const cutoff = aggregate.currentWeek.from;
   // Never attribute a delta crossing the first verified count to the new team.
-  const isClosed = (row: Reading) => row.at >= roster.since && row.at < cutoff;
-  const closed = history.filter(isClosed);
+  const closed = history.filter(
+    (row) => row.at >= roster.since && row.at < cutoff
+  );
   const training = aggregateHistory({ ...options, readings: closed });
   const inventoryNow = history.at(-1);
   const everything: View = { closed, latest: inventoryNow, unread: [] };
-  // A bound promises "at least", so nothing estimated for a gap goes in.
-  const proven: View =
-    least === history
-      ? everything
-      : { ...everything, closed: least.filter(isClosed) };
   const checks = new Map<string, ProjectionReplay>();
   // An unread account can be the one the prices name. Another with the same
   // models stands for the same plan.
@@ -392,7 +382,7 @@ export const prepareCapacity = (
       return replay
         ? [
             {
-              mayWarn: view === proven && latest && opensWell(row, name),
+              mayWarn: view === everything && latest && opensWell(row, name),
               provider: plan,
               replay: totalsOnly(replay),
               weeks: weeks.periods
@@ -444,7 +434,7 @@ export const prepareCapacity = (
             sameAccounts(row, inventoryNow, name)
         )
       : inventoryNow;
-    const whole = missing.size ? { ...proven, latest: known } : proven;
+    const whole = missing.size ? { ...everything, latest: known } : everything;
     const bounds = known ? boundsFor(name, whole, runsOf(name)) : [];
     const absent = new Set([...missing, ...left]);
     // Only limits of one size are alike enough to count an account unseen.
@@ -455,7 +445,7 @@ export const prepareCapacity = (
     const models = modelsOf(inventoryNow, name);
     const limits = limitsOf(known, name);
     const rest: View = {
-      closed: proven.closed.map(strip),
+      closed: closed.map(strip),
       latest: strip(inventoryNow),
       partial: true,
       unread: [...absent].flatMap((account) => {
