@@ -39,13 +39,16 @@ try {
     const bubble = page.locator('[data-message-role="user"]').last(); await bubble.waitFor()
     const asked = await until('the request', () => requests().slice(before).find((r) => JSON.stringify(r.messages).includes('"image"') && JSON.stringify(r.messages).includes('the example')))
     await page.waitForTimeout(3500); await page.screenshot({ path: `${OUT}/${key}-2-sent.png` }); const sent = flat(await bubble.innerText())
-    await page.reload(); await page.locator('[data-message-role="user"]').last().waitFor(); await page.waitForTimeout(3000); await page.screenshot({ path: `${OUT}/${key}-3-after-a-reload.png` })
-    const again = flat(await page.locator('[data-message-role="user"]').last().innerText())
     writeFileSync(`${OUT}/${key}-request.json`, JSON.stringify(asked))
     const agent = asked.messages.filter((m) => m.role === 'user').at(-1).content.map((c) => (c.type === 'text' ? c.text : `(${c.type} ${c.source?.data?.length ?? ''})`))
     const session = await page.evaluate(() => localStorage['iii-chat-active'])
     let stored; try { const m = call('session::messages', { session_id: session }); stored = (m.messages ?? m.items ?? m.entries).map((e) => e.message ?? e).filter((x) => x.role === 'user').at(-1).content.map((c) => (c.type === 'text' ? c.text : `(${c.type} ${c.name ?? ''} ${c.attachment_id ?? ''})`)) } catch (e) { stored = String(e.message).slice(0, 200) }
-    told[key] = { in_the_box: typed, sent, after_a_reload: again, stored, agent }
+    const keep = (after) => { told[key] = { in_the_box: typed, sent, after_a_reload: after, stored, agent }; writeFileSync(`${OUT}/told.json`, JSON.stringify(told, null, 2)) }
+    keep(); await page.reload(); await box.waitFor(); await page.waitForTimeout(1500)
+    if (!(await page.locator('[data-message-role="user"]').count())) await page.getByRole('button', { name: /^open I have seen both/i }).first().click({ timeout: 8000 }).catch(() => page.getByText('I have seen both', { exact: true }).first().click())
+    await page.locator('[data-message-role="user"]').last().waitFor(); await page.waitForTimeout(3000); await page.screenshot({ path: `${OUT}/${key}-3-after-a-reload.png` })
+    const again = flat(await page.locator('[data-message-role="user"]').last().innerText())
+    keep(again)
     console.log(key, JSON.stringify(told[key], null, 2))
   }
 } catch (e) { failed = 1; console.log('STOPPED', String(e.message).slice(0, 500)); await page.screenshot({ path: `${OUT}/stopped-here.png` }).catch(() => {}) }
