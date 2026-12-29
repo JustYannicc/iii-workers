@@ -1,7 +1,7 @@
-name: Names of new folders
+name: Add project
 on:
   push:
-    branches: ["proof/own-folder-words"]
+    branches: ["proof/sources-always-next"]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,7 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "harness: scratch", folder: harness, commit: c53ce819a79c1dd747626dc492c41917f616506a, also: "", engine: "0.28.0", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib scratch" }
+          - { name: "console: add project", folder: ade/web, commit: 044d7723bd7719af60a2806172e07d1a0b7fb66e, also: "", engine: "0.28.0", run: "pnpm exec biome check src/components/projects/add-project && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components/projects/add-project" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
