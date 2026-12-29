@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-scripts"]
+    branches: ["proof/n22-hosts-names"]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "console, a project's scripts with iii's main", os: ubuntu-24.04, commit: "ee75a61961f3c332f2ebaa16a080f047a2e15891", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
+          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "805cf8e4a3f460cc7e377be4621295b5d0cb43de", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
