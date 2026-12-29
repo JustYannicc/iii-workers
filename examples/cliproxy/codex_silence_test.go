@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -120,7 +121,7 @@ func (c *strictChatGPT) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/oauth/token":
 		c.tokens++
 		jwt := "e30." + base64.RawURLEncoding.EncodeToString([]byte(`{"https://api.openai.com/auth":{"chatgpt_account_id":"test"}}`)) + ".test"
-		fmt.Fprintf(w, `{"access_token":"access-%d","refresh_token":"refresh-%[1]d","expires_in":7200,"id_token":%q}`, c.tokens, jwt)
+		fmt.Fprintf(w, `{"access_token":"access-%d","refresh_token":%q,"expires_in":7200,"id_token":%q}`, c.tokens, freshToken(), jwt)
 	default:
 		w.WriteHeader(404)
 	}
@@ -211,6 +212,12 @@ func (c *strictChatGPT) answer(w http.ResponseWriter, now time.Time) {
 	io.WriteString(w, "data: "+`{"type":"response.completed","response":{"id":"resp","model":"gpt-5","status":"completed","output":[]}}`+"\n\n")
 }
 
+// The library joins renewals with the same token across the whole process, and
+// these accounts live side by side.
+var tokensMade atomic.Int64
+
+func freshToken() string { return fmt.Sprint("refresh-", tokensMade.Add(1)) }
+
 // A ChatGPT sign-in names no organization.
 func chatSignIn(t *testing.T, a *slot, lasts time.Duration) {
 	t.Helper()
@@ -218,7 +225,7 @@ func chatSignIn(t *testing.T, a *slot, lasts time.Duration) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.swap(t.Context(), version, credential{Access: "test", Refresh: "test", Subject: "test", Issued: time.Now(), Expires: time.Now().Add(lasts)}, signIn); err != nil {
+	if _, err := a.swap(t.Context(), version, credential{Access: "test", Refresh: freshToken(), Subject: "test", Issued: time.Now(), Expires: time.Now().Add(lasts)}, signIn); err != nil {
 		t.Fatal(err)
 	}
 }
