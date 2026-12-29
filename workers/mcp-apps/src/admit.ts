@@ -75,6 +75,20 @@ export const timeLeft = (turn: Turn) =>
     })
   );
 
+/** A hook's limit: its own, or the request's time left when that is shorter. */
+interface HookLimit {
+  readonly within: Duration.Duration;
+  /** Whether it is the request's time left, so reaching it means that the request is out of time. */
+  readonly isTheRest: boolean;
+}
+
+/**
+ * Whether a hook used up the request's time. Told by the limit it ran into, not by the clock: a
+ * timer may fire a moment before the clock reaches the deadline.
+ */
+const usedUpTheTime = <A, E>(limit: HookLimit, answered: Exit.Exit<A, E>) =>
+  limit.isTheRest && codeOf(answered) === "TIMEOUT";
+
 /** What `admit` decided: run within the time left, or refuse in a fixed sentence. */
 export type Admission =
   | { readonly _tag: "run"; readonly within: Duration.Duration }
@@ -102,22 +116,30 @@ export const admit = (functionId: string, args: Schema.Json, turn: Turn) =>
       );
     // Each hook gets its own limit or the time left, whichever is shorter.
     const hookLimit = timeLeft(turn).pipe(
-      Effect.map(Option.map((left) => Duration.min(left, turn.hook)))
+      Effect.map(
+        Option.map((left): HookLimit => ({
+          isTheRest: Duration.isLessThanOrEqualTo(left, turn.hook),
+          within: Duration.min(left, turn.hook),
+        }))
+      )
     );
 
     // 1. agent-guard: a deny refuses; no answer, or no guard running, refuses too.
-    const guardWithin = yield* hookLimit;
-    if (Option.isNone(guardWithin)) {
+    const guardLimit = yield* hookLimit;
+    if (Option.isNone(guardLimit)) {
       return outOfTime();
     }
     const guarded = yield* Effect.exit(
       call(
         preCall,
         { call: { function_id: functionId, namespace }, session_id: session },
-        { timeout: guardWithin.value }
+        { timeout: guardLimit.value.within }
       )
     );
-    if (Option.isNone(yield* timeLeft(turn))) {
+    if (
+      usedUpTheTime(guardLimit.value, guarded) ||
+      Option.isNone(yield* timeLeft(turn))
+    ) {
       return outOfTime();
     }
     if (Exit.isFailure(guarded)) {
@@ -136,8 +158,8 @@ export const admit = (functionId: string, args: Schema.Json, turn: Turn) =>
     log.set({ door: { guard: "continue" } });
 
     // 2. approval-gate's probe: allow runs; anything else, or no answer, refuses.
-    const gateWithin = yield* hookLimit;
-    if (Option.isNone(gateWithin)) {
+    const gateLimit = yield* hookLimit;
+    if (Option.isNone(gateLimit)) {
       return outOfTime();
     }
     const evaluated = yield* Effect.exit(
@@ -151,9 +173,12 @@ export const admit = (functionId: string, args: Schema.Json, turn: Turn) =>
           namespace,
           session_id: session,
         },
-        { timeout: gateWithin.value }
+        { timeout: gateLimit.value.within }
       )
     );
+    if (usedUpTheTime(gateLimit.value, evaluated)) {
+      return outOfTime();
+    }
     if (Exit.isFailure(evaluated)) {
       const code = codeOf(evaluated);
       log.set({ door: { gate: `unanswered: ${code}` } });

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 
 import { preCall } from "agent-guard/contracts";
-import { ConfigProvider, Duration, Effect, Layer, Schema } from "effect";
+import { Clock, ConfigProvider, Duration, Effect, Layer, Schema } from "effect";
 import { createLogger } from "evlog";
 import type { WideEvent } from "evlog";
 import {
@@ -17,7 +17,7 @@ import {
 } from "iii-effect";
 import { test } from "vitest";
 
-import { NEEDS_A_PERSON } from "../src/admit.ts";
+import { admit, NEEDS_A_PERSON } from "../src/admit.ts";
 import { mcp } from "../src/contracts.ts";
 import { functionsInfo, functionsList } from "../src/engine.ts";
 import type { ListedFunction } from "../src/engine.ts";
@@ -161,7 +161,7 @@ const calls: string[] = [];
 let listings = 0;
 
 /** How long the stand-ins take, in milliseconds; a test that slows one puts it back. */
-const delays = { guard: 0, linger: 0, reader: 0 };
+const delays = { gate: 0, guard: 0, linger: 0, reader: 0 };
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {
   why: Schema.String,
@@ -363,6 +363,7 @@ const hookStandIns = (hooks: Hooks) => {
   const gate = implement(evaluateStandIn, (input) =>
     Effect.gen(function* standInProbe() {
       asked.push({ id: evaluateStandIn.id, payload: input });
+      yield* Effect.sleep(Duration.millis(delays.gate));
       if (hooks.gate === "broken") {
         return yield* Effect.die(new Error(`${MARKER} the gate broke`));
       }
@@ -1211,6 +1212,52 @@ test("a slow guard eats the request's time: the call is refused and never starts
   );
   assert.deepEqual(calls, []);
 });
+
+test.each(["guard", "gate"] as const)(
+  "the time a slow %s used up is what the refusal names, also when the clock still shows some left",
+  async (hook) => {
+    calls.length = 0;
+    delays[hook] = 1000;
+    // It stands still, so it never reaches the deadline a timer ran into: the most a timer can be early.
+    const decided = await Effect.runPromise(
+      Effect.gen(function* standingStill() {
+        const real = yield* Clock.Clock;
+        const now = yield* Clock.currentTimeMillis;
+        return yield* admit(
+          "shop::shout",
+          { message: "m" },
+          {
+            budget: Duration.seconds(1),
+            deadline: now + 100,
+            hook: Duration.seconds(5),
+            session: "mcp-apps:still",
+          }
+        ).pipe(
+          Effect.provideService(Clock.Clock, {
+            currentTimeMillis: Effect.succeed(now),
+            currentTimeMillisUnsafe: () => now,
+            currentTimeNanos: real.currentTimeNanos,
+            currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe(),
+            monotonicTimeNanos: real.monotonicTimeNanos,
+            monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+            sleep: (duration) => real.sleep(duration),
+          })
+        );
+      }).pipe(
+        Effect.provideService(EvlogLogger, createLogger()),
+        Effect.provide(door())
+      )
+    ).finally(() => {
+      delays[hook] = 0;
+    });
+    assert.equal(decided._tag, "refused");
+    assert.match(
+      decided._tag === "refused" ? decided.text : "",
+      /this request's 1s ran out before the call could start/u
+    );
+    assert.deepEqual(calls, []);
+  }
+);
 
 test("the function gets only the request's time left, not a fresh budget", async () => {
   calls.length = 0;
