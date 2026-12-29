@@ -1,0 +1,77 @@
+diff --git a/ade/web/src/components/chat/ChatView.not-sent.test.tsx b/ade/web/src/components/chat/ChatView.not-sent.test.tsx
+index 77bef164c1..fb9950a638 100644
+--- a/ade/web/src/components/chat/ChatView.not-sent.test.tsx
++++ b/ade/web/src/components/chat/ChatView.not-sent.test.tsx
+@@ -275,6 +275,23 @@ describe('a chat says that somebody uses it', () => {
+     expect(used).toHaveBeenCalled()
+   })
+ 
++  it('once they send what was restored, also while the chat still loads', async () => {
++    draft = { text: 'from yesterday' }
++    const used = vi.fn()
++    const stream = vi.fn(async function* () {})
++    await open(
++      { ...chat, hydrated: false, messages: [] },
++      { id: 'real', stream },
++      used,
++    )
++    expect(used).not.toHaveBeenCalled()
++    await send()
++    expect(used).toHaveBeenCalledOnce()
++    // It waits in the composer until the chat is there.
++    expect(stream).not.toHaveBeenCalled()
++    expect(editor().textContent).toContain('from yesterday')
++  })
++
+   it('before what they send is on its way', async () => {
+     draft = { text: 'from yesterday' }
+     const seen: string[] = []
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index 94f2155052..5d6f34f51b 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -5572,6 +5572,7 @@ export function ChatView({
+                 insertsWait={preparing > 0}
+                 dropHeld={failedSwitches}
+                 onHeldDropped={tellNotSent}
++                onHeld={onUsed}
+                 heldSends={heldSendsRef}
+                 claimDraftSend={claimComposerSend}
+                 autoFocus={
+diff --git a/ade/web/src/components/chat/Composer.tsx b/ade/web/src/components/chat/Composer.tsx
+index 83b991e136..6851e13036 100644
+--- a/ade/web/src/components/chat/Composer.tsx
++++ b/ade/web/src/components/chat/Composer.tsx
+@@ -392,6 +392,8 @@ interface ComposerProps {
+    *  block that `holdSubmit` does not wait for, or because the composer went
+    *  away. Say so: nothing went out. */
+   onHeldDropped?: (why: HeldDropReason) => void
++  /** The person sent, and `holdSubmit` holds it: `onSubmit` comes later. */
++  onHeld?: () => void
+   /**
+    * While true, a send that `submitBlocked` stops is held instead of ignored:
+    * it goes as soon as the composer can send, unless the draft was changed
+@@ -667,6 +669,7 @@ export function Composer({
+   insertsWait,
+   dropHeld,
+   onHeldDropped,
++  onHeld,
+   heldSends,
+   claimDraftSend,
+   blockedPlaceholder = 'chat unavailable…',
+@@ -997,6 +1000,7 @@ export function Composer({
+           own: true,
+           behind: heldSendsRef.current.length,
+         })
++        onHeld?.()
+       }
+       return
+     }
+@@ -1045,6 +1049,7 @@ export function Composer({
+   }, [
+     submitDisabled,
+     holdSubmit,
++    onHeld,
+     heldSendsRef,
+     attachments,
+     onSubmit,
