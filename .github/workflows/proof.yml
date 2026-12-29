@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/pages-7"]
+    branches: ["proof/pages-8"]
 permissions:
   contents: read
 env:
@@ -17,17 +17,10 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { name: "traffic: an open chat keeps its limits, three times", cold: true, at: fe5dae8223c21c057a04a2552d331f69b279c613, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
-          - { name: "traffic: everything the cold start step runs", cold: true, at: fe5dae8223c21c057a04a2552d331f69b279c613, folder: ade, run: "(cd web && pnpm test:cold-start)" }
-          - { name: "traffic: types and style", at: fe5dae8223c21c057a04a2552d331f69b279c613, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/chat-traffic.spec.ts e2e/stress/address.ts)" }
-          - { name: "joined types", at: e91822398dd72e8ca8869dbf5ca3926bea5e3715, folder: ade, run: "(cd web && pnpm exec tsc -b)" }
-          - { name: "joined tests", at: e91822398dd72e8ca8869dbf5ca3926bea5e3715, folder: ade, run: "(cd web && pnpm exec vitest run src/lib/chat-capabilities.test.ts src/lib/engine-functions.test.ts src/lib/engine-functions.readers.test.ts src/pages/Items/api src/lib/sessions src/lib/export-session.test.ts src/lib/export-session-full.test.ts src/lib/saved-copy src/lib/token-estimate.test.ts src/hooks/use-refresh-saved-chats.test.tsx src/hooks/use-saved-chats.test.tsx src/components/chat/MessageList.interaction.test.tsx src/components/function-call)" }
-          - { name: "break tests 1", at: c28186eafec7fafb4e7390dafc156c93ec39f9a1, folder: ade, run: "(cd web && pnpm exec vitest run --shard=1/3)" }
-          - { name: "break tests 2", at: c28186eafec7fafb4e7390dafc156c93ec39f9a1, folder: ade, run: "(cd web && pnpm exec vitest run --shard=2/3)" }
-          - { name: "break tests 3", at: c28186eafec7fafb4e7390dafc156c93ec39f9a1, folder: ade, run: "(cd web && pnpm exec vitest run --shard=3/3)" }
-          - { name: "reload tests 1", at: 52bdf375f7fa6d4dde3af700d62c6ead8c84d9b8, folder: ade, run: "(cd web && pnpm exec vitest run --shard=1/3)" }
-          - { name: "reload tests 2", at: 52bdf375f7fa6d4dde3af700d62c6ead8c84d9b8, folder: ade, run: "(cd web && pnpm exec vitest run --shard=2/3)" }
-          - { name: "reload tests 3", at: 52bdf375f7fa6d4dde3af700d62c6ead8c84d9b8, folder: ade, run: "(cd web && pnpm exec vitest run --shard=3/3)" }
+          - { name: "who is read: all of it", cold: true, at: 7737c21f18cd7748ac9ba4abfab2795e476c32df, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 2)" }
+          - { name: "who is read: without the background refresh", cold: true, at: f5cfd71859b41f7fe36cefdf63a104d8be72594e, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 2)" }
+          - { name: "who is read: the chat list alone", cold: true, at: 919db63f3d9f8cdb2fd811d660960f8e4222c9ac, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 2)" }
+          - { name: "joined clock test", at: 3633b3041288604b10e9337071695fc0262111fb, folder: ade, run: "(cd web && pnpm exec vitest run src/lib/sessions src/lib/host-clock.test.ts)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
