@@ -10,7 +10,7 @@ const REPO = process.env.TRY_REPO as string
 const BIN = process.env.TRY_BIN as string
 const PICS = process.env.TRY_PICS as string
 
-test('a link finds the file where the agent worked', async ({ page, stack }) => {
+test('several files fit a link', async ({ page, stack }) => {
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
   const shop = path.join(mkdtempSync('/tmp/garden-'), 'garden')
@@ -31,6 +31,7 @@ test('a link finds the file where the agent worked', async ({ page, stack }) => 
   there('plan.md', 'the plan of the orchard\n')
   put('beds/plan.md', 'the plan of the garden\n')
   put('packages/api/latch.ts', '// the latch\n')
+  for (let i = 1; i <= 11; i++) put(`packages/web/src/features/greenhouse-${i}/index.ts`, `// greenhouse ${i}\n`)
   there('src/press.ts', Array.from({ length: 30 }, (_, i) => `// press line ${i + 1}`).join('\n'))
   there('deep/down/cider.md', 'cider in the orchard\n')
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
@@ -67,47 +68,81 @@ test('a link finds the file where the agent worked', async ({ page, stack }) => 
     await ran('call-b', { command: 'ls', args: [], cwd: path.join(shop, 'packages/api') })
     await ran('call-c', { command: `cd ${path.join(path.dirname(shop), 'gone')} && ls` })
     await ran('call-d', { command: 'date' })
-    await said([{ type: 'text', text: 'I fixed [the press](src/press.ts:12). The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, the `plan.md` too, `latch.ts` is new, and `gone.ts` is no more.' }], 'end')
+    await said([{ type: 'text', text: 'I fixed [the press](src/press.ts:12). The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, the `plan.md` too, `latch.ts` is new, `index.ts` as well, and `gone.ts` is no more.' }], 'end')
     const page1 = await call('session::messages-tail', { session_id })
     say('left out', JSON.stringify(page1).split('"elided":true').length - 1)
     const asked: string[] = []
     page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => { if (String(payload).includes('session::messages-range')) asked.push('range') }))
     await openSession(page, stack)
     const link = (name: string) => page.getByRole('button', { name, exact: true }).first()
-    await step('1 a path in the other checkout', async () => {
-      const before = asked.length
-      await link('the press').click()
-      await expect(page.getByText('// press line 12').first()).toBeVisible({ timeout: 30_000 })
-      say('asked for the calls', asked.length - before)
-    })
-    const several = page.getByRole('alert').filter({ hasText: 'Several files fit' })
-    await step('2 one file, found in two ways', async () => {
-      await link('latch.ts').click()
-      await expect(page.getByText('// the latch').first()).toBeVisible({ timeout: 30_000 })
-      await expect(several).toHaveCount(0)
-    })
-    await step('2b two of a name in the chat s folder', async () => {
-      await link('gate.ts').click()
-      await expect(several.first()).toBeVisible({ timeout: 15_000 })
-      say('alert', await several.first().textContent())
-    })
-    await step('2c one here and one there', async () => {
+    const menu = page.getByRole('menu', { name: 'Files this link can mean' })
+    const rows = menu.getByRole('menuitem')
+    const reply = page.getByText('The check is in').first()
+    const size = async () => JSON.stringify(await reply.boundingBox())
+    let before = ''
+    await step('1 the menu at the link', async () => {
+      before = await size()
       await link('plan.md').click()
-      await expect(several.filter({ hasText: 'beds/plan.md' }).first()).toBeVisible({ timeout: 15_000 })
-      say('alert', await several.filter({ hasText: 'beds/plan.md' }).first().textContent())
+      await expect(rows).toHaveCount(2, { timeout: 15_000 })
+      say('rows', await rows.allTextContents())
+      const [at, box] = [await link('plan.md').boundingBox(), await menu.boundingBox()]
+      say('link and menu', at, box)
+      expect(Math.abs((box?.x ?? 0) - (at?.x ?? 999))).toBeLessThan(40)
+      expect(await size()).toBe(before)
+      await expect(page.getByRole('alert').filter({ hasText: 'Several' })).toHaveCount(0)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${PICS}/1-menu.png` })
+    })
+    await step('2 Escape closes it and the link has the keyboard', async () => {
+      await page.keyboard.press('Escape')
+      await expect(menu).toHaveCount(0)
+      await expect(link('plan.md')).toBeFocused()
+      expect(await size()).toBe(before)
       await expect(page.getByText('the plan of the')).toHaveCount(0)
     })
-    await step('3 a bare name in the other checkout', async () => {
-      await link('cider.md').click()
-      await expect(page.getByText('cider in the orchard').first()).toBeVisible({ timeout: 30_000 })
+    await step('3 Enter, arrow keys, Enter', async () => {
+      await page.keyboard.press('Enter')
+      await expect(rows).toHaveCount(2)
+      for (let i = 0; i < 4 && !(await rows.nth(1).evaluate((row) => row === document.activeElement)); i++) await page.keyboard.press('ArrowDown')
+      await expect(rows.nth(1)).toBeFocused()
+      await page.screenshot({ path: `${PICS}/3-keys.png` })
+      await page.keyboard.press('Enter')
+      await expect(page.getByText('the plan of the garden').first()).toBeVisible({ timeout: 30_000 })
+      await expect(menu).toHaveCount(0)
     })
-    await step('4 the chat s own folder first', async () => {
-      await link('src/both.ts').click()
-      await expect(page.getByText('// both, in the garden').first()).toBeVisible({ timeout: 30_000 })
+    await step('4 a click opens the other one', async () => {
+      await link('plan.md').click()
+      await rows.first().click()
+      await expect(page.getByText('the plan of the orchard').first()).toBeVisible({ timeout: 30_000 })
     })
-    await step('5 none fits', async () => {
-      await link('gone.ts').click()
-      await expect(page.getByText('This file is no longer here').first()).toBeVisible({ timeout: 30_000 })
+    await step('5 more than eight', async () => {
+      await link('index.ts').click()
+      await expect(rows).toHaveCount(8, { timeout: 15_000 })
+      await expect(menu.getByText('More files fit')).toBeVisible()
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${PICS}/5-many.png` })
+      await page.keyboard.press('Escape')
+    })
+    await step('6 dark', async () => {
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await link('gate.ts').click()
+      await expect(rows).toHaveCount(2)
+      await page.waitForTimeout(500)
+      await page.screenshot({ path: `${PICS}/6-dark.png` })
+      await page.keyboard.press('Escape')
+      await page.emulateMedia({ colorScheme: 'light' })
+    })
+    await step('7 on a phone', async () => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.waitForTimeout(800)
+      await link('index.ts').click()
+      await expect(rows).toHaveCount(8)
+      await page.waitForTimeout(400)
+      const box = await menu.boundingBox()
+      say('phone', box)
+      expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 999) <= 390).toBe(true)
+      await page.screenshot({ path: `${PICS}/7-phone.png` })
+      await page.keyboard.press('Escape')
     })
     expect(failed).toEqual([])
   } finally {
