@@ -1,0 +1,37 @@
+name: Move and split tabs
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 05be3f14859fe2985adad9d2dea09b3962b4ef95
+  BASE: f9fc8cf6b3cf58bcc0285680ad479d746e35c85b
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: page tests 1, run: "pnpm exec vitest run --shard=1/5" }
+          - { name: page tests 2, run: "pnpm exec vitest run --shard=2/5" }
+          - { name: page tests 3, run: "pnpm exec vitest run --shard=3/5" }
+          - { name: page tests 4, run: "pnpm exec vitest run --shard=4/5" }
+          - { name: page tests 5, run: "pnpm exec vitest run --shard=5/5" }
+          - { name: types and the page itself, run: "pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && node --run build" }
+          - { name: style and words, run: "pnpm exec biome check $(git diff --name-only --relative --diff-filter=d $BASE $COMMIT -- . | grep -E '\\.(tsx?|css)$') && node --run lint:design && sudo apt-get install -y ripgrep && cd ../.. && scripts/check-terminology.sh" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 20 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git cat-file -e $BASE && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
