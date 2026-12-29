@@ -109,6 +109,18 @@ test("a tool call the engine or connect gave up on says it may have run; one ref
   }
 });
 
+test("connect is told that the protocol's own requests change nothing, and not so of a tool call", async () => {
+  const world = standIn();
+  await tasks(world);
+  const posts = world.sent.filter(({ method }) => method === "POST");
+  const isCall = ({ body }: (typeof posts)[number]) =>
+    JSON.stringify(body).includes('"method":"tools/call"');
+  assert.ok(posts.some(isCall) && posts.some((each) => !isCall(each)));
+  for (const each of posts) {
+    assert.equal(each.reads, isCall(each) ? undefined : true);
+  }
+});
+
 test("a protocol error from AWS's MCP server is McpError, with secrets withheld", async () => {
   const world = standIn({
     tools: {

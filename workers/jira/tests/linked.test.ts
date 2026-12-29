@@ -51,7 +51,7 @@ const bulk = (sent: readonly { readonly path: string }[]) =>
   sent.filter(({ path }) => path.endsWith("/issue/bulkfetch"));
 
 test("tickets of a site are read together, and one that isn't there is left out", async () => {
-  const { run, sent } = withTickets([
+  const { readingPosts, run, sent } = withTickets([
     { key: "PROJ-71", status: "In Review", summary: " Fix\nthe till " },
     { category: "done", key: "PROJ-72", status: "Shipped" },
   ]);
@@ -68,6 +68,12 @@ test("tickets of a site are read together, and one that isn't there is left out"
         ],
       })
     )
+  );
+  // Each of them reads, which connect cannot see of a POST.
+  assert.ok(readingPosts.length > 0);
+  assert.deepEqual(
+    readingPosts,
+    bulk(sent).map(({ path }) => path)
   );
   assert.deepEqual(items, [
     {

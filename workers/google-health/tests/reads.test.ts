@@ -142,7 +142,7 @@ test("sleep is listed 25 at a time, and reconciled points name their point witho
 });
 
 test("a daily roll-up sends Google's civil range and answers each day's sums", async () => {
-  const { run, sent } = standIn(data);
+  const { readingPosts, run, sent } = standIn(data);
   const result = await run(
     call(rollUp, { data_type: "total-calories", from: ago(2), to: ago(1) })
   );
@@ -152,6 +152,8 @@ test("a daily roll-up sends Google's civil range and answers each day's sums", a
     sent[0]?.path,
     "/v4/users/me/dataTypes/total-calories/dataPoints:dailyRollUp"
   );
+  // Connect cannot see that this POST changes nothing.
+  assert.deepEqual(readingPosts, [sent[0]?.path]);
   assert.deepEqual(objectAt(asJson(bodyOf(sent[0]?.body)), "range", "start"), {
     date: { day, month, year },
     time: {},
