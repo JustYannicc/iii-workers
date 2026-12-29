@@ -10,28 +10,16 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  kilo:
-    name: real Kilo ${{ matrix.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ["7.8.32", "7.11.3"]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm install --silent --no-audit --no-fund -g @kilocode/cli@${{ matrix.version }} && command -v kilo
-      - run: node kilo/try.mjs
   rust:
-    name: acp-client, ${{ matrix.of.name }}
+    name: ${{ matrix.of.name }}
     strategy:
       fail-fast: false
       matrix:
         of:
-          - {name: kilo, commit: ed6624627ec1535e64482e40c22502bd3c8baeec}
-          - {name: quoted, commit: 2034807c07624669453227dcaf2c5b8042aaf55c}
+          - {name: acp-client, dir: acp-client, only: ""}
+          - {name: harness library, dir: harness, only: "--lib"}
+          - {name: harness contracts, dir: harness, only: "--test schemas --test ext_turn_contract --test delegation_contract"}
+          - {name: claude code, dir: provider-claude-code, only: ""}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -39,11 +27,11 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c51c5e03b23c4c832df74cf97eb361c312c60ded && git checkout -q FETCH_HEAD
           git log --oneline -1
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.of.dir }}
       - name: Format, lint, test
-        working-directory: acp-client
+        working-directory: ${{ matrix.of.dir }}
         env:
           III_URL: ws://127.0.0.1:9
           III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -53,4 +41,4 @@ jobs:
           rustup component add clippy rustfmt
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo test --locked --all-features
+          cargo test --locked --all-features ${{ matrix.of.only }}
