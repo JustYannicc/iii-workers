@@ -1,7 +1,7 @@
 name: Add project in our console
 on:
   push:
-    branches: ["proof/add-project-january"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env:
