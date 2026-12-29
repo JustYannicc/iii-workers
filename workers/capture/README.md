@@ -67,6 +67,31 @@ Create a dedicated local directory that supports hard links, owned by the worker
 
 Reserve names beginning with `.cap-t` and `.cap-g` in this directory for temporary sockets. Capture cleans up abandoned temporary sockets on startup and removes its own socket on shutdown.
 
+### Keys for devices
+
+The login says whose device is asking, not which one. A device that was lost still has it. Give each device a key of its own, which you can take back alone. It comes on top of the login. Off by default. Set these in the worker's environment. They are no settings, because every program on the engine could change one.
+
+| Variable | What it does |
+| --- | --- |
+| `CAPTURE_KEY_ADDRESS` | The listener's address as devices know it, `https://` and without a path, such as `https://capture.example.com:8443`. Devices sign it, so a signature for another server is worth nothing here |
+| `CAPTURE_KEY_FILE` | The list of devices, a SQLite file at an absolute path. It holds public keys, names and dates, and the hash of a waiting code. The worker creates it with mode 0600 in a folder of its own with mode 0700, and doesn't start when either is open to others |
+| `CAPTURE_KEY_REQUIRED` | `yes` refuses devices without a key. `no`, the default, lets them in with the login alone |
+| `CAPTURE_KEY_EXEMPT` | Tailnet addresses, separated by commas, that need no key when one is required. Single addresses only |
+
+Let a device in with a code. On the machine the worker runs on, as its user, with the same two variables set:
+
+```sh
+node dist/index.js keys new
+```
+
+This prints a code that works once, for ten minutes, and only into a terminal. Type it into the app. `keys list` shows the devices, and `keys remove 2` takes number 2 off: its next request is refused, and running transfers end within about a second. A key that was taken back never comes back. The device makes a new one for a new code.
+
+**No function on the engine makes a code or shows the list,** since any program there could call it. Any program that runs as the worker's user can still change the file, and can reach the listener on loopback with a login header and a forwarded address it made up.
+
+`CAPTURE_KEY_EXEMPT` trusts the `X-Forwarded-For` header. Tailscale Serve writes it from the connection and drops one the caller sent. Don't use it behind a proxy that passes the caller's own on.
+
+Turn the requirement on only when every device has a key. An app that is refused keeps its captures and sends them later. [WIRE.md](WIRE.md#keys) has the requests, for whoever writes an app.
+
 ### Disk and download limits
 
 Set `CAPTURE_DATA_DIR` to a private, disk-backed directory writable by the worker. The default is `data/capture` under its working directory. With the device listener enabled, startup creates the directory if needed and verifies a private file can be opened, unlinked and written. An existing directory must belong to the worker and have mode 0700. A failed check stops startup without falling back to system temporary storage. Device detail and legacy history keep up to 2 MiB of encoded JSON in memory. Larger responses need temporary space for the complete JSON. If the directory is unavailable or full after startup, history and detail responses larger than 2 MiB return 503 and smaller responses still work. The worker unlinks each file before writing any content and closes it when the transfer ends. Keep this directory off memory-backed filesystems.
