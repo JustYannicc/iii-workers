@@ -341,32 +341,31 @@ test("an end the login page told stays, whatever its cookies do", async () => {
   assert.equal(r.ends, -9 * HOUR);
 });
 
-test("a renewal the browser was too busy for is made between the hours, once", async () => {
-  for (const owed of [
-    { checkedAgo: 3 },
-    { busy: 2, checkedAgo: 3 },
-    { missed: true },
-  ]) {
+for (const [why, owed] of [
+  ["no check since its time began", { checkedAgo: 3 }],
+  ["a browser without a free tab, twice", { busy: 2, checkedAgo: 3 }],
+  ["several missed checks", { missed: true }],
+] as const) {
+  test(`an owed renewal is made between the hours, once, after ${why}`, async () => {
     const r = await run({ ...owed, hoursLeft: 1, operation: "between" });
     assert.deepEqual(
       { asked: r.asked, said: r.said, state: r.state, token: r.token },
       { asked: 1, said: [true], state: "connected", token: "new" }
     );
-  }
-});
+  });
+}
 
-test("between the hours nothing is opened where no renewal is owed", async () => {
-  const between = { operation: "between" } as const;
-  for (const settled of [
-    { hoursLeft: 1 },
-    { checkedAgo: 3, hoursLeft: 3 },
-    { checkedAgo: 3, hoursLeft: -1 },
-    { hoursLeft: -1, missed: true },
-  ]) {
-    const r = await run({ ...between, ...settled });
+for (const [why, settled] of [
+  ["a check finished in that time", { hoursLeft: 1 }],
+  ["its time has not begun", { checkedAgo: 3, hoursLeft: 3 }],
+  ["the token has ended", { checkedAgo: 3, hoursLeft: -1 }],
+  ["the token ended after missed checks", { hoursLeft: -1, missed: true }],
+] as const) {
+  test(`between the hours nothing is opened when ${why}`, async () => {
+    const r = await run({ ...settled, operation: "between" });
     assert.deepEqual([r.checks, r.token], [[], "old"]);
-  }
-});
+  });
+}
 
 test("a renewal the site refused is not asked for again between the hours", async () => {
   const r = await run({

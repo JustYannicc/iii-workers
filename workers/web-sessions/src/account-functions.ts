@@ -76,7 +76,6 @@ import { retireWait, openTabOf } from "./sign-in-ready.ts";
 import { SignInResults } from "./sign-in-results.ts";
 import { sweepSignedOut } from "./signed-out-tries.ts";
 import { Sessions } from "./store.ts";
-import type { Saved } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 import { sweepUnconfirmed } from "./unconfirmed-functions.ts";
 import { hasExpired, saysKept, usableSignIn } from "./unconfirmed.ts";
@@ -557,9 +556,10 @@ const checkEach = (due: readonly Account[], s: Settings) =>
         ),
         // Said once per change for each account, never swallowed: the keep-alive runs every hour.
         Effect.catch((error) =>
-          sayOnChange(`checking ${rec.site}/${rec.account}`, causeOf(error)).pipe(
-            Effect.as("unavailable" as const)
-          )
+          sayOnChange(
+            `checking ${rec.site}/${rec.account}`,
+            causeOf(error)
+          ).pipe(Effect.as("unavailable" as const))
         )
       );
       if (
