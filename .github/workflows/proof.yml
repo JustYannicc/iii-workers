@@ -5,31 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  page:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5f1151eeb833406d49b37b31d9ee906057bb76dc && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Types
-        working-directory: ade/web
-        run: node --run typecheck
-      - name: The chat's tests
-        if: always()
-        working-directory: ade/web
-        run: node node_modules/vitest/vitest.mjs run --testTimeout=20000 src/components/chat src/lib/chat-aside
-      - name: The new tests fail without the change
-        working-directory: ade/web
-        run: |
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 74447764bb09033d3e0c3a26665e7e939c9be04d && git checkout -q FETCH_HEAD -- src/components/chat/ChatAside.tsx
-          if node node_modules/vitest/vitest.mjs run src/components/chat/ChatAside.side-chats.test.tsx > old.txt 2>&1; then echo "still green"; exit 1; fi
-          grep -E "×|Tests " old.txt
   harness:
     strategy:
       fail-fast: false
@@ -45,12 +20,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5f1151eeb833406d49b37b31d9ee906057bb76dc && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fb918a4a63f3947ca1c96148b28f785372f5ea46 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the worker's page
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Get the engine that some tests start
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/install.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/install.sh"
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
       - name: Run it
         run: |
           rustup show active-toolchain || rustup toolchain install
