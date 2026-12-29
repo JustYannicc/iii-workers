@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-ten-2"]
+    branches: ["proof/n22-eleven"]
 permissions:
   contents: read
 jobs:
@@ -12,8 +12,9 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide, #2921, with #2933: all tests, then the one 20 times on a busy machine", os: ubuntu-24.04, commit: "6b422ec859892973abf302703613017b27a758d0", folder: ide, run: "red=0; cargo test --locked --no-fail-fast || red=1; twenty || red=1; exit $red" }
-          - { name: "ide, #3178, with #2933: all tests, then the one 20 times on a busy machine", os: ubuntu-24.04, commit: "e45fc56586af4d170656ab2affa6c223c12879f9", folder: ide, run: "red=0; cargo test --locked --no-fail-fast || red=1; twenty || red=1; exit $red" }
+          - { name: "ide, #2924", os: ubuntu-24.04, commit: "c7dfd5ea108a6c2ed739e8840346fdd182941689", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "fe6992cdc5bca878c3fac8034789b3b1102de666", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "eeacfef9e42cb3688cac83a4cb8d8404f82f4bbc", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -59,17 +60,6 @@ jobs:
         run: |
           # All there is first, then the check: "-D warnings" ends at the first crate that has one.
           lint() { cargo clippy --locked --all-targets --all-features --keep-going || true; cargo clippy --locked --all-targets --all-features -- -D warnings; }
-          # As in the measurement of #2933: six busy loops beside it.
-          twenty() {
-            t=turn_observe::tests::trees_renamed_or_deleted_mid_turn_stop_counting
-            b=$(cargo test --locked --bin ide --no-run 2>&1 | grep -o 'target/debug/deps/ide-[0-9a-f]*' | tail -1); ls -la "$b" || return 1
-            loops=""; for n in 1 2 3 4 5 6; do (while :; do :; done) & loops="$loops $!"; done
-            bad=0; for n in $(seq 20); do
-              "$b" --exact $t >"$RUNNER_TEMP/one" 2>&1 || { bad=$((bad+1)); grep -aA1 "panicked at" "$RUNNER_TEMP/one"; }
-              grep -aq "running 1 test" "$RUNNER_TEMP/one" || { echo "it did not run"; bad=99; break; }
-            done
-            kill $loops; echo "RED $bad of 20"; [ $bad = 0 ]
-          }
           # As iii's own "ide E2E" does it.
           e2e() {
             at=https://github.com/iii-hq/iii/releases/download/iii/v0.27.0/iii-x86_64-unknown-linux-gnu; mkdir -p "$RUNNER_TEMP/iii" "$HOME/.local/bin"
@@ -174,3 +164,35 @@ jobs:
           }
           case "$FOLDER" in ade/web) ;; *) rustup show active-toolchain || rustup toolchain install ;; esac
           ${{ matrix.run }}
+  windows:
+    name: "ide, #2924, on Windows: it compiles, and the disk says what is free"
+    runs-on: windows-latest
+    timeout-minutes: 75
+    defaults: { run: { shell: bash } }
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+      III_URL: "ws://127.0.0.1:9"
+    steps:
+      - name: Get the commit
+        run: |
+          git config --global core.autocrlf false; git config --global core.longpaths true
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7dfd5ea108a6c2ed739e8840346fdd182941689 && git checkout -q FETCH_HEAD
+          git log --oneline -1; mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+          rustup show active-toolchain || rustup toolchain install
+      - name: The worker compiles
+        working-directory: ide
+        run: cargo check --locked --lib --bins
+      - name: What is free, and what has to stay free
+        if: always()
+        working-directory: ide
+        run: |
+          red=0
+          cargo test --locked --lib -- worktree::disk 2>&1 | tee "$RUNNER_TEMP/lib" || red=1
+          cargo test --locked --bin ide -- free_bytes 2>&1 | tee "$RUNNER_TEMP/bin" || red=1
+          grep -q "free_bytes_reads_the_disk ... ok" "$RUNNER_TEMP/bin" || red=1
+          grep -q "a_disk_that_does_not_answer_is_named ... ok" "$RUNNER_TEMP/lib" || red=1
+          exit $red
