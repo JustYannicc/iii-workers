@@ -1,0 +1,72 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n57-picker-looks-a"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  III_URL: "ws://127.0.0.1:9"
+jobs:
+  types:
+    name: types, format and lint of the changed files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - &code
+        name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 117048f66ec0dad4287cc2dc08d3f8c5dfdab782 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - &packages
+        name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs)
+      - name: Types
+        working-directory: ade/web
+        run: pnpm typecheck && pnpm typecheck:e2e
+      - name: Format and lint
+        if: success() || failure()
+        working-directory: ade/web
+        run: |
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 40e885982c9ca73bc6d0ad89ac325aa110f90b3d
+          F=$(git diff --name-only --relative --diff-filter=d FETCH_HEAD HEAD -- . | grep -E '\.(ts|tsx|css|mjs)$')
+          echo "$F" | wc -l; pnpm exec biome format --write $F >/dev/null; echo "--- FORMATTING"; git diff; git checkout -q .; echo "--- END"; pnpm lint:design; pnpm exec biome check --max-diagnostics=60 $(echo "$F" | grep -v "ui/Select.tsx")
+      - name: Words
+        if: success() || failure()
+        run: sudo apt-get install -y -qq ripgrep >/dev/null && scripts/check-terminology.sh
+  tests:
+    name: the console's tests, part ${{ matrix.part }} of 3
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *code
+      - *packages
+      - name: Tests
+        working-directory: ade/web
+        run: pnpm exec vitest run --shard=${{ matrix.part }}/3
+  browser:
+    name: the picker in Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *code
+      - *packages
+      - name: Chromium
+        working-directory: ade/web
+        run: for n in 1 2 3; do timeout 240 pnpm exec playwright install --with-deps chromium && break; done
+      - name: The picker
+        working-directory: ade/web
+        run: pnpm exec playwright test e2e/model-picker.spec.ts
+  rust:
+    name: the ADE's settings on the engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *code
+      - *packages
+      - name: Its page
+        working-directory: ade/web
+        run: pnpm build
+      - name: Its tests
+        working-directory: ade
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo fmt --check -- src/configuration/model_picker.rs src/configuration/date_time.rs; cargo test --locked configuration
