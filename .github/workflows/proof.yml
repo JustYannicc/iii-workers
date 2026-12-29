@@ -20,6 +20,7 @@ jobs:
           - { name: "who is read: all of it", cold: true, at: 7737c21f18cd7748ac9ba4abfab2795e476c32df, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 2)" }
           - { name: "who is read: without the background refresh", cold: true, at: f5cfd71859b41f7fe36cefdf63a104d8be72594e, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 2)" }
           - { name: "who is read: the chat list alone", cold: true, at: 919db63f3d9f8cdb2fd811d660960f8e4222c9ac, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 2)" }
+          - { name: "who is read: the chat list alone, with the new main", cold: true, at: 18e3b74909cffc6c05f355098f303974099a5f7c, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 2)" }
           - { name: "joined clock test", at: 3633b3041288604b10e9337071695fc0262111fb, folder: ade, run: "(cd web && pnpm exec vitest run src/lib/sessions src/lib/host-clock.test.ts)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
