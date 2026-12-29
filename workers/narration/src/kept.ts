@@ -7,10 +7,14 @@
 import { Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
+import {
+  deleteObject,
+  headObject,
+  putObject,
+} from "iii-effect-adapters/storage";
 import { storageError } from "iii-effect-adapters/storage-error";
 import { stateGet, stateSwap } from "iii-effect/state";
 
-import { deleteObject, headObject, putObject } from "./callees.ts";
 import { DoneSchema, FailedSchema, NarrationRefused } from "./contracts.ts";
 import type { Done, Failed } from "./contracts.ts";
 

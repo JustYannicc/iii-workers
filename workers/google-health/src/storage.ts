@@ -7,27 +7,14 @@
 import { randomUUID } from "node:crypto";
 
 import { ServiceUnavailable } from "connect/contracts";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { call } from "iii-effect";
-import { defineFunction } from "iii-effect/contract";
+import { putObject } from "iii-effect-adapters/storage";
 
 import { RouteTooLarge } from "./failures.ts";
 
 /** The most bytes iii's storage worker takes in one putObject: 10 MiB, decoded. */
 export const MAX_ROUTE_BYTES = 10 * 1024 * 1024;
-
-/** Write a small object, its body base64 (iii's storage worker, up to 10 MiB decoded). */
-export const putObject = defineFunction({
-  description: "Write a small object (iii's storage worker).",
-  id: "storage::putObject",
-  input: Schema.Struct({
-    body: Schema.String,
-    bucket: Schema.String,
-    content_type: Schema.String,
-    key: Schema.String,
-  }),
-  output: Schema.Struct({ etag: Schema.optionalKey(Schema.String) }),
-});
 
 /** The bucket routes go into: GOOGLE_HEALTH_ROUTE_BUCKET, else `google-health`. */
 export const routeBucket = () => {
@@ -53,7 +40,7 @@ export const keepRoute = (bucket: string, key: string, tcx: string) =>
       });
     }
     return yield* call(putObject, {
-      body: bytes.toString("base64"),
+      body_base64: bytes.toString("base64"),
       bucket,
       content_type: "application/vnd.garmin.tcx+xml",
       key,

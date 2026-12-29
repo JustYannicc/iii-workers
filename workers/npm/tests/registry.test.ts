@@ -12,6 +12,7 @@ import { refusedWith, wentTo, withConnect } from "connect/testing";
 import { Effect, Schema } from "effect";
 import { call, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { getObject } from "iii-effect-adapters/storage";
 import { GateStandIn } from "person-approval/testing";
 import { create } from "tar";
 import { beforeEach, test } from "vitest";
@@ -29,7 +30,6 @@ import {
   stagePackage,
 } from "../src/contracts.ts";
 import * as functions from "../src/functions.ts";
-import { getObject } from "../src/package-file.ts";
 import { service } from "../src/service.ts";
 
 const NAME = "@fixture/tool";
@@ -104,6 +104,8 @@ const standIn = (
       implement(getObject, () =>
         Effect.succeed({
           body_base64: Buffer.from(bytes).toString("base64"),
+          content_type: "application/gzip",
+          etag: "e1",
           length: bytes.length,
           offset: 0,
           size: bytes.length,

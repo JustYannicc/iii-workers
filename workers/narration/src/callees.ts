@@ -67,29 +67,5 @@ export const voiceSettingsGet = defineFunction({
 // iii's storage worker (https://github.com/iii-hq/workers/tree/main/storage). A clip goes in
 // with putObject, which every kind of bucket takes (a worker bucket has no signed addresses);
 // one call carries at most 10 MiB.
-export const putObject = defineFunction({
-  description: "Store an object (iii's storage worker).",
-  id: "storage::putObject",
-  input: Schema.Struct({
-    body_base64: Schema.String,
-    bucket: Schema.String,
-    content_type: Schema.String,
-    key: Schema.String,
-  }),
-  output: Schema.Struct({ size: Schema.optionalKey(Schema.Int) }),
-});
-export const headObject = defineFunction({
-  description: "An object's size and type (iii's storage worker).",
-  id: "storage::headObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ size: Schema.Int }),
-});
-export const deleteObject = defineFunction({
-  description: "Delete an object (iii's storage worker).",
-  id: "storage::deleteObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Unknown,
-});
-
 /** Most bytes one putObject call carries. */
 export const MAX_CLIP_BYTES = 10 * 1024 * 1024;

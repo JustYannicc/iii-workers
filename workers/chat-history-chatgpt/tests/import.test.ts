@@ -15,6 +15,11 @@ import { Effect, Fiber, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import {
+  deleteObject,
+  listObjects,
+  presignUrl,
+} from "iii-effect-adapters/storage";
 import { stateGet, stateSet } from "iii-effect/state";
 import { afterAll, test, vi } from "vitest";
 
@@ -32,12 +37,7 @@ import {
   onExportUploadedLive,
 } from "../src/importer.ts";
 import { settings } from "../src/settings.ts";
-import {
-  deleteObject,
-  download,
-  listObjects,
-  presignUrl,
-} from "../src/storage.ts";
+import { download } from "../src/storage.ts";
 import { conversations, dataDir, HIDDEN, zip } from "./fixture.ts";
 
 // --- A stand-in for iii's storage worker: objects in memory, signed GETs from a local listener. --
@@ -122,6 +122,7 @@ const storageStandIn = [
   ),
   implement(presignUrl, ({ key }) =>
     Effect.succeed({
+      expires_at: "2099-01-01T00:00:00Z",
       url: `http://127.0.0.1:${port}/${encodeURIComponent(key)}`,
     })
   ),

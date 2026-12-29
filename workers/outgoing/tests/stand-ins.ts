@@ -8,6 +8,12 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import type { WideEvent } from "evlog";
 import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
+import {
+  deleteObject,
+  headObject,
+  listObjects,
+  presignUrl,
+} from "iii-effect-adapters/storage";
 
 import { Bucket, bucket } from "../src/bucket.ts";
 import { put } from "../src/contracts.ts";
@@ -17,14 +23,10 @@ import { putLive } from "../src/put.ts";
 import { settings } from "../src/settings.ts";
 import {
   copyObject,
-  deleteObject,
   getAttachment,
   getSession,
-  headObject,
   listDownloads,
-  listObjects,
   listTabs,
-  presignUrl,
   readDownload,
   tailOfMessages,
   takeScreenshot,
@@ -386,6 +388,8 @@ const workers = (at: World) =>
         }
         const known = {
           content_type: object.contentType,
+          etag: "e1",
+          last_modified: object.lastModified,
           size: object.bytes.byteLength,
         };
         // Storage leaves the field out for an object without metadata.

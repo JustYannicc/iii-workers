@@ -194,7 +194,10 @@ export const makeWorld = (world: World = {}) => {
         body: object.body_base64 ?? "",
         type: object.content_type ?? "",
       });
-      return Effect.succeed({});
+      return Effect.succeed({
+        etag: "e1",
+        size: Buffer.byteLength(object.body_base64 ?? "", "base64"),
+      });
     }
     if (functionId === "storage::deleteObject") {
       calls.deleted.push(at);
@@ -212,7 +215,12 @@ export const makeWorld = (world: World = {}) => {
             key: object.key,
           })}`
         )
-      : Effect.succeed({ size: Buffer.from(found.body, "base64").length });
+      : Effect.succeed({
+          content_type: found.type,
+          etag: "e1",
+          last_modified: "2026-12-01T00:00:00Z",
+          size: Buffer.byteLength(found.body, "base64"),
+        });
   };
 
   const layerOf = (state: MemoryState) =>

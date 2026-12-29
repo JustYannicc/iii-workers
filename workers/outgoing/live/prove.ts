@@ -10,17 +10,17 @@
 // note, reads the bytes in ranges, compares, deletes. The files are made up here. It leaves its
 // chats behind, and it takes the harness's name, so it runs on this worktree's scratch engine only:
 // the first import refuses any other, and the allowance for a shared engine does not count here.
-import "../../../scripts/engine-check.ts";
 import { randomBytes } from "node:crypto";
 
+import "../../../scripts/engine-check.ts";
 import { Effect, Option, Result, Schema } from "effect";
 import { call, layer } from "iii-effect";
+import { deleteObject, headObject } from "iii-effect-adapters/storage";
 import { defineFunction } from "iii-effect/contract";
 
 import { put } from "../src/contracts.ts";
 import { chatMark, readNote, sha256 } from "../src/note.ts";
 import { MB } from "../src/settings.ts";
-import { deleteObject, headObject } from "../src/stock.ts";
 
 if (process.env.III_ALLOW_SHARED_ENGINE !== undefined) {
   console.error(

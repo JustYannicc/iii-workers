@@ -3,36 +3,13 @@
 import { openAsBlob } from "node:fs";
 
 import { Effect, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call } from "iii-effect";
+import {
+  deleteObject,
+  headObject,
+  presignUrl,
+} from "iii-effect-adapters/storage";
 import { isNotInStorage } from "iii-effect-adapters/storage-error";
-
-const Place = { bucket: Schema.String, key: Schema.String } as const;
-
-const presignUrl = defineFunction({
-  description: "A signed address for one object (iii's storage worker).",
-  id: "storage::presignUrl",
-  input: Schema.Struct({
-    ...Place,
-    content_type: Schema.optionalKey(Schema.String),
-    expires_in_seconds: Schema.Int,
-    method: Schema.Literals(["GET", "PUT"]),
-  }),
-  output: Schema.Struct({ expires_at: Schema.String, url: Schema.String }),
-});
-
-const headObject = defineFunction({
-  description: "An object's size and type (iii's storage worker).",
-  id: "storage::headObject",
-  input: Schema.Struct(Place),
-  output: Schema.Struct({ size: Schema.Int }),
-});
-
-const deleteObject = defineFunction({
-  description: "Delete one object (iii's storage worker).",
-  id: "storage::deleteObject",
-  input: Schema.Struct(Place),
-  output: Schema.Struct({}),
-});
 
 /** Storage did not take the file. What it said may hold the signed address, so it is not kept. */
 export class NotStored extends Schema.TaggedError<NotStored>()("NotStored", {

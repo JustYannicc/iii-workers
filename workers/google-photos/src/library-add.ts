@@ -1,7 +1,8 @@
 // https://developers.google.com/photos/library/guides/upload-media
 // https://developers.google.com/photos/library/reference/rest/v1/mediaItems/batchCreate
 import { Effect, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call } from "iii-effect";
+import { getObject } from "iii-effect-adapters/storage";
 import {
   BackendFailed,
   BackendId,
@@ -19,19 +20,6 @@ import { library } from "./service.ts";
 type Input = typeof contracts.add.input.Type;
 
 // A single whole-object read. Storage caps this at 10 MiB, as does inline FileInput.
-export const getObject = defineFunction({
-  description: "Read one complete media file from iii storage.",
-  id: "storage::getObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({
-    body_base64: Schema.String,
-    content_type: Schema.String,
-    length: Schema.Int,
-    offset: Schema.Int,
-    size: Schema.Int,
-  }),
-});
-
 const refused = (reason: string) => new LibraryRefused({ reason });
 const mediaType = /^(?:image|video)\/[a-z0-9][a-z0-9.+-]{0,126}$/u;
 const maxBytes = 10 * 1024 * 1024;

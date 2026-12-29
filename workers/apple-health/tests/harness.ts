@@ -18,6 +18,7 @@ import {
   waitFor,
 } from "iii-effect";
 import type { IIIWorker, MemoryState, TestLayerOptions } from "iii-effect";
+import { getObject, headObject } from "iii-effect-adapters/storage";
 
 import manifest from "../package.json" with { type: "json" };
 import { getImport, importExport } from "../src/contracts.ts";
@@ -26,7 +27,6 @@ import { functions } from "../src/functions.ts";
 import { importSession, importsLayer } from "../src/imports.ts";
 import { exportReadsLayer } from "../src/scan.ts";
 import { settings } from "../src/settings.ts";
-import { getObject, headObject } from "../src/source.ts";
 
 export const BUCKET = "bucket-7f3a";
 

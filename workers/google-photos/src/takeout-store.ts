@@ -7,22 +7,16 @@ import { crc32 } from "node:zlib";
 
 import type { ServiceUnavailable } from "connect/contracts";
 import type { ServiceRefused } from "connect/service";
-import { Effect, Option, Ref, Schema, Stream } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { Effect, Option, Ref, Stream } from "effect";
+import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { deleteObject } from "iii-effect-adapters/storage";
 
 import { upload, uploadAddress } from "./storage.ts";
 import type { Target } from "./storage.ts";
 import { PAGE_BYTES } from "./takeout-zip.ts";
 import type { Entry, Ranges } from "./takeout-zip.ts";
 import { UnreadableArchive } from "./unreadable-archive.ts";
-
-export const deleteObject = defineFunction({
-  description: "Deletes one object (iii's storage worker).",
-  id: "storage::deleteObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ deleted: Schema.Boolean }),
-});
 
 /** What went wrong with the file itself while it streamed, as opposed to sending it. */
 interface Verdict {

@@ -15,6 +15,7 @@ import type { WideEvent } from "evlog";
 import type { HealthRecord, PullOutput } from "health/contracts";
 import { call, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { putObject } from "iii-effect-adapters/storage";
 
 import { answerHealth } from "../live/fake-api.ts";
 import type { HealthData } from "../live/fake-api.ts";
@@ -24,7 +25,6 @@ import { addDays, asJson, bodyOf } from "../src/points.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
-import { putObject } from "../src/storage.ts";
 
 /** The instant the worker's clock stands at in every test: noon UTC. */
 export const NOW = Date.parse("2026-12-10T12:00:00Z");
@@ -71,12 +71,13 @@ export const at = (days: number, time: string) => `${ago(days)}T${time}Z`;
 export const stored = new Map<string, Buffer>();
 
 const storage = serve(
-  implement(putObject, ({ body, bucket, key }) =>
+  implement(putObject, ({ body_base64: body, bucket, key }) =>
     bucket === "missing"
       ? Effect.die(new Error("no such bucket"))
       : Effect.sync(() => {
-          stored.set(`${bucket}/${key}`, Buffer.from(body, "base64"));
-          return {};
+          const bytes = Buffer.from(body, "base64");
+          stored.set(`${bucket}/${key}`, bytes);
+          return { etag: "e1", size: bytes.length };
         })
   )
 );

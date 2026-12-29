@@ -17,6 +17,7 @@ import type {
 } from "chat-history/contracts";
 import { Effect, Stream } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
+import { deleteObject } from "iii-effect-adapters/storage";
 import type { CallFailed } from "iii-effect/contract";
 
 import {
@@ -28,7 +29,7 @@ import {
 import { isPart, readExport, UnreadableError } from "./exports.ts";
 import type { Part } from "./exports.ts";
 import { settings } from "./settings.ts";
-import { deleteObject, download, exportsIn, isExport } from "./storage.ts";
+import { download, exportsIn, isExport } from "./storage.ts";
 import type { Stored } from "./storage.ts";
 
 const SOURCE = "chatgpt";

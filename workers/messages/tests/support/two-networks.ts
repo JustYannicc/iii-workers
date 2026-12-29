@@ -18,6 +18,7 @@ import {
   testLayer,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { getObject, headObject, putObject } from "iii-effect-adapters/storage";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import { onTestFinished } from "vitest";
 
@@ -30,7 +31,6 @@ import { notSupported, Refused } from "../../src/model.ts";
 import type { Chat, Message, Person } from "../../src/model.ts";
 import { settings } from "../../src/settings.ts";
 import type { Settings } from "../../src/settings.ts";
-import { getObject, headObject, putObject } from "../../src/storage.ts";
 import { asBuiltFunctions } from "./as-built.ts";
 import { postgresInMemory } from "./postgres.ts";
 
@@ -447,11 +447,23 @@ export const twoNetworks = (options: Options = {}) => {
       implement(headObject, ({ bucket, key }) =>
         Effect.fromNullishOr(objects.get(`${bucket}/${key}`)).pipe(
           Effect.orDie,
-          Effect.map((content_type) => ({ content_type, etag: "e1", size: 4 }))
+          Effect.map((content_type) => ({
+            content_type,
+            etag: "e1",
+            last_modified: "2026-12-01T00:00:00Z",
+            size: 4,
+          }))
         )
       ),
       implement(getObject, () =>
-        Effect.succeed({ body_base64: "AQIDBA==", etag: "e1" })
+        Effect.succeed({
+          body_base64: "AQIDBA==",
+          content_type: "application/octet-stream",
+          etag: "e1",
+          length: 4,
+          offset: 0,
+          size: 4,
+        })
       ),
       gate.consume,
       engineInfo(true),

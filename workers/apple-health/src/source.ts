@@ -3,41 +3,18 @@
 // bucket or key fails the call that asked; `storage::getObject` then reads it in ranges, one
 // after the other, each well under the 10 MiB a call may return. Nothing is fetched by URL and
 // nothing is read from this machine's disk.
-import { Effect, Option, Schedule, Schema, Stream } from "effect";
+import { Effect, Schedule, Schema, Stream } from "effect";
 import type { Duration } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
+import { getObject, headObject } from "iii-effect-adapters/storage";
+import { storageError } from "iii-effect-adapters/storage-error";
 
 import { shortHash } from "./apple.ts";
 import { ImportRefused } from "./contracts.ts";
 
 // iii's storage worker, as far as this worker uses it
 // (https://github.com/iii-hq/workers/tree/main/storage).
-export const headObject = defineFunction({
-  description: "An object's size and version (iii's storage worker).",
-  id: "storage::headObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ etag: Schema.String, size: Schema.Int }),
-});
-
-export const getObject = defineFunction({
-  description: "A byte range of an object, base64 (iii's storage worker).",
-  id: "storage::getObject",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    key: Schema.String,
-    length: Schema.Int,
-    offset: Schema.Int,
-  }),
-  output: Schema.Struct({
-    body_base64: Schema.String,
-    etag: Schema.String,
-    length: Schema.Int,
-    offset: Schema.Int,
-    size: Schema.Int,
-  }),
-});
-
 /** Reading the export failed after it was opened. */
 export class ReadFailed extends Schema.TaggedError<ReadFailed>()("ReadFailed", {
   reason: Schema.String,
@@ -58,23 +35,6 @@ export interface Source {
 /** Bytes per `storage::getObject`: storage's own example size, a fifth of its 10 MiB cap. */
 export const CHUNK = 2 * 1024 * 1024;
 
-const decodeStorageError = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ code: Schema.String }))
-);
-
-/**
- * The storage worker's own code for a failed call, else the call's. Storage's failures all arrive
- * as `invocation_failed`, its error as JSON in the message after a prefix:
- * `handler error: {"code":"OBJECT_NOT_FOUND",…}`.
- */
-const storageCode = (error: CallFailed): string => {
-  const json = error.message.indexOf("{");
-  return Option.match(
-    json === -1 ? Option.none() : decodeStorageError(error.message.slice(json)),
-    { onNone: () => error.code, onSome: ({ code }) => code }
-  );
-};
-
 /** What storage's codes mean, in words a person can act on. */
 const STORAGE_CODES: ReadonlyMap<string, string> = new Map([
   [
@@ -93,7 +53,7 @@ const refusal = (error: CallFailed) => {
         "iii's storage worker is not on this engine; add it with iii call compose::add worker=storage.",
     });
   }
-  const code = storageCode(error);
+  const { code } = storageError(error);
   return new ImportRefused({
     reason: STORAGE_CODES.get(code) ?? `storage::headObject failed (${code}).`,
   });
@@ -122,7 +82,7 @@ export const openObject = (
         Effect.mapError(
           (failed) =>
             new ReadFailed({
-              reason: `storage::getObject failed after four attempts (${storageCode(failed)}).`,
+              reason: `storage::getObject failed after four attempts (${storageError(failed).code}).`,
             })
         ),
         Effect.flatMap((answer) => {

@@ -4,35 +4,13 @@ import paths from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import { Effect, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { Effect } from "effect";
+import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
+import { headObject, presignUrl } from "iii-effect-adapters/storage";
 
 // The storage worker's functions, as far as this worker uses them
 // (https://github.com/iii-hq/workers/tree/main/storage).
-const presignUrl = defineFunction({
-  description: "A signed address for one object (iii's storage worker).",
-  id: "storage::presignUrl",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    content_type: Schema.optionalKey(Schema.String),
-    expires_in_seconds: Schema.Int,
-    key: Schema.String,
-    method: Schema.Literals(["GET", "PUT"]),
-  }),
-  output: Schema.Struct({ expires_at: Schema.String, url: Schema.String }),
-});
-const headObject = defineFunction({
-  description: "An object's size and type (iii's storage worker).",
-  id: "storage::headObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({
-    content_type: Schema.String,
-    last_modified: Schema.String,
-    size: Schema.Int,
-  }),
-});
-
 const SIGNED_SECONDS = 3600;
 
 interface TransferFailures<E> {

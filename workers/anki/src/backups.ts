@@ -14,7 +14,12 @@ import path from "node:path";
 import { Readable } from "node:stream";
 
 import { Effect, Schema } from "effect";
-import { call, defineFunction, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement } from "iii-effect";
+import {
+  deleteObject,
+  listObjects,
+  presignUrl,
+} from "iii-effect-adapters/storage";
 
 import { askBridge, operationOf } from "./bridged.ts";
 import { backupsCreate, backupsList } from "./contract/sync.ts";
@@ -27,45 +32,6 @@ const seenHere = new Set<string>();
 
 // The storage worker's functions, as far as this worker uses them
 // (https://github.com/iii-hq/workers/tree/main/storage).
-const presignUrl = defineFunction({
-  description: "A signed address for one object (iii's storage worker).",
-  id: "storage::presignUrl",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    content_type: Schema.optionalKey(Schema.String),
-    expires_in_seconds: Schema.Int,
-    key: Schema.String,
-    method: Schema.Literals(["GET", "PUT"]),
-  }),
-  output: Schema.Struct({ expires_at: Schema.String, url: Schema.String }),
-});
-const listObjects = defineFunction({
-  description: "Objects under a prefix (iii's storage worker).",
-  id: "storage::listObjects",
-  input: Schema.Struct({
-    bucket: Schema.String,
-    cursor: Schema.optionalKey(Schema.String),
-    limit: Schema.Int,
-    prefix: Schema.String,
-  }),
-  output: Schema.Struct({
-    next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    objects: Schema.Array(
-      Schema.Struct({
-        key: Schema.String,
-        last_modified: Schema.String,
-        size: Schema.Int,
-      })
-    ),
-  }),
-});
-const deleteObject = defineFunction({
-  description: "Delete an object (iii's storage worker).",
-  id: "storage::deleteObject",
-  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ deleted: Schema.Boolean }),
-});
-
 const Local = Schema.Struct({
   backups: Schema.Array(
     Schema.Struct({ at: Schema.String, bytes: Schema.Int, name: Schema.String })

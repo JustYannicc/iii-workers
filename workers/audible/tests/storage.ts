@@ -7,9 +7,14 @@ import { createServer } from "node:http";
 import { accountDevice, NotOwner } from "connect/contracts";
 import { Effect, Layer } from "effect";
 import { implement, serve } from "iii-effect";
+import {
+  getObject,
+  headObject,
+  presignUrl,
+  putObject,
+} from "iii-effect-adapters/storage";
 
 import { webFetch } from "../src/download.ts";
-import { getObject, headObject, presignUrl, putObject } from "../src/files.ts";
 
 /** Objects by `bucket/key`. */
 export type Objects = Map<string, Buffer>;
@@ -93,15 +98,21 @@ export const storageAndDevice = (
       ),
       implement(putObject, ({ body_base64: body, bucket, key }) =>
         Effect.sync(() => {
-          objects.set(`${bucket}/${key}`, Buffer.from(body, "base64"));
-          return {};
+          const bytes = Buffer.from(body, "base64");
+          objects.set(`${bucket}/${key}`, bytes);
+          return { etag: "e1", size: bytes.length };
         })
       ),
       implement(headObject, ({ bucket, key }) => {
         const found = objects.get(`${bucket}/${key}`);
         return found === undefined
           ? missing(key)
-          : Effect.succeed({ content_type: "audio/mp4", size: found.length });
+          : Effect.succeed({
+              content_type: "audio/mp4",
+              etag: "e1",
+              last_modified: "2026-12-01T00:00:00Z",
+              size: found.length,
+            });
       }),
       // iii's web worker, fetching for real from the loopback server.
       implement(webFetch, ({ url }) =>
@@ -118,7 +129,14 @@ export const storageAndDevice = (
       implement(getObject, ({ bucket, key }) => {
         const found = objects.get(`${bucket}/${key}`);
         return found
-          ? Effect.succeed({ body_base64: found.toString("base64") })
+          ? Effect.succeed({
+              body_base64: found.toString("base64"),
+              content_type: "application/json",
+              etag: "e1",
+              length: found.length,
+              offset: 0,
+              size: found.length,
+            })
           : missing(key);
       })
     ),
