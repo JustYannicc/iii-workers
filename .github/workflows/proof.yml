@@ -17,9 +17,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "read and lost, on main", worker: acp-client, commit: 4b99a02e798bed998a9222970377797201491fe2 }
-          - { what: "the bridge, on 2989", worker: acp-client, commit: aa7032e2eec0bcaf4c70bb22467b3e846790627f }
-          - { what: "both together", worker: acp-client, commit: 769f4cd79fdd27ff0225fb40a8a23d8bbb5663c6 }
+          - { what: "old sessions without the adapter", worker: acp-client, commit: 4bebc47d22d51d7af1a00be680e123d1fe09d143 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -30,17 +28,6 @@ jobs:
           [ -d ${{ matrix.worker }}/ui ] || [ ${{ matrix.worker }} = approval-gate ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           if [ -d ${{ matrix.worker }}/ui ]; then pnpm --dir ${{ matrix.worker }}/ui build; fi
-      - name: Get the engine for the gate's own tests
-        if: matrix.worker == 'approval-gate'
-        run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
-          [ -d "$GITHUB_WORKSPACE/state/ui" ] && pnpm --dir "$GITHUB_WORKSPACE/state/ui" build
-          cd "$GITHUB_WORKSPACE/state" && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked --bin state
-          echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state" >> "$GITHUB_ENV"
       - name: Tests, format and Clippy
         working-directory: ${{ matrix.worker }}
         run: |
@@ -49,24 +36,13 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
-      - name: Build the program for a try
-        if: always() && matrix.what == 'both together'
-        working-directory: acp-client
-        run: cargo build --locked --bin acp-client && ls -la target/debug/acp-client
-      - name: Keep the program
-        if: always() && matrix.what == 'both together'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: acp-client-read-both
-          path: acp-client/target/debug/acp-client
-          retention-days: 3
   real-codex:
     name: ${{ matrix.what }} through a real Codex
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: "the bridge, on 2989", commit: aa7032e2eec0bcaf4c70bb22467b3e846790627f }
+          - { what: "old sessions without the adapter", commit: 4bebc47d22d51d7af1a00be680e123d1fe09d143 }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
