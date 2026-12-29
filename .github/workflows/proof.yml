@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-fifteen"]
+    branches: ["proof/n22-sixteen"]
 permissions:
   contents: read
 jobs:
@@ -9,15 +9,18 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 7
+      max-parallel: 9
       matrix:
         include:
-          - { name: "ide, #2922", os: ubuntu-24.04, commit: "dd32d35abdee33375c28fd035d15a54b72da81d2", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #3178", os: ubuntu-24.04, commit: "99d6f7a643b0843ef049d02e77ce46a4b04e09bb", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2924", os: ubuntu-24.04, commit: "fab665968868a513db3777d7aa8e883805bdc834", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "facaf1ffbeb3572378550e3c1591f1617bd2e971", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "8d4f218fd99f7049b12b7ace4efc3d0508f88b31", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "8d4f218fd99f7049b12b7ace4efc3d0508f88b31", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "ide, #2921", os: ubuntu-24.04, commit: "ba8b33e10a4bec7d31a0d04bd43701db6dc776b1", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #3395", os: ubuntu-24.04, commit: "c949e26a6a2570c9ed85e45572298869bc2c27e8", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2922", os: ubuntu-24.04, commit: "e5d3e63d6df083759b00b733110eb19df250611d", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #3178", os: ubuntu-24.04, commit: "2016e8a14e183fa4afa5c97498911a35433b6007", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2924", os: ubuntu-24.04, commit: "cc3dd15f5361e94879f4177ab7edd7564d79b88d", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "b77e4d2b277a49fd48a33952a292e94cc004e402", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "558b815f3ab74992f1d5b1f85824add7ea9a6f93", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "558b815f3ab74992f1d5b1f85824add7ea9a6f93", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "ide, #2922: the new tests fail without the fix", os: ubuntu-24.04, commit: "e5d3e63d6df083759b00b733110eb19df250611d", folder: ide, run: "without_the_fix" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -148,6 +151,14 @@ jobs:
             git checkout -q -- src/projects.rs
             get "$2"; lint || red=1; cargo test --locked projects || red=1; return $red
           }
+          without_the_fix() {
+            git -C .. fetch -q --depth 1 https://github.com/JustYannicc/workers.git dd32d35abdee33375c28fd035d15a54b72da81d2
+            git checkout -q FETCH_HEAD -- src/worktree/losses.rs src/worktree/sweep.rs src/worktree/elsewhere.rs && git diff --cached --stat
+            cargo test --locked --lib --no-run || return 1; red=0
+            for t in what_appears_after_the_first_look_keeps_it one_in_use_through_another_worktree_keeps_both a_worktree_whose_folder_is_gone_goes_too a_merge_driver_is_not_started a_default_branch_called_like_a_remotes_counts; do
+              if cargo test --locked --lib -- "$t" > "$RUNNER_TEMP/out" 2>&1; then echo "$t: NOT NOTICED"; red=1; else echo "$t: noticed"; grep -a "panicked at" -A2 "$RUNNER_TEMP/out" || { tail -20 "$RUNNER_TEMP/out"; red=1; }; fi
+            done; return $red
+          }
           many_times() {
             cargo test --locked --test autocompact --no-run
             failed=0
@@ -173,7 +184,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: "#2936", commit: "8d4f218fd99f7049b12b7ace4efc3d0508f88b31" }
+          - { n: "#2936", commit: "558b815f3ab74992f1d5b1f85824add7ea9a6f93" }
     runs-on: windows-latest
     timeout-minutes: 75
     defaults: { run: { shell: bash } }
@@ -200,6 +211,29 @@ jobs:
             grep -q "cargo test --locked --manifest-path ide/Cargo.toml --test $t" .github/workflows/windows-harness-workers.yml
             cargo test --locked --manifest-path ide/Cargo.toml --test $t
           done
+      - name: A git that runs out of time ends with what it started (a test for this run only)
+        run: |
+          sed -i 's/^pub(crate) mod git;/pub mod git;/' ide/src/worktree/mod.rs && test "$(git diff --numstat | cut -f2)" = 1
+          cat > ide/tests/only_here.rs <<'RUST'
+          use ide::worktree::git::{At, git};
+          use std::time::Duration;
+          #[tokio::test]
+          async fn a_helper_ends_with_git() {
+              let dir = tempfile::tempdir().unwrap();
+              let cfg = ide::config::ShellConfig::default();
+              let at = At { dir: dir.path(), cfg: &cfg };
+              let talk = "alias.talk=!(while :; do echo on >> talked; sleep 0.2; done) & wait";
+              let out = git(at, &["-c", talk, "talk"], Duration::from_secs(8)).await.unwrap();
+              assert_eq!(out.code, None);
+              let talked = || std::fs::metadata(dir.path().join("talked")).unwrap().len();
+              tokio::time::sleep(Duration::from_secs(1)).await;
+              let until_now = talked();
+              tokio::time::sleep(Duration::from_secs(3)).await;
+              assert!(until_now > 0);
+              assert_eq!(talked(), until_now);
+          }
+          RUST
+          cargo test --locked --manifest-path ide/Cargo.toml --test only_here
   full:
     name: "ide, #2922, on a disk that is really full"
     runs-on: ubuntu-24.04
@@ -208,7 +242,7 @@ jobs:
     steps:
       - name: Get the commit, and a small ext4 disk
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git dd32d35abdee33375c28fd035d15a54b72da81d2 && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5d3e63d6df083759b00b733110eb19df250611d && git checkout -q FETCH_HEAD && git log --oneline -1
           mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           truncate -s 40M "$RUNNER_TEMP/small.img" && mkfs.ext4 -q -m 0 "$RUNNER_TEMP/small.img"
           sudo mkdir /mnt/small && sudo mount -o loop "$RUNNER_TEMP/small.img" /mnt/small && sudo chmod 1777 /mnt/small
