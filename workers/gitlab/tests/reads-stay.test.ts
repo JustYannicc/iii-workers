@@ -138,6 +138,24 @@ const BESIDE = new Map([
   ["gitlab::mr::review-any", "GET /api/v4/version"],
   ["gitlab::repo::commit-any", "GET /api/v4/projects/team%2Fengine"],
 ]);
+/**
+ * The changes that look at the project themselves once GitLab sent them on, which has nothing changed
+ * here: two answer what it has, and that GitLab did not say it finished, never that it took the call.
+ */
+const LOOKS_ITSELF = new Map([
+  [
+    "gitlab::project::change-address",
+    /may have been changed, and GitLab could not be asked: look before/u,
+  ],
+  [
+    "gitlab::project::change-features",
+    /^(?!.*took the call).*"changed":false.*did not say that it finished/u,
+  ],
+  [
+    "gitlab::project::change-merging",
+    /^(?!.*took the call).*"changed":false.*did not say that it finished/u,
+  ],
+]);
 for (const [index, one] of changes.entries()) {
   // It reads and writes by a way of its own: redirects.test.ts.
   if (one.id !== contracts.api.id) {
@@ -153,9 +171,11 @@ for (const [index, one] of changes.entries()) {
     test(`${index + 1}. ${one.id} is answered where it was sent, and says so when it was not`, async () => {
       for (const to of ["/api/v4/user", OTHER]) {
         // oxlint-disable-next-line no-await-in-loop -- one gate, one call at a time.
-        const { message, writes } = await one.writtenOn(to);
+        const { hasFailed, message, writes } = await one.writtenOn(to);
         // It may be made or not; a comment's failure says where to look (posted.ts).
-        assert.match(message, /\blook\b.*before sending it again/iu);
+        const itself = LOOKS_ITSELF.get(one.id);
+        assert.match(message, itself ?? /\blook\b.*before sending it again/iu);
+        assert.ok(hasFailed || itself !== undefined, one.id);
         assert.ok(writes.length > 0);
         assert.ok(writes.every(({ redirects }) => redirects === "none"));
       }

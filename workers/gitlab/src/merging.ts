@@ -119,7 +119,7 @@ export const changeMergingLive = implement(changeMerging, (call) =>
         why_not:
           other.length === 0
             ? undefined
-            : `GitLab took the call, and has ${other.join(", ")} otherwise than asked for.`,
+            : `GitLab ${isAnswered ? "took the call, and has" : "has"} ${other.join(", ")} otherwise than asked for.`,
       }),
     };
   })

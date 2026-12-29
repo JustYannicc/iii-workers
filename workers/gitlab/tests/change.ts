@@ -50,9 +50,12 @@ export interface Change {
   /** Approved, each read by itself sent on to there: those after which the change was made all the same. */
   readonly sentOn: (to: string) => Promise<readonly string[]>;
   /** Approved, and the change itself sent on to there: how it failed, and how each write was sent. */
-  readonly writtenOn: (
-    to: string
-  ) => Promise<{ readonly message: string; readonly writes: readonly Sent[] }>;
+  readonly writtenOn: (to: string) => Promise<{
+    /** The failure in words, or the answer of a change that looks at what GitLab has by itself. */
+    readonly message: string;
+    readonly hasFailed: boolean;
+    readonly writes: readonly Sent[];
+  }>;
   /** Made by another worker, outside any session. */
   readonly unasked: () => Promise<Ran>;
 }
@@ -247,9 +250,12 @@ export const change = <I extends object, O, E>(spec: {
           : { body: null, headers: { location: to }, status: 303 }
       );
       const result = await redirecting.run(call(contract, input, fromSession));
-      assert.ok(result._tag === "Failure", contract.id);
+      const hasFailed = result._tag === "Failure";
       return {
-        message: String(result.failure),
+        hasFailed,
+        message: hasFailed
+          ? String(result.failure)
+          : JSON.stringify(result.success),
         writes: redirecting.sent.filter((sent) => !reads(sent)),
       };
     },
