@@ -5,7 +5,7 @@ createServer(async (req, res) => {
   let body = ''
   for await (const part of req) body += part
   if (req.method === 'GET') {
-    const model = { type: 'model', id: 'claude-sonnet-5-6', display_name: 'Sonnet 5.6', created_at: '2026-01-01T00:00:00Z' }
+    const model = { type: 'model', id: 'claude-made-up-1', display_name: 'Made up', created_at: '2026-01-01T00:00:00Z' }
     return res.setHeader('content-type', 'application/json').end(JSON.stringify({ data: [model], has_more: false }))
   }
   const ask = JSON.parse(body || '{}'), last = ask.messages?.findLast((m) => m.role === 'user')?.content ?? ''

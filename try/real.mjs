@@ -50,7 +50,7 @@ async function scene(name, { slow = 4, box, on = true, remote = true, make = rep
   s.stop = () => s.press(page.getByRole('button', { name: 'stop generating' }).first())
   s.shot = (what) => page.screenshot({ path: `${shots}/${id}-${what}.png` })
   s.where = () => JSON.stringify(s.sends.at(-1)?.options ?? s.sends.at(-1) ?? '')
-  s.answered = () => s.until(async () => (await s.words()).includes('made-up'), 60_000)
+  s.answered = () => s.until(async () => (await s.words()).includes('You wrote:'), 60_000)
   try { await page.goto(url, { timeout: 120_000 }); await s.settle(); await act(s) } catch (e) { is(e.message.split('\n').slice(0, 6).join(' / '), false); await s.shot('broke').catch(() => {}) }
   chmodSync(r.home, 0o755); await context.close()
 }
@@ -61,7 +61,7 @@ async function inTree(s, text) {
   s.is('one worktree is on the disk', trees(s.r).length === 1, trees(s.r)); if (!tree) return
   s.is('git knows it, on a branch of its own', git(s.r.path, 'worktree', 'list').includes(at) && /^chat-/.test(git(at, 'branch', '--show-current')), git(s.r.path, 'worktree', 'list'))
   s.is('the session and the message work there', JSON.stringify(s.ensures.at(-1)).includes(at) && s.where().includes(at), [s.ensures.at(-1), s.sends.at(-1)])
-  s.is('the chat says so, and has the answer', (await s.words()).includes('its own worktree') && (await s.words()).includes('made-up'), await s.words())
+  s.is('the chat says so, and has the answer', (await s.words()).includes('its own worktree') && (await s.words()).includes('You wrote:'), await s.words())
   s.is("the person's own checkout is untouched", git(s.r.path, 'status', '--porcelain') === '' && git(s.r.path, 'branch', '--show-current').trim() === 'main', git(s.r.path, 'status'))
   return at
 }

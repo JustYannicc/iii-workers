@@ -61,7 +61,7 @@ jobs:
           cd "$S"; HOME=$S/home nohup "$RUNNER_TEMP/iii" compose --up -f worker-compose.yaml > compose.log 2>&1 &
           call() { "$RUNNER_TEMP/iii" call --engine "$III_ENGINE_URL" "$1" --json "${2:-{\}}"; }
           for _ in $(seq 300); do
-            call router::models::list 2>/dev/null | grep -q claude-sonnet && call harness::chat-settings::get 2>/dev/null | grep -q new_chats && call engine::functions::list '{"prefix":"shell::","include_internal":true}' 2>/dev/null | grep -q shell::worktree::create && up=1 && break; sleep 1
+            call router::models::list 2>/dev/null | grep -q made-up && call harness::chat-settings::get 2>/dev/null | grep -q new_chats && call engine::functions::list '{"prefix":"shell::","include_internal":true}' 2>/dev/null | grep -q shell::worktree::create && up=1 && break; sleep 1
           done
           [ -n "$up" ] || { tail -80 "$S/compose.log"; exit 1; }
           cd "$GITHUB_WORKSPACE/ade/web"; nohup node node_modules/vite/bin/vite.js preview --outDir node_modules/.dist --host 127.0.0.1 --port 49503 --strictPort > "$S/web.log" 2>&1 &
