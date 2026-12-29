@@ -12,15 +12,13 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "3611: ide's own tests", commit: 181a73f4c38d946f450efb10c905096775860988, dir: ide, run: "cargo test --locked --all-features --lib --no-fail-fast" }
-          - { name: "3611: its events on a real engine", commit: 181a73f4c38d946f450efb10c905096775860988, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture --skip on_job_finished_reaches_each_observer_of_a_job_once_live_or_replayed" }
-          - { name: "3611: Clippy, formatting, schemas", commit: 181a73f4c38d946f450efb10c905096775860988, dir: ide, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; k=$?; cargo test --locked --test code_golden_schemas; exit $((f + k + $?))" }
-          - { name: "3628: tests", commit: d15ba26e84ae3b5256a52bb1143780d06547ab7b, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "3628: Clippy, formatting", commit: d15ba26e84ae3b5256a52bb1143780d06547ab7b, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
-          - { name: "who answered: tests", commit: 755a8f82456d7269fcb4fe510509efb3516d4b6c, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "who answered: Clippy, formatting", commit: 755a8f82456d7269fcb4fe510509efb3516d4b6c, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
-          - { name: "3628: on a real engine", commit: d15ba26e84ae3b5256a52bb1143780d06547ab7b, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
-          - { name: "3628: red without the approval", commit: d15ba26e84ae3b5256a52bb1143780d06547ab7b, dir: mcp-client, run: "sed -i '0,/if !self.is_approved(.first) {/s//if false {/' src/forms.rs; test $(git diff --numstat -- src/forms.rs | cut -f2) = 1 || exit 1; cargo test --locked --all-features --no-fail-fast --test forms > out 2>&1; tail -n 25 out; grep -q 'a_list_nobody_approved_asks_nobody_but_the_person ... FAILED' out" }
+          - { name: "3628: tests", commit: 9dded90c0c829cfde87bf0513dbf825473935b43, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "3628: Clippy, formatting", commit: 9dded90c0c829cfde87bf0513dbf825473935b43, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "3628: on a real engine", commit: 9dded90c0c829cfde87bf0513dbf825473935b43, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
+          - { name: "3628: red without the exact tools", commit: 9dded90c0c829cfde87bf0513dbf825473935b43, dir: mcp-client, run: "sed -i 's/ && fits(&self.tools, tool)//; s/ && exact(tools))/)/' src/answer_first.rs; test $(git diff --numstat -- src/answer_first.rs | cut -f2) = 2 || exit 1; cargo test --locked --all-features --no-fail-fast --lib --test forms > out 2>&1; tail -n 25 out; grep -q 'a_function_sees_the_forms_of_its_tools_only ... FAILED' out && grep -q 'a_wrong_entry_refuses_the_whole_list ... FAILED' out" }
+          - { name: "who answered: tests", commit: 4e23febeb37a63c30e58b22335a31a28df13bf7b, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "who answered: Clippy, formatting", commit: 4e23febeb37a63c30e58b22335a31a28df13bf7b, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "who answered: on a real engine", commit: 4e23febeb37a63c30e58b22335a31a28df13bf7b, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
