@@ -4,6 +4,7 @@ import type {
   LeftOut,
   MissedReason,
   OutsideWord,
+  OwnRefusal,
   RenewalTrouble,
   SilentPage,
   StoreState,
@@ -202,6 +203,7 @@ export const writerSignals = (
   let leftOut: LeftOut | undefined;
   let accountsOut: readonly AccountOut[] | null | undefined;
   let usagePages: readonly SilentPage[] | undefined;
+  let ownRefusals: (() => readonly OwnRefusal[]) | undefined;
   const usage = usageHistory();
   let observation = 0;
   let sample:
@@ -277,6 +279,9 @@ export const writerSignals = (
       }),
       ...(missed && {
         missed: JSON.stringify({ ...publicationId, ...missed }),
+      }),
+      ...(ownRefusals && {
+        ownRefusals: JSON.stringify({ ...publicationId, keys: ownRefusals() }),
       }),
       ...named,
       ...(row?.current === true && observed(binding)),
@@ -413,6 +418,10 @@ export const writerSignals = (
     },
     usagePages(pages: readonly SilentPage[] | undefined) {
       usagePages = pages;
+    },
+    // Read with every publication, so nothing here waits for a refusal.
+    ownRefusals(read: () => readonly OwnRefusal[]) {
+      ownRefusals = read;
     },
     outside(what: OutsideWord | undefined) {
       if (closePromise || (what === undefined && outside === undefined)) {
