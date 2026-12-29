@@ -1,28 +1,51 @@
-name: Deleting the chat of a schedule does not stop the schedule
+name: A scheduled run that found nothing leaves its chat where it is
 on:
   push:
-    branches: ["proof/schedules-24"]
+    branches: ["proof/schedules-25"]
 permissions:
   contents: read
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
 jobs:
-  cron:
-    name: cron
+  rust:
+    name: ${{ matrix.worker }}
+    strategy:
+      fail-fast: false
+      matrix: { worker: [cron, session-manager] }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - name: iii's main and the patch
+      - &code
+        name: The base and the patch
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
-          git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 74447764bb09033d3e0c3a26665e7e939c9be04d && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1705d05c046a3bf817df36bb912ac5bdf312a2a3 && git checkout -q FETCH_HEAD
           git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" cron
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
       - name: Format, Clippy and tests
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd cron && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --lib --bins
+          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features
+  console:
+    name: console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *code
+      - *node
+      - name: Packages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" cron
+      - name: Types, style of the changed files, tests
+        run: |
+          F=$(git diff --cached --name-only --diff-filter=d -- ade/web/src | sed 's#^ade/web/##')
+          cd ade/web && node_modules/.bin/biome check $F; b=$?
+          node_modules/.bin/tsc -b --noEmit 2>&1 | tail -20; t=${PIPESTATUS[0]}
+          node_modules/.bin/vitest run src/hooks src/lib src/components/sidebar; v=$?
+          echo "biome $b tsc $t vitest $v"; exit $((b + t + v))

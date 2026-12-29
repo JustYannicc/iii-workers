@@ -1,459 +1,990 @@
+diff --git a/ade/README.md b/ade/README.md
+index 2e477e5f82..72eda13653 100644
+--- a/ade/README.md
++++ b/ade/README.md
+@@ -126,6 +126,7 @@ Returns `{ http_port, engine_url, version }` — useful for liveness and readine
+ 
+ A purpose-built agentic chat UI on top of [Lexical](https://lexical.dev). Lives in [`web/src/components/chat/`](web/src/components/chat).
+ 
++- **Quiet schedules** — With “Only tell me when it finds something”, a chat can show work in progress. Once cron marks the run quiet (`metadata.cron_quiet`), the row returns to its previous place with no new Done mark. Each browser keeps any earlier unread answer until you open the chat.
+ - **Two modes** — `ask` and `agent` toggle right in the composer
+ - **Harness** — on an engine with `harness::harnesses::list` (chat harnesses), the composer's bar starts with the chat's harness: iii by default, the catalogue in a menu with each harness's state (Ready, Sign in, Install, Soon; only a Ready one can be picked). Between turns, a started chat can move to another agent that supports switching (`harness::switch`, after a confirm): the new agent gets the earlier messages as text, and the menu says why a row can't take the chat. The session records it (`session::ensure`, then `harness::send`), its mark shows in the chat list, the header and each answer's footer ("iii · Claude Opus 5.5"), and the composer shows only the controls the harness describes (model, effort, profile, attachments, `/compact`). An answer another harness wrote, before a switch or in an imported conversation, names that harness and its model id in its footer ("Codex · gpt-5.5"). **Settings › General › Harnesses** lists them, with iii's models and providers
+ - **Live model picker** — provider-grouped from the chat's harness (`harness::harnesses::models`, re-read on `harness::harnesses::on-models-changed`; iii's list is the router's), or from `router::models::list` on an engine without it; static fallback (OpenAI, Anthropic, Google) when the catalog is unreachable
+diff --git a/ade/web/src/hooks/use-conversations.meta.test.tsx b/ade/web/src/hooks/use-conversations.meta.test.tsx
+index b62f10dab1..f708944e61 100644
+--- a/ade/web/src/hooks/use-conversations.meta.test.tsx
++++ b/ade/web/src/hooks/use-conversations.meta.test.tsx
+@@ -2,6 +2,9 @@
+ import { act } from 'react'
+ import { createRoot, type Root } from 'react-dom/client'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { rowActivity } from '@/lib/chat-row-activity'
++import { buildConversationTree } from '@/lib/conversation-tree'
++import { FINISHED_UNSEEN_KEY, useFinishedUnseen } from '@/lib/finished-unseen'
+ import { getIiiClient } from '@/lib/iii-client'
+ import {
+   fetchTranscriptTail,
+@@ -285,6 +288,117 @@ describe('the time of a conversation is its session updated_at (D50)', () => {
+   })
+ })
+ 
++describe('a scheduled check in the chat list', () => {
++  const schedule = { cron_schedule: 'daily' }
++  const initial = { ...meta, metadata: schedule }
++  const quiet = { ...schedule, cron_quiet: { previous: 2, through: 30 } }
++  const finished = { ...meta, metadata: quiet, updated_at: 30 }
++  const other = { ...meta, session_id: 'other', updated_at: 10 }
++  const away = new Set<string>()
++
++  function List({ open = false }: { open?: boolean }) {
++    api = useConversations(undefined, false, true)
++    const rows = api.conversations.filter((c) => !c.draft)
++    const unread = useFinishedUnseen(rows, open ? new Set([id]) : away)
++    const chat = rows.find((c) => c.id === id)
++    if (!chat) return null
++    const order = buildConversationTree(rows).map((n) => n.conversation.id)
++    const activity = rowActivity(chat, { finishedUnseen: unread.has(id) })
++    return <div>{[...order, chat.updatedAt, activity].join(' ')}</div>
++  }
++
++  async function load(chat: SessionMeta) {
++    await act(async () => root.unmount())
++    vi.mocked(listSessions).mockResolvedValue([chat, other])
++    vi.mocked(getSession).mockResolvedValue(chat)
++    root = createRoot(host)
++    await act(async () => root.render(<List />))
++  }
++
++  const status = (next: 'working' | 'done', timestamp: number) =>
++    act(async () =>
++      handlers.onStatusChanged?.({
++        session_id: id,
++        status: next,
++        previous_status: next === 'working' ? 'done' : 'working',
++        timestamp,
++      }),
++    )
++  const patch = (metadata: Record<string, unknown>, timestamp: number) =>
++    act(async () => handlers.onMetaUpdated?.({ ...meta, metadata, timestamp }))
++
++  it('returns to its old place without Done, also on a second device', async () => {
++    await load(initial)
++    const before = host.textContent
++    expect(before).toBe(`other ${id} 2 idle`)
++    await status('working', 20)
++    expect(host.textContent).toContain('thinking')
++    await status('done', 30)
++    await patch(quiet, 35)
++    expect(host.textContent).toBe(before)
++    expect(api.conversationRecords.find((c) => c.id === id)?.updatedAt).toBe(30)
++    localStorage.clear()
++    await load(finished)
++    expect(host.textContent).toBe(before)
++  })
++
++  it('removes a new mark even when reloaded before cron answered', async () => {
++    await load(initial)
++    await status('working', 20)
++    await status('done', 30)
++    await load(finished)
++    expect(host.textContent).toBe(`other ${id} 2 idle`)
++    expect(localStorage.getItem(FINISHED_UNSEEN_KEY)).toBeNull()
++  })
++
++  it('ignores a late unread mark from a tab that missed the verdict', async () => {
++    await load(finished)
++    localStorage.setItem(FINISHED_UNSEEN_KEY, JSON.stringify([[id, 30]]))
++    await act(async () => {
++      window.dispatchEvent(
++        new StorageEvent('storage', { key: FINISHED_UNSEEN_KEY }),
++      )
++    })
++    expect(host.textContent).toBe(`other ${id} 2 idle`)
++    expect(localStorage.getItem(FINISHED_UNSEEN_KEY)).toBeNull()
++  })
++
++  it('keeps an older unread answer until opened, even across a reload', async () => {
++    localStorage.setItem(FINISHED_UNSEEN_KEY, JSON.stringify([id]))
++    await load(initial)
++    expect(host.textContent).toBe(`other ${id} 2 finished`)
++    await status('working', 20)
++    await load(finished)
++    expect(host.textContent).toBe(`other ${id} 2 finished`)
++    await act(async () => root.render(<List open />))
++    expect(host.textContent).toBe(`other ${id} 2 idle`)
++  })
++
++  it('keeps a finding unread through the next quiet finish', async () => {
++    await load(initial)
++    await status('working', 20)
++    await status('done', 30)
++    expect(host.textContent).toBe(`${id} other 30 finished`)
++    await status('working', 40)
++    await patch({ ...schedule, cron_quiet: { previous: 30, through: 50 } }, 55)
++    await status('done', 50)
++    expect(host.textContent).toBe(`${id} other 30 finished`)
++  })
++
++  it('treats a missing mark, an invalid one and a later reply as usual', async () => {
++    await load(initial)
++    await status('working', 20)
++    await status('done', 30)
++    expect(host.textContent).toBe(`${id} other 30 finished`)
++    await patch({ ...schedule, cron_quiet: { previous: '2', through: 30 } }, 35)
++    expect(host.textContent).toBe(`${id} other 30 finished`)
++    await status('working', 40)
++    await status('done', 50)
++    await patch(quiet, 55)
++    expect(host.textContent).toBe(`${id} other 50 finished`)
++  })
++})
++
+ describe('working directory moved by the harness', () => {
+   const workingDir = () =>
+     api.conversations.find((c) => c.id === id)?.workingDir
+diff --git a/ade/web/src/hooks/use-conversations.ts b/ade/web/src/hooks/use-conversations.ts
+index f1a9c5ee3b..c36042615e 100644
+--- a/ade/web/src/hooks/use-conversations.ts
++++ b/ade/web/src/hooks/use-conversations.ts
+@@ -84,6 +84,7 @@ import {
+ import { getIiiClient, type IIIConnectionState } from '@/lib/iii-client'
+ import { findMentions } from '@/lib/mentions/token'
+ import { getMentionViewState } from '@/lib/mentions/views'
++import { chatListRow } from '@/lib/quiet-run'
+ import { newSessionId } from '@/lib/session-id'
+ import {
+   deleteAttachment,
+@@ -3802,7 +3803,9 @@ export function useConversations(
+      them (chat-archive §7). */
+   const listedConversations = useMemo(() => {
+     void archiveVersion
+-    return visibleConversations(conversations, archiveRef.current)
++    return visibleConversations(conversations, archiveRef.current).map(
++      chatListRow,
++    )
+   }, [conversations, archiveVersion])
+ 
+   /* Ensure there's always a sensible "active" pointer at the start: a chat
+diff --git a/ade/web/src/lib/finished-unseen.test.ts b/ade/web/src/lib/finished-unseen.test.ts
+index aba8942ad0..c480aceeed 100644
+--- a/ade/web/src/lib/finished-unseen.test.ts
++++ b/ade/web/src/lib/finished-unseen.test.ts
+@@ -5,12 +5,14 @@ import { nextFinishedUnseen } from './finished-unseen'
+ type Row = Pick<Conversation, 'id' | 'status' | 'statusReason' | 'parentId'>
+ const none = new Set<string>()
+ const was = (entries: [string, Conversation['status']][]) => new Map(entries)
++const marks = (...ids: string[]) =>
++  new Map(ids.map((id) => [id, null] as const))
+ 
+ describe('nextFinishedUnseen', () => {
+   it('marks a root chat whose turn ended cleanly off screen', () => {
+     const rows: Row[] = [{ id: 'a', status: 'done' }]
+-    const next = nextFinishedUnseen(none, was([['a', 'working']]), rows, none)
+-    expect([...next]).toEqual(['a'])
++    const next = nextFinishedUnseen(marks(), was([['a', 'working']]), rows, none)
++    expect([...next.keys()]).toEqual(['a'])
+   })
+ 
+   it('never marks on a first snapshot, a stop, a sub-agent, or the open chat', () => {
+@@ -25,24 +27,25 @@ describe('nextFinishedUnseen', () => {
+       ['child', 'working'],
+       ['open', 'working'],
+     ])
+-    expect(nextFinishedUnseen(none, previous, rows, new Set(['open']))).toBe(
+-      none,
+-    )
++    const unseen = marks()
++    expect(
++      nextFinishedUnseen(unseen, previous, rows, new Set(['open'])),
++    ).toBe(unseen)
+   })
+ 
+   it('clears a mark when the chat is opened or works again', () => {
+-    const unseen = new Set(['a', 'b', 'c'])
++    const unseen = marks('a', 'b', 'c')
+     const rows: Row[] = [
+       { id: 'a', status: 'done' },
+       { id: 'b', status: 'working' },
+       { id: 'c', status: 'done' },
+     ]
+     const next = nextFinishedUnseen(unseen, was([]), rows, new Set(['a']))
+-    expect([...next]).toEqual(['c'])
++    expect([...next.keys()]).toEqual(['c'])
+   })
+ 
+   it('keeps a mark for a chat not in the list yet', () => {
+-    const unseen = new Set(['later'])
++    const unseen = marks('later')
+     expect(nextFinishedUnseen(unseen, was([]), [], none)).toBe(unseen)
+   })
+ })
+diff --git a/ade/web/src/lib/finished-unseen.ts b/ade/web/src/lib/finished-unseen.ts
+index af5833842d..696b1d1607 100644
+--- a/ade/web/src/lib/finished-unseen.ts
++++ b/ade/web/src/lib/finished-unseen.ts
+@@ -1,4 +1,4 @@
+-import { useEffect, useRef, useState } from 'react'
++import { useEffect, useMemo, useRef, useState } from 'react'
+ import type { Conversation } from '@/types/chat'
+ 
+ /**
+@@ -8,27 +8,41 @@ import type { Conversation } from '@/types/chat'
+  */
+ export const FINISHED_UNSEEN_KEY = 'iii-chat-finished-unseen'
+ 
+-function load(): ReadonlySet<string> {
+-  if (typeof window === 'undefined') return new Set()
++// Cron may say a finish was quiet after a reload. Remember when the first
++// unread answer landed in a schedule's chat. Older marks are just ids.
++type Unseen = ReadonlyMap<string, number | null>
++
++function load(): Unseen {
++  const marks = new Map<string, number | null>()
++  if (typeof window === 'undefined') return marks
+   try {
+     const raw = window.localStorage.getItem(FINISHED_UNSEEN_KEY)
+     const parsed: unknown = raw ? JSON.parse(raw) : []
+-    return new Set(
+-      Array.isArray(parsed)
+-        ? parsed.filter((id): id is string => typeof id === 'string')
+-        : [],
+-    )
++    if (Array.isArray(parsed)) {
++      for (const item of parsed) {
++        if (typeof item === 'string') marks.set(item, null)
++        else if (
++          Array.isArray(item) &&
++          typeof item[0] === 'string' &&
++          Number.isSafeInteger(item[1])
++        )
++          marks.set(item[0], item[1])
++      }
++    }
+   } catch {
+-    return new Set()
++    // The marks are local to this browser.
+   }
++  return marks
+ }
+ 
+-function save(ids: ReadonlySet<string>): void {
++function save(marks: Unseen): void {
+   if (typeof window === 'undefined') return
+   try {
+-    if (ids.size === 0) window.localStorage.removeItem(FINISHED_UNSEEN_KEY)
+-    else
+-      window.localStorage.setItem(FINISHED_UNSEEN_KEY, JSON.stringify([...ids]))
++    if (marks.size === 0) window.localStorage.removeItem(FINISHED_UNSEEN_KEY)
++    else {
++      const items = [...marks].map(([id, at]) => (at === null ? id : [id, at]))
++      window.localStorage.setItem(FINISHED_UNSEEN_KEY, JSON.stringify(items))
++    }
+   } catch {
+     /* Private mode or a full store: the mark simply does not persist. */
+   }
+@@ -36,31 +50,55 @@ function save(ids: ReadonlySet<string>): void {
+ 
+ type Row = Pick<
+   Conversation,
+-  'id' | 'status' | 'statusReason' | 'parentId' | 'depth'
+->
++  | 'id'
++  | 'status'
++  | 'statusReason'
++  | 'parentId'
++  | 'depth'
++  | 'sessionMetadata'
++  | 'quietThrough'
++> & { updatedAt?: number }
+ 
+ /** Unseen ids kept for chats not in the list (still loading, or deleted). */
+ const MAX_UNSEEN = 200
+ 
++function scheduled(c: Row): boolean {
++  return typeof c.sessionMetadata?.cron_schedule === 'string'
++}
++
+ /**
+- * The next unseen set, from the statuses seen last time and now. A root chat
+- * joins it when a turn ends cleanly (`working` → `done`, not a stop) while it
+- * is not on screen; it leaves when it is on screen or starts working again.
+- * An id missing from the list keeps its mark (the list may still be
+- * loading). Pure: no transition is read from a first snapshot, so loading
+- * the list never marks anything.
++ * A clean off-screen finish marks a root chat. Loading the list never
++ * does. A schedule can turn out to have found nothing, so keep an older
++ * unread answer while it works and remove only a finish cron ruled quiet.
+  */
+ export function nextFinishedUnseen(
+-  unseen: ReadonlySet<string>,
++  unseen: Unseen,
+   previous: ReadonlyMap<string, Conversation['status']>,
+   conversations: readonly Row[],
+   visible: ReadonlySet<string>,
+-): ReadonlySet<string> {
++): Unseen {
+   const listed = new Map(conversations.map((c) => [c.id, c]))
+-  const next = new Set<string>()
+-  for (const id of unseen) {
++  const next = new Map<string, number | null>()
++  for (const [id, at] of unseen) {
+     const c = listed.get(id)
+-    if (!c || (!visible.has(id) && c.status !== 'working')) next.add(id)
++    if (c) {
++      if (visible.has(id)) continue
++      if (c.status === 'working' && !scheduled(c)) continue
++      if (
++        previous.get(id) === 'working' &&
++        (c.status === 'error' || c.statusReason === 'stopped')
++      )
++        continue
++      if (
++        c.quietThrough !== undefined &&
++        at !== null &&
++        c.updatedAt !== undefined &&
++        at > c.updatedAt &&
++        at <= c.quietThrough
++      )
++        continue
++    }
++    next.set(id, at)
+   }
+   for (const c of conversations) {
+     if (visible.has(c.id) || next.has(c.id)) continue
+@@ -69,15 +107,19 @@ export function nextFinishedUnseen(
+       !child &&
+       previous.get(c.id) === 'working' &&
+       c.status === 'done' &&
+-      c.statusReason !== 'stopped'
++      c.statusReason !== 'stopped' &&
++      c.quietThrough === undefined
+     ) {
+-      next.add(c.id)
++      // A new chat can finish before its first metadata read.
++      const date = scheduled(c) || !c.sessionMetadata
++      next.set(c.id, date ? (c.updatedAt ?? null) : null)
+     }
+   }
+   const capped =
+-    next.size > MAX_UNSEEN ? new Set([...next].slice(-MAX_UNSEEN)) : next
++    next.size > MAX_UNSEEN ? new Map([...next].slice(-MAX_UNSEEN)) : next
+   const same =
+-    capped.size === unseen.size && [...capped].every((id) => unseen.has(id))
++    capped.size === unseen.size &&
++    [...capped].every(([id, at]) => unseen.get(id) === at)
+   return same ? unseen : capped
+ }
+ 
+@@ -90,32 +132,34 @@ export function useFinishedUnseen(
+   conversations: readonly Row[],
+   visible: ReadonlySet<string>,
+ ): ReadonlySet<string> {
+-  const [unseen, setUnseen] = useState<ReadonlySet<string>>(load)
++  const [unseen, setUnseen] = useState<Unseen>(load)
+   const previous = useRef<ReadonlyMap<string, Conversation['status']>>(
+     new Map(),
+   )
+ 
+   useEffect(() => {
++    // Taken now: with another update waiting, React runs the one below later.
++    const before = previous.current
++    previous.current = new Map(conversations.map((c) => [c.id, c.status]))
+     setUnseen((current) => {
+-      const next = nextFinishedUnseen(
+-        current,
+-        previous.current,
+-        conversations,
+-        visible,
+-      )
++      const next = nextFinishedUnseen(current, before, conversations, visible)
+       if (next !== current) save(next)
+       return next
+     })
+-    previous.current = new Map(conversations.map((c) => [c.id, c.status]))
+   }, [conversations, visible])
+ 
+   useEffect(() => {
+     const onStorage = (event: StorageEvent) => {
+-      if (event.key === FINISHED_UNSEEN_KEY) setUnseen(load())
++      if (event.key !== FINISHED_UNSEEN_KEY) return
++      // Another tab may have seen the finish but not cron's verdict yet.
++      const marks = load()
++      const next = nextFinishedUnseen(marks, new Map(), conversations, visible)
++      if (next !== marks) save(next)
++      setUnseen(next)
+     }
+     window.addEventListener('storage', onStorage)
+     return () => window.removeEventListener('storage', onStorage)
+-  }, [])
++  }, [conversations, visible])
+ 
+-  return unseen
++  return useMemo(() => new Set(unseen.keys()), [unseen])
+ }
+diff --git a/ade/web/src/lib/quiet-run.ts b/ade/web/src/lib/quiet-run.ts
+new file mode 100644
+index 0000000000..5411d19f60
+--- /dev/null
++++ b/ade/web/src/lib/quiet-run.ts
+@@ -0,0 +1,24 @@
++import type { Conversation } from '@/types/chat'
++
++/** Only the list goes back in time. Keep the actual session clock in the
++ * store so that an older snapshot cannot undo a later message. */
++export function chatListRow(c: Conversation): Conversation {
++  const mark = c.sessionMetadata?.cron_quiet
++  if (
++    c.status !== 'done' ||
++    c.statusReason === 'stopped' ||
++    typeof c.sessionMetadata?.cron_schedule !== 'string' ||
++    !mark ||
++    typeof mark !== 'object' ||
++    !('through' in mark) ||
++    mark.through !== c.updatedAt ||
++    !('previous' in mark) ||
++    typeof mark.previous !== 'number' ||
++    !Number.isSafeInteger(mark.previous) ||
++    mark.previous < c.createdAt ||
++    mark.previous > c.updatedAt
++  )
++    return c
++
++  return { ...c, quietThrough: c.updatedAt, updatedAt: mark.previous }
++}
+diff --git a/ade/web/src/lib/sessions/api.test.ts b/ade/web/src/lib/sessions/api.test.ts
+index 9f6430da1d..02dac1bbae 100644
+--- a/ade/web/src/lib/sessions/api.test.ts
++++ b/ade/web/src/lib/sessions/api.test.ts
+@@ -24,7 +24,7 @@ describe('listSessions', () => {
+     await listSessions()
+     expect(call).toHaveBeenCalledWith(
+       'session::list',
+-      { limit: 200, order: 'updated_desc', archived: 'exclude' },
++      { limit: 200, order: 'updated_desc', archived: 'exclude', chat_list: true },
+       { timeoutMs: 10_000 },
+     )
+     expect(sessionListHasMore()).toBe(true)
+diff --git a/ade/web/src/lib/sessions/api.ts b/ade/web/src/lib/sessions/api.ts
+index 9e63cf7481..003a3feda6 100644
+--- a/ade/web/src/lib/sessions/api.ts
++++ b/ade/web/src/lib/sessions/api.ts
+@@ -86,7 +86,12 @@ export async function listSessions(): Promise<SessionMeta[]> {
+     next_cursor?: string | null
+   }>(
+     'session::list',
+-    { limit: LIST_PAGE_LIMIT, order: 'updated_desc', archived: 'exclude' },
++    {
++      limit: LIST_PAGE_LIMIT,
++      order: 'updated_desc',
++      archived: 'exclude',
++      chat_list: true,
++    },
+     { timeoutMs: 10_000 },
+   )
+   setListHasMore(Boolean(resp?.next_cursor))
+diff --git a/ade/web/src/types/chat.ts b/ade/web/src/types/chat.ts
+index 04dd1e1967..38390f9daa 100644
+--- a/ade/web/src/types/chat.ts
++++ b/ade/web/src/types/chat.ts
+@@ -783,6 +783,8 @@ export interface Conversation {
+   serverMetadataUpdatedAt?: number
+   /** Last authoritative lifecycle timestamp for unordered status events. */
+   serverStatusUpdatedAt?: number
++  /** List only. A quiet schedule run ended here. updatedAt shows the activity before it. */
++  quietThrough?: number
+   messages: Message[]
+   /** Whether authoritative session metadata established root vs child. */
+   hierarchyResolved?: boolean
 diff --git a/cron/README.md b/cron/README.md
-index 9fd0ac0537..9ce2989a56 100644
+index 1f025162c0..b679e6a0e6 100644
 --- a/cron/README.md
 +++ b/cron/README.md
-@@ -164,7 +164,7 @@ iii call cron::schedules::create --json '{
- | `name` | required | Up to 120 characters. |
- | `expression` | required | As for `cron::on-tick`. |
- | `timezone` | `UTC` | The IANA timezone the expression is read in ([daylight saving](#reading-the-schedules)). |
--| `target` | required | `{ function_id, namespace?, input? }`: calls the function with `input`, exactly as given; without one, or with `null`, with `{}`. Or `{ agent: { prompt, model?, profile?, session_id? } }`: sends the prompt to an agent, in a chat of the schedule's own unless `session_id` names one. A chat of its own needs a `model`, or a `profile` that names one: `cron::schedules::agents` lists both. |
-+| `target` | required | `{ function_id, namespace?, input? }`: calls the function with `input`, exactly as given; without one, or with `null`, with `{}`. Or `{ agent: { prompt, model?, profile?, session_id? } }`: sends the prompt to an agent, in a chat of the schedule's own unless `session_id` names one. When somebody deletes its own, the next run makes a new one. A chat of its own needs a `model`, or a `profile` that names one: `cron::schedules::agents` lists both. |
- | `enabled` | `true` | |
- | `missed` | `skip` | What to do about fires that passed while nothing could run them: `skip`, or `run_once` on return, however many there were. The history shows them either way. |
- | `overlap` | `skip` | What to do about a fire while a run is in progress: `skip`, or `queue` (up to 100 wait their turn). One run at a time, always. With `run_once`, a fire that comes while a late run waits for the one in progress is made up for by that late run, not skipped. |
-@@ -207,7 +207,7 @@ Every code but `OUTCOME_UNKNOWN` means nothing was changed: the request is check
- | `status` | What happened |
- |---|---|
- | `running`, `ok` | |
--| `failed` | The target answered with an error, was not there, or took longer than `timeout_ms`. `error` says which, in up to 300 characters. |
-+| `failed` | The target answered with an error, was not there or took longer than `timeout_ms`, or an agent's chat was deleted while it worked. `error` says which, in up to 300 characters. |
- | `blocked` | An agent made the schedule and may not make that call any more. Nothing was called. |
- | `interrupted` | This worker, the engine, the target's worker or the harness stopped before the answer. The target may have done its work or not. `error` says which. |
- | `skipped` | The fire came while the run before it was in progress; or somebody asked for it not to run, `skipped_by: { name?, session_id? }`. |
+@@ -394,6 +394,14 @@ With `target.agent.quiet: true` the agent is told, after the prompt, to answer
+ `Nothing to report.` when it found nothing a person has to know or decide. A run
+ that ends with this sentence and nothing else is `ok` with `quiet: true`, in
+ `cron::runs::list` and in `cron::on-run`, so that a client can leave it alone.
++The chat keeps its place in the console and gains no unread Done mark. An
++earlier unread answer stays unread. Cron writes `metadata.cron_quiet` with
++`session::patch-meta` (`touch: false`). Its `previous` is the time to show in the
++list, carried over consecutive quiet runs, or the creation time of a new chat.
++Its `through` is the finished session's `updated_at`, both in epoch milliseconds.
++A later update makes the mark stale. If either read or the patch fails, the
++list treats the run as usual.
++
+ Every other answer is a finding: the sentence with something around it, one in
+ another language, one that cannot be read, and one to anything else that reached
+ the chat after the run's prompt, such as a person's message. `quiet` is refused
 diff --git a/cron/src/fire.rs b/cron/src/fire.rs
-index 6052de0e5d..7a92b2cdc8 100644
+index aa955119cd..0a8d98759c 100644
 --- a/cron/src/fire.rs
 +++ b/cron/src/fire.rs
-@@ -8,11 +8,13 @@ use tokio::time::Instant;
- 
- use crate::bus::{Bus, Outgoing};
- use crate::definition::{AgentWork, Authority, Definition, FunctionWork, Work};
-+use crate::log::Log;
- 
- pub const HARNESS_FIRE_FN: &str = "harness::schedules::fire";
- pub const HARNESS_RELEASE_FN: &str = "harness::schedules::release";
- const HARNESS_SEND_FN: &str = "harness::send";
- const HARNESS_STATUS_FN: &str = "harness::status";
-+const SESSION_GET_FN: &str = "session::get";
- pub const FUNCTION_INFO_FN: &str = "engine::functions::info";
- 
- /// What the engine answers for a call whose worker went away before its own
-@@ -88,21 +90,38 @@ pub struct Firing<'a> {
-     /// asked for by hand came with.
-     pub authority: Option<&'a Authority>,
-     pub run_id: &'a str,
-+    /// The chat it goes to, when it starts an agent.
-+    pub chat: Option<&'a str>,
-     /// Epoch ms.
-     pub scheduled_at: i64,
+@@ -392,6 +392,11 @@ impl Firing<'_> {
+                 request["options"]["agent"] = json!(profile);
+             }
+         }
++        let before = if agent.quiet {
++            quiet::row::read(bus, &session_id, within(LAST_LOOK_TIMEOUT)).await
++        } else {
++            None
++        };
+         let mut patience = within(SEND_TIMEOUT);
+         // The engine counts in milliseconds.
+         if patience.as_millis() == 0 {
+@@ -466,6 +471,7 @@ impl Firing<'_> {
+                             &sent,
+                             &prompt,
+                             time.waited,
++                            before.as_ref(),
+                         )
+                         .await =>
+                 {
+@@ -620,6 +626,7 @@ async fn found_nothing(
+     sent: &Value,
+     prompt: &str,
+     waited: bool,
++    before: Option<&Value>,
+ ) -> bool {
+     let turn = &sent["turn_id"];
+     if !turn.is_string() || sent["queued"] == true || sent["merged"] == true {
+@@ -635,13 +642,27 @@ async fn found_nothing(
+     if !its_own || ended(&status) != Some(Outcome::Ok) || !alone || !whole {
+         return false;
+     }
++    // Read the session clock before the answer: a later message must never
++    // be included in the time we say was quiet.
++    let after = if before.is_some() {
++        quiet::row::read(bus, session_id, LAST_LOOK_TIMEOUT).await
++    } else {
++        None
++    };
+     // As far back as it goes: another harness writes each step on its own.
+     let request = json!({ "session_id": session_id, "limit": 500, "include_image_data": false });
+     let call = Outgoing::new(MESSAGES_FN, request, LAST_LOOK_TIMEOUT);
+     let chat = bus.call(call).await.unwrap_or_default();
+-    let messages = chat["messages"].as_array();
+-    messages.is_some_and(|messages| quiet::answered(messages, prompt))
+-        && nobody_below_worked(bus, session_id, began).await
++    let Some(messages) = chat["messages"].as_array() else {
++        return false;
++    };
++    if !quiet::answered(messages, prompt) || !nobody_below_worked(bus, session_id, began).await {
++        return false;
++    }
++    if let (Some(before), Some(after)) = (before, after) {
++        quiet::row::remember(bus, before, &after, messages, LAST_LOOK_TIMEOUT).await;
++    }
++    true
  }
  
--/// The chat of a schedule that starts an agent: the one it names, or its own.
--pub fn chat_of(definition: &Definition) -> Option<String> {
--    match &definition.target {
--        Work::Agent { agent } => Some(
--            agent
--                .session_id
--                .clone()
--                .unwrap_or_else(|| format!("cron-{}", definition.id)),
--        ),
--        Work::Function(_) => None,
--    }
-+/// The chat of a schedule that starts an agent: the one it names, or its own,
-+/// which is where its newest run went.
-+pub fn chat_of(definition: &Definition, log: &Log) -> Option<String> {
-+    let Work::Agent { agent } = &definition.target else {
-+        return None;
-+    };
-+    let chosen = agent.session_id.clone();
-+    Some(chosen.unwrap_or_else(|| {
-+        let first = format!("cron-{}", definition.id);
-+        let later = format!("{first}-new-");
-+        let went_to = log.newest_chat(|chat| chat == first || chat.starts_with(&later));
-+        went_to.map(str::to_string).unwrap_or(first)
-+    }))
-+}
+ /// Whether no sub-agent of the chat worked since the run `began`. One of any
+@@ -1030,6 +1051,18 @@ mod tests {
+                 let state = &call.payload["state"];
+                 let asks = self.asks.iter().filter(|ask| ask["state"] == *state);
+                 Ok(json!({ "entries": asks.collect::<Vec<_>>() }))
++            } else if call.function_id == "session::get" {
++                let sent = self
++                    .calls
++                    .lock()
++                    .unwrap()
++                    .iter()
++                    .any(|c| c.function_id == HARNESS_SEND_FN);
++                Ok(json!({ "meta": {
++                    "session_id": call.payload["session_id"], "metadata": { "cron_schedule": "s1" },
++                    "status": "done", "created_at": 1, "updated_at": if sent { 30 } else { 10 },
++                    "message_count": if sent { 2 + self.after.len() } else { 1 },
++                } }))
+             } else if call.function_id == MESSAGES_FN {
+                 let sent = self.sent()["message"].clone();
+                 let mut messages = vec![says("user", sent.as_str().unwrap())];
+@@ -1310,6 +1343,26 @@ mod tests {
+                 let harness = answering(json!({}), &done, after);
+                 let outcome_of = run(&harness, &quietly(schedule.clone())).await;
+                 assert_eq!(outcome_of, outcome, "{:?}", harness.after);
++                let patches: Vec<_> = harness
++                    .calls
++                    .lock()
++                    .unwrap()
++                    .iter()
++                    .filter(|call| call.function_id == "session::patch-meta")
++                    .map(|call| call.payload.clone())
++                    .collect();
++                if outcome == Outcome::Quiet {
++                    assert_eq!(
++                        patches,
++                        [json!({
++                            "session_id": harness.sent()["session_id"],
++                            "set": { "cron_quiet": { "previous": 10, "through": 30 } },
++                            "touch": false,
++                        })]
++                    );
++                } else {
++                    assert!(patches.is_empty());
++                }
+                 let sent = harness.sent();
+                 let prompt = sent["message"].as_str().unwrap();
+                 assert!(
+diff --git a/cron/src/manage.rs b/cron/src/manage.rs
+index ee86c0c134..9f7b613271 100644
+--- a/cron/src/manage.rs
++++ b/cron/src/manage.rs
+@@ -42,7 +42,7 @@ pub const CREATE_DESCRIPTION: &str = "Save a schedule that calls a function, or
+      model?, profile?, session_id?, each_run?: 'same_chat' | 'new_chat', quiet? } }, missed?: 'skip' | 'run_once', overlap?: 'skip' | 'queue', \
+      timeout_ms?, max_fires?, expires_at? } -> { schedule, durable }. With id (32 hexadecimal \
+      digits in lower case), asking again answers the schedule it made: safe after \
+-     OUTCOME_UNKNOWN. quiet: a run that finds nothing is marked so, and nobody has to be told. \
++     OUTCOME_UNKNOWN. quiet: a run that finds nothing keeps its place and read mark in the chat list. \
+      The expression has 6 fields \
+      (sec min hour day month weekday; a 7th year field is accepted) and is read in timezone (an \
+      IANA name, default UTC). It is kept in the state worker and survives restarts; each \
+diff --git a/cron/src/quiet.rs b/cron/src/quiet.rs
+index 6d7610ea23..fdc4edb7de 100644
+--- a/cron/src/quiet.rs
++++ b/cron/src/quiet.rs
+@@ -6,6 +6,8 @@
+ //! what happened. Any other answer is a finding, the sentence with something
+ //! around it included: one message too many is better than a lost one.
+ 
++pub(crate) mod row;
 +
-+/// The schedule's own chat from the run `run_id` on, when the one before was
-+/// deleted: no chat gets the id of a deleted one again.
-+pub fn new_chat_of(definition: &Definition, run_id: &str) -> String {
-+    format!("cron-{}-new-{run_id}", definition.id)
-+}
+ use serde_json::Value;
+ 
+ const SAID: &str = "Nothing to report.";
+diff --git a/cron/src/quiet/row.rs b/cron/src/quiet/row.rs
+new file mode 100644
+index 0000000000..7278bda3de
+--- /dev/null
++++ b/cron/src/quiet/row.rs
+@@ -0,0 +1,115 @@
++//! The chat list needs the time before a quiet run, even on a first visit.
++//! Only cron knows which answer was quiet. Leave the transcript and the
++//! session's own clock alone.
 +
-+/// Whether a chat was deleted. `false` when nobody can say.
-+pub async fn is_gone(bus: &dyn Bus, session_id: &str) -> bool {
++use std::time::Duration;
++
++use serde_json::{Value, json};
++
++use crate::bus::{Bus, Outgoing};
++
++pub(crate) async fn read(bus: &dyn Bus, session_id: &str, timeout: Duration) -> Option<Value> {
 +    let request = json!({ "session_id": session_id });
-+    let call = Outgoing::new(SESSION_GET_FN, request, STATUS_TIMEOUT);
-+    bus.call(call).await.is_ok_and(|chat| chat.is_null())
- }
- 
- impl Firing<'_> {
-@@ -193,7 +212,7 @@ impl Firing<'_> {
-     async fn wake(&self, bus: &dyn Bus, agent: &AgentWork) -> Outcome {
-         let deadline = Instant::now() + self.timeout();
-         let within = |most: Duration| most.min(deadline.duration_since(Instant::now()));
--        let Some(session_id) = chat_of(self.definition) else {
-+        let Some(session_id) = self.chat.map(str::to_string) else {
-             return Outcome::Failed("the schedule has no chat".to_string());
-         };
-         // Without an `idempotency_key`: the harness takes a send with one for a
-@@ -251,6 +270,10 @@ impl Firing<'_> {
-                 if let Some(outcome) = status.as_ref().and_then(ended) {
-                     return outcome;
-                 }
-+                // Its turn went with it: nothing is left that could end.
-+                if status.is_some_and(|s| s.is_null()) && is_gone(bus, &session_id).await {
-+                    return Outcome::Failed("its chat was deleted".to_string());
-+                }
-             }
-         };
-         tokio::time::timeout_at(deadline, follow)
-@@ -380,6 +403,8 @@ mod tests {
-     struct Harness {
-         sends: Result<Value, &'static str>,
-         statuses: Mutex<VecDeque<Value>>,
-+        /// What `session::get` answers.
-+        chat: Result<Value, Error>,
-         calls: Mutex<Vec<Outgoing>>,
-         /// How long each answer takes.
-         slow: Duration,
-@@ -390,6 +415,7 @@ mod tests {
-             Self {
-                 sends: Ok(json!({ "accepted": true })),
-                 statuses: Mutex::new(statuses.iter().cloned().collect()),
-+                chat: Ok(json!({ "meta": {} })),
-                 calls: Mutex::default(),
-                 slow: Duration::ZERO,
-             }
-@@ -415,6 +441,8 @@ mod tests {
-                     statuses.pop_front();
-                 }
-                 Ok(next)
-+            } else if call.function_id == SESSION_GET_FN {
-+                self.chat.clone()
-             } else {
-                 self.sends.clone().map_err(|message| Error::Remote {
-                     code: "INVALID_REQUEST".to_string(),
-@@ -459,6 +487,7 @@ mod tests {
-             definition,
-             authority: None,
-             run_id: "r1",
-+            chat: chat_of(definition, &Log::default()).as_deref(),
-             scheduled_at: 1000,
-         }
-         .run(harness)
-@@ -546,6 +575,27 @@ mod tests {
-         );
-     }
- 
-+    #[tokio::test(start_paused = true)]
-+    async fn a_run_ends_when_its_chat_is_deleted() {
-+        let running = json!({ "status": "running" });
-+        let goes_on = "the agent was still working after 1 h; its chat goes on";
-+        for (chat, why, after) in [
-+            (Ok(Value::Null), "its chat was deleted", 10),
-+            // Without a turn, or with nobody to ask, it may still begin.
-+            (Ok(json!({ "meta": {} })), goes_on, 3600),
-+            (Err(Error::Timeout), goes_on, 3600),
-+        ] {
-+            let started = Instant::now();
-+            let harness = Harness {
-+                chat,
-+                ..Harness::with(&[running.clone(), Value::Null])
-+            };
-+            let outcome = run(&harness, &schedule(Some("chat-7"), None)).await;
-+            assert_eq!(outcome, Outcome::Failed(why.to_string()));
-+            assert_eq!(started.elapsed().as_secs(), after);
-+        }
++    let reply = bus
++        .call(Outgoing::new("session::get", request, timeout))
++        .await
++        .ok()?;
++    if reply.is_null() {
++        return Some(Value::Null); // A new chat.
 +    }
-+
-     /// The time a run may take is of all of it, the asking included.
-     #[tokio::test(start_paused = true)]
-     async fn a_slow_harness_takes_no_longer_than_the_run_may() {
-diff --git a/cron/src/keeper.rs b/cron/src/keeper.rs
-index 8665d7cbe4..856f5d1891 100644
---- a/cron/src/keeper.rs
-+++ b/cron/src/keeper.rs
-@@ -32,8 +32,12 @@ use tokio::task::JoinHandle;
- 
- use crate::bus::{Bus, Outgoing};
- use crate::cadence::Cadence;
--use crate::definition::{self, Authority, Definition, Missed, Overlap, Refusal, Wanted};
--use crate::fire::{Firing, HARNESS_RELEASE_FN, Outcome, chat_of, target_is_there};
-+use crate::definition::{
-+    self, AgentWork, Authority, Definition, Missed, Overlap, Refusal, Wanted, Work,
-+};
-+use crate::fire::{
-+    Firing, HARNESS_RELEASE_FN, Outcome, chat_of, is_gone, new_chat_of, target_is_there,
-+};
- use crate::log::{Asker, Gap, Log, MAX_PER_DAY_ONE_BY_ONE, Run, RunNews, RunStatus, Skip};
- use crate::records::{Records, SCHEDULES, Unavailable, runs_of};
- use crate::schedules::Store;
-@@ -1285,6 +1289,23 @@ impl Keeper {
-         Ok(())
-     }
- 
-+    /// The schedule's own chat, when it was deleted.
-+    async fn deleted_chat(&self, entry: &Entry) -> Option<String> {
-+        let (definition, log) = (entry.definition(), entry.log());
-+        let Work::Agent {
-+            agent: AgentWork {
-+                session_id: None, ..
-+            },
-+        } = &definition.target
-+        else {
-+            return None;
-+        };
-+        let chat = chat_of(&definition, &log)?;
-+        // Before its first run it has none yet.
-+        let had_one = log.newest_chat(|it| it == chat).is_some();
-+        (had_one && is_gone(self.bus.as_ref(), &chat).await).then_some(chat)
-+    }
-+
-     /// Writes down that the run starts, before it does. A claim State may
-     /// have written without saying so is tried again under the same id.
-     async fn claim(
-@@ -1300,6 +1321,7 @@ impl Keeper {
-         let mut run = Run::new(new_id(), RunStatus::Running, at);
-         run.late = matches!(cause, Cause::Late(_));
-         let gap_id = new_id();
-+        let deleted_chat = self.deleted_chat(entry).await;
-         // Known before it is written: whoever makes up for lost time
-         // meanwhile must not take it for a run nobody waits for.
-         lock(&entry.alive).insert(run.id.clone());
-@@ -1311,9 +1333,13 @@ impl Keeper {
-             let held = self.as_stored(entry).await;
-             let started_at = Some(now_ms());
-             let decide = |definition: &Definition, log: &Log| {
-+                let mut chat = chat_of(definition, log);
-+                if deleted_chat.is_some() && chat == deleted_chat {
-+                    chat = Some(new_chat_of(definition, &run.id));
-+                }
-                 let run = Run {
-                     started_at,
--                    session_id: chat_of(definition),
-+                    session_id: chat,
-                     ..run.clone()
-                 };
-                 // Also the one an earlier try wrote: the last fire of a
-@@ -1399,6 +1425,7 @@ impl Keeper {
-                 definition: &definition,
-                 authority,
-                 run_id: &run.id,
-+                chat: run.session_id.as_deref(),
-                 scheduled_at: run.scheduled_at.or(run.started_at).unwrap_or_default(),
-             }
-             .run(self.bus.as_ref())
-diff --git a/cron/src/keeper/tests.rs b/cron/src/keeper/tests.rs
-index 12d099830c..142e034ad6 100644
---- a/cron/src/keeper/tests.rs
-+++ b/cron/src/keeper/tests.rs
-@@ -10,7 +10,7 @@ use iii_sdk::errors::Error;
- 
- use super::*;
- use crate::bus::Answer;
--use crate::definition::{FunctionWork, Work};
-+use crate::definition::FunctionWork;
- 
- mod skip;
- 
-diff --git a/cron/src/keeper/tests/edges.rs b/cron/src/keeper/tests/edges.rs
-index 33e790207c..9d02694aa7 100644
---- a/cron/src/keeper/tests/edges.rs
-+++ b/cron/src/keeper/tests/edges.rs
-@@ -1215,3 +1215,62 @@ async fn an_older_fire_does_not_take_a_newer_one_back_from_the_late_run() {
-     drop(turn);
-     keeper.shutdown();
- }
-+
-+/// No chat gets the id of a deleted one again: the schedule goes on in a new
-+/// one, and stays in it.
-+#[tokio::test(flavor = "multi_thread")]
-+async fn a_schedule_whose_own_chat_was_deleted_makes_a_new_one() {
-+    let world = World::new();
-+    world.serves("harness::send", Duration::ZERO, Err(("BUSY", "not now")));
-+    let keeper = start(&world).await;
-+    let of_chat = |chosen: Option<&str>| Wanted {
-+        target: Some(Work::Agent {
-+            agent: AgentWork {
-+                prompt: "Look at the failed runs".to_string(),
-+                session_id: chosen.map(str::to_string),
-+                profile: None,
-+                model: Some("m".to_string()),
-+            },
-+        }),
-+        ..wanted(HOURLY)
-+    };
-+    let there = || Ok(json!({ "meta": {} }));
-+    for chosen in [None, Some("chat-7")] {
-+        let id = create(&keeper, of_chat(chosen)).await;
-+        let mut went_to = Vec::new();
-+        let answers = [
-+            Ok(Value::Null),
-+            there(),
-+            Ok(Value::Null),
-+            Err(("GONE", "?")),
-+        ];
-+        for (nth, chat) in (1u64..).zip(answers) {
-+            world.serves("session::get", Duration::ZERO, chat);
-+            let run = keeper.run_now(&id, None).await.unwrap().run;
-+            until("it ended", || log(&keeper, &id).totals.failed == nth).await;
-+            went_to.push((run.session_id.unwrap(), run.id));
-+        }
-+        let own = format!("cron-{id}");
-+        let expected = match chosen {
-+            Some(chosen) => [
-+                chosen.to_string(),
-+                chosen.into(),
-+                chosen.into(),
-+                chosen.into(),
-+            ],
-+            None => {
-+                let third = format!("{own}-new-{}", went_to[2].1);
-+                [own.clone(), own, third.clone(), third]
-+            }
-+        };
-+        let chats: Vec<_> = went_to.iter().map(|(chat, _)| chat.clone()).collect();
-+        assert_eq!(chats, expected, "{chosen:?}");
-+        let sent = world.calls_of("harness::send");
-+        let sent: Vec<_> = sent[sent.len() - 4..]
-+            .iter()
-+            .map(|call| call.payload["session_id"].as_str().unwrap())
-+            .collect();
-+        assert_eq!(sent, expected);
-+    }
-+    keeper.shutdown();
++    reply
++        .get("meta")
++        .filter(|meta| meta["session_id"] == session_id)
++        .cloned()
 +}
-diff --git a/cron/src/log.rs b/cron/src/log.rs
-index 9b1c4f3ebd..5a061a96be 100644
---- a/cron/src/log.rs
-+++ b/cron/src/log.rs
-@@ -361,6 +361,20 @@ impl Log {
-         self.runs.len() >= KEPT_RUNS
++
++fn mark(before: &Value, after: &Value, messages: &[Value]) -> Option<Value> {
++    let schedule = after["metadata"]["cron_schedule"].as_str()?;
++    if after["status"] != "done" || after["status_reason"] == "stopped" {
++        return None;
++    }
++    let through = after["updated_at"].as_i64()?;
++    let created = after["created_at"].as_i64()?;
++    let (previous, count) = if before.is_null() {
++        (created, 0)
++    } else {
++        if before["metadata"]["cron_schedule"] != schedule
++            || before["created_at"] != created
++            || before["status"] == "working"
++        {
++            return None;
++        }
++        let updated = before["updated_at"].as_i64()?;
++        let quiet = &before["metadata"]["cron_quiet"];
++        let previous = if quiet["through"] == updated && before["status"] == "done" {
++            quiet["previous"].as_i64()?
++        } else {
++            updated
++        };
++        (previous, before["message_count"].as_u64()?)
++    };
++    // The last user message was our prompt (answered checked that). If
++    // someone wrote between the first read and the send, keep their place.
++    let prompt = messages
++        .iter()
++        .rposition(|m| m["message"]["role"] == "user")?;
++    let added = messages[prompt..]
++        .iter()
++        .filter(|m| m["message"].is_object())
++        .count();
++    if after["message_count"].as_u64()?.checked_sub(count)? != added as u64
++        || previous < created
++        || previous > through
++    {
++        return None;
++    }
++    Some(json!({ "previous": previous, "through": through }))
++}
++
++pub(crate) async fn remember(
++    bus: &dyn Bus,
++    before: &Value,
++    after: &Value,
++    messages: &[Value],
++    timeout: Duration,
++) {
++    if let Some(mark) = mark(before, after, messages) {
++        let patch = json!({
++            "session_id": after["session_id"],
++            "set": { "cron_quiet": mark },
++            "touch": false,
++        });
++        // A later message makes the mark stale, even if the patch lands last.
++        let _ = bus
++            .call(Outgoing::new("session::patch-meta", patch, timeout))
++            .await;
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn new_and_repeated_quiet_runs_keep_the_last_real_activity() {
++        let messages = [
++            json!({"message":{"role":"user"}}),
++            json!({"message":{"role":"assistant"}}),
++        ];
++        let mut chat = json!({
++            "created_at": 1, "updated_at": 5, "status": "done", "message_count": 2,
++            "metadata": { "cron_schedule": "s" }
++        });
++        let first = mark(&Value::Null, &chat, &messages).unwrap();
++        assert_eq!(first, json!({"previous":1, "through":5}));
++        chat["metadata"]["cron_quiet"] = first;
++        let mut next = chat.clone();
++        next["updated_at"] = json!(10);
++        next["message_count"] = json!(4);
++        assert_eq!(mark(&chat, &next, &messages).unwrap()["previous"], 1);
++        chat["updated_at"] = json!(7);
++        assert_eq!(mark(&chat, &next, &messages).unwrap()["previous"], 7);
++        next["message_count"] = json!(5);
++        assert!(mark(&chat, &next, &messages).is_none());
++    }
++}
+diff --git a/scripts/terminology-allowlist.txt b/scripts/terminology-allowlist.txt
+index eebafdca8f..c2a05f275c 100644
+--- a/scripts/terminology-allowlist.txt
++++ b/scripts/terminology-allowlist.txt
+@@ -76,9 +76,9 @@ harness/src/functions/ext_turn.rs:expects_wake|armed_wakes
+ harness/tests/e2e/src/context.rs:expects_wake|armed_wakes
+ harness/src/types/turn.rs:took_wakes
+ 
+-# cron reads `expects_wake` from a harness older than the rename (and a test
+-# covers that fallback); its native UI reads the `wakes` key of saved drafts.
+-cron/src/fire.rs:expects_wake
++# cron reads both observer aliases from a harness older than the rename.
++# Its native UI reads the `wakes` key of saved drafts.
++cron/src/fire.rs:expects_wake|armed_wakes
+ cron/native-ui/src/model/draft.ts:wakes
+ 
+ # Default (kits/base) has no harness floor, so it names the field an older
+diff --git a/session-manager/README.md b/session-manager/README.md
+index ecb6a7578d..af484f02fe 100644
+--- a/session-manager/README.md
++++ b/session-manager/README.md
+@@ -117,6 +117,12 @@ calls `session::on-meta-updated` once, with the merged metadata, and answers
+ lists; the write and its event happen all the same. Write metadata with
+ `patch-meta` unless you mean to replace it all.
+ 
++With `order: "updated_desc"`, `session::list` accepts `chat_list: true` to
++keep quiet scheduled checks in place before paging. A finished chat whose
++`metadata.cron_quiet.through` matches `updated_at` sorts by
++`metadata.cron_quiet.previous`. The returned `updated_at` stays unchanged.
++Keep the same option on the next page.
++
+ `session::list` accepts `roots: true` to keep only sessions whose metadata
+ has no `spawned_by` key (missing or empty metadata qualifies). Omit `roots`
+ or set it to false to include sub-agents. This combines with `status`,
+diff --git a/session-manager/src/functions/list.rs b/session-manager/src/functions/list.rs
+index 0bf2ebd25c..66f6276330 100644
+--- a/session-manager/src/functions/list.rs
++++ b/session-manager/src/functions/list.rs
+@@ -61,6 +61,9 @@ pub struct ListRequest {
+     pub archived: Option<ArchivedFilter>,
+     /// Sort order. Default `updated_desc`.
+     pub order: Option<ListOrder>,
++    /// In updated_desc, keep quiet scheduled checks at the time of the last
++    /// activity before them. Does not change the returned updated_at.
++    pub chat_list: Option<bool>,
+     /// Give each listed session `size`: its tree's disk space. Only the
+     /// page's trees are read, unless `order` is `size_desc` or
+     /// `include_totals` is set (those read every tree the filters keep).
+diff --git a/session-manager/src/functions/mod.rs b/session-manager/src/functions/mod.rs
+index d67a6b1c11..8ccaa226d4 100644
+--- a/session-manager/src/functions/mod.rs
++++ b/session-manager/src/functions/mod.rs
+@@ -172,7 +172,7 @@ pub fn register_all(iii: &Arc<IIIClient>, state: &AppState) {
+         iii,
+         state,
+         "session::list",
+-        "List sessions with pagination, ordering (created/updated, archived_desc, size_desc), status/kinds/harnesses/roots/metadata/archived filters, and optional tree sizes (include_size, the page's trees unless size_desc or include_totals needs them all) and totals over the whole filtered set (include_totals; limit 0 returns only the totals). In size_desc and archived_desc, pages can skip or repeat a session whose size or archive date changed between calls: dedupe by id.",
++        "List sessions with pagination, ordering (created/updated, archived_desc, size_desc), status/kinds/harnesses/roots/metadata/archived filters, and optional tree sizes (include_size, the page's trees unless size_desc or include_totals needs them all) and totals over the whole filtered set (include_totals; limit 0 returns only the totals). With updated_desc, chat_list: true keeps quiet scheduled checks in place. In size_desc and archived_desc, pages can skip or repeat a session whose size or archive date changed between calls: dedupe by id.",
+         false,
+         |d, r| async move { list::handle(&d, r).await },
+     );
+diff --git a/session-manager/src/service.rs b/session-manager/src/service.rs
+index d3c2f87c90..f08ec712c2 100644
+--- a/session-manager/src/service.rs
++++ b/session-manager/src/service.rs
+@@ -682,6 +682,12 @@ impl SessionService {
+ 
+     pub async fn list(&self, req: ListRequest) -> ServiceResult<ListResponse> {
+         let order = req.order.unwrap_or_default();
++        let chat_list = order == ListOrder::UpdatedDesc && req.chat_list == Some(true);
++        let tag = if chat_list {
++            "chat_list"
++        } else {
++            order_tag(order)
++        };
+         let include_size = req.include_size == Some(true);
+         let include_totals = req.include_totals == Some(true);
+         // `limit: 0` with totals is the count alone (the Archived chip).
+@@ -736,8 +742,8 @@ impl SessionService {
+         };
+         metas.sort_by(|a, b| {
+             cmp_in_order(
+-                &sort_key(a, order, bytes_of(a)),
+-                &sort_key(b, order, bytes_of(b)),
++                &sort_key(a, order, bytes_of(a), chat_list),
++                &sort_key(b, order, bytes_of(b), chat_list),
+                 order,
+             )
+         });
+@@ -751,11 +757,10 @@ impl SessionService {
+             None => 0,
+             Some(raw) => {
+                 let cursor: SessionsCursor = decode_cursor(raw)?;
+-                if cursor.o != order_tag(order) {
++                if cursor.o != tag {
+                     return Err(SessionError::InvalidCursor(format!(
+                         "cursor was issued for order {} but the request asks for {}",
+-                        cursor.o,
+-                        order_tag(order)
++                        cursor.o, tag
+                     )));
+                 }
+                 let cursor_key = SortKey {
+@@ -764,8 +769,11 @@ impl SessionService {
+                     id: cursor.id.as_str(),
+                 };
+                 metas.partition_point(|m| {
+-                    cmp_in_order(&sort_key(m, order, bytes_of(m)), &cursor_key, order)
+-                        != std::cmp::Ordering::Greater
++                    cmp_in_order(
++                        &sort_key(m, order, bytes_of(m), chat_list),
++                        &cursor_key,
++                        order,
++                    ) != std::cmp::Ordering::Greater
+                 })
+             }
+         };
+@@ -787,9 +795,9 @@ impl SessionService {
+         };
+         let next_cursor = if end < metas.len() {
+             page.last().map(|m| {
+-                let key = sort_key(m, order, bytes_of(m));
++                let key = sort_key(m, order, bytes_of(m), chat_list);
+                 encode_cursor(&SessionsCursor {
+-                    o: order_tag(order).to_string(),
++                    o: tag.to_string(),
+                     k: key.k,
+                     u: (order == ListOrder::ArchivedDesc).then_some(key.u),
+                     id: key.id.to_string(),
+@@ -2783,10 +2791,26 @@ struct SortKey<'a> {
+     id: &'a str,
+ }
+ 
++/// A later write takes precedence, even if cron's patch came last.
++fn before_quiet_run(meta: &SessionMeta) -> Option<i64> {
++    if meta.status != SessionStatus::Done || meta.status_reason.as_deref() == Some("stopped") {
++        return None;
++    }
++    let md = meta.metadata.as_ref()?;
++    md.get("cron_schedule")?.as_str()?;
++    let quiet = md.get("cron_quiet")?;
++    let previous = quiet["previous"].as_i64()?;
++    (quiet["through"] == meta.updated_at && (meta.created_at..=meta.updated_at).contains(&previous))
++        .then_some(previous)
++}
++
+ /// `tree_bytes` is the session's tree size, read only by `size_desc`.
+-fn sort_key(meta: &SessionMeta, order: ListOrder, tree_bytes: u64) -> SortKey<'_> {
++fn sort_key(meta: &SessionMeta, order: ListOrder, tree_bytes: u64, chat_list: bool) -> SortKey<'_> {
+     let (k, u) = match order {
+         ListOrder::CreatedAsc | ListOrder::CreatedDesc => (meta.created_at, 0),
++        ListOrder::UpdatedDesc if chat_list => {
++            (before_quiet_run(meta).unwrap_or(meta.updated_at), 0)
++        }
+         ListOrder::UpdatedDesc => (meta.updated_at, 0),
+         // Newest first puts the unarchived (no date) last.
+         ListOrder::ArchivedDesc => (
+@@ -4198,6 +4222,60 @@ mod tests {
+             .collect()
      }
  
-+    /// The chat the newest run went to, of the runs that went to one `of_these`.
-+    pub fn newest_chat(&self, of_these: impl Fn(&str) -> bool) -> Option<&str> {
-+        // By their order: a clock may have been put back.
-+        let newest_first = self
-+            .active
-+            .iter()
-+            .rev()
-+            .chain(&self.latest)
-+            .chain(&self.runs);
-+        newest_first
-+            .filter_map(|run| run.session_id.as_deref())
-+            .find(|chat| of_these(chat))
++    #[tokio::test]
++    async fn chat_list_keeps_quiet_runs_in_place_before_paging() {
++        use serde_json::json;
++        let dir = tempfile::tempdir().unwrap();
++        let service = ticking_service(&dir);
++        let chat = session_with(&service, "daily", json!({"cron_schedule": "s"}), &[]).await;
++        let previous = service.get_meta(&chat).await.unwrap().unwrap().updated_at;
++        let other = session_with(&service, "other", json!({}), &[]).await;
++        let status = |status| SetStatusRequest {
++            session_id: chat.clone(),
++            status,
++            reason: None,
++        };
++        service
++            .set_status(status(SessionStatus::Done))
++            .await
++            .unwrap();
++        let through = service.get_meta(&chat).await.unwrap().unwrap().updated_at;
++        let patch = json!({
++            "session_id": chat, "touch": false,
++            "set": {"cron_quiet": {"previous": previous, "through": through}}
++        });
++        service
++            .patch_meta(serde_json::from_value(patch).unwrap())
++            .await
++            .unwrap();
++        assert_eq!(list_ids(&service, json!({})).await[0], chat);
++        let (page, _) = service
++            .list(list_req(json!({"limit": 1, "chat_list": true})))
++            .await
++            .unwrap();
++        assert_eq!(page.sessions[0].meta.session_id, other);
++        let cursor = page.next_cursor.unwrap();
++        assert!(
++            service
++                .list(list_req(json!({"cursor": cursor})))
++                .await
++                .is_err()
++        );
++        let (last, _) = service
++            .list(list_req(json!({"chat_list": true, "cursor": cursor})))
++            .await
++            .unwrap();
++        assert_eq!(last.sessions[0].meta.session_id, chat);
++        assert_eq!(last.sessions[0].meta.updated_at, through);
++        for next in [SessionStatus::Working, SessionStatus::Done] {
++            service.set_status(status(next)).await.unwrap();
++            assert_eq!(
++                list_ids(&service, json!({"chat_list": true})).await[0],
++                chat
++            );
++        }
 +    }
 +
-     /// Whether the run `id` is in it, answered or not.
-     pub fn holds(&self, id: &str) -> bool {
-         self.active.iter().chain(&self.runs).any(|run| run.id == id)
-diff --git a/cron/src/schedules.rs b/cron/src/schedules.rs
-index 88e57dd73c..582723ed65 100644
---- a/cron/src/schedules.rs
-+++ b/cron/src/schedules.rs
-@@ -27,7 +27,7 @@ use serde_json::{Value, json};
- 
- use crate::agents::{self, AGENTS_DESCRIPTION, AGENTS_FN, AgentsRequest, AgentsResponse};
- use crate::cadence::{Cadence, Fires, widest_gap};
--use crate::definition::{Authority, Definition, Missed, Overlap, Work, codes::NO_FUTURE_FIRE};
-+use crate::definition::{Authority, Missed, Overlap, Work, codes::NO_FUTURE_FIRE};
- use crate::describe::{Description, Viewer, describe, describe_for};
- use crate::fire::chat_of;
- use crate::keeper::{Broken, Keeper, Kept};
-@@ -720,7 +720,7 @@ impl Planned {
-             origin: Origin::Saved,
-             name: Some(definition.name.clone()),
-             owner: owner_of(definition.authority.as_ref(), definition.owned_since),
--            target: Some(target_row(definition, false)),
-+            target: Some(target_row(&kept, false)),
-             expression: definition.expression.clone(),
-             cadence,
-             filter: None,
-@@ -1055,7 +1055,7 @@ fn broken_row(broken: &Broken) -> ScheduleRow {
- }
- 
- /// What a saved schedule runs; what it is called with only when `whole`.
--fn target_row(definition: &Definition, whole: bool) -> RowTarget {
-+fn target_row(Kept { definition, log }: &Kept, whole: bool) -> RowTarget {
-     match &definition.target {
-         Work::Function(target) => RowTarget::Function(Target {
-             function_id: target.function_id.clone(),
-@@ -1066,7 +1066,7 @@ fn target_row(definition: &Definition, whole: bool) -> RowTarget {
-             agent: AgentRow {
-                 prompt: whole.then(|| agent.prompt.clone()),
-                 session_id: agent.session_id.clone(),
--                chat: chat_of(definition),
-+                chat: chat_of(definition, log),
-                 profile: agent.profile.clone(),
-                 model: agent.model.clone(),
-             },
-@@ -1196,7 +1196,7 @@ impl Schedules {
-                     "the saved schedule cannot be read",
-                 )
-             })?;
--        row.target = Some(target_row(&kept.definition, true));
-+        row.target = Some(target_row(kept, true));
-         Ok(row)
-     }
- 
-@@ -1486,6 +1486,7 @@ pub fn register(iii: &Arc<IIIClient>, schedules: Arc<Schedules>) -> Vec<Function
- mod tests {
-     use super::*;
-     use crate::cadence::tests::utc;
-+    use crate::definition::Definition;
- 
-     mod edges;
- 
-@@ -1743,7 +1744,11 @@ mod tests {
-         // Read back by whoever calls it, as any other row.
-         let read: ScheduleRow = serde_json::from_value(row.clone()).unwrap();
-         assert_eq!(serde_json::to_value(&read).unwrap(), row);
--        let whole = serde_json::to_value(target_row(&definition, true)).unwrap();
-+        let kept = Kept {
-+            definition: Arc::new(definition),
-+            log: Arc::default(),
-+        };
-+        let whole = serde_json::to_value(target_row(&kept, true)).unwrap();
-         assert_eq!(whole["input"], json!({ "secret": "x" }));
-     }
- 
-diff --git a/cron/src/schedules/tests/edges.rs b/cron/src/schedules/tests/edges.rs
-index 635b785232..6b35871632 100644
---- a/cron/src/schedules/tests/edges.rs
-+++ b/cron/src/schedules/tests/edges.rs
-@@ -204,19 +204,31 @@ fn the_next_run_is_after_what_was_dealt_with() {
- /// apart.
- #[test]
- fn the_chat_a_schedule_makes_is_not_one_that_was_chosen() {
--    let agent = |more: Value| {
-+    let agent_after = |more: Value, log: Value| {
-         let mut agent = json!({ "prompt": "Look at the failed runs", "model": "m" });
-         for (key, value) in more.as_object().unwrap() {
-             agent[key] = value.clone();
-         }
-         let target = json!({ "target": { "agent": agent } });
--        row(&of("0 0 9 * * *", target, json!({})))["target"]["agent"].clone()
-+        row(&of("0 0 9 * * *", target, log))["target"]["agent"].clone()
-     };
-+    let agent = |more: Value| agent_after(more, json!({}));
-     assert_eq!(agent(json!({})), json!({ "model": "m", "chat": "cron-s1" }));
-     assert_eq!(
-         agent(json!({ "session_id": "s-7" })),
-         json!({ "model": "m", "chat": "s-7", "session_id": "s-7" })
-     );
-+    // Where its newest run went, of those that went to a chat of its own.
-+    let run = |id: &str, started_at: i64, chat: &str| json!({ "id": id, "status": "ok", "started_at": started_at, "session_id": chat });
-+    let runs = [
-+        run("r3", 3, "s-7"),
-+        run("r2", 2, "cron-s1-new-r2"),
-+        run("r1", 1, "cron-s1"),
-+    ];
-+    assert_eq!(
-+        agent_after(json!({}), json!({ "runs": runs })),
-+        json!({ "model": "m", "chat": "cron-s1-new-r2" })
-+    );
- }
- 
- /// The five times it shows are not the five it could clash at.
+     async fn put_bytes(service: &SessionService, session_id: &str, len: usize) {
+         service
+             .put_attachment(PutAttachmentRequest {
