@@ -106,8 +106,8 @@ const refusedWith = (code: string, purpose: Purpose) =>
   });
 
 /** What the vault's worker lists: the keys, and whether the person lets them be copied. */
-const listedFor = (purpose: Purpose) =>
-  call(listKeys, {}, { timeout: ASK_WITHIN }).pipe(
+const listedFor = (purpose: Purpose, asked: typeof listKeys.input.Type = {}) =>
+  call(listKeys, asked, { timeout: ASK_WITHIN }).pipe(
     Effect.mapError(unreachable),
     Effect.flatMap((answer) =>
       "error" in answer
@@ -440,6 +440,18 @@ const canTakeCopies = (worker: keyof typeof COPIED_FOR) =>
     )
   );
 
+/**
+ * What the vault's worker lists for a copy, refused unless the person lets keys be copied. One from
+ * before that setting does not say, and would release the key all the same.
+ */
+const listedForCopy = (asked?: typeof listKeys.input.Type) =>
+  listedFor("copy", asked).pipe(
+    Effect.filterOrFail(
+      ({ copies }) => copies === true,
+      () => notOn("copy")
+    )
+  );
+
 /** The key of an item for a copy: whole, with its line breaks. A key file is no key without its last one. */
 const keyForCopy = (id: string, wanted: string) =>
   Effect.gen(function* readWhole() {
@@ -457,16 +469,14 @@ export const copyVaultKeyForLive = implement(
   copyVaultKeyFor,
   ({ name, worker }) =>
     Effect.gen(function* copyFor() {
+      // Before anything else: while copying is off, the vault is not read, not even for names.
+      yield* listedForCopy({ without_keys: true });
       const wanted = name.trim();
       const secret = yield* copyNameOf(worker, wanted);
       if (!(yield* canTakeCopies(worker))) {
         return yield* signInFailed("not_set_up", say("vault-keys.copy-no-use"));
       }
-      const { copies, keys: listed } = yield* listedFor("copy");
-      // A vault's worker from before the setting does not say, and would release the key all the same.
-      if (copies !== true) {
-        return yield* notOn("copy");
-      }
+      const { keys: listed } = yield* listedForCopy();
       const only = listed.find(({ title }) => title.trim() === wanted);
       if (only === undefined) {
         return yield* notFound("copy");
