@@ -2330,11 +2330,12 @@ test("an account whose copy waits on a key kept elsewhere is named, not in use, 
       const { accounts } = yield* listAccountsLive.handler({});
       yield* signInAs("work", "max@example.com", true);
       const replaced = yield* listServicesLive.handler({});
-      return { accounts, blocked, replaced };
+      const { accounts: since } = yield* listAccountsLive.handler({});
+      return { accounts, blocked, replaced, since };
     }).pipe(within)
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { accounts, blocked, replaced } = exit.value;
+  const { accounts, blocked, replaced, since } = exit.value;
   const before = blocked.services.find(({ id }) => id === "slack");
   assert.deepEqual(before?.declared?.kept_elsewhere_accounts, ["work"]);
   const row = rowOf(blocked, accounts, "slack");
@@ -2358,7 +2359,7 @@ test("an account whose copy waits on a key kept elsewhere is named, not in use, 
   );
   const after = replaced.services.find(({ id }) => id === "slack");
   assert.equal(after?.declared?.kept_elsewhere_accounts, undefined);
-  const again = rowOf(replaced, accounts, "slack");
+  const again = rowOf(replaced, since, "slack");
   const workAgain = again.accounts.find(({ account }) => account === "work");
   assert.ok(workAgain);
   assert.equal(statusFrom(again, workAgain).state, "connected");

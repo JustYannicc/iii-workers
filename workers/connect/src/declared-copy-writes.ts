@@ -32,6 +32,7 @@ import { nameToWrite } from "./declared-places.ts";
 import { forgetUse } from "./declared-use.ts";
 import { deliveryKey, nameTaken } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
+import { rereadPages } from "./pages-reread.ts";
 import { readBy, TokenStore } from "./token-store.ts";
 
 /**
@@ -192,7 +193,10 @@ const sameAccount = (a: Written, b: Written) =>
     ? a.account === b.account
     : a.holder.account_id === b.holder.account_id;
 
-/** What was known of a copy's use is void once it is another account's or sign-in's, or by another Allow. */
+/**
+ * What was known of a copy's use is void once it is another account's or sign-in's, or by another Allow.
+ * A page that read its list before the copy was there is told.
+ */
 const forgetIfAnother = (
   service: string,
   before: readonly (Copy | undefined)[],
@@ -207,7 +211,9 @@ const forgetIfAnother = (
       copy.reviewed?.scopes === reviewed?.scopes
   )
     ? Effect.void
-    : forgetUse(service, next.holder?.account_id);
+    : forgetUse(service, next.holder?.account_id).pipe(
+        Effect.andThen(rereadPages)
+      );
 
 /**
  * The copy as the store has it, once a write that was never read back is looked at: the value

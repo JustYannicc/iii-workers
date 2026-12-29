@@ -80,7 +80,7 @@ import {
 } from "./contracts.ts";
 import type { Discovered, Service, ServiceAccountRow } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { defaultCopies, withDelivery } from "./declared-active.ts";
+import { defaultCopies, withDelivery, ownCopies } from "./declared-active.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { reconcileReviews, syncDeclared } from "./declared-copies.ts";
 import { startsOnPageOnly } from "./declared-gate.ts";
@@ -187,6 +187,20 @@ const withUse = (
   return state === "missing" ? { ...row, use_missing: true } : row;
 };
 
+/** A row with what its page is told of a copy of the account's own that isn't there. */
+const withCopy = (
+  row: ServiceAccountRow,
+  stands: "late" | "waits" | undefined
+): ServiceAccountRow => {
+  if (stands === "late") {
+    return { ...row, delivery_pending: true };
+  }
+  // One found unused stays an error while its new copy is tried.
+  return stands === undefined || row.not_used_by !== undefined
+    ? row
+    : { ...row, use_checking: true };
+};
+
 export const listAccountsLive = implement(listAccounts, (input) =>
   Effect.gen(function* listAccountsHandler() {
     const log = yield* EvlogLogger;
@@ -209,9 +223,11 @@ export const listAccountsLive = implement(listAccounts, (input) =>
     const kept = yield* keptSignIns();
     const apps = yield* appAccounts();
     const at_now = yield* now;
+    const stored = yield* accountsOf();
+    const waiting = yield* ownCopies(input.delivery === false ? [] : stored);
     // Whom an input is for is the person's to read, on the page alone, so no public row has it.
     const aheads = new Map(
-      (yield* accountsOf()).map((record) => [
+      stored.map((record) => [
         `${record.service}/${record.account}`,
         (record.inputs_ahead ?? [])
           .filter(({ until }) => !isPast(until, at_now))
@@ -231,8 +247,8 @@ export const listAccountsLive = implement(listAccounts, (input) =>
         const ahead = aheads.get(at) ?? [];
         const asked =
           ahead.length === 0 ? linked : { ...linked, inputs_ahead: ahead };
-        const use = uses.get(keyOf(row.service, row.account));
-        const used = withUse(asked, use);
+        const key = keyOf(row.service, row.account);
+        const used = withCopy(withUse(asked, uses.get(key)), waiting.get(key));
         const waits =
           signingIn === undefined ? used : { ...used, signing_in: signingIn };
         return keptSignIn === undefined
@@ -341,8 +357,20 @@ export const checkAccountLive = implement(checkAccount, (input) =>
         () => "already_checking" as const
       );
       log.set({ connect: { result } });
+      const isPage = yield* callerIs(appCaller(WORKER));
+      const checked = yield* accountAt(suite, record.account);
+      if (isPage && (yield* ownCopies([checked])).size > 0) {
+        yield* syncDeclared().pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              "its declared copy was not handed over; the next check tries again",
+              cause
+            )
+          )
+        );
+      }
       // Only the page's row says what came of it, so nobody else has the worker asked or waits for it.
-      yield* voidUse(suite, record.account, yield* callerIs(appCaller(WORKER)));
+      yield* voidUse(suite, record.account, isPage);
     }
     return yield* publicAccount(yield* accountAt(suite, record.account));
   })

@@ -240,3 +240,73 @@ test("a sign-in that is over is said first", async () => {
   assert.match(line("main").textContent, /Needs sign-in/u);
   assert.ok(!line("main").textContent.includes(SAID));
 });
+
+const NOT_THERE =
+  "iii couldn't hand this account on to Slack yet. It keeps trying.";
+
+test("an account whose own copy isn't there yet is Checking first, then an error that needs attention, and Connected by itself once it is", async () => {
+  const accounts = [accountOf("main", { use_checking: true })];
+  const { calls, container, fire, line, press, said, tabs } =
+    await mount(accounts);
+  const text = () => line("main").textContent;
+  assert.match(text(), /Checking/u);
+  assert.doesNotMatch(text(), /Connected|Error/u);
+  assert.match(container.textContent, /1 of 2 connected\./u);
+  // The page leaves a second between two reads, so each change is waited for longer than that.
+  accounts[0] = accountOf("main", { delivery_pending: true });
+  await act(async () => {
+    await fire(checksFinished.id, {});
+  });
+  await vi.waitFor(
+    () => {
+      assert.match(text(), /Error/u);
+    },
+    { timeout: 5000 }
+  );
+  assert.ok(text().includes(NOT_THERE), text());
+  assert.doesNotMatch(text(), /Connected|Needs sign-in/u);
+  assert.match(container.textContent, /1 of 2 connected, 1 needs attention\./u);
+  assert.equal(tabs()[1], "Needs attention1");
+  await press("Check now: main");
+  await vi.waitFor(() => {
+    assert.match([...said.values()].join(" "), /was checked/u);
+  });
+  assert.doesNotMatch([...said.values()].join(" "), /works/u);
+  assert.ok(
+    calls.some(({ functionId }) => functionId === "connect::accounts::check")
+  );
+  accounts[0] = accountOf("main");
+  await act(async () => {
+    await fire(checksFinished.id, {});
+  });
+  await vi.waitFor(
+    () => {
+      assert.match(text(), /Connected/u);
+    },
+    { timeout: 5000 }
+  );
+  assert.ok(!text().includes(NOT_THERE));
+});
+
+test("a suite of several services says it of an account's own copy too, and of the default's switch what it said", () => {
+  const declared = { kind: "key", owner: "running", readers: "owner" } as const;
+  const files = { ...SLACK, id: "slack-files", name: "Slack files" };
+  const lineFor = (second: ServiceEntry, isDefault: boolean) => {
+    const account = accountOf("main", {
+      default: isDefault,
+      delivery_pending: true,
+      services: ["slack", "slack-files"],
+    });
+    const [suite] = suitesOf([SLACK, second], [account]);
+    const [row] = suite?.accounts ?? [];
+    assert.ok(suite !== undefined && row !== undefined);
+    return statusFrom(suite, row).said ?? "";
+  };
+  const oneCopy = {
+    ...files,
+    declared: { ...declared, one_copy: true },
+  } as const;
+  assert.equal(lineFor(files, true), NOT_THERE);
+  assert.equal(lineFor(oneCopy, false), NOT_THERE);
+  assert.match(lineFor(oneCopy, true), /^Your default is saved/u);
+});

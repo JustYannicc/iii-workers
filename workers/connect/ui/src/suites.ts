@@ -245,6 +245,8 @@ export interface AccountRow {
   readonly seenAt?: string;
   readonly isDefault: boolean;
   readonly deliveryPending?: true;
+  /** With deliveryPending: it is for a copy of the account's own, not for the default's switch. */
+  readonly ownCopy?: true;
   /**
    * The services with a copy a pending switch waits for, while the account has none of them on:
    * the names of those the person can turn on now.
@@ -952,6 +954,31 @@ const noteUnused = (
   }
 };
 
+/** Notes a copy connect could not write yet, and what the default's switch waits for. */
+const notePending = (
+  row: Mutable<AccountRow>,
+  account: Account,
+  members: readonly ServiceEntry[]
+): void => {
+  if (account.delivery_pending !== true) {
+    return;
+  }
+  row.deliveryPending = true;
+  const copied = members.filter((member) => member.declared?.one_copy === true);
+  if (copied.length === 0 || !account.default) {
+    row.ownCopy = true;
+  }
+  // While one of them is on, the next check finishes the switch by itself.
+  if (
+    copied.length > 0 &&
+    copied.every((member) => !account.services.includes(member.id))
+  ) {
+    row.switchNeeds = copied.flatMap((member) =>
+      canConnect(member) ? [member.name] : []
+    );
+  }
+};
+
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[],
@@ -1040,21 +1067,7 @@ const accountRow = (
   if (waiting !== undefined) {
     row.renewalBlocked = true;
   }
-  if (account.delivery_pending === true) {
-    row.deliveryPending = true;
-    const copied = members.filter(
-      (member) => member.declared?.one_copy === true
-    );
-    // While one of them is on, the next check finishes the switch by itself.
-    if (
-      copied.length > 0 &&
-      copied.every((member) => !account.services.includes(member.id))
-    ) {
-      row.switchNeeds = copied.flatMap((member) =>
-        canConnect(member) ? [member.name] : []
-      );
-    }
-  }
+  notePending(row, account, members);
   return account.unsaid === true ? withoutState(row) : row;
 };
 

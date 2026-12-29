@@ -21,7 +21,10 @@ import type { AccountRecord } from "./accounts.ts";
 import { apartOf, appSuite } from "./apart.ts";
 import { accountRemovalCosts } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { acceptedEntries } from "./declared-entries.ts";
+import { passesOn } from "./declared-places.ts";
 import { removalCosts } from "./removal-costs.ts";
+import { say, suiteNameOf } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
 
 /** One kind of thing a worker counts, with the two sentences for it. */
@@ -212,6 +215,26 @@ const askedOfEach = Effect.fnUntraced(function* askedOfEach(
   return questions;
 });
 
+/** That the next account of the suite gets what reads this one's copy, where that goes by a number. */
+const saidOfPlace = Effect.fnUntraced(function* saidOfPlace({
+  account,
+  service: suite,
+}: AccountRecord) {
+  for (const { entry, handover } of yield* acceptedEntries()) {
+    const service = entry.description;
+    if (
+      suiteOf(service) === suite &&
+      handover !== undefined &&
+      (yield* passesOn(service, handover, account))
+    ) {
+      return [
+        say("declared.passes-on", { service: suiteNameOf(service) }).text,
+      ];
+    }
+  }
+  return [];
+});
+
 export const accountRemovalCostsLive = implement(accountRemovalCosts, (input) =>
   Effect.gen(function* accountRemovalCostsHandler() {
     const { service, suite } = yield* suiteOfAccounts(input.service);
@@ -223,7 +246,10 @@ export const accountRemovalCostsLive = implement(accountRemovalCosts, (input) =>
         : yield* askedOfEach(record, registered, input.turning_off),
       { concurrency: "unbounded" }
     );
-    const says = answers.flatMap((answer) => answer.says);
+    const says = [
+      ...answers.flatMap((answer) => answer.says),
+      ...(input.turning_off === undefined ? yield* saidOfPlace(record) : []),
+    ];
     const complete = answers.every((answer) => answer.complete);
     const log = yield* EvlogLogger;
     log.set({

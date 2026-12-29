@@ -115,6 +115,13 @@ test("the dialog opens at once with its text, and Remove waits for the line belo
   assert.deepEqual(asked(REMOVE), [{ account: "work", service: ID }]);
 });
 
+test("it says that the next account can take this one's place, where connect says so", async () => {
+  const place = "The next Mail account you add can take its place.";
+  await openDialog(() => ({ complete: true, says: [place] }));
+  await answered();
+  assert.equal(lines()[1], place);
+});
+
 test("nothing planned adds no line", async () => {
   await openDialog(() => ({ complete: true, says: [] }));
   await answered();

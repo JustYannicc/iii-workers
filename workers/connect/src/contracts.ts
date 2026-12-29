@@ -3300,7 +3300,7 @@ const ServiceAccountRow = Schema.Struct({
   delivery_pending: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "The default is chosen but connect has not confirmed the switch for every fixed-name copy. The next check tries again.",
+        "The default is chosen but connect has not confirmed the switch for every fixed-name copy. For connect's own page, on any account: connect tried twice in a row and could not write a declared copy of the account's own. The next check tries again.",
     })
   ),
   not_used_by: Schema.optionalKey(
@@ -3318,7 +3318,7 @@ const ServiceAccountRow = Schema.Struct({
   use_checking: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "For connect's own page: connect still finds out whether the worker the account's copy is for acts as the account. The page shows it as being checked, and is told to read the list again once that is known.",
+        "For connect's own page: connect still finds out whether the worker the account's copy is for acts as the account, or that copy is not written yet. The page shows it as being checked, and is told to read the list again once that is known.",
     })
   ),
   use_missing: Schema.optionalKey(
@@ -3669,7 +3669,7 @@ export const removeAccount = defineFunction({
 
 export const accountRemovalCosts = defineFunction({
   description:
-    "What ends with an account when the person removes it: the numbers the workers of its suite's services give, on for it or not, in the words of the services' descriptions (removal_costs), never what the things are. With turning_off, what ends when only those services go off and the account stays. For the dialogs of the Connections page; it removes nothing and turns nothing off.",
+    "What ends with an account when the person removes it: the numbers the workers of its suite's services give, on for it or not, in the words of the services' descriptions (removal_costs), never what the things are; and that the next account added can take this one's place, where a declared copy goes by a number ({PLACE}). With turning_off, what ends when only those services go off and the account stays. For the dialogs of the Connections page; it removes nothing and turns nothing off.",
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::removal-costs",
   callers: "app",
@@ -3693,7 +3693,8 @@ export const accountRemovalCosts = defineFunction({
         "Whether all of it could be found out: every worker answered in time and counted every kind.",
     }),
     says: Schema.Array(Schema.String).annotate({
-      description: "One sentence for each kind there is any of.",
+      description:
+        "One sentence for each kind there is any of, and one where the next account can take this one's place.",
     }),
   }),
   readOnly: true,

@@ -335,7 +335,9 @@ export const declaredAccountLine = (
     return `A key for ${row.copyBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
   }
   if (row.deliveryPending === true) {
-    return pendingLine(suite, row);
+    return row.ownCopy === true
+      ? `iii couldn't hand this account on to ${suite.name} yet. It keeps trying.`
+      : pendingLine(suite, row);
   }
   return row.notUsedBy === undefined
     ? undefined
