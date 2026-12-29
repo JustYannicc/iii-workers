@@ -17,7 +17,11 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "check and sign-in without the adapter", worker: acp-client, commit: 3fc12bf181123989a12bb23eaa4ffefb7ffe7f6b }
+          - { what: "2641 with main", worker: acp-client, commit: 5da517faaf1819bf7e7b649fcb75d5e6b87e1927 }
+          - { what: "2691 with main", worker: acp-client, commit: e3a24c7e7d6b35a9ce183841a57bf32ef5712256 }
+          - { what: "2989 with main", worker: acp-client, commit: c855c83b4cadf438f26f0be27a11f62db03c037e }
+          - { what: "2692 with main", worker: acp-client, commit: 4a4d659a262eaeb7ba345d31750df9db613e5ba5 }
+          - { what: "2986 with main", worker: acp-client, commit: 0d924a9cd9ff8d711018006ffba579b971729de1 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
