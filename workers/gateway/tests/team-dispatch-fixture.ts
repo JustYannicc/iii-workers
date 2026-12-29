@@ -90,6 +90,7 @@ export const fixture = (
     dispatch?: ReturnType<typeof proxyClient>["dispatch"];
     admissionCaller?: string;
     onVerify?: () => void;
+    ownRefusal?: (credential: string) => void;
     onSettlement?: (owner: string | undefined) => void;
   }
 ) => {
@@ -281,6 +282,7 @@ export const fixture = (
       },
     },
     reserve: { tokens: 10, micros: 10, basisPoints: 10 },
+    ...(controls?.ownRefusal && { ownRefusal: controls.ownRefusal }),
     fault: (phase) =>
       stopped ? recordStep(phase) : Effect.die(new Error(phase)),
     stopped: () => stopped,
