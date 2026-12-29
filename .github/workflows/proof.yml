@@ -1,0 +1,37 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 6dfb6110cdbe4fed61106f2ba78457b64e0318cb
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  email:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: taiki-e/install-action@82cd3e7658a6f96c86c0234aeeda1748937cb0a1 # v2.85.13
+        with: { tool: cargo-audit@0.22.2, fallback: none }
+      - name: Before, the audit names all eight. Now none
+        run: |
+          cd code; git show HEAD^:email/Cargo.lock > /tmp/Cargo.lock; cargo audit --file /tmp/Cargo.lock > /tmp/before.txt 2>&1 || true
+          for id in 0649 0650 0659 0665 0666 0667 0668 0669; do grep "RUSTSEC-2026-$id$" /tmp/before.txt || { echo "::error::$id was not named before"; exit 1; }; done
+          cargo audit --file email/Cargo.lock
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Its page, if it has one
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" email
+      - name: Tests
+        run: rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1 && cd code/email && cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        run: cd code/email && cargo clippy --locked --all-targets --all-features -- -D warnings
