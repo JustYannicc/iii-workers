@@ -1,0 +1,95 @@
+name: ide E2E
+run-name: 'Test · shell_e2e · ${{ github.event_name }}'
+
+on:
+  pull_request:
+    paths:
+      - 'ide/**'
+      - '.github/workflows/ide-e2e.yml'
+
+concurrency:
+  group: ide-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Keep integration on the engine release that provides configuration::ensure.
+  III_RELEASE_TAG: 'iii/v0.27.0'
+
+jobs:
+  e2e:
+    name: Harness (default + jailed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Reserve the fixed ports
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
+          sudo ss -Htanp 'sport = :49134'
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Rewrite SSH to HTTPS for public deps
+        run: git config --local url."https://github.com/".insteadOf "ssh://git@github.com/"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: 1.97.1
+      - name: Cache cargo registry & build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: ide
+
+      - name: Install Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: ide/tests/e2e/workers/harness/package-lock.json
+
+      # ide/build.rs builds the injectable UI (ide/ui) via pnpm.
+      # Version comes from the repo-root package.json `packageManager` field.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      # No other job runs ide/ui's vitest suite: ide is a Rust worker.
+      - name: IDE UI tests
+        run: |
+          pnpm --filter '@iii-workers/shell-ui...' install --frozen-lockfile
+          pnpm --dir ide/ui test
+      - name: Install iii engine (latest from main)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 --retry-connrefused --retry-delay 5 \
+            https://install.iii.dev/iii/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Verify engine
+        run: iii --version
+
+      - name: Run default harness
+        working-directory: ide/tests/e2e
+        run: ./run-tests.sh
+
+      - name: Turn snapshot retention with a real engine
+        working-directory: ide
+        env:
+          III_IDE_BIN: ${{ github.workspace }}/ide/target/release/ide
+        run: III_BIN="$(command -v iii)" cargo test --locked --test turn_retention -- --ignored --nocapture
+
+      # Reuse the binary built by the default suite — saves ~40s of cargo build.
+      - name: Run jailed harness (2 cases, S-C1 regression)
+        working-directory: ide/tests/e2e
+        run: ./run-tests.sh --suite=jailed --no-build
+
+      - name: Upload report on failure
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ide-e2e-report
+          path: |
+            ide/tests/e2e/reports/
+          retention-days: 7

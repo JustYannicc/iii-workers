@@ -1,0 +1,466 @@
+name: Harness integration
+
+on:
+  workflow_call:
+    inputs:
+      profile:
+        description: "Build profile of the stack: `ci` (no LTO, fast) or `release` (what ships)"
+        type: string
+        required: false
+        default: release
+      coverage:
+        description: Instrument the harness stack and produce an LLVM coverage report
+        type: boolean
+        required: false
+        default: false
+      source_ref:
+        description: Git ref to check out (empty uses the caller revision)
+        type: string
+        required: false
+        default: ''
+      runner:
+        description: Runner label used for the single Harness stack build
+        type: string
+        required: false
+        default: ubuntu-latest
+      execution-runner:
+        description: Runner label used by validation, Integration, Playwright and coverage
+        type: string
+        required: false
+        default: ubuntu-latest
+      use-cache:
+        description: Reuse prebuilt binaries and compiled crates (false measures a cold build)
+        type: boolean
+        required: false
+        default: true
+    # Absent on a fork's pull request: everything compiles, nothing is stored.
+    secrets:
+      CI_CACHE_ENDPOINT:
+        required: false
+      CI_CACHE_ACCESS_KEY_ID:
+        required: false
+      CI_CACHE_SECRET_ACCESS_KEY:
+        required: false
+
+jobs:
+  validate:
+    name: validate harness scenarios
+    runs-on: ${{ inputs.execution-runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_ref }}
+
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # 1.97.1
+        with:
+          toolchain: 1.97.1
+
+      - uses: ./.github/actions/sccache
+        if: inputs.use-cache
+        with:
+          endpoint: ${{ secrets.CI_CACHE_ENDPOINT }}
+          bucket: ${{ vars.CI_CACHE_BUCKET }}
+          access-key-id: ${{ secrets.CI_CACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.CI_CACHE_SECRET_ACCESS_KEY }}
+
+      # The integration crate links the harness (for its response-language
+      # detector); these tests never serve the harness UI, so a stub bundle
+      # stands in for it and no Node/pnpm is needed here.
+      - name: Stub the embedded harness UI
+        run: mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+
+      - name: Integration crate unit tests
+        env:
+          SKIP_UI_BUILD: "1"
+        run: cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration
+
+      - name: Validate integration scenarios
+        run: make -C harness integration-validate
+
+  build:
+    name: build harness stack
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    outputs:
+      source-sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_ref }}
+
+      - name: Record source revision
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Install verified iii RC
+        id: engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          installer="$RUNNER_TEMP/install-iii.sh"
+          curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 \
+            https://install.iii.dev/iii/main/install.sh -o "$installer"
+          sh "$installer" --rc
+          {
+            echo "$HOME/.local/bin"
+            echo "$HOME/.iii/bin"
+          } >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          bin=$(command -v iii)
+          [[ -x "$bin" ]] || { echo "iii @rc binary is missing or not executable"; exit 3; }
+          version=$("$bin" --version)
+          printf '%s\n' "$version"
+          sha256sum "$bin"
+          echo "III_ENGINE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+
+      # One entry per binary, keyed by the content it is built from: a change
+      # to one worker recompiles that worker and the ones that depend on it.
+      - name: Build integration stack once
+        id: stack
+        uses: ./.github/actions/harness-stack
+        with:
+          profile: ${{ inputs.profile }}
+          bin-dir: target/harness-stack-bin
+          rustflags: ${{ inputs.coverage && '-Cinstrument-coverage -Cllvm-args=-runtime-counter-relocation' || '' }}
+          components: ${{ inputs.coverage && 'llvm-tools' || '' }}
+          compile-cache: ${{ inputs.use-cache }}
+          endpoint: ${{ inputs.use-cache && secrets.CI_CACHE_ENDPOINT || '' }}
+          bucket: ${{ vars.CI_CACHE_BUCKET }}
+          access-key-id: ${{ inputs.use-cache && secrets.CI_CACHE_ACCESS_KEY_ID || '' }}
+          secret-access-key: ${{ inputs.use-cache && secrets.CI_CACHE_SECRET_ACCESS_KEY || '' }}
+
+      - name: Package immutable stack bundle
+        run: |
+          .github/scripts/harness_stack_bundle.sh pack \
+            --output "$GITHUB_WORKSPACE/target/harness-stack.tar.zst" \
+            --source-sha "${{ steps.source.outputs.sha }}" \
+            --engine-version "$III_ENGINE_VERSION" \
+            --engine-bin "${{ steps.engine.outputs.bin }}" \
+            --bin-dir "$GITHUB_WORKSPACE/target/harness-stack-bin"
+
+      - name: Upload stack bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-stack-bundle
+          path: target/harness-stack.tar.zst
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Write build summary
+        if: always()
+        env:
+          RUNNER_LABEL: ${{ inputs.runner }}
+        run: |
+          {
+            echo
+            echo "Built on $RUNNER_LABEL ($RUNNER_NAME, $(nproc) cores)."
+            echo
+            echo "The iii engine was resolved from the latest @rc channel: $III_ENGINE_VERSION."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Rust build timings
+        if: always() && steps.stack.outputs.built != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-integration-rust-timings
+          path: target/integration-build/**/cargo-timings/*.html
+          retention-days: 14
+          if-no-files-found: ignore
+
+  integration:
+    name: run harness integration
+    needs: build
+    runs-on: ${{ inputs.execution-runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ needs.build.outputs.source-sha }}
+
+      - name: Download stack bundle
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness-stack-bundle
+          path: target/bundle-download
+
+      - name: Verify and unpack stack bundle
+        run: |
+          .github/scripts/harness_stack_bundle.sh unpack \
+            --archive target/bundle-download/harness-stack.tar.zst \
+            --destination target/harness-stack \
+            --expected-source-sha "${{ needs.build.outputs.source-sha }}"
+          echo "STACK_BIN_DIR=$GITHUB_WORKSPACE/target/harness-stack/bin" >> "$GITHUB_ENV"
+          echo "III_ENGINE_VERSION=$(jq -er '.engine_version' target/harness-stack/manifest.json)" >> "$GITHUB_ENV"
+
+      - name: Prepare coverage directory
+        if: inputs.coverage
+        run: mkdir -p target/coverage/profraw && touch target/coverage/profraw/.keep
+
+      - name: Run integration scenarios
+        env:
+          LLVM_PROFILE_FILE: ${{ inputs.coverage && format('{0}/target/coverage/profraw/%m_%p%c.profraw', github.workspace) || '' }}
+        run: >-
+          make -C harness integration-run
+          III_BIN="$STACK_BIN_DIR/iii"
+          INTEGRATION_BIN_DIR="$STACK_BIN_DIR"
+          INTEGRATION_JOBS="$(nproc)"
+
+      - name: Verify integration report links
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          reports=(target/integration/*/execution.json)
+          ((${#reports[@]} > 0)) || { echo "no execution reports found"; exit 3; }
+          for execution in "${reports[@]}"; do
+            run_dir=$(dirname "$execution")
+            result_path=$(jq -er '.result_path' "$execution")
+            [[ "$result_path" == "result.json" ]] || {
+              echo "$execution: unexpected result_path $result_path"
+              exit 3
+            }
+            expected=$(jq -er '.result_sha256' "$execution")
+            actual=$(sha256sum "$run_dir/$result_path" | cut -d' ' -f1)
+            [[ "$actual" == "$expected" ]] || {
+              echo "$execution: result digest mismatch"
+              exit 3
+            }
+          done
+
+      - name: Upload integration coverage profiles
+        if: always() && inputs.coverage
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-integration-profraw
+          path: target/coverage/profraw/
+          retention-days: 3
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Upload compact results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: integration-results
+          path: |
+            target/integration/*/result.json
+            target/integration/*/execution.json
+            target/integration/*/teardown.json
+          if-no-files-found: ignore
+
+      - name: Upload full integration diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: integration-failure-diagnostics
+          path: target/integration/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  playwright:
+    name: run Console Playwright (${{ matrix.shard }}/3)
+    needs: build
+    runs-on: ${{ inputs.execution-runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ needs.build.outputs.source-sha }}
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          version: 11.13.1
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+
+      - name: Download stack bundle
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness-stack-bundle
+          path: target/bundle-download
+
+      - name: Verify and unpack stack bundle
+        run: |
+          .github/scripts/harness_stack_bundle.sh unpack \
+            --archive target/bundle-download/harness-stack.tar.zst \
+            --destination target/harness-stack \
+            --expected-source-sha "${{ needs.build.outputs.source-sha }}"
+          echo "STACK_BIN_DIR=$GITHUB_WORKSPACE/target/harness-stack/bin" >> "$GITHUB_ENV"
+          echo "III_ENGINE_VERSION=$(jq -er '.engine_version' target/harness-stack/manifest.json)" >> "$GITHUB_ENV"
+
+      - name: Install Console web dependencies
+        working-directory: ade/web
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        working-directory: ade/web
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Typecheck Console E2E tests
+        working-directory: ade/web
+        run: pnpm typecheck:e2e
+
+      - name: Prepare coverage directory
+        if: inputs.coverage
+        run: mkdir -p target/coverage/profraw && touch target/coverage/profraw/.keep
+
+      - name: Run Console Playwright scenarios
+        working-directory: ade/web
+        env:
+          III_BIN: ${{ github.workspace }}/target/harness-stack/bin/iii
+          HARNESS_INTEGRATION_BIN: ${{ github.workspace }}/target/harness-stack/bin/harness-integration
+          HARNESS_BIN: ${{ github.workspace }}/target/harness-stack/bin/harness
+          CONSOLE_BIN: ${{ github.workspace }}/target/harness-stack/bin/ade
+          QUEUE_BIN: ${{ github.workspace }}/target/harness-stack/bin/queue
+          III_DIRECTORY_BIN: ${{ github.workspace }}/target/harness-stack/bin/iii-directory
+          SESSION_MANAGER_BIN: ${{ github.workspace }}/target/harness-stack/bin/session-manager
+          CONTEXT_MANAGER_BIN: ${{ github.workspace }}/target/harness-stack/bin/context-manager
+          CRON_BIN: ${{ github.workspace }}/target/harness-stack/bin/cron
+          STATE_BIN: ${{ github.workspace }}/target/harness-stack/bin/state
+          DATABASE_BIN: ${{ github.workspace }}/target/harness-stack/bin/database
+          CONSOLE_E2E_ARTIFACTS_DIR: ${{ github.workspace }}/target/console-e2e
+          LLVM_PROFILE_FILE: ${{ inputs.coverage && format('{0}/target/coverage/profraw/%m_%p%c.profraw', github.workspace) || '' }}
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/3
+
+      - name: Upload Playwright coverage profiles
+        if: always() && inputs.coverage
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-playwright-${{ matrix.shard }}-profraw
+          path: target/coverage/profraw/
+          retention-days: 3
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Upload Console E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: console-e2e-artifacts-${{ matrix.shard }}
+          path: target/console-e2e/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # The Workers settings suite drives the real Workers page against an
+  # in-memory backend (ade/web/e2e/workers-harness), so it needs no stack
+  # bundle and runs alongside the build instead of after it.
+  workers-settings:
+    name: run Workers settings Playwright (${{ matrix.shard }}/2)
+    runs-on: ${{ inputs.execution-runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_ref }}
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          version: 11.13.1
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+
+      - name: Install Console web dependencies
+        working-directory: ade/web
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        working-directory: ade/web
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Workers settings Playwright scenarios
+        working-directory: ade/web
+        run: pnpm test:e2e:workers --shard=${{ matrix.shard }}/2
+
+      - name: Upload Workers settings artifacts
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: workers-settings-e2e-artifacts-${{ matrix.shard }}
+          path: target/workers-settings-e2e/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  coverage:
+    name: aggregate harness coverage
+    if: always() && inputs.coverage && needs.build.result == 'success'
+    needs: [build, integration, playwright]
+    runs-on: ${{ inputs.execution-runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ needs.build.outputs.source-sha }}
+
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # 1.97.1
+        with:
+          toolchain: 1.97.1
+          components: llvm-tools
+
+      - name: Download stack bundle
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness-stack-bundle
+          path: target/bundle-download
+
+      - name: Verify and unpack stack bundle
+        run: |
+          .github/scripts/harness_stack_bundle.sh unpack \
+            --archive target/bundle-download/harness-stack.tar.zst \
+            --destination target/harness-stack \
+            --expected-source-sha "${{ needs.build.outputs.source-sha }}"
+
+      - name: Download coverage profiles
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: harness-*-profraw
+          path: target/coverage/profraw
+          merge-multiple: true
+
+      - name: Generate coverage report
+        run: |
+          .github/scripts/coverage_report.sh \
+            --profraw-dir target/coverage/profraw \
+            --output-dir target/coverage/integration \
+            --title harness-integration \
+            --object target/harness-stack/bin/queue \
+            --object target/harness-stack/bin/iii-directory \
+            --object target/harness-stack/bin/session-manager \
+            --object target/harness-stack/bin/context-manager \
+            --object target/harness-stack/bin/cron \
+            --object target/harness-stack/bin/state \
+            --object target/harness-stack/bin/harness \
+            --object target/harness-stack/bin/harness-integration \
+            --object target/harness-stack/bin/ade
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-integration-coverage
+          path: |
+            target/coverage/integration/html/
+            target/coverage/integration/summary.json
+            target/coverage/integration/report.txt
+          retention-days: 14
+          if-no-files-found: ignore
