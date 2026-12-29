@@ -1,0 +1,62 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  types:
+    name: "an Enter is never lost, after review: types and style"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 56796004950b9824158179f8890996a607f6c471
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work/ade/web; set +e
+          npx tsc --noEmit -p tsconfig.app.json; y=$?
+          npx biome check --diagnostic-level=error src/components/chat/Composer.hold-submit.test.tsx src/components/chat/ChatView.lost-enter.test.tsx src/hooks/use-conversations.test.ts src/components/chat/Composer.tsx src/components/chat/ChatView.tsx src/hooks/use-conversations.ts; b=$?; npx eslint --quiet src/components/chat/Composer.hold-submit.test.tsx src/components/chat/ChatView.lost-enter.test.tsx src/hooks/use-conversations.test.ts src/components/chat/Composer.tsx src/components/chat/ChatView.tsx src/hooks/use-conversations.ts; e=$?
+          echo "types $y biome $b eslint $e"; [ $((y + b + e)) = 0 ]
+  tests:
+    name: "an Enter is never lost, after review: the tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 56796004950b9824158179f8890996a607f6c471
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work/ade/web && npx vitest run src/components/chat src/components/sidebar src/lib src/hooks
+  without:
+    name: "without the repair exactly the four new tests fail"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 56796004950b9824158179f8890996a607f6c471
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3226e037f3bd4180e7df56c62a8a8be99faa5547 ea78426483c5c2afb37202387532ab81a1def836
+          git diff ea78426483c5c2afb37202387532ab81a1def836 3226e037f3bd4180e7df56c62a8a8be99faa5547 -- ade/web/src/components/chat/Composer.tsx ade/web/src/components/chat/ChatView.tsx ade/web/src/hooks/use-conversations.ts | git apply -R
+          cd ade/web; set +e; npx vitest run src/components/chat/Composer.hold-submit.test.tsx src/components/chat/ChatView.lost-enter.test.tsx src/hooks/use-conversations.test.ts 2>&1 | tee out.txt
+          for t in "an edit is kept when its message turns out to be with the agent" "an insert behind a message on its way is not called off by typing" "nor does a text a page sends, and typing does not call it off" "hands back one that only says its message was not sent"; do grep -E "(×|FAIL).*$t" out.txt > /dev/null || { echo "NOT RED: $t"; exit 1; }; done
+          grep -E "Tests +4 failed" out.txt
