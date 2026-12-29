@@ -359,9 +359,9 @@ A call with `start_time` or `end_time` read the headers and attributes of every 
 
 ### An allocator of its own for the musl build
 
-Status: **filed** [iii-hq/iii#2927](https://github.com/iii-hq/iii/pull/2927), open.
+Status: **filed** [iii-hq/iii#2927](https://github.com/iii-hq/iii/pull/2927), merged as `1301dd75f`.
 
-musl's allocator takes one lock for every allocation, so an engine that builds large answers for several workers at once mostly waits for it. With mimalloc, opening console pages took about 1 s of processor time instead of 4 s, close to the glibc build. The documentation for choosing a build is [an entry of its own](#say-which-linux-build-to-use-on-a-server).
+musl's allocator takes one lock for every allocation, so an engine that builds large answers for several workers at once mostly waits for it. With mimalloc, opening console pages took about 1 s of processor time instead of 4 s, close to the glibc build. The documentation for choosing a build was [an entry of its own](#say-which-linux-build-to-use-on-a-server).
 
 ### Keep SDK metrics beyond the engine's memory
 
@@ -959,9 +959,9 @@ Status: **filed** [iii-hq/workers#2603](https://github.com/iii-hq/workers/pull/2
 
 ### `tailscale`: manage the tailnet's DNS, users and settings
 
-Status: **filed** [iii-hq/workers#2613](https://github.com/iii-hq/workers/pull/2613), open. Follows [#2176](https://github.com/iii-hq/workers/pull/2176).
+Status: **filed** [iii-hq/workers#2613](https://github.com/iii-hq/workers/pull/2613), merged as `6123f3a24`. Follows [#2176](https://github.com/iii-hq/workers/pull/2176).
 
-The proposed `tailscale::dns::config::*`, `users::*` and `tailnet::settings::*` read and change the DNS, users and settings of the whole tailnet. Setting the DNS configuration requires every field, since the API replaces all of it; a settings change sends only the fields it is given. When a change applied but reading it back failed, the call still succeeds and says so, so a caller repeats the read and not the change.
+`tailscale::dns::config::*`, `users::*` and `tailnet::settings::*` read and change the DNS, users and settings of the whole tailnet. Setting the DNS configuration requires every field, since the API replaces all of it; a settings change sends only the fields it is given. When a change applied but reading it back failed, the call still succeeds and says so, so a caller repeats the read and not the change.
 
 ### `tailscale`: egress routes through an exit node
 
@@ -1323,9 +1323,9 @@ An `fx::check` replay and a reference example for a TypeScript worker that regis
 
 ### Say which Linux build to use on a server
 
-Status: **filed** [iii-hq/iii#2928](https://github.com/iii-hq/iii/pull/2928), open.
+Status: **filed** [iii-hq/iii#2928](https://github.com/iii-hq/iii/pull/2928), closed without a merge: [#2927](#an-allocator-of-its-own-for-the-musl-build) removed its reason.
 
-The install page lists `III_USE_GLIBC` but not when to set it. The new paragraph recommends the glibc build on a server and says what comes with it. It has to change if [#2927](#an-allocator-of-its-own-for-the-musl-build) merges.
+The install page lists `III_USE_GLIBC` but not when to set it. The proposed paragraph recommended the glibc build on a server, because the musl build took several times the processor time for large answers. That holds up to 0.28.2; with the allocator on `main` both take about the same.
 
 ### Docs that disagree with the engine
 
