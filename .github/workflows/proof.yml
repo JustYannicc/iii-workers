@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: f09c93522f21d080305ccaa4e9ec4ac606f3b6c4
+      COMMIT: 0eeb63cc1714e646f01c255dc81834a9861c64cd
       FOLDER: ${{ matrix.folder }}
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
@@ -111,7 +111,7 @@ jobs:
         shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f09c93522f21d080305ccaa4e9ec4ac606f3b6c4 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0eeb63cc1714e646f01c255dc81834a9861c64cd && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get the page builder
         run: npm install -g pnpm@11.13.1
       - name: Run it
