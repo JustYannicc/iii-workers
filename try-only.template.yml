@@ -1,7 +1,7 @@
 name: Try a public commit in a running console
 on:
   push:
-    branches: ["proof/terminals-files-3"]
+    branches: ["proof/terminals-files-4"]
 permissions:
   contents: read
   actions: read

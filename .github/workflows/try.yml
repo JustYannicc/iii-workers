@@ -1,7 +1,7 @@
 name: Try a public commit in a running console
 on:
   push:
-    branches: ["proof/terminals-files-3"]
+    branches: ["proof/terminals-files-4"]
 permissions:
   contents: read
   actions: read
@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 411255b0de7a21cc9743f8d9cbd06e487ae7359f && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 288201e0604922b9aa58d6688b4358384b2cf66b && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ide/ui build
       - run: rustup show active-toolchain || rustup toolchain install
       - working-directory: ide
@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 411255b0de7a21cc9743f8d9cbd06e487ae7359f && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 288201e0604922b9aa58d6688b4358384b2cf66b && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ide/ui exec tsc --noEmit
       - run: pnpm --dir ide/ui exec vitest run
@@ -39,7 +39,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1e8989e4cbb04d7042fbac750a5dbfe19e4baf4f && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1cbd00af45dbf9f6b705a01b97a810a61b3ce552 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52163904119, github-token: "${{ github.token }}", path: got }
