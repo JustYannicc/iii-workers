@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - { part: hide-viewed, sha: 02308848b4f849075bbcd1cc75596036a32f5c4e }
-          - { part: who-reads, sha: cf6b4f988fb80e86f8ab4c1f48d2b245589586f1 }
+          - { part: who-reads, sha: 8dc94ea71760d0f8db90a9e8295ee327bfbf70a3 }
           - { part: artifacts, sha: 6e94a6a0e56c077ef5dc379632a1034dd51896fd }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
