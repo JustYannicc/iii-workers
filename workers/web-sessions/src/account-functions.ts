@@ -1,6 +1,6 @@
 // The account functions: list, sign in (from the vault, else by the person in a tab), check,
 // forget, and the job that keeps every connected session alive.
-import { Clock, Deferred, Effect, Exit, Option } from "effect";
+import { Clock, Deferred, Effect, Exit, Option, Semaphore } from "effect";
 import { constUndefined } from "effect/Function";
 import {
   asUnit,
@@ -527,7 +527,11 @@ const endingOf = (rec: Account, nowMs: number) =>
  * not available is never opened: it is skipped, as every call for it would be refused, so the site
  * never sees it from the engine's own network.
  */
-const checkEach = (due: readonly Account[], s: Settings) =>
+const checkEach = (
+  due: readonly Account[],
+  s: Settings,
+  by: "hand" | "itself" = "itself"
+) =>
   Effect.gen(function* each() {
     const expiries: { site: string; account: string; fresh_until: string }[] = [];
     let lapsed = 0;
@@ -550,7 +554,7 @@ const checkEach = (due: readonly Account[], s: Settings) =>
       }
       // Refused by the gate: the route was changed after the check above, before a tab or after one.
       const state = yield* checkOne(site.value, rec).pipe(
-        countingMisses(rec, "itself"),
+        countingMisses(rec, by),
         Effect.catchTag("RouteUnavailable", () =>
           Effect.succeed("unroutable" as const)
         ),
@@ -598,6 +602,9 @@ const checkEach = (due: readonly Account[], s: Settings) =>
     };
   });
 
+/** One of the two jobs at a time: two checks of one account can undo what the other noted of it. */
+const oneJob = Semaphore.makeUnsafe(1);
+
 /**
  * Each connected account whose last check is older than keep_alive_hours, opened and checked, and
  * one whose credential ends soon on a site that renews it before its end. One
@@ -621,7 +628,10 @@ export const sweepDue = Effect.gen(function* sweep() {
   yield* sweepMissed(yield* allAccounts());
   log.set({ web: counts });
   return { checked: counts.checked, unroutable: counts.unroutable };
-});
+}).pipe(oneJob.withPermit);
+
+/** A site can ask for a day; one that is down is still visited every ten minutes only near the end. */
+const OWED_MS = 2 * 3_600_000;
 
 /**
  * Whether a renewal before the end is still owed: no check has finished since its time began. One
@@ -635,6 +645,7 @@ const isRenewalOwed = (
 ) =>
   ending !== undefined &&
   ending.endsMs > nowMs &&
+  ending.endsMs - nowMs <= OWED_MS &&
   !activeSignIn(rec) &&
   (sinceCheck(kept, rec) !== undefined ||
     rec.checked_at === undefined ||
@@ -642,7 +653,8 @@ const isRenewalOwed = (
 
 /**
  * The accounts whose renewal before the end is owed, checked again without waiting for the hour: a
- * browser or a route that is busy for a while must not cost a sign-in that ends today.
+ * browser or a route that is busy for a while must not cost a sign-in that ends today. Nothing while
+ * the hourly job runs, which looks at them too.
  */
 export const sweepEnding = Effect.gen(function* sweep() {
   const nowMs = yield* Clock.currentTimeMillis;
@@ -654,10 +666,14 @@ export const sweepEnding = Effect.gen(function* sweep() {
       due.push(rec);
     }
   }
-  const counts = yield* checkEach(due, yield* settings.get);
+  // As a check by hand: many of these must not lengthen the hourly job's pause.
+  const counts = yield* checkEach(due, yield* settings.get, "hand");
   (yield* EvlogLogger).set({ web: counts });
   return { checked: counts.checked, unroutable: counts.unroutable };
-});
+}).pipe(
+  oneJob.withPermitsIfAvailable(1),
+  Effect.map(Option.getOrElse(() => ({ checked: 0, unroutable: 0 })))
+);
 
 /** The hourly job's id: a schedule, not a contract. */
 export const KEEP_ALIVE = "web-sessions::keep-alive";

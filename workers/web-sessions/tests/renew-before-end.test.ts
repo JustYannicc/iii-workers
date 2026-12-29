@@ -3,10 +3,10 @@
 // When the login does not go on with the new token, the account says when the sign-in ends.
 import assert from "node:assert/strict";
 
-import { Effect, Fiber, Predicate } from "effect";
+import { Effect, Fiber, Option, Predicate, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
-import { stateSet } from "iii-effect/state";
+import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { BrowserFailed } from "../src/browser.ts";
@@ -20,6 +20,7 @@ const login = "https://login.example.com";
 const who = { account: "personal", site: "stand-in" };
 const key = "stand-in/personal";
 const HOUR = 3_600_000;
+const noted = Schema.decodeUnknownOption(Schema.Struct({ count: Schema.Int }));
 
 const description = {
   apis: [
@@ -221,6 +222,14 @@ const run = async ({
         (exit) => exit !== undefined
       );
       const outcome = yield* Fiber.join(task);
+      if (operation === "between" && !missed) {
+        const kept = yield* call(stateGet, {
+          key,
+          scope: "web-sessions.missed",
+        });
+        const { count } = Option.getOrElse(noted(kept), () => ({ count: 0 }));
+        assert.ok(count <= 1, "the hourly job's pause stays as short as it was");
+      }
       const { accounts } = yield* call(listAccounts, {});
       return { account: accounts[0], outcome };
     })
@@ -358,7 +367,7 @@ for (const [why, owed] of [
 for (const [why, settled] of [
   ["a check finished in that time", { hoursLeft: 1 }],
   ["its time has not begun", { checkedAgo: 3, hoursLeft: 3 }],
-  ["the token has ended", { checkedAgo: 3, hoursLeft: -1 }],
+  ["the token has ended", { checkedAgo: 4, hoursLeft: -1 }],
   ["the token ended after missed checks", { hoursLeft: -1, missed: true }],
 ] as const) {
   test(`between the hours nothing is opened when ${why}`, async () => {
@@ -375,4 +384,23 @@ test("a renewal the site refused is not asked for again between the hours", asyn
     provider: "over",
   });
   assert.deepEqual([r.said, r.state, r.token], [[false], "connected", "old"]);
+});
+
+test("a browser that stays busy leaves the account as it was", async () => {
+  const r = await run({
+    busy: 9,
+    checkedAgo: 3,
+    hoursLeft: 1,
+    operation: "between",
+  });
+  assert.deepEqual([r.checks, r.state, r.token], [[], "connected", "old"]);
+});
+
+test("a site that asks for a day is tried between the hours only near the end", async () => {
+  const signedIn = { ...description.signed_in, renew_before_end_minutes: 1440 };
+  const site = { ...description, signed_in: signedIn };
+  const early = { checkedAgo: 30, operation: "between", site } as const;
+  const far = await run({ ...early, hoursLeft: 3 });
+  const near = await run({ ...early, hoursLeft: 1 });
+  assert.deepEqual([far.checks, far.token, near.token], [[], "old", "new"]);
 });
