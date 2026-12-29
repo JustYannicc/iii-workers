@@ -1,0 +1,48 @@
+name: "The mark behind vowel signs, and the names of two files"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 73fb560c3ede98271e7bd6ad4907bebb978aaffa
+  BEFORE: 39d6f9ab2c5eca8aa2534e5914d01df2e3eb52e2
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    name: "console, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BEFORE $COMMIT -- . | grep -E '[.]tsx?$')" }
+          - name: the four new tests are red without the change
+            run: |
+              T="src/lib/attachments/marks.test.ts src/lib/attachments/names.test.ts src/lib/mentions/token.test.ts src/hooks/use-conversations.draft-names.test.tsx"
+              pnpm exec vitest run $T
+              git checkout -q $BEFORE -- src/lib/attachments/marks.ts src/lib/attachments/names.ts src/lib/mentions/token.ts
+              for t in $T; do if pnpm exec vitest run $t; then echo "$t is green without the change"; exit 1; fi; done
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BEFORE && git checkout -q $COMMIT
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  rust:
+    name: the shared cases in Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+      - run: cargo test
+        working-directory: crates/mention-contract
+      - run: cargo test
+        working-directory: crates/attachment-names
