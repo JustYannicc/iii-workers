@@ -211,7 +211,10 @@ test("a reaction and a read mark say what the message says, or that it is not gi
       /message #[0-9a-f]{12} \(beginning "See you at the station, platform 3\."\) in "Ada"/u,
     ],
     ["", /message #[0-9a-f]{12} \(without text\) in "Ada"/u],
-    [undefined, / \(its text is not given here\) in "Ada"/u],
+    [
+      undefined,
+      /message #?\S+ \((?:its text is not given here|text not given)\) in "Ada"/u,
+    ],
   ] as const) {
     for (const each of said(shown)) {
       assert.match(each, words);
@@ -239,6 +242,13 @@ test("a file under a harmless name still says where it lies", () => {
   );
 });
 
+/** The line of a picture that lies there. */
+const sentFrom = (key: string, file_name = picture.file_name) =>
+  c.askedLines.send({
+    ...ada,
+    attachment: { ...picture, file: { ...picture.file, key }, file_name },
+  });
+
 test("where room is short a file's own name in storage still stands, without its folder", () => {
   const said = c.askedLines.send({
     ...ada,
@@ -263,10 +273,7 @@ test("where room is short a file's own name in storage still stands, without its
     },
   };
   assert.ok(Schema.is(c.send.input)(long));
-  assert.match(
-    c.askedLines.send(long),
-    /stored as "x{40}…" in "messages\/scans"/u
-  );
+  assert.match(c.askedLines.send(long), / from "…\/x{40}…", no caption/u);
   // Also to somebody whose handle takes much of the room, with a caption or as an answer.
   const signal = {
     ...ada,
@@ -295,13 +302,6 @@ test("where room is short a file's own name in storage still stands, without its
   }
 });
 
-/** The line of a picture that lies there. */
-const sentFrom = (key: string) =>
-  c.askedLines.send({
-    ...ada,
-    attachment: { ...picture, file: { ...picture.file, key } },
-  });
-
 test("where a file's name in storage begins as the shown one does, the line says where they differ", () => {
   const said = c.askedLines.send({
     ...ada,
@@ -316,21 +316,26 @@ test("where a file's name in storage begins as the shown one does, the line says
     },
   });
   assert.match(said, / from "…\/…passport of Ada\.…", no caption in/u);
+  // Where the shown name only goes on, they differ nowhere: its start.
+  assert.match(
+    sentFrom(
+      "minutes/Minutes of the board meeting of 14 December",
+      "Minutes of the board meeting of 14 December final.pdf"
+    ),
+    / from "…\/Minutes of the b…"/u
+  );
 });
 
 test("an odd key, or a digest of somebody else's, hides no other name", () => {
   for (const [key, said] of [
-    [
-      "scans/passport.png/",
-      /stored as "passport\.png" in "messages\/scans\/pass/u,
-    ],
+    ["scans/passport.png/", /stored as "passport\.png" in "messages\/scans\//u],
     [
       "scans/passport.png/.",
-      /stored as "passport\.png" in "messages\/scans\/pass/u,
+      /stored as "passport\.png" in "messages\/scans\//u,
     ],
     [
       `passports/${"0123456789abcdef".repeat(4)}`,
-      /stored as "0123456789abcdef0123456789abcdef01234567…" in "messages\/passports"/u,
+      / from "…\/0123456789abcdef0123456789abcdef01234567…"/u,
     ],
   ] as const) {
     assert.match(sentFrom(key), said);

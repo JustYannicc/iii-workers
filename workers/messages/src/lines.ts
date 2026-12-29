@@ -148,6 +148,10 @@ const tellingPart = (stored: string, shown: string, most: RegExp) => {
   const letters = lettersOf(stored);
   const others = lettersOf(shown);
   const at = letters.findIndex((letter, index) => letter !== others[index]);
+  // The shown name has all of it, and more behind it.
+  if (at === -1) {
+    return start;
+  }
   return `…${startOf(letters.slice(at).join(""), most)}`;
 };
 /**
