@@ -10,8 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: 2902, at: cef421ef928bff5155083d5b00c6576201dac245, crate: session-manager, what: clippy }
-          - { pr: 2902, at: cef421ef928bff5155083d5b00c6576201dac245, crate: session-manager, what: tests }
+          - { pr: 2902, at: 41b9717d72c6063a09541bfcbcaab9417c1d01f6, crate: session-manager, what: clippy }
+          - { pr: 2902, at: 41b9717d72c6063a09541bfcbcaab9417c1d01f6, crate: session-manager, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -41,7 +41,7 @@ jobs:
     steps:
       - name: Get the commit and the engine
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cef421ef928bff5155083d5b00c6576201dac245 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 41b9717d72c6063a09541bfcbcaab9417c1d01f6 && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
           for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
