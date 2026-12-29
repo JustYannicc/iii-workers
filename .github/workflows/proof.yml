@@ -27,10 +27,15 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - name: An engine for the harness's tests
+        if: matrix.worker == 'harness'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
       - name: Format, Clippy and tests
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib --bins $([ -f tests/schemas.rs ] && echo --test schemas)
+          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && if [ ${{ matrix.worker }} = harness ]; then unset III_ENGINE_WS_URL III_URL; cargo test --locked --all-features; else cargo test --locked --all-features --lib --bins $([ -f tests/schemas.rs ] && echo --test schemas); fi
   console:
     name: console
     runs-on: ubuntu-24.04
