@@ -333,15 +333,17 @@ export const resetUseWhenEmptyLive = implement(
       if ("nothing" in chosen) {
         return say(chosen.nothing);
       }
+      // Also one that only the first look could read.
+      const seen = new Map([...first.presses, ...presses]);
       const latest = new Map(
-        yield* Effect.forEach(presses.keys(), (account) =>
+        yield* Effect.forEach(seen.keys(), (account) =>
           pressesOf(account).pipe(
             Effect.map((last) => [account, last?.turn ?? 0] as const),
             Effect.mapError(refused)
           )
         )
       );
-      if (wasPressed(first.presses, presses) || wasPressed(presses, latest)) {
+      if (wasPressed(first.presses, presses) || wasPressed(seen, latest)) {
         return say("one_on_its_way" as const);
       }
       const { account, grant } = chosen;
