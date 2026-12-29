@@ -1,0 +1,52 @@
+# The Python SDK as iii's own job runs it, on the oldest and the newest Python that CI runs. The engine is the one
+# built from the commit before: only the Python SDK changed since.
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  COMMIT: 081dbed682651c37ee7f04b246aa131288798779
+  III_TELEMETRY_ENABLED: "false"
+  GET: git init -q . && for try in 1 2 3 4; do git fetch -q --depth 2 https://github.com/JustYannicc/iii.git $COMMIT && break; sleep 20; done && git checkout -q FETCH_HEAD && git log --oneline -1
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { UV_PYTHON: "${{ matrix.python }}" }
+    steps:
+      - run: eval "$GET"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: iii-binary, run-id: "52433075166", github-token: "${{ github.token }}" }
+      - name: Install
+        run: chmod +x iii && pipx install uv && cd sdk/packages/python/iii && uv sync --extra dev && uv run python --version
+      - name: Run it
+        shell: bash
+        env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
+        run: |
+          set -eo pipefail
+          bash scripts/start-iii.sh --config sdk/fixtures/config-test.yaml --port 49199 --pid-file /tmp/iii-engine.pid --log-file /tmp/iii-engine.log
+          cd sdk/packages/python/iii; uv run ruff check src; uv run mypy src; uv run pytest -q
+      - name: The engine's last lines
+        if: failure()
+        run: tail -n 40 /tmp/iii-engine.log || true
+  without:
+    name: without the change the new test fails (3.11)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env: { UV_PYTHON: "3.11" }
+    steps:
+      - run: eval "$GET"
+      - run: |
+          set -eo pipefail
+          pipx install uv; git checkout -q HEAD~1 -- sdk/packages/python/iii/src
+          cd sdk/packages/python/iii; uv sync --extra dev; uv run python --version
+          if uv run pytest -q tests/test_observe_local_dispatch.py -k opens_while_a_call > out.txt 2>&1; then cat out.txt; exit 1; fi
+          tail -n 30 out.txt; grep -q "assert call.local is None" out.txt; grep -q "1 failed" out.txt
