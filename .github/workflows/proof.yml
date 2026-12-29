@@ -4,6 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
+env: { COMMIT: 0b1f37dca1abad35944989c13caef1efce69668b, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
 jobs:
   prove:
     name: ${{ matrix.name }}
@@ -11,78 +12,65 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Standing rules, harness", commit: faf7e60091f68ae7f712decf17589d55a99eeeff, dir: harness, what: tests }
-          - { name: "Standing rules, harness, Clippy and format", commit: faf7e60091f68ae7f712decf17589d55a99eeeff, dir: harness, what: lint }
-          - { name: "Standing rules, iii-directory", commit: faf7e60091f68ae7f712decf17589d55a99eeeff, dir: iii-directory, what: tests }
-          - { name: "Standing rules, the chat's page", commit: faf7e60091f68ae7f712decf17589d55a99eeeff, dir: ade/web, what: page }
-          - { name: "A session's end, harness", commit: 91011e17937ebb89cd8710a342c7f45778662126, dir: harness, what: tests }
-          - { name: "A session's end, harness, Clippy and format", commit: 91011e17937ebb89cd8710a342c7f45778662126, dir: harness, what: lint }
-          - { name: "A session's end, iii-directory", commit: 91011e17937ebb89cd8710a342c7f45778662126, dir: iii-directory, what: tests }
-          - { name: "A session's end, state", commit: 91011e17937ebb89cd8710a342c7f45778662126, dir: state, what: tests }
-          - { name: "A session's end, state, Clippy and format", commit: 91011e17937ebb89cd8710a342c7f45778662126, dir: state, what: lint }
-          - { name: "A session's end, the live scenarios", commit: 91011e17937ebb89cd8710a342c7f45778662126, dir: harness, what: scenarios }
+          - { name: "workflow, every test with an engine", what: tests }
+          - { name: "workflow, Clippy and format", what: lint, dir: workflow }
+          - { name: "harness, Clippy and format", what: lint, dir: harness }
+          - { name: "harness, every test with an engine", what: suite, dir: harness }
+          - { name: "code-runner, every test", what: suite, dir: code-runner }
+          - { name: "Everything that reads iii-permissions.yaml", what: policy }
+          - { name: "The page's tests, types, build and style", what: page }
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      III_E2E_REQUIRE: "1"
+    timeout-minutes: 60
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ${{ matrix.commit }} && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = $COMMIT && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: Build the pages the worker embeds
-        if: matrix.what != 'page'
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
-      - name: Get the engine the tests start
-        if: matrix.what == 'tests'
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Rust and the worker's page
+        if: matrix.what != 'page' && matrix.what != 'look'
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV" && dirname "$bin" >> "$GITHUB_PATH"
-      - name: An engine and a Redis server for the state worker's tests
-        if: matrix.dir == 'state' && matrix.what == 'tests'
-        run: |
-          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
-          printf 'namespace: default\nengine:\n  url: ws://127.0.0.1:29370\ncontainers: {}\n' > worker-compose.yaml
-          nohup "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > engine.log 2>&1 < /dev/null &
-          docker run -d --name redis -p 6379:6379 valkey/valkey:8.1.10-alpine
-          for _ in $(seq 60); do docker exec redis valkey-cli ping 2>/dev/null | grep -q PONG && [ -n "$(ss -ltnH 'sport = :29370')" ] && ready=1 && break; sleep 1; done
-          cat "$RUNNER_TEMP/stack/engine.log"; [ "${ready:-}" = 1 ]
-          { echo "III_ENGINE_WS_URL=ws://127.0.0.1:29370"; echo "III_REDIS_URL=redis://localhost:6379"; echo "III_REDIS_REQUIRE=1"; } >> "$GITHUB_ENV"
-      - name: Rust
-        if: matrix.what != 'page'
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir || 'workflow' }}
       - name: Format and Clippy
         if: matrix.what == 'lint'
         working-directory: ${{ matrix.dir }}
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Every test of the worker
-        if: matrix.what == 'tests'
-        working-directory: ${{ matrix.dir }}
-        shell: bash
+      - name: Every test, with an engine
+        if: matrix.what == 'tests' || matrix.what == 'suite'
+        working-directory: ${{ matrix.dir || 'workflow' }}
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH" III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$III_ENGINE_BIN"
           s=0; cargo test --locked --all-features --no-fail-fast > "$RUNNER_TEMP/tests.txt" 2>&1 || s=$?
-          grep -E '^(test result|failures:|test .* FAILED|error)|panicked at' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
-          [ $s = 0 ] || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -400 || true; tail -30 "$RUNNER_TEMP/tests.txt"; }
+          grep -E '^(test result|test .* FAILED|test list_all|error)|panicked at' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
+          [ $s = 0 ] || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -300 || true; }
           exit $s
-      - name: The live scenarios' own tests and Clippy
-        if: matrix.what == 'scenarios'
-        working-directory: harness
-        run: |
-          cargo test --locked -p harness-e2e -- --skip models_subcommand_accepts_an_optional_provider --skip dashboard_is_available_as_serve_alias
-          cargo clippy --locked -p harness-e2e --all-targets -- -D warnings
-      - name: The page's tests, types and style
+      - name: The tests that read the permissions
+        if: matrix.what == 'policy'
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+      - name: The page
         if: matrix.what == 'page'
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          red=0; cd ade/web
-          pnpm exec vitest run src/components/chat src/components/function-call src/components/observer-activity src/lib/backend src/lib/icon-size-conformance.test.ts || red=1
-          pnpm exec tsc -b --noEmit || red=1
-          pnpm exec biome check src/components/chat/ChatView.held-call.test.tsx src/components/chat/ChatView.tsx src/components/chat/Message.tsx src/components/chat/MessageList.tsx src/components/chat/observer-registration.test.ts src/components/chat/use-held-calls.ts src/components/function-call/HeldCallCard.test.tsx src/components/function-call/HeldCallCard.tsx src/components/observer-activity/model.ts src/lib/backend/held-calls.test.ts src/lib/backend/held-calls.ts src/lib/backend/real.ts src/lib/backend/types.ts src/types/chat.ts || red=1
+          red=0; pnpm --dir workflow/ui test || red=1; pnpm --dir workflow/ui build || red=1
+          npx --yes @biomejs/biome@2.4.10 check workflow/ui/page.tsx workflow/ui/src/context-section workflow/ui/src/page workflow/ui/src/lib/run-view.ts || red=1
           exit $red
+      - name: Pictures
+        if: matrix.what == 'look'
+        env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
+        run: |
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          for f in stand.html stand.tsx shots.mjs; do git show "$GITHUB_SHA:stand/$f" > ade/web/$f; done
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir workflow/ui build && mkdir -p ade/web/public/stand-page && cp workflow/ui/dist/* ade/web/public/stand-page/
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5199 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:5199/stand.html && break; sleep 1; done
+          cd ade/web 2>/dev/null || true; node shots.mjs "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && matrix.what == 'look'
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
