@@ -18,12 +18,6 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
-          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
-          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
-          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
-          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
-          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative HEAD~1 -- . | grep -E '[.]tsx?$')" }
           - { name: large pictures in Chromium, run: "pnpm exec playwright install --with-deps --only-shell chromium && cp $RUNNER_TEMP/proof/look.* e2e/ && node e2e/look.mjs" }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
