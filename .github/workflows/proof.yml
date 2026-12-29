@@ -1,0 +1,90 @@
+name: Installed agents update by themselves
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  WORKER: f18479b568c6c0fed9f7d2ac99d838099ee0560b
+  PAGE: 3d398b59922adbf4071a9e8e48ee7825828597d2
+jobs:
+  worker:
+    name: acp-client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$WORKER" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Format
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          cargo fmt --all -- --check
+      - name: Clippy
+        if: always()
+        working-directory: acp-client
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: always()
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+  mac:
+    name: the registry on a Mac
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$WORKER" && git checkout -q FETCH_HEAD
+          mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
+      - name: Tests
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-fail-fast --lib registry
+          cargo test --locked --all-features --no-fail-fast --test registry_install
+  page:
+    name: ade/web, ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [unit, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$PAGE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types
+        if: matrix.check == 'unit'
+        run: pnpm --filter chat-app typecheck
+      - name: Types of the browser tests
+        if: always() && matrix.check == 'unit'
+        run: pnpm --filter chat-app typecheck:e2e
+      - name: Tests
+        if: always() && matrix.check == 'unit'
+        run: pnpm --filter chat-app test
+      - name: The registry pages in a browser
+        if: matrix.check == 'browser'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          export III_BIN="$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1)"; "$III_BIN" --version
+          pnpm --dir ade/web exec playwright install --with-deps chromium
+          pnpm --dir ade/web exec playwright test e2e/registry-updates.spec.ts e2e/registry-notes.spec.ts
