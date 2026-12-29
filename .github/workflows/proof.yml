@@ -17,7 +17,7 @@ jobs:
       - working-directory: ade/web
         shell: bash {0}
         run: |
-          pnpm exec tsc -p tsconfig.app.json --noEmit; t=$?
+          pnpm typecheck; t=$?
           pnpm exec vitest run src/components/chat src/hooks 2>&1 | tee "$RUNNER_TEMP/tests.log" | tail -60; a=${PIPESTATUS[0]}
           pnpm exec biome check src/components/chat/ChatView.tsx src/components/chat/ChatView.usage-escape.test.tsx src/hooks/use-usage-limits.ts; b=$?
           echo "== without the change, the test has to fail"
