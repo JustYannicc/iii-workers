@@ -13,11 +13,11 @@ jobs:
       matrix:
         include:
           - name: "joined types"
-            commit: 8d89dd39e687fa4f04d7c3f82e784de00214741b
+            commit: e91822398dd72e8ca8869dbf5ca3926bea5e3715
             dir: .
             run: "cd ade/web && pnpm exec tsc -b"
           - name: "joined tests"
-            commit: 8d89dd39e687fa4f04d7c3f82e784de00214741b
+            commit: e91822398dd72e8ca8869dbf5ca3926bea5e3715
             dir: .
             run: "cd ade/web && pnpm exec vitest run src/lib/chat-capabilities.test.ts src/lib/engine-functions.test.ts src/lib/engine-functions.readers.test.ts src/pages/Items/api src/lib/sessions src/lib/export-session.test.ts src/lib/export-session-full.test.ts src/lib/saved-copy src/lib/token-estimate.test.ts src/hooks/use-refresh-saved-chats.test.tsx src/hooks/use-saved-chats.test.tsx src/components/chat/MessageList.interaction.test.tsx src/components/function-call"
           - name: "break tests 1"
