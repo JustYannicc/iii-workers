@@ -1,7 +1,27 @@
 // What a request that asks for a change leaves open when its answer is missing or says nothing: whether
 // the change was made. Shared by connect's own request code and the kit, so it imports neither.
+import { neverLanded } from "iii-effect/client";
+import type { AnySpec, CallFailed } from "iii-effect/contract";
+
 import { say } from "./said.ts";
 import type { Said } from "./said.ts";
+
+/**
+ * Why a call of connect's function `asked` sent nothing, where that is certain: connect surely never took
+ * it, and it can be made again, or it did not fit connect's contract, which is checked before anything is
+ * done; with an `origin` that failure is of a call further in. Of any other failure this says nothing.
+ */
+export const whyUntaken = (
+  failure: CallFailed,
+  asked: AnySpec
+): Said | undefined => {
+  if (neverLanded(failure, asked)) {
+    return say("kit.connect-not-asked");
+  }
+  return failure.code === "invalid_input" && failure.origin === undefined
+    ? say("kit.request-unfit")
+    : undefined;
+};
 
 /**
  * Whether a request asks for a change: any but a GET, and but a POST whose caller says that it only

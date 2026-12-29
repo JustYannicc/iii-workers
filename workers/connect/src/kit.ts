@@ -10,12 +10,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Types from "effect/Types";
 import { EvlogLogger } from "evlog/effect";
-import {
-  call,
-  neverLanded,
-  sayingChanges,
-  sayOnChange,
-} from "iii-effect/client";
+import { call, sayingChanges, sayOnChange } from "iii-effect/client";
 import type { AnySpec, CallFailed } from "iii-effect/contract";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
@@ -48,6 +43,7 @@ import {
   failedOpenly,
   leftOpen,
   leftOpenAfter,
+  whyUntaken,
 } from "./left-open.ts";
 import type { Answered } from "./left-open.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
@@ -65,22 +61,18 @@ const isUndecided = (status: number) => status >= 300 && status < 400;
 const ANSWER_UNWRITTEN = "answer_unwritten";
 
 /**
- * Why there is no answer of connect's own to a call of `asked`. One that connect surely never took was
- * not sent, and can be made again. For a request that asks for a change, any other may have been made:
- * connect can have sent it before it went away or the time ran out, and a call made while the connection
- * is down can still arrive. One that did not fit connect's contract was not sent either, since that is
- * checked before anything is done; with an `origin` that failure is of a call further in.
+ * Why there is no answer of connect's own to a call of `asked`: it was certainly not sent (`whyUntaken`),
+ * or, for a request that asks for a change, it may have been made. Connect can have sent it before it went
+ * away or the time ran out, and a call made while the connection is down can still arrive.
  */
 const unanswered = (
   input: Parameters<typeof asksForChange>[0],
   failure: CallFailed,
   asked: AnySpec
 ) => {
-  if (neverLanded(failure, asked)) {
-    return say("kit.connect-not-asked");
-  }
-  if (failure.code === "invalid_input" && failure.origin === undefined) {
-    return say("kit.request-unfit");
+  const untaken = whyUntaken(failure, asked);
+  if (untaken !== undefined) {
+    return untaken;
   }
   if (!asksForChange(input)) {
     return say("kit.connect-silent");

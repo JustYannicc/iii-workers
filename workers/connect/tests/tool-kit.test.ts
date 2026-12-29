@@ -451,6 +451,29 @@ test("a connect without the function sent nothing; one that fell silent may have
 });
 
 test.each([
+  ["the call itself", undefined, { maybe: false, said: "kit.request-unfit" }],
+  ["one further in", "state::get", SILENT],
+] as const)(
+  "a call that does not fit what it calls was not sent when it is %s",
+  async (_, origin, expected) => {
+    const fields = {
+      code: "invalid_input",
+      functionId: callTool.id,
+      message: "it does not fit",
+    };
+    const unfit = new CallFailed(
+      origin === undefined ? fields : { ...fields, origin }
+    );
+    assert.deepEqual(
+      await silent(Layer.empty, (asked, proceed) =>
+        asked.functionId === callTool.id ? Effect.fail(unfit) : proceed
+      ),
+      expected
+    );
+  }
+);
+
+test.each([
   ["connect never began it", callTool.id, NOT_ASKED],
   ["connect passes it on from further in", "elsewhere::gone", SILENT],
 ] as const)(
