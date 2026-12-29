@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { askingOf } from "../ui/src/ends-accounts.ts";
 import { endsLine, endsLines, worksUntil } from "../ui/src/ends-words.ts";
 import type { EndsAccount } from "../ui/src/ends-words.ts";
 
@@ -312,6 +313,64 @@ test("accounts whose end one page does away with are named in one line, which sa
   );
 });
 
+test("accounts of one page say when the first of them ends, once that is soon", () => {
+  const soon = { ...curable, soon: true };
+  const bo = google({ account: "bo", ends: soon, title: "bo@example.com" });
+  const first = google({ ends: { ...soon, at: "2027-03-12T12:00:00.000Z" } });
+  assert.deepEqual(said([bo, first]), [
+    `Google (ada@example.com and bo@example.com): The first ends on 12 March. ${CURE}${OPEN}`,
+  ]);
+  // One that is over says no day, and one that isn't soon none yet.
+  const over = { ...soon, at: "2027-03-01T00:00:00.000Z" };
+  assert.deepEqual(said([{ ...bo, ends: over }, google({ ends: curable })]), [
+    `Google (bo@example.com and ada@example.com): ${CURE}${OPEN}`,
+  ]);
+});
+
+test("accounts of several services are told apart by those", () => {
+  const cloud = { service: "google-cloud", serviceName: "Google Cloud" };
+  assert.deepEqual(
+    said([
+      google({ ends: curable, title: "Account" }),
+      google({ ...cloud, ends: curable, title: "Account" }),
+    ]),
+    [`Google and Google Cloud: ${CURE}${OPEN}`]
+  );
+});
+
+test("every account one page helps needs its person, not only the first it names", () => {
+  const all = [
+    google({ ends: curable }),
+    google({ account: "bo", ends: curable, title: "bo@example.com" }),
+    google({ account: "cy", title: "cy@example.com" }),
+  ].map((shown) => ({ shown }));
+  assert.deepEqual(
+    askingOf(all).map(({ shown }) => shown.account),
+    ["main", "bo"]
+  );
+});
+
+test("one line of a page names no account that is leaving or signing in, nor a name made from an email", () => {
+  const all = [
+    google({ ends: curable }),
+    google({ account: "bo", ends: curable, leaving: true, title: "bo" }),
+    google({ account: "cy", ends: curable, signingIn: true, title: "cy" }),
+    google({
+      account: "di-example-com",
+      ends: curable,
+      made: true,
+      title: "",
+    }),
+  ];
+  const [line, ...more] = endsLines(all, now);
+  assert.deepEqual(more, []);
+  assert.deepEqual(line?.cures?.map(({ account: name }) => name).toSorted(), [
+    "di-example-com",
+    "main",
+  ]);
+  assert.doesNotMatch(`${line?.who}${line?.text}`, /\bbo\b|\bcy\b|di-example/u);
+});
+
 test("an account that stopped says so first, and what does away with it stands right after", () => {
   const over = { ...curable, at: "2027-03-01T00:00:00.000Z" };
   assert.deepEqual(
@@ -331,6 +390,8 @@ test("an account that stopped says so first, and what does away with it stands r
 test("only a page over https is opened, and no other address is said", () => {
   for (const at of [
     "http://example.com/",
+    "https://accounts.google.com@example.com/",
+    "https://:secret@example.com/",
     "ftp://example.com/",
     "example.com",
     "",

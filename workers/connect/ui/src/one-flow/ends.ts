@@ -4,9 +4,17 @@ import type { AccountEnd } from "../ends-words.ts";
 import type { Mutable } from "../suites.ts";
 import type { Account } from "./service.ts";
 
-/** Whether a new sign-in helps: one of the last kind ends that day too. */
-const signsInAnew = ({ cannot }: Account, { final }: AccountEnd): boolean =>
-  final !== true && cannot?.includes("again") !== true;
+/**
+ * Whether a new sign-in is the thing to press: one of the last kind ends that day too, and what else its
+ * row has to press comes first, such as the app's client secret, without which no sign-in works.
+ */
+const signsInAnew = (
+  { cannot, status }: Account,
+  { final }: AccountEnd
+): boolean =>
+  final !== true &&
+  status.fix === undefined &&
+  cannot?.includes("again") !== true;
 
 /** An end the person can do away with, whatever else its row says: the page for it, then the sign-in. */
 const withCure = (

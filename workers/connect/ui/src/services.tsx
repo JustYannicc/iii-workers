@@ -151,7 +151,7 @@ export const Services = ({
   renderNeeds,
   renderStep,
 }: {
-  /** The services with an account that needs its person, or ends soon. */
+  /** The services with an account that needs its person, ends soon, or has an end that can be done away with. */
   asking?: ReadonlySet<string>;
   panelContext?: PageRenderProps["panelContext"];
   services?: readonly ServiceEntry[];
