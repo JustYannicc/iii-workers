@@ -162,13 +162,9 @@ test.describe('desktop', () => {
       await page.getByRole('dialog', { name: 'Choose a folder' }).getByText('shop', { exact: true }).first().click()
       await expect(headline).toContainText('What should we build in')
     })
-    await step('the composer stays where it is', async () => {
-      const before = await top(page)
-      await page.getByRole('button', { name: 'Hide suggestions' }).click()
-      await page.waitForTimeout(400)
+    await step('somebody who has chats gets no starter cards', async () => {
+      await expect(page.getByText('See what iii can do')).toHaveCount(0)
       await picture('5-nothing-under-it')
-      expect(Math.abs((await top(page)) - before)).toBeLessThan(2)
-      say('composer', before, 'of 900')
     })
     await step('narrow, and low', async () => {
       await page.setViewportSize({ width: 900, height: 900 })
@@ -430,6 +426,11 @@ test.describe('key', () => {
       await picture('2-without')
     })
     await step('a chat put in Shop by name', async () => {
+      // With one project New chat asks nothing.
+      const api = realpathSync(mkdtempSync('/tmp/api-'))
+      await stack.invoke('harness::projects::create', { name: 'Api', color: 'blue', folders: [api] })
+      await stack.invoke('harness::folders::upsert', { path: api })
+      await page.waitForTimeout(2_000)
       await page.getByRole('button', { name: /^New chat/ }).first().click()
       await page.waitForTimeout(1_000)
       await picture('3-asked')

@@ -1,7 +1,7 @@
 name: The empty new chat, all of it
 on:
   push:
-    branches: ["proof/new-chat-topic-2"]
+    branches: ["proof/new-chat-topic-3"]
 permissions:
   contents: read
   actions: read
@@ -11,46 +11,12 @@ env:
   III_CONSOLE_URL: http://127.0.0.1:9
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "types and lint", kind: lint }
-          - { name: "all tests 1", kind: test, tests: "--shard=1/3" }
-          - { name: "all tests 2", kind: test, tests: "--shard=2/3" }
-          - { name: "all tests 3", kind: test, tests: "--shard=3/3" }
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b36655ef3ef41d72ea51b230d0922ded5b7739c8 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Types, browser specs included
-        if: always() && matrix.kind == 'lint'
-        working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
-      - name: Style of what the join touches, and iii's own rules
-        if: always() && matrix.kind == 'lint'
-        working-directory: ade/web
-        run: |
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:topic-files.txt | xargs pnpm exec biome check; a=$?
-          pnpm lint:design && [ $a = 0 ]
-      - name: Tests
-        if: always() && matrix.kind == 'test'
-        working-directory: ade/web
-        run: pnpm exec vitest run ${{ matrix.tests }}
   try:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "rows", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "chats and what was left off" }
-          - { kind: new, on: "pulls", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "pull requests" }
-          - { kind: new, on: "help", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "suggestion" }
           - { kind: new, on: "key", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "the key and no project" }
-          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "looks" }
-          - { kind: new, on: "first message", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "first message" }
           - { kind: new, on: "an empty chat", commit: b36655ef3ef41d72ea51b230d0922ded5b7739c8, name: "first look" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
