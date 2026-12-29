@@ -4,6 +4,7 @@ import {
   largeRequests,
   missingMinutes,
   missingNow,
+  severalRequests,
 } from "health-contract/forecast-view";
 
 import type {
@@ -111,6 +112,10 @@ export const gapEnds =
 const unreadEnds =
   "Once every account can be read again, the usual number is back after four to five weeks.";
 
+/** The reading stays in the plan until its week is no longer one of the last four. */
+export const severalEnds =
+  "The usual number is back by itself four to five weeks after the last such reading.";
+
 // Only a minimum can be known then, and why.
 const causes = new Map([
   [refused, { ends: "", text: missed }],
@@ -123,13 +128,23 @@ const causeOf = ({ reason }: ForecastProviderView) =>
 const weekly = (row: ForecastProviderView) =>
   row.quality === "review" && row.exactNotComputed === true;
 
+const unplaced = (row?: ForecastProviderView) =>
+  row?.reason === severalRequests;
+
+/** The least counts only the week. "At least 1" beside a dozen accounts would read
+ * as if one were enough. */
+const coversWeek = (row?: ForecastProviderView) =>
+  unplaced(row) &&
+  row?.minimumAccounts !== undefined &&
+  row.minimumAccounts <= row.paid;
+
 const needs = (row: ForecastProviderView, prefix = ""): ForecastCell => {
   if (weekly(row)) {
-    return row.minimumAccounts === undefined
+    return row.minimumAccounts === undefined || coversWeek(row)
       ? null
       : { minimum: formatCount(row.minimumAccounts) };
   }
-  if (causeOf(row)) {
+  if (causeOf(row) || unplaced(row)) {
     return null;
   }
   if (row.quality !== "ready" || row.required === null) {
@@ -141,10 +156,37 @@ const needs = (row: ForecastProviderView, prefix = ""): ForecastCell => {
   return { text: extra > 0 ? `${total} (${prefix}${extra} more)` : total };
 };
 
+const covered = (what: string) =>
+  `The accounts you have cover what ${what}, but that says nothing about the five hours.`;
+
+const unplacedReason = (
+  current: ForecastProviderView,
+  later?: ForecastProviderView
+) => {
+  const least = [current, later].some(
+    (row) => row?.minimumAccounts !== undefined && !coversWeek(row)
+  );
+  if (least && coversWeek(current)) {
+    return `${severalRequests}. ${covered("today's team needs for the week")} The number for the larger team is a minimum. ${severalEnds}`;
+  }
+  if (least) {
+    return `${severalRequests}, so this is a minimum. ${severalEnds}`;
+  }
+  return coversWeek(current)
+    ? `${severalRequests}. ${covered("the week needs")} ${severalEnds}`
+    : `${severalRequests}. The measured use does not establish a minimum. ${severalEnds}`;
+};
+
 const reviewReason = (
   current: ForecastProviderView,
   later?: ForecastProviderView
 ) => {
+  if (unplaced(current)) {
+    return unplacedReason(current, later);
+  }
+  if (later && unplaced(later)) {
+    return `For the larger team: ${unplacedReason(later)}`;
+  }
   const cause = causeOf(current);
   if (cause) {
     const { ends, text } = cause;

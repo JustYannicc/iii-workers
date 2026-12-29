@@ -286,6 +286,42 @@ const spend = (row: Candidate, step: Step, start: number, share: number) => {
   }
 };
 
+// What an account used in one minute, and why it fits on none. Several requests
+// can have made what only the five hours refuse.
+const loadOf = (
+  { debit, frame: { enrolled } }: Step,
+  source: Slot,
+  options: readonly Candidate[],
+  headcount: number,
+  most: number
+) => {
+  // A session does not make a load indivisible if a peer has none.
+  const optional = options.some(
+    (r) => r.credits.length < source.counters.length
+  );
+  let used = false;
+  let max = 0;
+  let weekly = 0;
+  for (let j = 0; j < source.counters.length; j += 1) {
+    const amount = valueAt(debit, source.start + j);
+    used ||= amount > 0;
+    if (j > 0 || !optional) {
+      max = Math.max(max, amount);
+    }
+    if (source.counters[j]?.period !== session) {
+      weekly = Math.max(weekly, amount);
+    }
+  }
+  if (!used) {
+    return "none";
+  }
+  const share = Math.min(enrolled, headcount);
+  if (max * share <= most * enrolled) {
+    return "fits";
+  }
+  return weekly * share > most * enrolled ? "indivisible" : "five_hours";
+};
+
 export const replayClaude = (
   steps: readonly Step[],
   trial: ProjectionReplayRequest,
@@ -301,7 +337,7 @@ export const replayClaude = (
     return { at: null, blocked: "template" as const };
   }
   for (const step of steps) {
-    const { frame, at, debit } = step;
+    const { frame, at } = step;
     if (!refresh(step, pool.accounts, reserve, startsWithUse)) {
       return { at };
     }
@@ -311,27 +347,13 @@ export const replayClaude = (
       if (!s || !options) {
         return { at };
       }
-      // A session does not make a load indivisible if a peer has none.
-      const optional = options.some(
-        (r) => r.credits.length < s.counters.length
-      );
-      let used = false;
-      let max = 0;
-      for (let j = 0; j < s.counters.length; j += 1) {
-        const amount = valueAt(debit, s.start + j);
-        used ||= amount > 0;
-        if (j > 0 || !optional) {
-          max = Math.max(max, amount);
-        }
-      }
-      if (!used) {
+      const most = limit - reserve;
+      const load = loadOf(step, s, options, trial.headcount, most);
+      if (load === "none") {
         continue;
       }
-      if (
-        max * Math.min(frame.enrolled, trial.headcount) >
-        (limit - reserve) * frame.enrolled
-      ) {
-        return { at, blocked: "indivisible" as const };
+      if (load !== "fits") {
+        return { at, blocked: load } as const;
       }
       for (
         let members = trial.headcount;

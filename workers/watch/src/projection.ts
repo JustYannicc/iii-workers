@@ -3,6 +3,7 @@ import {
   largeRequests,
   notVerified,
   quotaReasons,
+  severalRequests,
   unsizedWithApart,
 } from "health-contract/forecast-view";
 
@@ -166,7 +167,7 @@ export interface ProjectionReplayRequest {
 export interface ProjectionReplayResult {
   readonly limitingWeek?: "fable";
   /** A larger inventory cannot repair this trial. */
-  readonly blocked?: "shared" | "template" | "indivisible";
+  readonly blocked?: "shared" | "template" | "indivisible" | "five_hours";
   readonly feasible: boolean;
   readonly weeklyGap: number;
   readonly peakGap: number;
@@ -1116,6 +1117,11 @@ const initialForecast = (
   bindingAt: initial.bindingAt,
 });
 
+// One load over what the reserve leaves of five hours fits nowhere, but several
+// requests may have made it.
+const unplaced = ({ blocked }: ProjectionReplayResult) =>
+  blocked === "five_hours" ? severalRequests : notVerified;
+
 const makeProviderPlan = (
   provider: ProjectionProvider,
   headcount: number,
@@ -1226,7 +1232,7 @@ const makeProviderPlan = (
         reason:
           sharedOnly || result.blocked === "shared"
             ? "Shared quota needs a limit review"
-            : notVerified,
+            : unplaced(result),
         required: null,
         replay: result,
       },
@@ -1339,7 +1345,9 @@ export const currentCapacity = (
     ).plan;
   const plan = size(reserve);
   if (plan.required === null) {
-    return;
+    return plan.reason === severalRequests
+      ? { reason: severalRequests }
+      : undefined;
   }
   const additional = plan.required - provider.paid;
   const withoutReserve = reserve === 0 ? plan : size(0);
@@ -1374,12 +1382,15 @@ const withMinimum = (
     return plan;
   }
   const refused = plan.reason === refusedWork;
-  if (!refused && mode !== "only" && !exhausted) {
+  // The week needs its accounts however many requests made that use.
+  const unclear = plan.reason === severalRequests;
+  if (!refused && !unclear && mode !== "only" && !exhausted) {
     return plan;
   }
-  const rate = refused
-    ? refusedRate(plan.provider)
-    : plan.forecast.trend.projectedRate;
+  const measured = unclear
+    ? growthRate(plan.provider.periods, false)
+    : plan.forecast.trend;
+  const rate = refused ? refusedRate(plan.provider) : measured.projectedRate;
   const eligible =
     refused ||
     (plan.quality === "review" && plan.forecast.learningReason === null);
@@ -1387,7 +1398,11 @@ const withMinimum = (
     eligible && enrolled >= 3
       ? weeklyMinimum(plan.provider, rate, headcount, reserve)
       : undefined;
-  if (refused && minimumAccounts === undefined && mode !== "only") {
+  if (
+    (refused || unclear) &&
+    minimumAccounts === undefined &&
+    mode !== "only"
+  ) {
     return plan;
   }
   return {

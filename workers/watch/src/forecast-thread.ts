@@ -110,7 +110,7 @@ export const forecastAnswer = <E, R>(
     ...(admittedThrough !== undefined && { admittedThrough }),
   }).pipe(
     Effect.flatMap((row) =>
-      published(row, minimumMode !== undefined, true, true).pipe(
+      published(row, minimumMode !== undefined, true, true, false, true).pipe(
         Effect.map((view): typeof ThreadForecast.Type => ({
           ...view,
           stages: view.stages.map((stage, i) => ({

@@ -31,6 +31,8 @@ export const ForecastInput = Schema.Struct({
   largeRequests: Schema.optionalKey(Schema.Literal(true)),
   // Only clients that know the reasons for missing minutes.
   gaps: Schema.optionalKey(Schema.Literal(true)),
+  // Only clients that know the reason for a reading no account has room for.
+  severalRequests: Schema.optionalKey(Schema.Literal(true)),
   teamSizes: Schema.Array(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxStageSize }))
   ).check(
@@ -74,6 +76,11 @@ export const missingMinutes =
 export const missingNow =
   "Some minutes of the last four weeks are missing from the record, and an account can't be read now" as const;
 
+/** Use can show only later, all at once. Whether it was one request or several
+ * decides if it fits on the accounts, and no reading says that. */
+export const severalRequests =
+  "One reading shows more five-hour use than the reserve leaves on an account, and can't tell one large request from several" as const;
+
 /** What a client that doesn't know the reason for large requests gets. */
 export const notVerified =
   "No feasible account count was verified within the replay bound" as const;
@@ -87,6 +94,7 @@ export const ForecastReason = Schema.Literals([
   largeRequests,
   missingMinutes,
   missingNow,
+  severalRequests,
   "Blocked work is not quantified",
   "Current enrollment is unavailable",
   "Fewer than two complete comparable periods are available",

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { Schema } from "effect";
 import { constVoid } from "effect/Function";
+import { severalRequests } from "health-contract/forecast-view";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -222,6 +223,7 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
         gaps: true,
         largeRequests: true,
         minimumAccounts: true,
+        severalRequests: true,
         singleAddition: true,
         teamSizes: [],
       },
@@ -230,6 +232,7 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
         gaps: true,
         largeRequests: true,
         minimumAccounts: true,
+        severalRequests: true,
         singleAddition: true,
         teamSizes: [1000],
       },
@@ -332,6 +335,29 @@ test("Models reads gauges once, expires the needle in place and only starts the 
     teamForecast.id,
     teamForecast.id,
   ]);
+});
+
+test("the reason for a reading no account has room for stays on an open page", async () => {
+  const { panel } = await mount(() => ({
+    providers: [
+      {
+        provider: "claude",
+        state: "unavailable",
+        observedAt: Date.now() - 119_000,
+        reason: severalRequests,
+      },
+    ],
+  }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300_000);
+  });
+  const text = panel().textContent ?? "";
+  assert.ok(text.includes("Projection unavailable"), text);
+  assert.ok(
+    text.includes(`${severalRequests}. The usual number is back by itself`),
+    text
+  );
+  assert.doesNotMatch(text, /Reading expired/u);
 });
 
 for (const [reason, label] of [

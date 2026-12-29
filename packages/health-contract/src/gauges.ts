@@ -6,6 +6,7 @@ import {
   EnrollmentHold,
   LearningSince,
   quotaReasons,
+  severalRequests,
 } from "./forecast-view.ts";
 
 const options = Schema.Struct({
@@ -15,6 +16,7 @@ const options = Schema.Struct({
   gaps: Schema.optionalKey(Schema.Literal(true)),
   largeRequests: Schema.optionalKey(Schema.Literal(true)),
   live: Schema.optionalKey(Schema.Literal(true)),
+  severalRequests: Schema.optionalKey(Schema.Literal(true)),
   speed: Schema.optionalKey(Schema.Literal(true)),
   subscriptions: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -23,7 +25,10 @@ export const GaugeInput: Schema.Codec<typeof options.Type> =
     .check(...dashboardInputChecks(Object.keys(options.fields)))
     .pipe(Schema.decodeTo(options));
 
-export const GaugeReason = Schema.Literals(Object.values(quotaReasons));
+export const GaugeReason = Schema.Literals([
+  ...Object.values(quotaReasons),
+  severalRequests,
+]);
 
 const percent = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 100 })
@@ -123,6 +128,15 @@ const withoutDisconnected = (row: Gauge): Gauge => {
   return { ...known, observedAt: null };
 };
 
+// An older Gateway refuses an answer with a reason it doesn't know.
+const withoutLateUse = (row: Gauge): Gauge => {
+  if (row.state !== "unavailable" || row.reason !== severalRequests) {
+    return row;
+  }
+  const { reason: _reason, ...known } = row;
+  return known;
+};
+
 const onlyAsked = (
   { gap, speed, subscriptions, ...ordinary }: typeof estimate.Type,
   input: typeof GaugeInput.Type,
@@ -150,7 +164,9 @@ export const forGaugeReader = (
     input.speed === true &&
     view.speedUnavailable === true && { speedUnavailable: true as const }),
   providers: view.providers.map((given) => {
-    const row = input.gaps === true ? given : withoutDisconnected(given);
+    const known =
+      input.severalRequests === true ? given : withoutLateUse(given);
+    const row = input.gaps === true ? known : withoutDisconnected(known);
     // An older page would take the figures for those of all accounts.
     if ("apart" in row && row.apart !== undefined && input.apart !== true) {
       return {

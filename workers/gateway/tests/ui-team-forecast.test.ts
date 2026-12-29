@@ -8,6 +8,7 @@ import {
   largeRequests,
   missingMinutes,
   missingNow,
+  severalRequests,
 } from "health-contract/forecast-view";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
@@ -189,6 +190,84 @@ test("missing minutes say that they end by themselves, and speak of no refusal",
     null,
     `${missingMinutes}. The measured use does not establish a minimum. ${ends}`,
   ]);
+});
+
+const late = (least?: number) => ({
+  ...gapRow(least),
+  quality: "review" as const,
+  reason: severalRequests,
+});
+const cellsOf = (now: ForecastProviderView, added: ForecastProviderView) => {
+  const [first, second] = view.stages;
+  assert.ok(first && second);
+  const [row] = forecastModel({
+    ...view,
+    stages: [
+      { ...first, providers: [now] },
+      { ...second, providers: [added] },
+    ],
+  }).rows;
+  return [row?.now, row?.added, row?.review?.short];
+};
+
+// The pool pays for three accounts.
+test("a reading no account has room for says why, and names a least only above the accounts there are", () => {
+  const ends =
+    "The usual number is back by itself four to five weeks after the last such reading.";
+  const covered =
+    "The accounts you have cover what the week needs, but that says nothing about the five hours.";
+  for (const [now, added, cells, said] of [
+    [1, 3, [null, null, false], `. ${covered} ${ends}`],
+    [
+      4,
+      8,
+      [{ minimum: "4" }, { minimum: "8" }, true],
+      `, so this is a minimum. ${ends}`,
+    ],
+    [
+      1,
+      4,
+      [null, { minimum: "4" }, false],
+      `. ${covered.replace("the week needs", "today's team needs for the week")} The number for the larger team is a minimum. ${ends}`,
+    ],
+    [
+      undefined,
+      undefined,
+      [null, null, false],
+      `. The measured use does not establish a minimum. ${ends}`,
+    ],
+  ] as const) {
+    assert.deepEqual(cellsOf(late(now), late(added)), cells);
+    assert.equal(
+      saidOf(late(now), late(added))[1],
+      `${severalRequests}${said}`
+    );
+  }
+  // A team that shrank can have a number today and none for more people.
+  const today = provider("claude", "ready", 3, 0);
+  assert.deepEqual(cellsOf(today, late(3)).slice(0, 2), [
+    { text: "3 accounts" },
+    null,
+  ]);
+  for (const [least, words] of [
+    [3, `. ${covered}`],
+    [4, ", so this is a minimum."],
+  ] as const) {
+    assert.equal(
+      saidOf(today, late(least))[1],
+      `For the larger team: ${severalRequests}${words} ${ends}`
+    );
+  }
+  // Beside an account kept apart only today's team is sized.
+  const apart: ForecastProviderView = {
+    ...late(),
+    apart: 1,
+    reason: "Quota readings are stale",
+  };
+  assert.equal(
+    saidOf(late(1), apart)[1],
+    `${severalRequests}. ${covered} ${ends}`
+  );
 });
 
 test("a missing monthly cost is named only when every account count is known", () => {
@@ -552,6 +631,7 @@ test("the panel asks for current enrolment alone, or with the people added", asy
         gaps: true,
         largeRequests: true,
         minimumAccounts: true,
+        severalRequests: true,
         singleAddition: true,
         teamSizes: [],
       },
@@ -560,6 +640,7 @@ test("the panel asks for current enrolment alone, or with the people added", asy
         gaps: true,
         largeRequests: true,
         minimumAccounts: true,
+        severalRequests: true,
         singleAddition: true,
         teamSizes: [8],
       },

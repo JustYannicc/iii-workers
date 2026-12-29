@@ -1,4 +1,5 @@
 import * as Atom from "effect/reactivity/Atom";
+import { severalRequests } from "health-contract/forecast-view";
 
 import { pollVisible } from "../pool/visible.ts";
 import type { Panel } from "./fresh-read.ts";
@@ -17,6 +18,8 @@ export const expires = (row: PageGauge) => {
   if (
     row.state === "unavailable" &&
     (row.accounts !== undefined || row.reason !== undefined) &&
+    // It is about closed weeks, not about the last reading.
+    row.reason !== severalRequests &&
     row.observedAt !== null
   ) {
     return row.observedAt + lifetime;
