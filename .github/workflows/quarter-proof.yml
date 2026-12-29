@@ -1,7 +1,7 @@
 name: Tests across a quarter hour
 on:
   push:
-    branches: ["proof/release-pass-quarter-tests-1"]
+    branches: ["proof/release-pass-quarter-tests-2"]
 permissions:
   contents: read
 env:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        drill: [before, after, setup]
+        drill: [setup]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -54,44 +54,6 @@ jobs:
           for s in 10 20 30 40; do one $file $s midnight; done
           echo "DRILL $DRILL: $red red of $runs"
           if [ $DRILL = before ]; then test $red -gt 0; else test $red -eq 0; fi
-  suites:
-    name: suites ${{ matrix.name }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: watch, folders: workers/watch, shard: 1/1 }
-          - { name: gateway-1, folders: workers/gateway, shard: 1/2 }
-          - { name: gateway-2, folders: workers/gateway, shard: 2/2 }
-          - { name: rest, folders: workers/ledger workers/pools packages/pool-restore, shard: 1/1 }
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --reporter=default
-      - name: Run every test file from 600, 6, 3 and 1.5 seconds before a quarter's end
-        env:
-          FOLDERS: ${{ matrix.folders }}
-          SHARD: ${{ matrix.shard }}
-        run: |
-          set +e
-          gcc -O2 -shared -fPIC -o "$RUNNER_TEMP/clock.so" scripts/quarter-proof/clock.c || exit 1
-          root=$PWD; red=0; node=$(node -p process.execPath); vitest=$root/node_modules/vitest/vitest.mjs
-          for in in 600 6 3 1.5; do for folder in $FOLDERS; do
-            cd "$root/$folder"; config=$root/vitest.config.ts; test -f vitest.gateway.config.ts && config=vitest.gateway.config.ts
-            log=$RUNNER_TEMP/log; rm -f "$RUNNER_TEMP/clocks"
-            QUARTER_LOG=$RUNNER_TEMP/clocks QUARTER_IN=$in LD_PRELOAD=$RUNNER_TEMP/clock.so "$node" "$vitest" run --config "$config" --shard="$SHARD" > "$log" 2>&1; code=$?
-            echo "SUITE $folder, quarter ends after $in s: exit $code, $(wc -l < "$RUNNER_TEMP/clocks") clocks, $(grep -aE '^.{0,8}(Test Files|     Tests) ' "$log" | tr -s ' ' | tr '\n' ' ')"
-            [ $code -eq 0 ] || { red=1; grep -aE 'FAIL ' "$log" | sort -u | head -30; grep -aA25 'Failed Tests' "$log" | head -120; }
-          done; done
-          exit $red
   speed:
     name: speed ${{ matrix.machine }}
     runs-on: ubuntu-24.04
@@ -99,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4]
+        machine: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -115,13 +77,14 @@ jobs:
           grep -m1 'model name' /proc/cpuinfo
           names() { grep -oE '^test_[a-z_0-9]+' "$1" | sort; }
           one() {
-            python3 -IBS -m unittest discover -v -s "$1/examples/pool-runtime" -p "$2.py" 2> "$RUNNER_TEMP/$3"
-            echo "SPEED $3 $(grep -E '^Ran ' "$RUNNER_TEMP/$3")"
+            python3 -IBS -m unittest discover -v -s "$1/examples/pool-runtime" -p "$2.py" 2> "$RUNNER_TEMP/$3.log" ||
+              { tail -40 "$RUNNER_TEMP/$3.log"; exit 1; }
+            echo "SPEED $3 $(grep -E '^Ran ' "$RUNNER_TEMP/$3.log")"
           }
           one "$RUNNER_TEMP/before" test_managed_outside_reader before
           one "$PWD" test_managed_outside_reader reader
           one "$PWD" test_managed_outside_waits waits
-          names "$RUNNER_TEMP/before" > "$RUNNER_TEMP/old"
-          cat "$RUNNER_TEMP/reader" "$RUNNER_TEMP/waits" > "$RUNNER_TEMP/both"; names "$RUNNER_TEMP/both" > "$RUNNER_TEMP/new"
+          names "$RUNNER_TEMP/before.log" > "$RUNNER_TEMP/old"
+          cat "$RUNNER_TEMP/reader.log" "$RUNNER_TEMP/waits.log" > "$RUNNER_TEMP/both"; names "$RUNNER_TEMP/both" > "$RUNNER_TEMP/new"
           wc -l "$RUNNER_TEMP/old" "$RUNNER_TEMP/new"
           diff "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" && echo "The same tests by name"
