@@ -283,6 +283,12 @@ Unknown top-level fields are omitted for compatibility. See the [field policy](s
 
 **Refusal counts.** Compare `pools.fieldRefusals` on successive private `pools::status` wide events for the same writer. Each named 400 written to HTTP or WebSocket increments one field, including `generate` and `compaction`. Counts saturate at 65,535 per field and reset with the writer. Only nonzero counts appear. The snapshot excludes values, unknown field names, generic errors and authorization failures. It never appears in the status reply or readiness checks.
 
+**Too much from one person.** The writer has 128 places for requests that wait for an account. One person can hold at most twice as many as are free, and the last 16 are only for people who have nothing waiting yet. So one person alone can have 75 waiting, and however many some of them send, up to 16 others still get their first request in. A request beyond that gets `429 rate_limited` with `Retry-After: 5`, on a WebSocket as an `error` event with the same wait under `headers`. Its content is let in unread first, up to 8 MB and for at most 30 seconds, because closing on an upload could hide the answer.
+
+The Gateway applies this rule before it connects to the writer, since every connection costs both a check of who is there. It counts by key: it keeps a keyed digest while requests with that key are on their way, and nothing else. A place there is free again once the writer has decided on the request, which it says with `102 Processing`. The writer applies the rule again and counts all keys of one person together. The Gateway tells it with a key's next request how many it refused, in a header that it drops when a caller sends it.
+
+Such a refusal is no usage. It is in no report, no error rate and no alarm, only in `pools.ownRefusals` of the private `pools::status` wide event, which counts since the writer started and names nobody. Which keys it was is in `ownRefusals` of the [private writer report](../../examples/pool-runtime/managed/supervisor.md) on the host. A key that never comes back leaves its last refusals by the Gateway uncounted. Each made-up key has a share of its own, so this rule does not stop somebody who sends a different one each time: Access refuses those.
+
 ### Which refusals count as blocked demand
 
 Ledger counts only the final attempt of a request. If another account serves it, the earlier refusal contributes no blocked demand. A provider throttle still counts as a throttle on that attempt.
@@ -290,6 +296,7 @@ Ledger counts only the final attempt of a request. If another account serves it,
 | How the request ends | Recorded outcome | Blocked demand |
 | --- | --- | --- |
 | No verified attribution or no committed admission or refusal | No turn | No |
+| One person has too many requests waiting | No turn, only [counted](#team-request-fields) | No |
 | Gateway queue full or timed out, or caller concurrency limit reached | Failed, zero usage | No |
 | Before sending, a pause, stop, cancellation, failed verification, model change, stale inventory or failed hold check prevents dispatch | Failed, zero usage | No |
 | Account quota, provider cooldown or full account stream slots prevent dispatch | Denied, zero usage | Yes |

@@ -10,7 +10,10 @@ import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
 
 import { DOOR_LIMITS, refuseSocket } from "../model-routes.ts";
+import { refusedBefore, tooMany } from "../queue-share.ts";
+import type { QueueShare, Visit } from "../queue-share.ts";
 import { isWebSocketHandshake } from "../relay-upgrade.ts";
+import { takeIn } from "../take-in.ts";
 import { framingOf } from "../upstream-request.ts";
 import { responsesEndings } from "./answer.ts";
 import { delivered } from "./delivered.ts";
@@ -55,6 +58,8 @@ export type Output = {
   readonly waitForOutput?: (signal: AbortSignal) => Promise<void>;
   /** Settles once the caller has the turn's ending. A gone caller aborts. */
   readonly delivered?: Promise<unknown>;
+  /** Called once this request no longer waits for its turn, however it went. */
+  readonly decided?: (() => void) | undefined;
 } & (
   | {
       readonly sendEvent: (json: string) => void;
@@ -71,6 +76,7 @@ export type Output = {
 );
 
 interface Authorized extends StreamAuthority {
+  readonly holder?: { readonly caller: string; readonly credential: string };
   readonly discover: (
     signal: AbortSignal
   ) => Promise<readonly { model: string; provider: string }[]>;
@@ -90,6 +96,10 @@ export interface DoorOptions {
   readonly health: (probe: "/livez" | "/readyz") => Promise<boolean>;
   /** The refusal for a request that carries no turn, once a drain has begun. */
   readonly refusal?: () => Refusal | undefined;
+  /** What one person may have waiting here. Without it nobody is limited. */
+  readonly share?: QueueShare;
+  /** Told how many requests of a key the Gateway refused before this one. */
+  readonly onRefusedBefore?: (credential: string, count: number) => void;
   readonly totalMs: number;
 }
 
@@ -146,6 +156,10 @@ const refusalEvent = (failure: Refusal | FieldRefusal) =>
     type: "error",
     status: failure.status,
     error: refusalError(failure),
+    // An event has no headers of its own, and this wait is the whole point.
+    ...(failure === tooMany && {
+      headers: { "retry-after": String(tooMany.retryAfterSeconds) },
+    }),
   });
 
 const parseTurn = (path: Operation, data: Buffer, websocket: boolean) => {
@@ -261,8 +275,72 @@ const lost = (res: ServerResponse, unconfirmed: boolean) => {
   reject(res, upstreamFailed);
 };
 
+// Only a door behind the Gateway, whose peer was checked, believes its count and
+// tells it when a request has had its turn.
+type Door = DoorOptions & { readonly handedOver?: boolean };
+
+const recognize = (
+  options: Door,
+  req: IncomingMessage,
+  { holder }: Authorized,
+  visit: Visit | undefined
+) => {
+  if (!holder) {
+    return;
+  }
+  visit?.known(holder);
+  const count = refusedBefore(req);
+  if (options.handedOver === true && count > 0) {
+    options.onRefusedBefore?.(holder.credential, count);
+  }
+};
+
+// Whose place it takes comes first, since that asks nobody.
+const enter = async (
+  options: Door,
+  req: IncomingMessage,
+  res: ServerResponse,
+  signal: AbortSignal,
+  turn: boolean
+): Promise<{ auth: Authorized; visit: Visit | undefined } | Refusal> => {
+  const key = turn ? inferenceKey(req) : undefined;
+  const visit = key === undefined ? undefined : options.share?.arrive(key);
+  if (key !== undefined && options.share && !visit) {
+    await takeIn(req);
+    return tooMany;
+  }
+  res.once("close", () => {
+    visit?.leave();
+  });
+  const auth = await authenticate(options, req, signal);
+  if ("status" in auth) {
+    return auth;
+  }
+  recognize(options, req, auth, visit);
+  return { auth, visit };
+};
+
+// The key can have ended while the content arrived.
+const ended = async (
+  watcher: ReturnType<typeof monitor>,
+  signal: AbortSignal
+): Promise<Refusal | undefined> => {
+  let refused: Refusal | undefined;
+  try {
+    await watcher.recheck();
+    signal.throwIfAborted();
+  } catch (error) {
+    await watcher.beforeRefusal();
+    refused =
+      error instanceof StaleOwnerError || verifierUnavailable(error)
+        ? identityUnavailable
+        : unauthorized;
+  }
+  return refused;
+};
+
 const inference = async (
-  options: DoorOptions,
+  options: Door,
   req: IncomingMessage,
   res: ServerResponse
 ) => {
@@ -292,14 +370,15 @@ const inference = async (
   res.once("close", () => {
     clearTimeout(lifetime);
   });
-  const auth = await authenticate(options, req, signal);
+  const entered = await enter(options, req, res, signal, path !== undefined);
   if (signal.aborted) {
     return;
   }
-  if ("status" in auth) {
-    reject(res, auth);
+  if ("status" in entered) {
+    reject(res, entered);
     return;
   }
+  const { auth, visit } = entered;
   if (path === undefined) {
     const models = await auth.discover(signal);
     res.writeHead(200, { "content-type": "application/json" });
@@ -323,28 +402,33 @@ const inference = async (
     reject(res, invalid);
     return;
   }
-  try {
-    await watcher.recheck();
-    signal.throwIfAborted();
-  } catch (error) {
-    await watcher.beforeRefusal();
-    reject(
-      res,
-      error instanceof StaleOwnerError || verifierUnavailable(error)
-        ? identityUnavailable
-        : unauthorized
-    );
+  const gone = await ended(watcher, signal);
+  if (gone) {
+    reject(res, gone);
     return;
   }
   if ("status" in request) {
     reject(res, request, options.onFieldRefusal);
     return;
   }
+  if (visit?.wait() === false) {
+    reject(res, tooMany);
+    return;
+  }
   let failure: Refusal | undefined;
   try {
     failure = await auth.dispatch(
       { ...request, affinity: request.affinity ?? claudeConversation(req) },
-      httpOutput(res, signal, watcher)
+      {
+        ...httpOutput(res, signal, watcher),
+        decided: () => {
+          visit?.leave();
+          // The provider's first word can take long. The Gateway's place is free.
+          if (options.handedOver === true && !res.headersSent) {
+            res.writeProcessing();
+          }
+        },
+      }
     );
     if (failure?.status !== 401) {
       await confirmed(failure, async () => {
@@ -374,7 +458,7 @@ const isControl = (req: IncomingMessage) =>
   req.url?.startsWith("/pool/v1/") === true;
 
 const handle = async (
-  options: DoorOptions,
+  options: Door,
   req: IncomingMessage,
   res: ServerResponse
 ) => {
@@ -412,7 +496,8 @@ const websocket = (
   ws: WebSocket,
   auth: Authorized,
   stop: AbortController,
-  { totalMs, onFieldRefusal }: DoorOptions
+  arrive: () => Visit | undefined,
+  { totalMs, onFieldRefusal, share }: DoorOptions
 ) => {
   const { signal } = stop;
   const lifetime = setTimeout(() => {
@@ -451,7 +536,8 @@ const websocket = (
   // Returns the events that end the turn, held until it has settled.
   const turn = async (
     data: Buffer,
-    sent: Promise<unknown>
+    sent: Promise<unknown>,
+    visit: Visit | undefined
   ): Promise<readonly string[] | FieldRefusal> => {
     const request = parseTurn("/v1/responses", data, true);
     if (!request || "code" in request) {
@@ -462,6 +548,9 @@ const websocket = (
     }
     await watcher.recheck();
     signal.throwIfAborted();
+    if (visit?.wait() === false) {
+      return [refusalEvent(tooMany)];
+    }
     const held: string[] = [];
     let heldBytes = 0;
     const hold = (event: string) => {
@@ -480,6 +569,7 @@ const websocket = (
     let endedAt = -1;
     let malformed = false;
     const failure = await auth.dispatch(request, {
+      decided: visit?.leave,
       delivered: sent,
       waitForOutput: watcher.beforeOutput,
       sendEvent: (event) => {
@@ -529,7 +619,16 @@ const websocket = (
   const settle = async (data: Buffer) => {
     await before;
     const flushed = Promise.withResolvers<undefined>();
-    const ending = await turn(data, flushed.promise);
+    const visit = arrive();
+    let ending: readonly string[] | FieldRefusal;
+    try {
+      ending =
+        share && !visit
+          ? [refusalEvent(tooMany)]
+          : await turn(data, flushed.promise, visit);
+    } finally {
+      visit?.leave();
+    }
     await watcher.recheck();
     signal.throwIfAborted();
     await watcher.beforeOutput(signal);
@@ -567,7 +666,7 @@ const websocket = (
 };
 
 const upgrade = async (
-  options: DoorOptions,
+  options: Door,
   server: WebSocketServer,
   req: IncomingMessage,
   socket: Duplex,
@@ -625,21 +724,31 @@ const upgrade = async (
     );
     return;
   }
+  recognize(options, req, auth, undefined);
   server.handleUpgrade(req, socket, head, (ws) => {
-    websocket(ws, auth, stop, options);
+    const key = inferenceKey(req);
+    const arrive = () => {
+      const visit = key === undefined ? undefined : options.share?.arrive(key);
+      if (auth.holder) {
+        visit?.known(auth.holder);
+      }
+      return visit;
+    };
+    websocket(ws, auth, stop, arrive, options);
     socket.resume();
   });
 };
 
 /** A separate listener so no team path can fall through to the personal relay. */
 export const teamDoor = (
-  options: DoorOptions,
+  given: DoorOptions,
   connection?: {
     readonly admit: (request: IncomingMessage) => boolean;
     readonly requireHostHeader: boolean;
     readonly status?: Route;
   }
 ) => {
+  const options: Door = { ...given, handedOver: connection !== undefined };
   const upgrades = new WebSocketServer({
     noServer: true,
     perMessageDeflate: false,
