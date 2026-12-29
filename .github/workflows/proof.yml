@@ -56,3 +56,29 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
         with: { name: evidence, path: target/integration, retention-days: 3 }
+  answer:
+    name: what a turn answered, with the provider's own reason
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: aed55e7c4914cf87f462d1cc0600f5df4c22d8c5
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- harness
+      - name: Format, Clippy and tests
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          set +e; cd harness; cargo fmt --all -- --check; f=$?
+          cargo clippy --locked -p harness --all-targets -- -D warnings; c=$?
+          cargo test --locked -p harness --lib -- turn_answer status; t=$?
+          cargo test --locked -p harness --test schemas --test foreign_session_status; s=$?
+          echo "fmt $f clippy $c tests $t schemas $s"; [ $((f + c + t + s)) = 0 ]
