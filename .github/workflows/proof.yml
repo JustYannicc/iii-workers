@@ -18,12 +18,12 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - {"name": "types and lint", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design && pnpm exec biome check --diagnostic-level=error src/components/chat/composer src/components/chat/lexical src/lib/mentions src/lib/saved-secrets.ts e2e/composer-menus.spec.ts e2e/composer-menus.client.ts"}
-          - {"name": "tests 1", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "pnpm exec vitest run --shard=1/4"}
-          - {"name": "tests 2", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "pnpm exec vitest run --shard=2/4"}
-          - {"name": "tests 3", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "pnpm exec vitest run --shard=3/4"}
-          - {"name": "tests 4", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "pnpm exec vitest run --shard=4/4"}
-          - {"name": "browser", "commit": "02480229909ecfa1bf7c9c1ae3185b18a2acece5", "run": "( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1"}
+          - {"name": "types and lint", "commit": "bfd0bedb85f3d2300eafc1475e287f74f0e1071d", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design && pnpm exec biome check --diagnostic-level=error src/components/chat/composer src/components/chat/lexical src/lib/mentions src/lib/saved-secrets.ts e2e/composer-menus.spec.ts e2e/composer-menus.client.ts"}
+          - {"name": "tests 1", "commit": "bfd0bedb85f3d2300eafc1475e287f74f0e1071d", "run": "pnpm exec vitest run --shard=1/4"}
+          - {"name": "tests 2", "commit": "bfd0bedb85f3d2300eafc1475e287f74f0e1071d", "run": "pnpm exec vitest run --shard=2/4"}
+          - {"name": "tests 3", "commit": "bfd0bedb85f3d2300eafc1475e287f74f0e1071d", "run": "pnpm exec vitest run --shard=3/4"}
+          - {"name": "tests 4", "commit": "bfd0bedb85f3d2300eafc1475e287f74f0e1071d", "run": "pnpm exec vitest run --shard=4/4"}
+          - {"name": "browser", "commit": "bfd0bedb85f3d2300eafc1475e287f74f0e1071d", "run": "( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1"}
     name: ${{ matrix.part.name }}
     defaults: { run: { shell: bash } }
     steps:
