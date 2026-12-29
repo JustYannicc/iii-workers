@@ -17,10 +17,14 @@ export const statusLive = (team: Pick<ManagedTeam, "status"> | undefined) =>
       const restartTracking = team?.status.restartTracking;
       const fieldRefusals = team?.status.fieldRefusals?.snapshot();
       const ownRefusals = team?.status.ownRefusals?.total() ?? 0;
+      const notOnlyBusy =
+        read.reason === "starting" ? team?.status.notOnlyBusy?.() : undefined;
       log.set({
         pools: {
           ready: read.ready,
           reason: read.reason ?? null,
+          // Why a look that took too long wasn't put down to the load.
+          ...(notOnlyBusy !== undefined && { notOnlyBusy }),
           ...(restartTracking !== undefined && { restartTracking }),
           ...(fieldRefusals && { fieldRefusals }),
           ...(ownRefusals > 0 && { ownRefusals }),
