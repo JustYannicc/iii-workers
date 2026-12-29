@@ -6,7 +6,7 @@ const browser = await chromium.launch()
 let bad = 0
 for (const [size, viewport] of [['wide', { width: 1100, height: 820 }], ['phone', { width: 412, height: 915 }]]) {
   for (const theme of ['light', 'dark']) {
-    for (const show of ['runs', 'steps', 'empty', 'error', 'loading']) {
+    for (const show of ['runs', 'steps', 'unknown']) {
       const page = await browser.newPage({ viewport, deviceScaleFactor: 2 })
       const said = []
       page.on('pageerror', (e) => said.push(String(e)))

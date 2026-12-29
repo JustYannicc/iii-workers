@@ -43,7 +43,7 @@ const call = async (id: string, payload: Record<string, unknown> = {}) => {
   if (id === 'workflow::list-all') {
     if (asked === 'error') throw new Error('The engine did not answer in time.')
     if (asked === 'loading') return new Promise(() => {})
-    return asked === 'empty' ? { runs: [], total: 0 } : { runs, total: 23 }
+    return asked === 'empty' ? { runs: [], total: 0 } : { runs, total: 23, ...(asked === 'unknown' ? { approvals_unknown: true } : {}) }
   }
   if (id === 'workflow::status') return details[String(payload.run_id)] ?? null
   if (id === 'session::get') return { meta: { title: titles[String(payload.session_id)] } }
