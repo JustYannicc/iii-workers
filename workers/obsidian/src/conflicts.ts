@@ -8,6 +8,7 @@ import nodePath from "node:path";
 import { Effect } from "effect";
 
 import { ChoicesIncomplete, ConflictNotFound } from "./contract/failures.ts";
+import { writeTree } from "./erased.ts";
 import { absorbFolder, landTo } from "./folder.ts";
 import { git, gitText } from "./git.ts";
 import { same } from "./links.ts";
@@ -295,7 +296,7 @@ export const resolveConflict = (
         env,
         input: lines.map((line) => `${line}\0`).join(""),
       });
-      return yield* gitText(dir, ["write-tree"], { env });
+      return yield* writeTree(dir, env);
     }).pipe(
       Effect.ensuring(
         Effect.promise(async () => {

@@ -13,10 +13,21 @@ export {
   FolderNotSet,
   FolderUnavailable,
   NoteExists,
+  NoteChanged,
   NoteNotFound,
   OperationReused,
   RevisionNotFound,
 } from "./contract/failures.ts";
+export {
+  bin,
+  describeErase,
+  describeForget,
+  eraseNote,
+  erasing,
+  forgetting,
+  forgetVersions,
+  versions,
+} from "./contract/bin.ts";
 export {
   backlinks,
   graph,

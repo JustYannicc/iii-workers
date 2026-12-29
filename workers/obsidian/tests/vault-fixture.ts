@@ -1,4 +1,5 @@
 // Every function the worker serves, for tests that serve them on a test worker.
+import { binned } from "../src/bin.ts";
 import { explore } from "../src/explore.ts";
 import { reads } from "../src/functions.ts";
 import { records } from "../src/records.ts";
@@ -10,5 +11,6 @@ export const all = [
   ...explore,
   ...writes,
   ...records,
+  ...binned,
   ...sync,
 ] as const;

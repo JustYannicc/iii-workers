@@ -11,6 +11,7 @@ import nodePath from "node:path";
 import { Effect, Semaphore } from "effect";
 
 import { BadPath } from "./contract/failures.ts";
+import { whereErased, writeTree } from "./erased.ts";
 import { git, gitFields, gitText } from "./git.ts";
 import type { GitFailed } from "./git.ts";
 import { same } from "./links.ts";
@@ -191,7 +192,7 @@ const treeWith = (
         env,
         input: lines.map((line) => `${line}\0`).join(""),
       });
-      return yield* gitText(dir, ["write-tree"], { env });
+      return yield* writeTree(dir, env);
     }).pipe(
       Effect.ensuring(
         Effect.promise(async () => {
@@ -329,23 +330,111 @@ const merging = (
     }))
   );
 
+/** The blob id of the file `path` at `commit`, or undefined, also where it is a folder's name. */
+export const blobAt = (dir: string, commit: string, path: string) =>
+  gitText(dir, ["ls-tree", "-z", commit, "--", path], { accept: [128] }).pipe(
+    Effect.map(
+      (entry) => /^\d+ blob (?<oid>[0-9a-f]+)\t/u.exec(entry)?.groups?.oid
+    )
+  );
+
+/** The files that differ between two commits, by both sides' names for them. */
+const changedBetween = (dir: string, from: string, to: string) =>
+  gitFields(dir, [
+    "diff-tree",
+    "-r",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    from,
+    to,
+  ]);
+
+/** A tree of `from` with `files` as `commit` has them, or without those it does not have. */
+const withBlobs = (
+  dir: string,
+  from: string,
+  commit: string,
+  files: readonly string[]
+) =>
+  Effect.gen(function* withBlobsEffect() {
+    const index = nodePath.join(dir, ".git", `obsidian-index-${randomUUID()}`);
+    const env = { GIT_INDEX_FILE: index };
+    return yield* Effect.gen(function* takeFiles() {
+      yield* git(dir, ["read-tree", from], { env });
+      const lines: string[] = [];
+      for (const file of files) {
+        const blob = yield* blobAt(dir, commit, file);
+        lines.push(
+          blob === undefined
+            ? `0 ${"0".repeat(40)}\t${file}\0`
+            : `100644 ${blob}\t${file}\0`
+        );
+      }
+      yield* git(dir, ["update-index", "-z", "--index-info"], {
+        env,
+        input: lines.join(""),
+      });
+      return yield* writeTree(dir, env);
+    }).pipe(
+      Effect.ensuring(
+        Effect.promise(async () => {
+          await rm(index, { force: true });
+        })
+      )
+    );
+  });
+
+/** What a merge of `commit` into `head` may have to read: both, and what they have in common. */
+const sidesOf = (dir: string, head: string, commit: string) =>
+  gitText(dir, ["merge-base", "--all", head, commit], { accept: [1] }).pipe(
+    Effect.map((bases) => [...bases.split("\n").filter(Boolean), head, commit])
+  );
+
+/**
+ * The merge of a change made on a text that has been erased since (erase.ts). Git cannot tell what
+ * either side changed there, so a file both sides changed is a conflict, whatever is in it; the
+ * change's other files merge as ever.
+ */
+const mergeWithoutBase = (dir: string, head: string, commit: string) =>
+  Effect.gen(function* mergeWithoutBaseEffect() {
+    const base = yield* gitText(dir, ["merge-base", head, commit]);
+    const ours = new Set(yield* changedBetween(dir, base, head));
+    const theirs = yield* changedBetween(dir, base, commit);
+    const clashing = theirs.filter((file) => ours.has(file));
+    const rest = theirs.filter((file) => !ours.has(file));
+    const tree = yield* withBlobs(dir, head, commit, rest);
+    return { paths: clashing, sure: clashing, tree };
+  });
+
 /**
  * Paths a merge of `commit` into `head` conflicts on; empty when it merges cleanly. A change to a
  * note that was renamed on the other side follows the note when nothing clashes. When something
- * does, the merge is made again without looking for renames: a conflict then names each note as
- * the side that changed it does, and choosing a side finds it there.
+ * does, or a text it would have to read to find renames has been erased, the merge is made again
+ * without looking for renames: a conflict then names each note as the side that changed it does,
+ * and choosing a side finds it there.
  */
 export const mergeOf = (dir: string, head: string, commit: string) =>
-  Effect.gen(function* mergeOfEffect() {
-    const following = yield* merging(dir, head, commit, "true");
-    return following.paths.length === 0
-      ? { ...following, sure: following.paths }
-      : {
-          ...(yield* merging(dir, head, commit, "false")),
-          /** Those that clash however renames are taken. */
-          sure: following.paths,
-        };
-  });
+  whereErased(
+    Effect.gen(function* mergeOfEffect() {
+      const following = yield* whereErased(
+        merging(dir, head, commit, "true"),
+        dir,
+        sidesOf(dir, head, commit),
+        () => merging(dir, head, commit, "false")
+      );
+      return following.paths.length === 0
+        ? { ...following, sure: following.paths }
+        : {
+            ...(yield* merging(dir, head, commit, "false")),
+            /** Those that clash however renames are taken. */
+            sure: following.paths,
+          };
+    }),
+    dir,
+    sidesOf(dir, head, commit),
+    () => mergeWithoutBase(dir, head, commit)
+  );
 
 /** The files `commit` changes, by the names it has for them. */
 export const filesOf = (dir: string, commit: string) =>
@@ -371,31 +460,7 @@ export const withOnly = (
       return commit;
     }
     const base = yield* gitText(dir, ["rev-parse", `${commit}^`]);
-    const index = nodePath.join(dir, ".git", `obsidian-index-${randomUUID()}`);
-    const env = { GIT_INDEX_FILE: index };
-    const tree = yield* Effect.gen(function* takeFiles() {
-      yield* git(dir, ["read-tree", base], { env });
-      const lines: string[] = [];
-      for (const file of files) {
-        const blob = yield* blobAt(dir, commit, file);
-        lines.push(
-          blob === undefined
-            ? `0 ${"0".repeat(40)}\t${file}\0`
-            : `100644 ${blob}\t${file}\0`
-        );
-      }
-      yield* git(dir, ["update-index", "-z", "--index-info"], {
-        env,
-        input: lines.join(""),
-      });
-      return yield* gitText(dir, ["write-tree"], { env });
-    }).pipe(
-      Effect.ensuring(
-        Effect.promise(async () => {
-          await rm(index, { force: true });
-        })
-      )
-    );
+    const tree = yield* withBlobs(dir, base, commit, files);
     const message = yield* gitText(dir, ["log", "-1", "--format=%B", commit]);
     return yield* commitTree(dir, tree, [base], message, author);
   });
@@ -580,12 +645,4 @@ export const pathsAt = (dir: string, commit: string) =>
 export const fileAt = (dir: string, commit: string, path: string) =>
   git(dir, ["cat-file", "blob", `${commit}:${path}`], { accept: [128] }).pipe(
     Effect.map(({ exit, stdout }) => (exit === 0 ? stdout : undefined))
-  );
-
-/** The blob id of the file `path` at `commit`, or undefined, also where it is a folder's name. */
-export const blobAt = (dir: string, commit: string, path: string) =>
-  gitText(dir, ["ls-tree", "-z", commit, "--", path], { accept: [128] }).pipe(
-    Effect.map(
-      (entry) => /^\d+ blob (?<oid>[0-9a-f]+)\t/u.exec(entry)?.groups?.oid
-    )
   );
