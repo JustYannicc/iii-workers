@@ -50,3 +50,35 @@ jobs:
         if: always() && contains(matrix.name, 'browser')
         uses: actions/upload-artifact@v4
         with: { name: pictures, path: ade/web/test-results, if-no-files-found: ignore, retention-days: 7 }
+  bundled:
+    # The one check of dc5f068c1f that its own run called wrongly: `--test bdd` takes no test name.
+    name: "iii-directory: style, clippy, the bundled texts (dc5f068c1f)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: dc5f068c1f6903deaf8cf59ee84e40ed11eede78
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's page
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" iii-directory
+      - name: Run it
+        working-directory: iii-directory
+        run: |
+          set -o pipefail; red=0
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check || red=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || red=1
+          cargo test --locked --lib bundled 2>&1 | tee out.txt || red=1
+          grep -qE '^test result: ok\. [1-9]' out.txt || red=1
+          exit $red
