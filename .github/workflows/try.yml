@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0bb1be10540401dcb35986c7e3101fff84493f4f && git checkout -q 0bb1be10540401dcb35986c7e3101fff84493f4f && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c2be642fa0a7d09a78c3acdb99d10c573154ac4a && git checkout -q c2be642fa0a7d09a78c3acdb99d10c573154ac4a && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -27,7 +27,7 @@ jobs:
   try:
     needs: rust
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { include: [{ part: contract, commit: 0bb1be10540401dcb35986c7e3101fff84493f4f }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ part: contract, commit: c2be642fa0a7d09a78c3acdb99d10c573154ac4a }] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

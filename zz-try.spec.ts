@@ -797,4 +797,5 @@ test('contract: the open function as the engine hands it to an agent', async ({ 
   writeFileSync(path.join(PICS, 'contract.json'), JSON.stringify(info, null, 1))
   expect(JSON.stringify(info)).toContain('opening traces one by one')
   expect(JSON.stringify(info)).toContain('To show several, leave it out')
+  expect(JSON.stringify(info)).toContain('The worker a trace starts at')
 })
