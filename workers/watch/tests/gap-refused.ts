@@ -64,7 +64,7 @@ for (let seed = first; seed < first + count; seed += 1) {
     failsStrict += Number(!(ok && both.every(calm)));
   }
   console.log(
-    `QUARTERS seed ${seed} | accounts ${cfg.accounts} figures ${cfg.figures} kind ${cfg.kind} load ${cfg.load.toFixed(2)} | refused ${refused.size} said nobody ${wrong.length} strict ${strict.length} | stop right after ${after} said nobody ${afterWrong} | stops ${stops} fail ${fails} strict ${failsStrict}${
+    `QUARTERS seed ${seed} | accounts ${cfg.accounts} booked ${cfg.booked} figures ${cfg.figures} kind ${cfg.kind} load ${cfg.load.toFixed(2)} | refused ${refused.size} said nobody ${wrong.length} strict ${strict.length} | stop right after ${after} said nobody ${afterWrong} | stops ${stops} fail ${fails} strict ${failsStrict}${
       wrong.length > 0
         ? ` | ${wrong
             .slice(0, 3)

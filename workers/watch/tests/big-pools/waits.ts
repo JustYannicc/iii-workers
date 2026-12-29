@@ -103,6 +103,8 @@ interface Live {
   readonly limits: readonly Limit[];
   /** What the pool believes is left of each limit. */
   readonly shown: number[];
+  /** What requests booked that ended since the last answer. */
+  booked: number;
   readonly reads: readonly number[];
   next: number;
   until: number;
@@ -117,6 +119,7 @@ const refresh = (cfg: Config, live: Live, at: number) => {
       shown[k] = WHOLE - percentOf(cfg, x.used);
     }
     live.next += 1;
+    live.booked = 0;
   }
   for (const [k, x] of limits.entries()) {
     x.pass(at);
@@ -126,9 +129,9 @@ const refresh = (cfg: Config, live: Live, at: number) => {
   }
 };
 
-const usable = ({ limits, shown, until }: Live, r: Request) =>
+const usable = ({ booked, limits, shown, until }: Live, r: Request) =>
   until <= r.at &&
-  limits.every((x, k) => item(shown, k) > 0 || !needs(r, x.spec));
+  limits.every((x, k) => item(shown, k) - booked > 0 || !needs(r, x.spec));
 
 const rateOf = ({ limits, shown }: Live, r: Request) =>
   Math.min(
@@ -186,7 +189,8 @@ const serverOf = (
 };
 
 // Whether the account had anything left for the request.
-const serve = (cfg: Config, { limits, shown }: Live, r: Request) => {
+const serve = (cfg: Config, live: Live, r: Request) => {
+  const { limits, shown } = live;
   // The last request only takes what was left of a limit.
   const fits = Math.min(
     1,
@@ -197,6 +201,11 @@ const serve = (cfg: Config, { limits, shown }: Live, r: Request) => {
   if (fits <= 0) {
     return false;
   }
+  if (cfg.figures === "answers") {
+    // Its answer covers what was booked before it.
+    live.booked = 0;
+  }
+  live.booked += cfg.booked;
   r.five *= fits;
   r.seven *= fits;
   r.own *= fits;
@@ -223,6 +232,7 @@ export const runEmpty = (
 ) => {
   const all = limits.slice(0, cfg.accounts).map((own, a): Live => ({
     limits: own.map((x) => x.copy()),
+    booked: 0,
     next: 0,
     reads: item(cfg.figures === "answers" ? pages : answers, a),
     shown: own.map(() => WHOLE),

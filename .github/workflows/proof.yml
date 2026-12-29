@@ -117,3 +117,25 @@ jobs:
           wait
           cat "$RUNNER_TEMP"/part-*
           [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 5 of 5')" == 4 ]]
+  totals:
+    name: What the ended periods count, from ${{ matrix.from }}
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [20621, 20661]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      FROM: ${{ matrix.from }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - working-directory: workers/watch
+        run: |
+          set +e
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/gap-totals.ts "$((FROM + n * 10))" 10 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 10 of 10')" == 4 ]]
