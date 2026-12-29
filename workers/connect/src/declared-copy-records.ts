@@ -191,5 +191,9 @@ export const sameName = (a: string, b: string) =>
 
 export const copies = collection("connect.declared-copies", CopySchema);
 
+/** Whether connect never read a copy back since it first wrote it: nothing says that it is there. */
+export const isUnseen = ({ writing, written }: Copy): boolean =>
+  writing?.written === written;
+
 export const sameReaders = (a: readonly string[], b: readonly string[]) =>
   [...a].toSorted().join(",") === [...b].toSorted().join(",");

@@ -245,8 +245,8 @@ export interface AccountRow {
   readonly seenAt?: string;
   readonly isDefault: boolean;
   readonly deliveryPending?: true;
-  /** With deliveryPending: it is for a copy of the account's own, not for the default's switch. */
-  readonly ownCopy?: true;
+  /** A copy of the account's own isn't there yet, though connect tried. */
+  readonly copyMissing?: true;
   /**
    * The services with a copy a pending switch waits for, while the account has none of them on:
    * the names of those the person can turn on now.
@@ -896,6 +896,7 @@ const givenWithKey = (
 const withoutState = (row: AccountRow): AccountRow => {
   const {
     checkEnded: _ended,
+    copyMissing: _missing,
     deliveryPending: _pending,
     notUsedBy: _unused,
     useChecking: _checking,
@@ -963,16 +964,14 @@ const notePending = (
   if (account.delivery_pending !== true) {
     return;
   }
-  row.deliveryPending = true;
   const copied = members.filter((member) => member.declared?.one_copy === true);
   if (copied.length === 0 || !account.default) {
-    row.ownCopy = true;
+    row.copyMissing = true;
+    return;
   }
+  row.deliveryPending = true;
   // While one of them is on, the next check finishes the switch by itself.
-  if (
-    copied.length > 0 &&
-    copied.every((member) => !account.services.includes(member.id))
-  ) {
+  if (copied.every((member) => !account.services.includes(member.id))) {
     row.switchNeeds = copied.flatMap((member) =>
       canConnect(member) ? [member.name] : []
     );

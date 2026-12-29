@@ -106,6 +106,7 @@ export const SCOPES = [
   "connect.accounts",
   "connect.defaults",
   "connect.names",
+  "connect.declared-copies",
   "connect.declared-places",
   "connect.clients",
   "connect.sign-ins",

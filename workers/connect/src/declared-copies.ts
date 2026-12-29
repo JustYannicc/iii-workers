@@ -22,7 +22,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { defaultCopies } from "./declared-active.ts";
+import { defaultCopies, otherOwnCopies } from "./declared-active.ts";
 import {
   copies,
   grantOf,
@@ -238,14 +238,17 @@ export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
 );
 
 /**
- * Notes what handing an account's copy over came to. Open pages are told once connect's own next try
- * failed too, and when the copy is there after all.
+ * Notes what handing an account's copy over came to, for a service it has on. Open pages are told once
+ * connect's own next try failed too, and when the copy is there after all.
  */
 const noteHandOver = Effect.fnUntraced(function* noteHandOver(
   service: Service,
   record: AccountRecord,
   isThere: boolean
 ) {
+  if (!(service.id in onOf(record))) {
+    return;
+  }
   const { missed } = yield* InUse;
   const key = useKey(service.id, record);
   const times = isThere ? 0 : (missed.get(key) ?? 0) + 1;
@@ -625,6 +628,8 @@ const reviseCopy = Effect.fn("connect.declared.reviseCopy")(
  */
 export const syncDeclared = Effect.fn("connect.syncDeclared")(
   function* syncDeclared() {
+    const { missed } = yield* InUse;
+    const before = [...missed];
     const entries = yield* acceptedEntries();
     // A delivery of a declared id that is already its copy changes hands; any other is left as
     // it is, never deleted, and refuses the entry at the next start.
@@ -667,6 +672,12 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
         );
       }
     }
+    for (const [key, times] of before) {
+      // Not tried again, as where its account is gone or needs a sign-in: there is no copy to try.
+      if (missed.get(key) === times) {
+        missed.delete(key);
+      }
+    }
     for (const suite of suites) {
       yield* oneChange(settleSuite(suite));
     }
@@ -699,12 +710,6 @@ export const tryMissedAgain = Effect.gen(function* tryMissedAgain() {
     return;
   }
   yield* syncDeclared();
-  for (const [key, times] of missed) {
-    // Nobody tried it again, as where its account is gone or needs a sign-in: there is no copy to try.
-    if (times === 1) {
-      missed.delete(key);
-    }
-  }
 });
 
 /** Changes to a suite take effect immediately for reviews, including a change of default. */
@@ -815,6 +820,16 @@ export const copyPasted = Effect.fn("connect.declared.copyPasted")(
         permission
       );
       yield* moveSiblings(suiteOf(service));
+      for (const other of yield* otherOwnCopies(current, service)) {
+        yield* keepCurrent(other.service, other.handover, current).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              `could not keep ${other.service.id}'s declared copy`,
+              cause
+            )
+          )
+        );
+      }
       // A newer choice or sign-in of the person's came first, and writes its own copy.
       return outcome === "superseded" ? "same" : outcome;
     }

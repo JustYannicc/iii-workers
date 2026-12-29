@@ -104,6 +104,14 @@ export const waitsForApis = (suite: SuiteRow, row: AccountRow): boolean =>
   (suite.notYet === undefined || proven(row)) &&
   !cantCheck(suite, row);
 
+/** Whether an account that works isn't used since a copy of its own isn't there. */
+const lacksCopy = (suite: SuiteRow, row: AccountRow): boolean =>
+  row.copyMissing === true && proven(row) && !cantCheck(suite, row);
+
+/** What its row says then, where nothing else is wrong. */
+export const missingLine = (suite: SuiteRow): string =>
+  `iii couldn't hand this account on to ${suite.name} yet. It keeps trying.`;
+
 /**
  * Where a declared row stands, by whether it still needs the person and never by its badge: Kept
  * and Connected are done; a key given once is unchecked; a sign-in or a key it waits on, or a held
@@ -128,7 +136,8 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
         failsUntilFixed(row) ||
         waitsOnPage(row) ||
         waitsForApis(suite, row) ||
-        row.deliveryPending === true
+        row.deliveryPending === true ||
+        lacksCopy(suite, row)
     )
   ) {
     return "attention";
@@ -335,9 +344,7 @@ export const declaredAccountLine = (
     return `A key for ${row.copyBlocked} is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.`;
   }
   if (row.deliveryPending === true) {
-    return row.ownCopy === true
-      ? `iii couldn't hand this account on to ${suite.name} yet. It keeps trying.`
-      : pendingLine(suite, row);
+    return pendingLine(suite, row);
   }
   return row.notUsedBy === undefined
     ? undefined

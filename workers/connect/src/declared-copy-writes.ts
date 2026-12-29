@@ -13,6 +13,7 @@ import {
   copies,
   holderOf,
   isOf,
+  isUnseen,
   leftOf,
   sameHolder,
   sameName,
@@ -194,26 +195,28 @@ const sameAccount = (a: Written, b: Written) =>
     : a.holder.account_id === b.holder.account_id;
 
 /**
- * What was known of a copy's use is void once it is another account's or sign-in's, or by another Allow.
- * A page that read its list before the copy was there is told.
+ * What was known of a copy's use is void once it is another than each of these: of another account or
+ * sign-in, by another Allow, or there for the first time. A page that read its list until now is told.
  */
-const forgetIfAnother = (
+const voidIfAnother = Effect.fnUntraced(function* voidIfAnother(
   service: string,
   before: readonly (Copy | undefined)[],
   next: Written,
   { reviewed }: Decision
-) =>
-  before.every(
+) {
+  const isSame = before.every(
     (copy) =>
       copy !== undefined &&
+      !isUnseen(copy) &&
       sameAccount(copy, next) &&
       copy.holder?.grant === next.holder?.grant &&
       copy.reviewed?.scopes === reviewed?.scopes
-  )
-    ? Effect.void
-    : forgetUse(service, next.holder?.account_id).pipe(
-        Effect.andThen(rereadPages)
-      );
+  );
+  if (!isSame) {
+    yield* forgetUse(service, next.holder?.account_id);
+    yield* rereadPages;
+  }
+});
 
 /**
  * The copy as the store has it, once a write that was never read back is looked at: the value
@@ -426,13 +429,13 @@ export const put = Effect.fn("connect.declared.put")(function* put(
     isOurs: Option.isSome(ours),
   });
   if (result === "written") {
-    // A write the store took unseen is in `before` and not in what was recorded: another in either voids it.
-    yield* forgetIfAnother(service.id, [stored, before], next, decision);
     yield* keep(
       { ...next, ...decision, ...copy },
       Option.fromUndefinedOr(before),
       movedOurs
     );
+    // A write the store took unseen is in `before` and not in what was recorded: another in either counts.
+    yield* voidIfAnother(service.id, [stored, before], next, decision);
     yield* Effect.logInfo(`declared copy written: ${service.id}`);
   }
   return result;

@@ -9,6 +9,7 @@ import { test, vi } from "vitest";
 
 import { checksFinished } from "../../src/contracts.ts";
 import { statusFrom } from "../../ui/src/one-flow/account-status.ts";
+import { accountsFrom } from "../../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
 import { answers, service } from "../service-answers.ts";
@@ -300,7 +301,7 @@ test("a suite of several services says it of an account's own copy too, and of t
     const [suite] = suitesOf([SLACK, second], [account]);
     const [row] = suite?.accounts ?? [];
     assert.ok(suite !== undefined && row !== undefined);
-    return statusFrom(suite, row).said ?? "";
+    return accountsFrom(suite)[0]?.status.said ?? "";
   };
   const oneCopy = {
     ...files,
