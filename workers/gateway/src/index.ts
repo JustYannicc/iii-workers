@@ -3,7 +3,7 @@
 import "iii-effect/private";
 import { isMainThread } from "node:worker_threads";
 
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
@@ -28,10 +28,16 @@ import { managedFunctions, personalFunctions } from "./served.ts";
 import { settings } from "./settings.ts";
 import { managedPool, notConfigured } from "./team-pool.ts";
 import { conversation } from "./turns.ts";
+import { runHistoryFetch } from "./usage/history-fetch.ts";
 import { HistoryStore } from "./usage/history-store.ts";
 import { HistoryJobs, historyStartupLayer } from "./usage/history-sync.ts";
 
-if (isMainThread) {
+if (isMainThread && process.argv[2] === "history") {
+  // For whoever runs this worker, on its own machine (README, "Fetching it once").
+  process.exit(
+    process.argv[3] === "fetch" ? await Effect.runPromise(runHistoryFetch) : 2
+  );
+} else if (isMainThread) {
   const config = startup(process.env);
   // An account's name in a models request holds its email. With payloads off (iii-effect/private,
   // above) the SDK leaves fetch unwrapped, so no span of its records a request's full URL.

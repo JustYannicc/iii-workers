@@ -41,12 +41,16 @@ export const HistorySource = Schema.Struct({
     "History address",
     "Enter the address of the Manager Plus API that holds request history."
   ),
-  adminKey: SecretRef.annotate({
-    title: "History access key",
-    description:
-      "Choose the Manager Plus credential for reading usage history.",
-  }).check(
-    Schema.isPattern(/^secret:\/\//u, { expected: "a secret://NAME reference" })
+  adminKey: Schema.optionalKey(
+    SecretRef.annotate({
+      title: "History access key",
+      description:
+        "Choose the Manager Plus credential for reading usage history, or leave it out to only show what was fetched before.",
+    }).check(
+      Schema.isPattern(/^secret:\/\//u, {
+        expected: "a secret://NAME reference",
+      })
+    )
   ),
 });
 

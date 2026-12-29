@@ -134,6 +134,7 @@ export const Header = function Header({
   readAgo,
   since,
   bounds,
+  endedAt,
   now,
 }: {
   controls: SummaryControls;
@@ -143,6 +144,8 @@ export const Header = function Header({
   /** The page's clock tick, so labels stay stable between renders. */
   now: number;
   bounds: SummaryBounds | undefined;
+  /** Until when the history was fetched, when nothing newer is. */
+  endedAt?: string | undefined;
 }) {
   const fixed = ([7, 30, 90] as const).map<RangeChoice>((days) => ({
     kind: "days",
@@ -207,6 +210,11 @@ export const Header = function Header({
           />
         </div>
       </div>
+      {endedAt !== undefined && (
+        <p className="pool-caption-pretty">
+          {`Usage up to ${formatDay(endedAt, bounds?.timeZone)}, when it was last fetched. Newer requests are not in these figures.`}
+        </p>
+      )}
       {controls.range.kind === "since" && bounds && (
         <p className="pool-caption-pretty">
           {bounds.bounded

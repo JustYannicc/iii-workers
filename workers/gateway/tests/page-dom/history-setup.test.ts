@@ -19,12 +19,15 @@ import { renderModels } from "./models.ts";
 const day = 86_400_000;
 const range = { from: SAMPLE_NOW - 90 * day, to: SAMPLE_NOW };
 
+/** What the page asked the usage for. */
+const asked: unknown[] = [];
+
 /** The page over what the gateway itself answers for a source without a row, "" being none set up. */
-const open = async (source: string) => {
+const open = async (source: string, endedAt?: string) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(SAMPLE_NOW);
   const input = { source, timeZone: "UTC", pricesUrl: "" };
-  const host = fakeConsole((id) => {
+  const host = fakeConsole((id, payload) => {
     switch (id) {
       case poolMode.id: {
         return { mode: "personal" };
@@ -33,9 +36,13 @@ const open = async (source: string) => {
         return sampleList;
       }
       case historyStatus.id: {
-        return historyReads.status(null, input);
+        return {
+          ...historyReads.status(null, input),
+          ...(endedAt !== undefined && { endedAt }),
+        };
       }
       case usageOverview.id: {
+        asked.push(payload);
         return historyReads.overview(null, input, range);
       }
       case usageForecast.id: {
@@ -120,4 +127,26 @@ test("the line under the dials keeps its distance from their cards", async () =>
   const usage = container.querySelector("[data-summary-as-of]");
   assert.ok(usage);
   assert.equal(getComputedStyle(usage).paddingTop, "16px");
+});
+
+test("a history that is no longer fetched is read up to its end, and the page says until when", async () => {
+  asked.length = 0;
+  const endedAt = new Date(SAMPLE_NOW - 40 * day).toISOString();
+  const container = await open("source", endedAt);
+  const text = container.textContent ?? "";
+  assert.equal(
+    text.match(
+      /Usage up to .+?, when it was last fetched\. Newer requests are not in these figures\./gu
+    )?.length,
+    1
+  );
+  assert.ok(asked.length > 0);
+  assert.ok(
+    asked.every((input) => JSON.stringify(input).includes(`"to":"${endedAt}"`))
+  );
+});
+
+test("a history that is still fetched says nothing of an end", async () => {
+  const container = await open("source");
+  assert.doesNotMatch(container.textContent ?? "", /when it was last fetched/u);
 });
