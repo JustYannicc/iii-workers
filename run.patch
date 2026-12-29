@@ -322,13 +322,13 @@ index 67af8dcc37..3d20560974 100644
      expect(a.getItem('iii-chat-active')).toBeNull()
      expect(b.getItem('iii-chat-active')).toBe('b-chat')
 diff --git a/ade/web/src/lib/finished-unseen.ts b/ade/web/src/lib/finished-unseen.ts
-index af5833842d..57c432bd11 100644
+index af5833842d..712429f482 100644
 --- a/ade/web/src/lib/finished-unseen.ts
 +++ b/ade/web/src/lib/finished-unseen.ts
 @@ -1,121 +1,200 @@
  import { useEffect, useRef, useState } from 'react'
 +import { storageKeys } from '@/lib/engine-storage'
-+import { quietRun } from '@/lib/quiet-run'
++import { ofSchedule, quietRun } from '@/lib/quiet-run'
  import type { Conversation } from '@/types/chat'
  
 -/**
@@ -412,7 +412,7 @@ index af5833842d..57c432bd11 100644
 +function scheduled(c: Row): boolean {
 +  // A new chat can finish before its metadata arrives.
 +  return (
-+    typeof c.sessionMetadata?.cron_schedule === 'string' ||
++    ofSchedule(c) ||
 +    (!c.sessionMetadata && c.serverStatusUpdatedAt !== undefined)
 +  )
 +}
@@ -606,10 +606,10 @@ index af5833842d..57c432bd11 100644
  }
 diff --git a/ade/web/src/lib/quiet-run.ts b/ade/web/src/lib/quiet-run.ts
 new file mode 100644
-index 0000000000..d71ff68cda
+index 0000000000..4a46652b3c
 --- /dev/null
 +++ b/ade/web/src/lib/quiet-run.ts
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,62 @@
 +import { AWAITING_ANSWER_REASON } from '@/lib/chat-activity'
 +import type { Conversation } from '@/types/chat'
 +
@@ -617,12 +617,21 @@ index 0000000000..d71ff68cda
 +  createdAt?: number
 +}
 +
++/** A schedule's lasting chat, or one made for a single run. */
++export function ofSchedule(c: Pick<Conversation, 'sessionMetadata'>): boolean {
++  const metadata = c.sessionMetadata
++  return (
++    typeof metadata?.cron_schedule === 'string' ||
++    typeof metadata?.cron_schedule_run === 'string'
++  )
++}
++
 +/** A verdict can arrive after the next answer. Its interval still tells us
 + * which finishes to forget, but only the latest verdict moves the row. */
 +export function quietRun(c: Row) {
 +  const mark = c.sessionMetadata?.cron_quiet
 +  if (
-+    typeof c.sessionMetadata?.cron_schedule !== 'string' ||
++    !ofSchedule(c) ||
 +    !mark ||
 +    typeof mark !== 'object' ||
 +    !('through' in mark) ||
@@ -665,10 +674,10 @@ index 0000000000..d71ff68cda
 +}
 diff --git a/ade/web/src/lib/scheduled-unseen.test.tsx b/ade/web/src/lib/scheduled-unseen.test.tsx
 new file mode 100644
-index 0000000000..36dcdc407e
+index 0000000000..b3e0e47bd5
 --- /dev/null
 +++ b/ade/web/src/lib/scheduled-unseen.test.tsx
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,207 @@
 +// @vitest-environment jsdom
 +import { act } from 'react'
 +import { createRoot, type Root } from 'react-dom/client'
@@ -861,6 +870,20 @@ index 0000000000..36dcdc407e
 +  expect(reader.state()).toBe('unread')
 +  reader.show(chat('done', 50), true)
 +  expect(reader.state()).toBe('read')
++})
++
++it('takes a chat made for one run like the lasting one', () => {
++  const oneRun = (at: number, verdict?: typeof quiet): Conversation => ({
++    ...chat('done', at, verdict),
++    sessionMetadata: { cron_schedule_run: 'daily', cron_quiet: verdict },
++  })
++  const device = tab()
++  device.show(chat('working', 20))
++  device.show(oneRun(30))
++  expect(device.state()).toBe('unread')
++  device.show(oneRun(30, quiet))
++  expect(device.state()).toBe('read')
++  expect(chatListRow(oneRun(30, quiet)).updatedAt).toBe(10)
 +})
 diff --git a/ade/web/src/lib/sessions/api.test.ts b/ade/web/src/lib/sessions/api.test.ts
 index 9f6430da1d..50264a0e1c 100644
@@ -1166,10 +1189,10 @@ index 6d7610ea23..fdc4edb7de 100644
  const SAID: &str = "Nothing to report.";
 diff --git a/cron/src/quiet/row.rs b/cron/src/quiet/row.rs
 new file mode 100644
-index 0000000000..892995613f
+index 0000000000..a81d628c35
 --- /dev/null
 +++ b/cron/src/quiet/row.rs
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,154 @@
 +//! The chat list needs the time before a quiet run, even on a first visit.
 +//! Only cron knows which answer was quiet. Leave the transcript and the
 +//! session's own clock alone.
@@ -1195,8 +1218,16 @@ index 0000000000..892995613f
 +        .cloned()
 +}
 +
++/// The schedule a chat belongs to: its lasting one, or one made for a single run.
++fn schedule_of(chat: &Value) -> Option<&str> {
++    let metadata = &chat["metadata"];
++    metadata["cron_schedule"]
++        .as_str()
++        .or_else(|| metadata["cron_schedule_run"].as_str())
++}
++
 +fn mark(before: &Value, after: &Value, messages: &[Value]) -> Option<Value> {
-+    let schedule = after["metadata"]["cron_schedule"].as_str()?;
++    let schedule = schedule_of(after)?;
 +    if after["status"] != "done" || after["status_reason"] == "stopped" {
 +        return None;
 +    }
@@ -1205,7 +1236,7 @@ index 0000000000..892995613f
 +    let (previous, count, awaiting) = if before.is_null() {
 +        (created, 0, false)
 +    } else {
-+        if before["metadata"]["cron_schedule"] != schedule
++        if schedule_of(before) != Some(schedule)
 +            || before["created_at"] != created
 +            || before["status"] == "working"
 +        {
@@ -1301,6 +1332,20 @@ index 0000000000..892995613f
 +        next["message_count"] = json!(5);
 +        assert!(mark(&chat, &next, &messages).is_none());
 +    }
++
++    #[test]
++    fn a_chat_made_for_one_quiet_run_is_marked_too() {
++        let messages = [
++            json!({"message":{"role":"user"}}),
++            json!({"message":{"role":"assistant"}}),
++        ];
++        let chat = json!({
++            "created_at": 1, "updated_at": 5, "status": "done", "message_count": 2,
++            "metadata": { "cron_schedule_run": "s" }
++        });
++        let quiet = mark(&Value::Null, &chat, &messages).unwrap();
++        assert_eq!(quiet, json!({"previous":1, "through":5}));
++    }
 +}
 diff --git a/scripts/terminology-allowlist.txt b/scripts/terminology-allowlist.txt
 index eebafdca8f..dfe7554706 100644
@@ -1385,7 +1430,7 @@ index d67a6b1c11..8ccaa226d4 100644
          |d, r| async move { list::handle(&d, r).await },
      );
 diff --git a/session-manager/src/service.rs b/session-manager/src/service.rs
-index d3c2f87c90..f08ec712c2 100644
+index d3c2f87c90..0aed318221 100644
 --- a/session-manager/src/service.rs
 +++ b/session-manager/src/service.rs
 @@ -682,6 +682,12 @@ impl SessionService {
@@ -1452,7 +1497,7 @@ index d3c2f87c90..f08ec712c2 100644
                      k: key.k,
                      u: (order == ListOrder::ArchivedDesc).then_some(key.u),
                      id: key.id.to_string(),
-@@ -2783,10 +2791,26 @@ struct SortKey<'a> {
+@@ -2783,10 +2791,29 @@ struct SortKey<'a> {
      id: &'a str,
  }
  
@@ -1462,7 +1507,10 @@ index d3c2f87c90..f08ec712c2 100644
 +        return None;
 +    }
 +    let md = meta.metadata.as_ref()?;
-+    md.get("cron_schedule")?.as_str()?;
++    // A schedule's lasting chat, or one made for a single run.
++    md.get("cron_schedule")
++        .or_else(|| md.get("cron_schedule_run"))?
++        .as_str()?;
 +    let quiet = md.get("cron_quiet")?;
 +    let previous = quiet["previous"].as_i64()?;
 +    (quiet["through"] == meta.updated_at && (meta.created_at..=meta.updated_at).contains(&previous))
@@ -1480,16 +1528,22 @@ index d3c2f87c90..f08ec712c2 100644
          ListOrder::UpdatedDesc => (meta.updated_at, 0),
          // Newest first puts the unarchived (no date) last.
          ListOrder::ArchivedDesc => (
-@@ -4198,6 +4222,60 @@ mod tests {
+@@ -4198,6 +4225,66 @@ mod tests {
              .collect()
      }
  
 +    #[tokio::test]
 +    async fn chat_list_keeps_quiet_runs_in_place_before_paging() {
++        for key in ["cron_schedule", "cron_schedule_run"] {
++            quiet_run_stays_in_place(key).await;
++        }
++    }
++
++    async fn quiet_run_stays_in_place(key: &str) {
 +        use serde_json::json;
 +        let dir = tempfile::tempdir().unwrap();
 +        let service = ticking_service(&dir);
-+        let chat = session_with(&service, "daily", json!({"cron_schedule": "s"}), &[]).await;
++        let chat = session_with(&service, "daily", json!({(key): "s"}), &[]).await;
 +        let previous = service.get_meta(&chat).await.unwrap().unwrap().updated_at;
 +        let other = session_with(&service, "other", json!({}), &[]).await;
 +        let status = |status| SetStatusRequest {

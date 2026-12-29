@@ -1,4 +1,4 @@
-name: A scheduled run that found nothing leaves its chat where it is
+name: A quiet run leaves its chat where it was in the list
 on:
   push:
     branches: ["proof/schedules-25"]
