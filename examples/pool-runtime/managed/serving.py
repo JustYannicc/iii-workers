@@ -18,6 +18,12 @@ ANSWER_SECONDS = 15
 # or only at its next quarter hour. So long the wait goes on after the last look that found both.
 WITH_LEDGER = ("usage_quarter", "usage_database")
 LEDGER_SECONDS = 16 * 60
+# A writer that only has too much to do says so and is given this long before the grace begins. It comes back once the
+# pool is open again, not when the word is missing for a look.
+BUSY_SECONDS = 60
+# So long it even stays open. It serves meanwhile, and one slow look would refuse everybody. If it goes on, only fewer
+# requests help, and closing brings that.
+OPEN_BUSY_SECONDS = 10
 
 
 class Failed(Exception):
@@ -51,7 +57,7 @@ class Serving:
         self.paused_at = None
         self.waiting = None
         self.cause = None, 0
-        self.starting = self.records = self.only_pools = self.ledger_down = False
+        self.starting = self.records = self.busy = self.only_pools = self.ledger_down = False
         self.with_ledger = None, 0
         # What failed to answer or was missing since the pool last served: (cause, stage, service).
         self.unanswered = set()
@@ -157,10 +163,11 @@ class Serving:
                 require(set(value) == {"protocol", "ready"}, "invalid Pools status")
             else:
                 require(set(value) == {"protocol", "ready", "reason"} and
-                        value["reason"] in ("starting", "access_unavailable", "ledger_unavailable"),
+                        value["reason"] in ("starting", "access_unavailable", "ledger_unavailable", "busy"),
                         "Pools stopped or invalid status")
                 self.starting = value["reason"] == "starting"
                 self.records = value["reason"] == "ledger_unavailable"
+                self.busy = value["reason"] == "busy"
         if not value["ready"]:
             reason = f" ({value['reason']})" if "reason" in value else ""
             self.found.append((f"{name} is not ready{reason}", ("readiness_lost", "detection", role)))
@@ -175,7 +182,7 @@ class Serving:
         return self.driver.generation(twice=not self.paused and left >= LEASE_SECONDS)
 
     def observe(self):
-        self.starting = self.records = self.only_pools = self.ledger_down = False
+        self.starting = self.records = self.busy = self.only_pools = self.ledger_down = False
         self.unverified = False
         self.found, self.cut = [], None
         if not self.live():
@@ -193,7 +200,9 @@ class Serving:
             if role not in gone and not self.status(role):
                 healthy = False
                 others = others and (role == "pools" or role == "ledger" and self.ledger_down)
-                self.pause()
+                # Only `check` can tell whether the writer is just busy: this look isn't over.
+                if not (role == "pools" and self.busy):
+                    self.pause()
         # Only a positive connection failure on this final check can identify
         # database unavailability. No evidence carries across attempts.
         try:
@@ -216,7 +225,7 @@ class Serving:
         The writer looks at its usage records first and stops there, so its word has to fit its reason."""
         if not self.only_pools:
             return None
-        away = self.driver.outside() if self.starting or self.records else None
+        away = self.driver.outside() if self.starting or self.records or self.busy else None
         if (away in host_schema.RECORDS) is not self.records:
             return None
         now = time.monotonic()
@@ -229,6 +238,13 @@ class Serving:
         word, until = self.with_ledger
         # Another word beside it doesn't explain Ledger, and without one only the end of such a wait does.
         return word if away in (None, word) and not self.starting and now < until else None
+
+    def only_busy(self):
+        """Whether the writer has nothing but too much to do: this look verified the containers, the registrations, the
+        lease and its generation, Ledger and Access, and the writer of this launch reports no fault, no stop and nothing
+        outside that is away."""
+        return (self.busy and self.only_pools and not self.ledger_down and self.driver.undisturbed()
+                and self.driver.outside() in (None, "checking"))
 
     def wait_outside(self, away):
         """Record the wait as soon as the ordinary grace would have ended, and another cause once it has held as long."""
@@ -269,7 +285,8 @@ class Serving:
     def check(self):
         left, start, known = SERVING_GRACE, time.monotonic(), False
         began = start
-        patience = ANSWER_SECONDS
+        patience, calm = ANSWER_SECONDS, BUSY_SECONDS
+        busy_since = None
         try:
             while not self.stopping.is_set():
                 # Time after a look that found something away is settled by the
@@ -280,7 +297,9 @@ class Serving:
                 healthy, unavailable = self.observe()
                 if self.stopping.is_set():
                     return
-                if not healthy:
+                busy = not (healthy or unavailable) and self.only_busy()
+                busy_since = (began if busy_since is None else busy_since) if busy else None
+                if not healthy and not (busy and time.monotonic() - busy_since < OPEN_BUSY_SECONDS):
                     self.pause()
                 # A slow final lease read can outlive the process that
                 # answered the health probes. Recheck before readmission
@@ -290,7 +309,7 @@ class Serving:
                         healthy = unavailable = False
                     if self.stopping.is_set():
                         return
-                if not healthy:
+                if not healthy and self.paused:
                     self.tell(time.monotonic() - began)
                 away = None if healthy or unavailable else self.outside()
                 now = time.monotonic()
@@ -307,6 +326,10 @@ class Serving:
                     away = None
                     excused = min(patience, spent)
                     patience -= excused
+                    spent -= excused
+                if busy and not away:
+                    excused = min(calm, spent)
+                    calm -= excused
                     spent -= excused
                 left = min(SERVING_GRACE, left + spent / REFILL) if known and away else left - spent
                 start, known = now, away is not None

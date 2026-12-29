@@ -606,9 +606,25 @@ export const authorization =
                   retryAfterSeconds: 1,
                 }),
         });
-        const reply = await counted(services, output, () =>
-          dispatch(services, principal, verify, input, output)
-        );
+        const over = services.asked?.();
+        const told = {
+          ...output,
+          decided: () => {
+            over?.();
+            output.decided?.();
+          },
+        };
+        let vain = true;
+        let reply: Refusal | undefined;
+        try {
+          reply = await counted(services, output, () =>
+            dispatch(services, principal, verify, input, told)
+          );
+          vain = reply?.status === 503;
+        } finally {
+          // Whoever left early waited for nobody.
+          over?.(vain && !output.signal.aborted);
+        }
         // A definitive HTTP denial carries no model output. A pause after
         // Access answered must not turn it into a retryable refusal.
         if (reply?.status === 401 && output.write) {

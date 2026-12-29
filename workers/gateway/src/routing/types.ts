@@ -120,6 +120,9 @@ export interface RouterOptions {
   readonly maxWaitMs: number;
   readonly pinMs: number;
   readonly maxAgeMs: number;
+  /** Told each time a request was booked or settled for good, or was refused
+   * under the lock because the accounts are full. */
+  readonly onDecided?: () => void;
 }
 export class RoutingError extends Schema.TaggedError<RoutingError>()(
   "RoutingError",

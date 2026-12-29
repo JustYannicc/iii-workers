@@ -10,6 +10,7 @@ type Status = typeof teamPool.output.Type;
 
 const reasons: Record<NonNullable<Status["reason"]>, string> = {
   access_unavailable: "Can’t check access",
+  busy: "Too many requests at once",
   draining: "Shutting down",
   ledger_unavailable: "Can’t record usage",
   starting: "Starting up or waiting for a connection",
