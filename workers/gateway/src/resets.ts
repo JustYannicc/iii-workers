@@ -1,7 +1,7 @@
 // The Models page's limit resets: what each Claude and Codex account has, and using one when a
-// person presses the button. Nothing else in the gateway calls these.
+// person presses the button. resets-when-empty.ts uses one the same way.
 import { Clock, Effect, Schema } from "effect";
-import { implement } from "iii-effect";
+import { EvlogLogger, implement } from "iii-effect";
 
 import { accountChanged, accountMayHaveChanged } from "./account-changes.ts";
 import { canSeeAccountEmails } from "./account-email-access.ts";
@@ -27,6 +27,7 @@ import type {
   ResetResult,
 } from "./resets-contract.ts";
 import { holderOf } from "./resets-holder.ts";
+import { soonestFirst } from "./resets-order.ts";
 import {
   hashOf,
   heldUntil,
@@ -41,7 +42,7 @@ const ACCOUNTS_AT_ONCE = 4;
 const Anything = Schema.Struct({});
 const VENDORS: Readonly<Record<ResetProvider, Vendor>> = { claude, codex };
 
-const providerOf = (file: ResetFile): ResetProvider | undefined =>
+export const providerOf = (file: ResetFile): ResetProvider | undefined =>
   (file.provider === "claude" || file.provider === "codex") &&
   file.account_type !== "api_key"
     ? file.provider
@@ -50,7 +51,7 @@ const providerOf = (file: ResetFile): ResetProvider | undefined =>
 const iso = (at: number) => new Date(at).toISOString();
 
 /** The account's resets as the vendor lists them now, or why they are unknown. */
-const readResets = (
+export const readResets = (
   connection: Connection,
   file: ResetFile,
   provider: ResetProvider,
@@ -72,7 +73,7 @@ const readResets = (
   });
 
 /** The vendor's account: what its presses are recorded under. */
-const accountOf = (provider: ResetProvider, reading: Reading) =>
+export const accountOf = (provider: ResetProvider, reading: Reading) =>
   hashOf("account", provider, reading.identity);
 
 /**
@@ -89,7 +90,7 @@ const resetOf = ({ id, left, until }: Grant): Pressed => ({
 });
 
 /** The unanswered uses whose reset the vendor may still have, the latest last. */
-const stillOpen = (
+export const stillOpen = (
   last: Presses | undefined,
   { grants, unsettled }: Reading,
   now: number
@@ -120,17 +121,6 @@ const offerOf = (account: string, last: Presses | undefined, grant: Grant) =>
     grant.until ?? "",
     grant.says ?? ""
   );
-
-const endOf = (grant: Pick<Grant, "until">) =>
-  grant.until === undefined
-    ? Number.POSITIVE_INFINITY
-    : Date.parse(grant.until);
-
-const soonestFirst = (grants: readonly Grant[]) =>
-  grants.toSorted((a, b) => {
-    const [first, second] = [endOf(a), endOf(b)];
-    return first === second ? 0 : first - second;
-  });
 
 /** One line per kind of reset; its offer is the one that ends first. */
 const toResets = (
@@ -337,17 +327,23 @@ const afterwards = (connection: Connection, file: ResetFile, vendor: Vendor) =>
     });
   });
 
-export const resetUseLive = implement(resetUse, (input) =>
-  Effect.gen(function* useHandler() {
-    const { connection, log } = yield* open(input.instance);
-    const { account, file, grant, last, provider, reading } =
-      yield* checkedPress(connection, input).pipe(
-        Effect.tapErrorTag("ResetRefused", ({ reason }) =>
-          Effect.sync(() => {
-            log.set({ gateway: { reset: { refused: reason } } });
-          })
-        )
-      );
+/** One reset, checked and ready to be used. */
+export interface Ready {
+  readonly account: string;
+  readonly file: ResetFile;
+  readonly grant: Grant;
+  readonly last: Presses | undefined;
+  readonly provider: ResetProvider;
+  readonly reading: Reading;
+}
+
+/** Records the press, sends it once and says what came of it. */
+export const useReady = (
+  connection: Connection,
+  { account, file, grant, last, provider, reading }: Ready
+) =>
+  Effect.gen(function* useOne() {
+    const log = yield* EvlogLogger;
     const vendor = VENDORS[provider];
     const { request, sent, settled } = nextPress(
       last,
@@ -395,5 +391,18 @@ export const resetUseLive = implement(resetUse, (input) =>
       log.set({ gateway: { reset: { warning: after.warning } } });
     }
     return { outcome, provider, ...after } satisfies ResetResult;
+  });
+
+export const resetUseLive = implement(resetUse, (input) =>
+  Effect.gen(function* useHandler() {
+    const { connection, log } = yield* open(input.instance);
+    const ready = yield* checkedPress(connection, input).pipe(
+      Effect.tapErrorTag("ResetRefused", ({ reason }) =>
+        Effect.sync(() => {
+          log.set({ gateway: { reset: { refused: reason } } });
+        })
+      )
+    );
+    return yield* useReady(connection, ready);
   })
 );

@@ -65,6 +65,11 @@ import {
   usageReadLive,
 } from "../src/handlers.ts";
 import { ManagementKeys } from "../src/management.ts";
+import {
+  ResetLooks,
+  resetsUsedLive,
+  resetUseWhenEmptyLive,
+} from "../src/resets-when-empty.ts";
 import { resetsListLive, resetUseLive } from "../src/resets.ts";
 import { settings } from "../src/settings.ts";
 import type { Instance } from "../src/settings.ts";
@@ -262,6 +267,8 @@ export const harness = (
     signInCancelLive,
     resetsListLive,
     resetUseLive,
+    resetUseWhenEmptyLive,
+    resetsUsedLive,
     balanceSharesLive,
     ...(options.balance?.rule === undefined || options.ruleVendors === undefined
       ? []
@@ -369,7 +376,9 @@ export const harness = (
         }
       )
     ),
-    Layer.provide(balanceStoreLayer),
+    Layer.provide(
+      Layer.merge(balanceStoreLayer, Layer.succeed(ResetLooks)(new Map()))
+    ),
     Layer.provide(
       Layer.merge(DialReadings.layer, Layer.succeed(AccountChanges)(changes))
     ),

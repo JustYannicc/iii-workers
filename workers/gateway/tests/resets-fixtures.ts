@@ -97,10 +97,15 @@ export const said = (
 export const world = (
   given: {
     readonly answers?: Readonly<Record<string, Answer>>;
+    /** Answers of one account alone, by its index. */
+    readonly answersOf?: Readonly<
+      Record<string, Readonly<Record<string, Answer>>>
+    >;
     readonly credits?: Schema.JsonArray;
     readonly files?: readonly unknown[];
     readonly grants?: Schema.JsonArray;
     readonly holder?: string;
+    readonly notify?: NonNullable<Parameters<typeof harness>[1]>["notify"];
     readonly now?: number;
     readonly caller?: string | null;
     readonly resetQuota?: Answer;
@@ -162,7 +167,11 @@ export const world = (
     }
     const received = decodeCall(body);
     calls.push(received);
-    return vendor.get(received.url) ?? said({ error: "no such address" }, 404);
+    return (
+      given.answersOf?.[received.auth_index]?.[received.url] ??
+      vendor.get(received.url) ??
+      said({ error: "no such address" }, 404)
+    );
   };
   const state = given.state ?? memoryState();
   const proxy = harness(
@@ -174,6 +183,7 @@ export const world = (
     {
       caller: given.caller === undefined ? "browser:models" : given.caller,
       now: () => given.now ?? FIXTURE_NOW,
+      ...(given.notify !== undefined && { notify: given.notify }),
       respond,
       state,
     }

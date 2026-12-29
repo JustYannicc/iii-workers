@@ -165,6 +165,22 @@ export class ResetRefused extends Schema.TaggedError<ResetRefused>()(
   }
 }
 
+export const ResetOutcome = Schema.Literals([
+  "reset",
+  "already_used",
+  "not_needed",
+  "not_offered",
+  "cooldown",
+  "signed_out",
+  "not_allowed",
+  "rate_limited",
+  "not_sent",
+  "no_answer",
+]).annotate({
+  description:
+    "no_answer: it was sent and nobody knows whether it was used. It is never sent again by itself.",
+});
+
 export const resetUse = defineFunction({
   callers: "app",
   description:
@@ -188,24 +204,70 @@ export const resetUse = defineFunction({
     limits: Schema.optionalKey(
       Limits.annotate({ description: "The limits, read after the reset" })
     ),
-    outcome: Schema.Literals([
-      "reset",
-      "already_used",
-      "not_needed",
-      "not_offered",
-      "cooldown",
-      "signed_out",
-      "not_allowed",
-      "rate_limited",
-      "not_sent",
-      "no_answer",
-    ]).annotate({
-      description:
-        "no_answer: it was sent and nobody knows whether it was used. It is never sent again by itself.",
-    }),
+    outcome: ResetOutcome,
     provider: Provider,
     warning: Schema.optionalKey(Schema.Literal("cooldown_not_cleared")),
   }),
+  visibility: ["app"],
+});
+
+const SentReset = Schema.Struct({
+  at: Instant,
+  label: Schema.String.annotate({ description: "The account's label" }),
+  left: Schema.Int.annotate({
+    description: "How many saved resets the account has after it",
+  }),
+  outcome: ResetOutcome,
+});
+
+export const resetUseWhenEmpty = defineFunction({
+  callers: "any",
+  description:
+    "Uses one saved Claude limit reset, if there is need: only for an account whose week is used up and renews in more than 12 hours, one a day for each, and only while no other Claude account has room or before the reset ends within a day. It decides everything itself and says what it did, or why nothing. A used reset is gone.",
+  error: Schema.Union([...ReadFailure.members, ResetRefused]),
+  id: "gateway::resets::use-when-empty",
+  input: Schema.Struct({ instance: Instance }),
+  // What it uses becomes the person's own usage, as with the button on the page.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    instance: Schema.String,
+    nothing: Schema.optionalKey(
+      Schema.Literals([
+        "looked_just_now",
+        "none_used_up",
+        "renews_soon",
+        "used_today",
+        "no_reset",
+        "others_have_room",
+      ]).annotate({ description: "Why nothing was sent to Claude" })
+    ),
+    lately: Schema.optionalKey(
+      SentReset.annotate({
+        description:
+          "With looked_just_now: the reset another call sent in these minutes. After outcome reset there is room again.",
+      })
+    ),
+    used: Schema.optionalKey(
+      SentReset.annotate({
+        description: "The one reset it sent, and Claude's answer",
+      })
+    ),
+  }),
+});
+
+export const resetsUsed = defineFunction({
+  callers: "app",
+  description:
+    "The saved Claude limit resets that gateway::resets::use-when-empty has used, the latest first: when, for which account, how many it has left, and Claude's answer.",
+  error: Schema.Union([...ReadFailure.members, ResetRefused]),
+  id: "gateway::resets::used",
+  input: Schema.Struct({ instance: Instance }),
+  observable: false,
+  output: Schema.Struct({
+    instance: Schema.String,
+    uses: Schema.Array(SentReset),
+  }),
+  readOnly: true,
   visibility: ["app"],
 });
 

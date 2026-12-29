@@ -21,6 +21,7 @@ import { labsOf } from "./enough.ts";
 import { bringIntoView } from "./focus.ts";
 import type { Announce } from "./focus.ts";
 import { labName, plural } from "./format.ts";
+import { UsedByGateway } from "./resets-used-view.tsx";
 import { ResetsRead, useResets } from "./resets-view.tsx";
 import { accountWrite } from "./state.ts";
 import { isSignInProvider } from "./types.ts";
@@ -178,6 +179,7 @@ export const AccountsSection = ({
         </span>
         <ResetsRead />
       </div>
+      <UsedByGateway />
       {labs.map((lab) => {
         const members = accounts.filter((account) => account.kind === lab);
         const name = labName(lab);
