@@ -192,7 +192,7 @@ A **Notes** page in iii's console: every note with who changed it last, and for 
 
 | Event | When |
 | --- | --- |
-| `obsidian::on-change` | The vault moved to a new revision, whoever changed it: `{ "head" }`. At least once while observed, never what changed or where: `obsidian::changes` tells that |
+| `obsidian::on-change` | The vault moved to a new revision, whoever changed it, and once after each start of the worker: `{ "head" }`. At least once while observed, never what changed or where: `obsidian::changes` tells that |
 
 ## Permissions
 
