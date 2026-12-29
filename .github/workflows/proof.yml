@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/real-manager-types"]
+    branches: ["proof/host-clock-1"]
 permissions:
   contents: read
 env:
@@ -16,8 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "saved list: types, format and its tests", at: 3aa0f945801dded0159aec3dc031813d2375456c, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress src/lib/saved-copy && pnpm exec vitest run src/lib/saved-copy src/hooks/use-saved" }
-          - { name: "saved chat: types, format and its tests", at: 55d2a370a16e418a213656e0b61b79df259f0e3e, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress src/lib/saved-copy && pnpm exec vitest run src/lib/saved-copy src/hooks/use-saved src/components/chat/SavedChat" }
+          - { name: "the host's clock: pages", at: fb98d9161e79b10989456de67b5827c2ef63767e, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/host-clock.ts src/lib/host-clock.test.ts src/lib/sessions src/lib/backend/context-items.ts src/components/chat/context-items-rows.tsx && pnpm exec eslint src && pnpm test" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
