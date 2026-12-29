@@ -23,7 +23,7 @@ export async function buildFixture(name: string): Promise<FixtureFiles> {
     resolve: { alias: [{ find: '@', replacement: web('src') }], dedupe: ['react', 'react-dom'] },
     build: {
       write: false,
-      minify: true,
+      minify: process.env.TRY_NAMES ? false : true,
       rollupOptions: { input: web(`e2e/${name}.fixture.tsx`) },
     },
   })) as Rollup.RollupOutput
