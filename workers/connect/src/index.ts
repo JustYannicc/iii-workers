@@ -86,6 +86,9 @@ import {
   setDefaultAccountLive,
   signInLive,
 } from "./functions.ts";
+import { closeGitRelayLive, openGitRelayLive } from "./git-relay.ts";
+import { AccountNews, accountNewsLayer } from "./git-relay/account-news.ts";
+import { gitRelaysLayer } from "./git-relay/relays.ts";
 import { gitHubCliLayer } from "./github-cli.ts";
 import { listenForRunners } from "./github-runner-socket.ts";
 import { gitHubSignInsLive } from "./github-sign-in.ts";
@@ -273,6 +276,7 @@ const announce = Layer.effect(
   Announce,
   Effect.gen(function* announceService() {
     const context = yield* Effect.context<IIIWorker>();
+    const { tell } = yield* AccountNews;
     return {
       send: (change) =>
         call(accountChanged, change).pipe(
@@ -280,6 +284,8 @@ const announce = Layer.effect(
           Effect.catchTag("CallFailed", (failed) =>
             Effect.logWarning(`nobody was told: ${failureName(failed)}`)
           ),
+          // A relay open as this account ends at once when it may not go on.
+          Effect.ensuring(tell),
           Effect.provideContext(context)
         ),
     };
@@ -357,6 +363,8 @@ const functions = serve(
   requestLive,
   requestExactLive,
   requestSecretLive,
+  openGitRelayLive,
+  closeGitRelayLive,
   callToolLive,
   getAccountByIdLive,
   startPageLive,
@@ -572,6 +580,7 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
   Layer.provideMerge(selfFetchLayer),
   // Without CONNECT_AGENT_SIGN_IN no account has one, and connect::call-tool sends nothing.
   Layer.provideMerge(agentToolSignIns),
+  Layer.provideMerge(gitRelaysLayer()),
   Layer.provideMerge(discoveryLive),
   Layer.provideMerge(credentialsLive),
   Layer.provideMerge(identityCenterLayer()),
@@ -600,6 +609,7 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
       Layer.succeed(Declared, loadDeclarations(process.env))
     )
   ),
+  Layer.provideMerge(accountNewsLayer),
   Layer.provideMerge(settings.layer),
   Layer.provideMerge(FetchHttpClient.layer)
 );
