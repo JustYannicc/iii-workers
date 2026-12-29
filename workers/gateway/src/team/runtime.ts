@@ -26,6 +26,8 @@ import { controlRoutes } from "./managed-control.ts";
 import { recover, TeamUnavailable } from "./managed-recovery.ts";
 import { startService } from "./managed-service.ts";
 import type { PoolService } from "./managed-service.ts";
+import { notOnlyBusy } from "./only-busy.ts";
+import type { NotOnlyBusy } from "./only-busy.ts";
 import { ownRefusals } from "./own-refusals.ts";
 import type { OwnRefusals } from "./own-refusals.ts";
 import { serviceProbe } from "./readiness.ts";
@@ -108,10 +110,13 @@ export type ManagedReason =
   | "starting"
   | "access_unavailable"
   | "ledger_unavailable"
+  | "busy"
   | "draining"
   | "stopped";
 export interface StatusHolder {
   probe: () => Promise<ManagedReason | undefined>;
+  /** Why a check that takes too long has another cause than the load, if it has. */
+  notOnlyBusy?: () => NotOnlyBusy;
   draining: boolean;
   restartTracking?: boolean;
   claudeFallbackObserved?: true;
@@ -372,6 +377,7 @@ export const runTeam = (
         run: async (task, signal) => await run(task, signal, "settles"),
         outbox,
         ownRefusal: refusals.record,
+        asked: state.progress.asked,
         check: check(token),
         restored: accountsReady,
         reserve: config.reserve,
@@ -385,6 +391,8 @@ export const runTeam = (
     });
     // This runs outside the iii invocation, with the private client and
     // tracing disabled. The caller gets only the fixed status reason.
+    status.notOnlyBusy = () =>
+      notOnlyBusy(runtime, state.ledger, state.progress);
     status.probe = async () => {
       const found = await admissionStatus(
         status,

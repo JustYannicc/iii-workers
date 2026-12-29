@@ -78,6 +78,9 @@ export interface Services {
   readonly fault: Fault;
   /** Told whose key was refused because its owner has too much running. */
   readonly ownRefusal?: (credential: string) => void;
+  /** Told when a request begins that Access has let in. The answer is called
+   * once it has its account, or ends without one. */
+  readonly asked?: () => () => void;
   readonly stopped: () => boolean;
   /** A planned drain has begun: no new turn, but running ones go on. */
   readonly draining?: () => boolean;

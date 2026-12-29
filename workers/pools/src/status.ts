@@ -21,6 +21,10 @@ export const statusLive = (team: Pick<ManagedTeam, "status"> | undefined) =>
         pools: {
           ready: read.ready,
           reason: read.reason ?? null,
+          // Why a look that took too long wasn't put down to the load.
+          ...(read.reason === "starting" && {
+            notOnlyBusy: team?.status.notOnlyBusy?.() ?? null,
+          }),
           ...(restartTracking !== undefined && { restartTracking }),
           ...(fieldRefusals && { fieldRefusals }),
           ...(ownRefusals > 0 && { ownRefusals }),

@@ -52,6 +52,7 @@ import { usageReporter } from "./health-file.ts";
 import { inventorySkipped, ScheduledProbe } from "./idle-probe.ts";
 import { adminJournal } from "./managed-admin-audit.ts";
 import { nextPass } from "./next-pass.ts";
+import { writerProgress } from "./only-busy.ts";
 import { openOutbox } from "./outbox.ts";
 import { outsideReport } from "./outside-report.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
@@ -351,8 +352,10 @@ export const recover = (
       proxy.matchesSlots
     );
     const costs = learnCosts(config.reserve.basisPoints);
+    const progress = writerProgress();
     const router = makeRouter({
       costs,
+      onDecided: progress.decided,
       ...(grants.admissionCheck && { admissionCheck: grants.admissionCheck }),
       grantExclusions,
       inactiveAccounts: config.inactiveAccounts,
@@ -553,6 +556,7 @@ export const recover = (
         lastSuccessAt: inventory.lastSuccessAt,
       },
       router,
+      progress,
       report,
       outbox,
       activate,
