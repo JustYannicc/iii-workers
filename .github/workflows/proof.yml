@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-clone-hosts"]
+    branches: ["proof/n22-spawn-tidy"]
 permissions:
   contents: read
 jobs:
@@ -12,11 +12,8 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "ide, #2924", os: ubuntu-24.04, commit: "98598973219568933a8cf29024e6b90f7967e28a", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "4d1fde29e6b0ea5375308782e85ebae08b429289", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "ba4546b7c626e9100cb16434f9df0c9fc4b25023", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "782279abb430d0b511c9aef3c5fafc5658e8c9f1", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "ba4546b7c626e9100cb16434f9df0c9fc4b25023", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "harness, #2857", os: ubuntu-24.04, commit: "034dec054013cc6ba5d368629e4f06e5b58d6336", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --all-features --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "harness, #2923", os: ubuntu-24.04, commit: "e32b182e583fa05e335d91429b90ac387e5fa7d0", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --all-features --no-fail-fast || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -174,59 +171,3 @@ jobs:
           }
           case "$FOLDER" in ade/web) ;; *) rustup show active-toolchain || rustup toolchain install ;; esac
           ${{ matrix.run }}
-  windows:
-    name: "ide, ${{ matrix.n }}, on Windows: the new lines of iii's Windows workflow"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { n: "#2936", commit: "ba4546b7c626e9100cb16434f9df0c9fc4b25023" }
-    runs-on: windows-latest
-    timeout-minutes: 75
-    defaults: { run: { shell: bash } }
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
-      III_URL: "ws://127.0.0.1:9"
-    steps:
-      - name: Get the commit
-        run: |
-          git config --global core.autocrlf false; git config --global core.longpaths true
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          git log --oneline -1; mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
-          rustup show active-toolchain || rustup toolchain install
-      - name: IDE CLI, as in the workflow
-        run: cargo run --locked --manifest-path ide/Cargo.toml --bin ide -- --version
-      - name: Disk space and clones, as in the workflow
-        run: |
-          git config --global user.name t; git config --global user.email t@example.com
-          for t in worktree_disk_space repository_on_windows; do
-            grep -q "cargo test --locked --manifest-path ide/Cargo.toml --test $t" .github/workflows/windows-harness-workers.yml
-            cargo test --locked --manifest-path ide/Cargo.toml --test $t
-          done
-      - name: A git that runs out of time ends with what it started (a test for this run only)
-        run: |
-          sed -i 's/^pub(crate) mod git;/pub mod git;/' ide/src/worktree/mod.rs && test "$(git diff --numstat | cut -f2)" = 1
-          cat > ide/tests/only_here.rs <<'RUST'
-          use ide::worktree::git::{At, git};
-          use std::time::Duration;
-          #[tokio::test]
-          async fn a_helper_ends_with_git() {
-              let dir = tempfile::tempdir().unwrap();
-              let cfg = ide::config::ShellConfig::default();
-              let at = At { dir: dir.path(), cfg: &cfg };
-              let talk = "alias.talk=!(while :; do echo on >> talked; sleep 0.2; done) & wait";
-              let out = git(at, &["-c", talk, "talk"], Duration::from_secs(8)).await.unwrap();
-              assert_eq!(out.code, None);
-              let talked = || std::fs::metadata(dir.path().join("talked")).unwrap().len();
-              tokio::time::sleep(Duration::from_secs(1)).await;
-              let until_now = talked();
-              tokio::time::sleep(Duration::from_secs(3)).await;
-              assert!(until_now > 0);
-              assert_eq!(talked(), until_now);
-          }
-          RUST
-          cargo test --locked --manifest-path ide/Cargo.toml --test only_here
