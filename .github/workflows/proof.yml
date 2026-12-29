@@ -30,7 +30,8 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: The new tests, ten times
-        run: cd harness && for i in $(seq 10); do cargo test --locked --all-features --lib -- discovery:: | grep -E "FAILED|panicked|test result" ; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; done
+        run: |
+          cd harness && for i in $(seq 10); do cargo test --locked --all-features --lib -- discovery:: | grep -E "FAILED|panicked|test result" ; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; done
       - name: All tests
         if: ${{ !cancelled() }}
         run: cd harness && cargo test --locked --all-features --no-fail-fast
