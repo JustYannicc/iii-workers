@@ -1,0 +1,64 @@
+name: Tests of the Gateway and Pools workers
+on:
+  push:
+    branches: ["proof/release-pass-burst-15"]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["gateway:1/3", "gateway:2/3", "gateway:3/3", "pools:1/1"]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - run: pnpm --filter "${PART%%:*}" --fail-if-no-match run test --shard="${PART##*:}"
+        env:
+          PART: ${{ matrix.part }}
+  records:
+    name: Usage records on PostgreSQL, and the supervisor
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Check Gateway usage recovery on PostgreSQL
+        working-directory: workers/gateway
+        run: |
+          set -euo pipefail
+          for script in tests/live-usage.ts tests/live-routing-usage.ts; do
+            (
+              echo "Running $script"
+              POSTGRES_PASSWORD=$(openssl rand -hex 32)
+              export POSTGRES_PASSWORD
+              pg="usage-$(basename "$script" .ts)"
+              trap 'docker rm -fv "$pg" >/dev/null' EXIT
+              docker run -d --name "$pg" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD \
+                postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+              address=$(docker port "$pg" 5432/tcp)
+              timeout 60 bash -c 'until docker exec "$1" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done' _ "$pg"
+              OUTBOX_TEST_PORT="${address##*:}" OUTBOX_TEST_PASSWORD="$POSTGRES_PASSWORD" node "$script"
+              docker exec "$pg" psql -U postgres -Atc 'SELECT EXISTS (SELECT FROM ledger_attempts)' | grep -Fx t
+            )
+          done
+      - name: Check the managed supervisor
+        if: always()
+        run: pip install --quiet pyyaml && python3 -B -m unittest discover -s examples/pool-runtime -p 'test_managed_*.py'
