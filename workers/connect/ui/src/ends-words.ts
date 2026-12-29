@@ -1,5 +1,6 @@
 // What the page says of an account that ends. Plain data, so its tests need no browser.
 import type { Called } from "./called.ts";
+import { namesIn } from "./choices.ts";
 import { dayOf } from "./declared.ts";
 
 /** An account's `ends`, as connect answers it. */
@@ -12,6 +13,10 @@ export interface AccountEnd {
   readonly soon: boolean;
   /** With final: what the service takes from then on. */
   readonly instead?: string | undefined;
+  /** What the person does once, on a page of the service's, so that a new one has no such end. */
+  readonly for_good?:
+    | { readonly at: string; readonly because: string; readonly fix: string }
+    | undefined;
 }
 
 /** What renews it: another key, the sign-in again, or linking the phone again. */
@@ -31,9 +36,32 @@ const whenOf = (at: string, now: Date) => {
     : day;
 };
 
-/** The line under the account's state, while it is time to act. */
+const isOver = ({ at }: AccountEnd, now: Date): boolean =>
+  !(Date.parse(at) > now.getTime());
+
+/** The page that does away with an end, as a button; none for an address that is no page. */
+export const cureOf = (
+  { for_good: cure }: AccountEnd,
+  service: string
+): { readonly button: string; readonly url: string } | undefined =>
+  cure !== undefined && URL.parse(cure.at)?.protocol === "https:"
+    ? { button: `Open ${service}'s page`, url: cure.at }
+    : undefined;
+
+const cureSaid = ({
+  because,
+  fix,
+}: NonNullable<AccountEnd["for_good"]>): string => `${because}. ${fix}.`;
+
+/** The line under the account's state, while it is time to act: with a cure, that is always. */
 export const endsLine = (ends: AccountEnd, name: string, now = new Date()) => {
   const day = whenOf(ends.at, now);
+  if (ends.for_good !== undefined) {
+    const when = isOver(ends, now)
+      ? ""
+      : `Ends ${ends.latest ? "by" : "on"} ${day}. `;
+    return `${when}${cureSaid(ends.for_good)}`;
+  }
   if (ends.open_app === true) {
     return `Open ${name} on your phone before ${day}, or it unlinks this server.`;
   }
@@ -121,6 +149,8 @@ export interface EndsLine {
   readonly who: string;
   /** What is drawn covered beside who it is. */
   readonly covered?: Called;
+  /** Every account it is about, where its button does away with their end. */
+  readonly cures?: readonly EndsAccount[];
 }
 
 /** What an account that stopped working needs, after who it is. */
@@ -182,9 +212,12 @@ const wantsLine = (
       };
 };
 
-/** Whether it is time to say its end: a page left open may still hold one that is over. */
+/**
+ * Whether it is time to say its end: a page left open may still hold one that is over. One with a cure
+ * has a line for that.
+ */
 const endsSoon = (ends: AccountEnd | undefined, now: Date): boolean =>
-  ends?.soon === true && Date.parse(ends.at) > now.getTime();
+  ends?.soon === true && ends.for_good === undefined && !isOver(ends, now);
 
 /** The end of one that lacks something else as well, as a sentence of its own. */
 const endsToo = (
@@ -252,19 +285,42 @@ const whoIs = (
 const drawn = (
   account: EndsAccount,
   accounts: readonly EndsAccount[],
-  now: Date
+  lineFor: (who: string) => EndsLine
 ): EndsLine => {
   const others = accounts.filter(
     (each) =>
       each.service === account.service && each.account !== account.account
   );
-  const line = lineOf(account, whoIs(account, others), now);
+  const line = lineFor(whoIs(account, others));
   const { covered, named } = account;
   return covered === undefined ||
     covered.details.length === 0 ||
     (!named && others.length === 0)
     ? line
     : { ...line, covered };
+};
+
+/** What does away with the end of these accounts, all by one page: said once, naming each. */
+const cureLine = (
+  cures: readonly [EndsAccount, ...EndsAccount[]],
+  ends: AccountEnd,
+  accounts: readonly EndsAccount[],
+  now: Date
+): EndsLine => {
+  const [account] = cures;
+  const { serviceName } = account;
+  const given = { account, cures, ...cureOf(ends, serviceName) };
+  if (cures.length === 1) {
+    const said = endsLine(ends, serviceName, now);
+    const text = isOver(ends, now) ? `: ${said}` : ` ${uncapped(said)}`;
+    return drawn(account, accounts, (who) => ({ ...given, text, who }));
+  }
+  const names = namesIn(
+    cures.map(({ account: name, title }) => (title === "" ? name : title))
+  );
+  // Each row says its own day.
+  const said = ends.for_good === undefined ? "" : cureSaid(ends.for_good);
+  return { ...given, text: ` (${names}): ${said}`, who: serviceName };
 };
 
 /**
@@ -287,18 +343,38 @@ const dueOf = ({ ends, needsPerson, wants }: EndsAccount): number => {
 export const endsLines = (
   accounts: readonly EndsAccount[],
   now = new Date()
-): readonly EndsLine[] =>
-  accounts
+): readonly EndsLine[] => {
+  const listed = accounts
     .filter(
       ({ ends, leaving, needsPerson, signingIn, wants }) =>
         signingIn !== true &&
         leaving !== true &&
-        (needsPerson || wants !== undefined || endsSoon(ends, now))
+        (needsPerson ||
+          wants !== undefined ||
+          ends?.for_good !== undefined ||
+          endsSoon(ends, now))
     )
     .toSorted(
       (one, other) =>
         dueOf(one) - dueOf(other) ||
         one.serviceName.localeCompare(other.serviceName) ||
         one.title.localeCompare(other.title)
-    )
-    .map((account) => drawn(account, accounts, now));
+    );
+  const cured = new Set<string>();
+  return listed.flatMap((account) => {
+    const { ends, needsPerson, wants } = account;
+    const own =
+      needsPerson || wants !== undefined || endsSoon(ends, now)
+        ? [drawn(account, accounts, (who) => lineOf(account, who, now))]
+        : [];
+    const at = ends?.for_good?.at;
+    if (ends === undefined || at === undefined || cured.has(at)) {
+      return own;
+    }
+    cured.add(at);
+    const others = listed.filter(
+      (each) => each !== account && each.ends?.for_good?.at === at
+    );
+    return [...own, cureLine([account, ...others], ends, accounts, now)];
+  });
+};

@@ -266,9 +266,9 @@ export const listedEnds = (
 /** Those with something for their person to do, one whose sign-in is open now among them. */
 export const askingOf = (all: readonly ListedEnd[]): readonly ListedEnd[] => {
   const asking = new Set(
-    endsLines(all.map(({ shown }) => ({ ...shown, signingIn: false }))).map(
-      ({ account }) => endKey(account)
-    )
+    endsLines(all.map(({ shown }) => ({ ...shown, signingIn: false })))
+      .flatMap(({ account, cures = [] }) => [account, ...cures])
+      .map(endKey)
   );
   return all.filter(({ shown }) => asking.has(endKey(shown)));
 };

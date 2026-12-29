@@ -188,6 +188,8 @@ export interface Account {
   readonly status: Status;
   /** The day it ends, when that is known: one sentence. */
   readonly ends?: string;
+  /** The page of the service's that does away with that end. */
+  readonly cure?: { readonly button: string; readonly url: string };
   /** The limit its service refused it for, or that is nearly used up: one sentence. */
   readonly left?: string;
   /** Its website is being asked about a sign-in of it: another would take that one's place. */

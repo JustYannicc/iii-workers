@@ -95,3 +95,34 @@ test("an account its phone keeps has no button", () => {
   ]);
   assert.equal(box.querySelectorAll("button").length, 1);
 });
+
+test("a page that does away with an end is a link of its own, beside the line of one that stopped, and goes to the row", () => {
+  const url = "https://console.cloud.google.com/auth/audience?project=1234567";
+  const { asked, box } = drawn([
+    {
+      ...stopped("main"),
+      ends: {
+        at: "2020-01-01T00:00:00.000Z",
+        for_good: { at: url, because: "It ends", fix: "Press Publish app" },
+        latest: false,
+        soon: false,
+      },
+    },
+  ]);
+  assert.equal(box.querySelectorAll("li").length, 2);
+  const [link, ...more] = box.querySelectorAll("a");
+  assert.ok(link);
+  assert.deepEqual(more, []);
+  assert.equal(link.textContent, "Open Spotify's page");
+  assert.equal(link.href, url);
+  assert.equal(link.target, "_blank");
+  assert.equal(link.rel, "noopener noreferrer");
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+  });
+  act(() => {
+    link.click();
+  });
+  // No sign-in is started behind the page that opens.
+  assert.deepEqual(asked, ["show spotify main"]);
+});
