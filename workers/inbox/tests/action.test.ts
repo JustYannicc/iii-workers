@@ -8,7 +8,6 @@ import { test } from "vitest";
 
 import { list } from "../src/contracts.ts";
 import type { NeedYouItem } from "../src/stock-contracts.ts";
-import { scan } from "../src/store.ts";
 import { barrier, browser, reconcile, world } from "./world.ts";
 
 const MINUTE = 60_000;
@@ -217,11 +216,11 @@ test("two sweeps at once send one message", async () => {
   await run(
     Effect.gen(function* overlapping() {
       // Both have read the receipts before either writes one.
-      mode.after = barrier(scan.id, "inbox.delivery");
+      mode.after = barrier("inbox::state::list", "inbox.delivery");
       yield* Effect.all([at(HOUR, action(HOUR)), at(HOUR, action(HOUR))], {
         concurrency: 2,
       });
-      mode.after = barrier(scan.id, "inbox.delivery");
+      mode.after = barrier("inbox::state::list", "inbox.delivery");
       const next = action(3 * HOUR, { on: ["phone"] });
       yield* Effect.all([at(3 * HOUR, next), at(3 * HOUR, next)], {
         concurrency: 2,

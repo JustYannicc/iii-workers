@@ -10,7 +10,6 @@ import { transcribe, transcriptionMoved } from "../src/contracts.ts";
 import { titleOne } from "../src/enrichment.ts";
 import { admission, settings } from "../src/settings.ts";
 import { keysOf } from "../src/store-record.ts";
-import { privateSwap } from "../src/store-state.ts";
 import { detail, save } from "../src/store.ts";
 import { InvalidCaptureTitle } from "../src/titles.ts";
 import {
@@ -23,7 +22,12 @@ import {
 import { maxInline } from "../src/validation.ts";
 import { wav } from "../src/wav.ts";
 import { TimedWords } from "../src/words.ts";
-import { storageServer, storeWorld } from "./store-stand-ins.ts";
+import {
+  privateState,
+  storageServer,
+  storeWorld,
+  writtenBy,
+} from "./store-stand-ins.ts";
 
 const id = "12345678-aaaa-4321-8000-000000000000";
 const second = "12345678-aaaa-4321-8000-000000000001";
@@ -124,9 +128,10 @@ test("a missing model spends no attempts, reads no WAV and a later pass needs no
 const announced = (world: ReturnType<typeof storeWorld>) => {
   const steps: string[] = [];
   let written = "nothing";
-  for (const { functionId, payload } of world.sent) {
-    if (functionId === privateSwap.id) {
-      const { value } = Schema.decodeUnknownSync(privateSwap.input)(payload);
+  for (const sent of world.sent) {
+    const { functionId, payload } = sent;
+    if (functionId === privateState.swap.id) {
+      const value = writtenBy(sent);
       written = value.transcript
         ? "transcript"
         : (value.transcription?.status ?? "none");

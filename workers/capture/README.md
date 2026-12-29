@@ -8,7 +8,7 @@ Keep each original thought as an immutable record. A person can read recent text
 iii call compose::add worker=capture
 ```
 
-Use the stock state worker with private namespaces and durable compare-and-set, and the storage worker with a persistent local bucket and signed PUT and GET enabled. The optional voice worker is needed only for transcription.
+Use the stock state worker with private namespaces and durable compare-and-set, and the storage worker with a persistent local bucket and signed PUT and GET enabled. The optional voice worker is needed only for transcription. Run Capture under its own name: a copy named otherwise can't reach the index, and answers `unavailable`.
 
 Engine calls work without the device listener. To use the listener with Tailscale Serve, run the bundle on the same host as the proxy. A registry bundle runs in a VM by default, where loopback belongs to the guest. Install Node on the host, leave the working directory at the bundle root and replace the container’s VM scripts in `worker-compose.yaml`. Merge these settings into its environment.
 
