@@ -35,7 +35,7 @@ jobs:
       - name: Format, Clippy and tests
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && if [ ${{ matrix.worker }} = harness ]; then unset III_ENGINE_WS_URL III_URL; if [ ${{ matrix.worker }} = harness ]; then unset III_ENGINE_WS_URL III_URL; cargo test --locked --all-features; else cargo test --locked --all-features --lib --bins $([ -f tests/schemas.rs ] && echo --test schemas); fi
+          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && if [ ${{ matrix.worker }} = harness ]; then unset III_ENGINE_WS_URL III_URL; if [ ${{ matrix.worker }} = harness ]; then unset III_ENGINE_WS_URL III_URL; if [ ${{ matrix.worker }} = harness ]; then unset III_ENGINE_WS_URL III_URL; cargo test --locked --all-features; else cargo test --locked --all-features --lib --bins $([ -f tests/schemas.rs ] && echo --test schemas); fi
   console:
     name: console
     runs-on: ubuntu-24.04
