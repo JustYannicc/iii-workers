@@ -1,0 +1,41 @@
+name: proof
+on: { push: { branches: ['proof/**'] } }
+permissions: { contents: read }
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: '1', SKIP_WEB_BUILD: '1', CARGO_PROFILE_DEV_DEBUG: '0' }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 77ce000145d4bc595e96ff69a291915a677cf7db && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- iii-directory
+      - run: |
+          root="$(ORT_LIB_PATH="$RUNNER_TEMP/onnxruntime" ./iii-directory/scripts/provision-onnxruntime.sh)"
+          { echo "ORT_LIB_PATH=$root"; echo "ORT_PREFER_DYNAMIC_LINK=0"; } >> "$GITHUB_ENV"
+      - working-directory: iii-directory
+        run: cargo fmt --all -- --check
+      - working-directory: iii-directory
+        run: cargo test --locked --all-features
+      - if: ${{ !cancelled() }}
+        working-directory: iii-directory
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - if: ${{ !cancelled() }}
+        working-directory: iii-directory
+        run: cargo build --locked --bin iii-directory
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with: { name: iii-directory, path: iii-directory/target/debug/iii-directory, retention-days: 3 }
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 77ce000145d4bc595e96ff69a291915a677cf7db && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- iii-directory
+      - working-directory: iii-directory/ui
+        run: pnpm test
+      - if: ${{ !cancelled() }}
+        run: npx --yes @biomejs/biome@2.4.10 check iii-directory/ui/src/search/search.ts iii-directory/ui/src/search/search-card.tsx iii-directory/ui/src/search/search.test.ts
