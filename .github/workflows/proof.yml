@@ -1,7 +1,7 @@
 name: A new chat's row under its box
 on:
   push:
-    branches: ["proof/quiet-row-1"]
+    branches: ["proof/quiet-row-2"]
 permissions:
   contents: read
   actions: read
@@ -16,14 +16,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "row, types and lint", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, kind: lint, base: f3b16253d405fddb929b8b78ad24b3786f49dde0 }
-          - { name: "row, all tests 1", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, kind: test, tests: "--shard=1/3" }
-          - { name: "row, all tests 2", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, kind: test, tests: "--shard=2/3" }
-          - { name: "row, all tests 3", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, kind: test, tests: "--shard=3/3" }
-          - { name: "worktree, types and lint", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, kind: lint, base: 09d3a5d325efc043fc60a66de4d1bc71f2e798f0 }
-          - { name: "worktree, all tests 1", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, kind: test, tests: "--shard=1/3" }
-          - { name: "worktree, all tests 2", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, kind: test, tests: "--shard=2/3" }
-          - { name: "worktree, all tests 3", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, kind: test, tests: "--shard=3/3" }
+          - { name: "row, types and lint", commit: 553376c44d0520c7330dbbad5bca171356b93776, kind: lint, base: f3b16253d405fddb929b8b78ad24b3786f49dde0 }
+          - { name: "row, all tests 1", commit: 553376c44d0520c7330dbbad5bca171356b93776, kind: test, tests: "--shard=1/3" }
+          - { name: "row, all tests 2", commit: 553376c44d0520c7330dbbad5bca171356b93776, kind: test, tests: "--shard=2/3" }
+          - { name: "row, all tests 3", commit: 553376c44d0520c7330dbbad5bca171356b93776, kind: test, tests: "--shard=3/3" }
+          - { name: "worktree, types and lint", commit: d2d1f4585dadeab0966caef059aa22e2090ea652, kind: lint, base: c2d8f422644cb4346d983fcf7886806c7177f1c1 }
+          - { name: "worktree, all tests 1", commit: d2d1f4585dadeab0966caef059aa22e2090ea652, kind: test, tests: "--shard=1/3" }
+          - { name: "worktree, all tests 2", commit: d2d1f4585dadeab0966caef059aa22e2090ea652, kind: test, tests: "--shard=2/3" }
+          - { name: "worktree, all tests 3", commit: d2d1f4585dadeab0966caef059aa22e2090ea652, kind: test, tests: "--shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -48,11 +48,11 @@ jobs:
       matrix:
         include:
           - { kind: old, on: "an empty chat", commit: f3b16253d405fddb929b8b78ad24b3786f49dde0, name: "before" }
-          - { kind: old, on: "an empty chat", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, name: "after" }
-          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, name: "looks" }
-          - { kind: new, on: "first message", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, name: "first message" }
-          - { kind: new, on: "no project yet", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, name: "no project" }
-          - { kind: worktree, on: "worktrees, all scenes", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, name: "worktrees" }
+          - { kind: old, on: "an empty chat", commit: 553376c44d0520c7330dbbad5bca171356b93776, name: "after" }
+          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: 553376c44d0520c7330dbbad5bca171356b93776, name: "looks" }
+          - { kind: new, on: "first message", commit: 553376c44d0520c7330dbbad5bca171356b93776, name: "first message" }
+          - { kind: new, on: "no project yet", commit: 553376c44d0520c7330dbbad5bca171356b93776, name: "no project" }
+          - { kind: worktree, on: "worktrees, all scenes", commit: d2d1f4585dadeab0966caef059aa22e2090ea652, name: "worktrees" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

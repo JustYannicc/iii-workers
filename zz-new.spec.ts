@@ -39,6 +39,12 @@ async function start(page: Page, stack: HarnessStack, project = true) {
   router.registerFunction('router::provider::list', async () => ({
     providers: [{ id: model.provider, available: true, configured: true, credential_env_var: null, default_model: model.id }],
   }))
+  // This stack has no approval gate; one that only knows the mode of a chat.
+  const gate = registerWorker(stack.ready.engine_url, { workerName: 'approval-gate' })
+  let mode = 'manual'
+  const settings = async () => ({ mode, approved_always: [], always_allow: [], mode_set_at: 1 })
+  gate.registerFunction('approval::get-settings', settings)
+  gate.registerFunction('approval::set-mode', async (asked: { mode: string }) => ((mode = asked.mode), settings()))
   router.registerFunction(`provider::${model.provider}::refresh_models`, async () => ({}))
   router.registerFunction('github::pending', async ({ repos, before }: { repos?: unknown; before?: unknown }) => {
     asked.push(before ? { repos, before } : { repos })
