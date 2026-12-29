@@ -29,7 +29,7 @@ export const area: Area = {
       id: "call-with-a-contract",
       capability: "`call` with a contract",
       onIii:
-        "One call through the engine. A declared failure arrives as its own class; iii's codes (`TIMEOUT` from the call's `timeout`, `function_not_found`, `invocation_stopped` when the callee's worker dies mid-call) and `iii-effect`'s own (`invalid_input`, `interrupted`, `undecodable_failure`) arrive as `CallFailed{code}`.",
+        "One call through the engine. A declared failure arrives as its own class; iii's codes (`TIMEOUT` from the call's `timeout`, `function_not_found`, `invocation_stopped` when the callee's worker dies mid-call) and `iii-effect`'s own (`invalid_input`, `caller_unanswered`, `interrupted`, `undecodable_failure`, and, once the function ran, `invalid_output` and `answer_unwritten`) arrive as `CallFailed{code}`.",
       backedBy: "the engine's call routing",
       adapter: "none: `iii-effect` itself",
       status: "works",
