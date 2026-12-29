@@ -603,7 +603,7 @@ test('range: a time range goes on listing new traces', async ({ page, stack }) =
     await traces.getByLabel('search traces').fill('state::set')
     await run('before')
     await expect(rows).toHaveCount(1, { timeout: 20_000 })
-    await traces.getByRole('button', { name: /^Filters/ }).click()
+    await traces.getByLabel('more filters').click()
     await page.getByLabel('time range').click()
     await page.getByRole('option', { name: 'Last 15 minutes' }).click()
     await page.keyboard.press('Escape')
