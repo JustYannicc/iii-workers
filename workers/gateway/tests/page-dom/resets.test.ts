@@ -9,7 +9,7 @@ import { test, vi } from "vitest";
 
 import { accountsList } from "../../src/contracts.ts";
 import { poolMode } from "../../src/pool-contracts.ts";
-import { resetsList, resetUse } from "../../src/resets-contract.ts";
+import { resetsList, resetsUsed, resetUse } from "../../src/resets-contract.ts";
 import type { ResetResult } from "../../src/resets-contract.ts";
 import { fixtureResets } from "../../ui/fixtures/resets.ts";
 import type { ResetScene } from "../../ui/fixtures/resets.ts";
@@ -38,6 +38,8 @@ const show = async (
     readonly now?: typeof sampleList;
     readonly rows?: typeof sampleList;
     readonly use?: () => Promise<ResetResult>;
+    /** What the gateway used by itself. */
+    readonly used?: (typeof resetsUsed.output.Type)["uses"];
   } = {}
 ) => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -58,6 +60,9 @@ const show = async (
           return await given.check(index);
         }
         return resets.list((given.now ?? rows).accounts, index);
+      }
+      case resetsUsed.id: {
+        return { instance: "main", uses: given.used ?? [] };
       }
       case resetUse.id: {
         const input = decodeUse(payload);
@@ -419,5 +424,45 @@ test("a question that fails after the resets were read again still says so", asy
   assert.match(
     row("claude-work").textContent,
     /Nothing was sent: the account could not be read just now/u
+  );
+});
+
+test("what the gateway used by itself stands above the accounts, with how it went and what is left", async () => {
+  const none = await show("available");
+  assert.equal(
+    none.container.querySelector(
+      '[aria-label="Saved resets the gateway used"]'
+    ),
+    null
+  );
+  const { container } = await show("available", {
+    used: [
+      {
+        at: "2026-03-14T10:00:00.000Z",
+        label: "claude-work",
+        left: 1,
+        outcome: "reset",
+      },
+      {
+        at: "2026-03-12T10:00:00.000Z",
+        label: "claude-spare",
+        left: 0,
+        outcome: "no_answer",
+      },
+    ],
+  });
+  const lines = [
+    ...container.querySelectorAll(
+      '[aria-label="Saved resets the gateway used"] li'
+    ),
+  ].map((line) => line.textContent);
+  assert.equal(lines.length, 2);
+  assert.match(
+    lines[0] ?? "",
+    /^14\.03\.2026, .*used a saved reset for claude-work, which had nothing left\. 1 left\.$/u
+  );
+  assert.match(
+    lines[1] ?? "",
+    /for claude-spare, and Claude did not confirm it\. If it was used, 0 left\.$/u
   );
 });

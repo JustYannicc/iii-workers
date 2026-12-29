@@ -39,7 +39,7 @@ import {
   usageSeries,
 } from "../../src/history-contract.ts";
 import type { UsageAccountSeries } from "../../src/history-contract.ts";
-import { resetsList, resetUse } from "../../src/resets-contract.ts";
+import { resetsList, resetsUsed, resetUse } from "../../src/resets-contract.ts";
 import type { AccountResets } from "../../src/resets-contract.ts";
 import { accountsAway, balanceAway, noAnswer } from "./old-figures.ts";
 import { accountPages, addAccountPage } from "./pool/account-pages.ts";
@@ -153,6 +153,8 @@ const unansweredOf = Atom.make((get): Recorded => {
   return { cleared, known };
 }).pipe(Atom.keepAlive);
 export const unanswered = Atom.make((get) => get(unansweredOf).known);
+/** What the gateway used by itself. It asks nobody but the gateway. */
+export const resetsByGateway = query(resetsUsed, {}, listChanges, readOptions);
 /** How often the person had the resets read again. */
 export const resetReadings = Atom.make(0);
 

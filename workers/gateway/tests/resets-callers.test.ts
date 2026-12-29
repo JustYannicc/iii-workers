@@ -8,7 +8,12 @@ import { test } from "vitest";
 import { parse } from "yaml";
 
 import { isRecord, matches, ruleOf } from "../../../scripts/worker-shape.ts";
-import { resetsList, resetUse } from "../src/contracts.ts";
+import {
+  resetsList,
+  resetsUsed,
+  resetUse,
+  resetUseWhenEmpty,
+} from "../src/contracts.ts";
 import { managedFunctions, personalFunctions } from "../src/served.ts";
 import { CLAUDE, world } from "./resets-fixtures.ts";
 
@@ -48,7 +53,7 @@ test("both functions say they are the page's own, and the policy file denies the
   );
   assert.ok(isRecord(policy) && Array.isArray(policy.rules));
   const rules = policy.rules.map(ruleOf);
-  for (const spec of [resetsList, resetUse]) {
+  for (const spec of [resetsList, resetUse, resetsUsed]) {
     assert.equal(spec.callers, "app");
     assert.deepEqual(spec.visibility, ["app"]);
     const first = rules.find(
@@ -73,6 +78,6 @@ test("a managed gateway does not have the functions at all", () => {
   );
   assert.deepEqual(
     ids(personalFunctions()).filter((id) => id.startsWith("gateway::resets::")),
-    [resetsList.id, resetUse.id]
+    [resetsList.id, resetUse.id, resetUseWhenEmpty.id, resetsUsed.id]
   );
 });
