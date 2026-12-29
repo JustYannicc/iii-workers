@@ -1,0 +1,83 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index f72a005af1..6e72268b35 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -89,6 +89,8 @@
+   (`X-DNS-Prefetch-Control: off`); Firefox still does on hover.
+ - One Mermaid diagram with a theme colour Mermaid can't read no longer makes every later diagram show
+   its source until a reload.
++- A link in a reply that leads nowhere (`[Note](obsidian://…)`, `[Note]()`) is text. It looked like
++  a link, and a click opened the console a second time in a new tab.
+ - **The composer's harness picker no longer draws over the buttons beside it.** In a narrow chat
+   pane the group of controls on the left shrank under its own buttons, and the harness picker
+   and the model sat on top of them. That group now keeps the width of its buttons, the harness
+diff --git a/ade/web/src/lib/markdown-dead-link.test.tsx b/ade/web/src/lib/markdown-dead-link.test.tsx
+new file mode 100644
+index 0000000000..72d7ae5e24
+--- /dev/null
++++ b/ade/web/src/lib/markdown-dead-link.test.tsx
+@@ -0,0 +1,23 @@
++import { renderToStaticMarkup } from 'react-dom/server'
++import { expect, it } from 'vitest'
++import { markdownTree } from './markdown'
++
++const drawn = (source: string) =>
++  renderToStaticMarkup(markdownTree(source, false))
++
++it.each([
++  '[Note](obsidian://open?vault=x)',
++  '[Note]()',
++  '[Note](javascript:alert)',
++])('shows %s as text', (source) => {
++  expect(drawn(source)).toContain('Note')
++  expect(drawn(source)).not.toContain('<a')
++})
++
++it.each([
++  '[Note](https://example.com)',
++  '[Note](#here)',
++  '[Note](mailto:a@example.com)',
++])('keeps %s a link', (source) => {
++  expect(drawn(source)).toContain('<a')
++})
+diff --git a/ade/web/src/lib/markdown-file-navigation.test.tsx b/ade/web/src/lib/markdown-file-navigation.test.tsx
+index fd3153e0b7..e4d225397e 100644
+--- a/ade/web/src/lib/markdown-file-navigation.test.tsx
++++ b/ade/web/src/lib/markdown-file-navigation.test.tsx
+@@ -117,7 +117,8 @@ describe('chat file navigation', () => {
+     )
+     await click()
+     expectFile('/repo/README.md', 12, 40)
+-    expect(container.querySelector('a')?.getAttribute('href')).toBe('')
++    expect(container.querySelector('a')).toBeNull()
++    expect(container.textContent).toContain('unsafe')
+   })
+ 
+   it('keeps the directory of each chat and follows directory changes', async () => {
+diff --git a/ade/web/src/lib/markdown.tsx b/ade/web/src/lib/markdown.tsx
+index 06ad680fcc..6e078e3f66 100644
+--- a/ade/web/src/lib/markdown.tsx
++++ b/ade/web/src/lib/markdown.tsx
+@@ -395,7 +395,10 @@ function LinkTarget({
+   title,
+ }: ComponentPropsWithoutRef<'a'>) {
+   const openFile = useOpenMessageFile()
+-  const storage = href ? parseStorageLink(href) : null
++  // An empty address, or one the console doesn't open (`obsidian://…`, see
++  // `urlTransform`): as a link it would open this page a second time.
++  if (!href) return <span className={className}>{children}</span>
++  const storage = parseStorageLink(href)
+   if (storage) {
+     return (
+       <StorageLinkButton link={storage} look="link" className={className}>
+@@ -403,8 +406,8 @@ function LinkTarget({
+       </StorageLinkButton>
+     )
+   }
+-  const ref = href ? parseMarkdownFileLink(href) : null
+-  const problem = href ? markdownFileLinkError(href) : null
++  const ref = parseMarkdownFileLink(href)
++  const problem = markdownFileLinkError(href)
+   if (openFile && (ref || problem)) {
+     return (
+       <FileReferenceButton

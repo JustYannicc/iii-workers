@@ -1,0 +1,133 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 0fd183dfdf..abc989b7a2 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -68,7 +68,7 @@
+ - **A switch for ACP version 2 with Codex** in the acp-client settings form (`protocol_v2`, on by
+   default): off makes the built-in Codex speak version 1, as every other agent does.
+ - A code block that says which file it is from (```` ```ts src/app.ts ````) shows the file's name and
+-  symbol over the code, and a click opens the file.
++  symbol over the code, and a click opens the file, at the lines it names (`src/app.ts:12-20`).
+ - **The background tray is back, fed by the conversation's harness** (tech-specs/2026-12-chat-harnesses
+   H26). Workers #2216 removed it with acp-client's `acp-client::background::*`, its only source. The
+   tray above the composer, the chip on a call that started a shell, the live card under a Monitor
+diff --git a/ade/web/src/lib/fence-title.test.tsx b/ade/web/src/lib/fence-title.test.tsx
+index 6671f84fae..2400a7c0b6 100644
+--- a/ade/web/src/lib/fence-title.test.tsx
++++ b/ade/web/src/lib/fence-title.test.tsx
+@@ -17,6 +17,11 @@ it.each([
+   ['src/日本語.ts', 'src/日本語.ts'],
+   ['.github/workflows/ci.yml', '.github/workflows/ci.yml'],
+   ['app.ts', 'app.ts'],
++  ['src/app.ts:12-20', 'src/app.ts:12-20'],
++  ['app.ts#L3-L9', 'app.ts#L3-L9'],
++  ['example.com:8080 src/app.ts:12', 'src/app.ts:12'],
++  ['key:12 12:30 127.0.0.1:3000 v1.2:3 {12:20}', null],
++  ['https://example.com/file.js:12', null],
+   ['v1.2', null],
+   ['example.com', null],
+   ['... metadata', null],
+@@ -45,7 +50,8 @@ it('names the file over the code, with its symbol, and opens it', async () => {
+           <Markdown>
+             {fence('ts src/app.ts') +
+               fence('ts title="My notes"') +
+-              fence('ts')}
++              fence('ts') +
++              fence('ts src/b.ts:12-20')}
+           </Markdown>
+         </FileNavigationContext>
+       </TooltipProvider>,
+@@ -56,11 +62,18 @@ it('names the file over the code, with its symbol, and opens it', async () => {
+     'src/app.ts',
+     'My notes',
+     'ts',
++    'src/b.ts:12-20',
+   ])
+   expect(heads[0].querySelector('svg')).not.toBeNull()
+   await act(() => heads[0].querySelector('button')?.click())
+   expect(open).toHaveBeenCalledWith({ path: 'src/app.ts' }, undefined)
+   expect(heads[1].querySelector('button')).toBeNull()
++  expect(heads[3].querySelector('svg')).not.toBeNull()
++  await act(() => heads[3].querySelector('button')?.click())
++  expect(open).toHaveBeenLastCalledWith(
++    { path: 'src/b.ts', range: { from: 12, to: 20 } },
++    undefined,
++  )
+   await act(() => root.unmount())
+   host.remove()
+   vi.unstubAllGlobals()
+diff --git a/ade/web/src/lib/fence-title.ts b/ade/web/src/lib/fence-title.ts
+index ea0215b55c..ae53fd39bb 100644
+--- a/ade/web/src/lib/fence-title.ts
++++ b/ade/web/src/lib/fence-title.ts
+@@ -10,29 +10,31 @@
+ 
+ import { inlineFileIcon } from './inline-code-kind'
+ 
++/** The lines a file name is followed by: `:12`, `:12-20`, `:12:5`, `#L12-L20`. */
++export const LINES = /(?::\d+(?::\d+|-\d+)?|#L\d+(?:-L?\d+)?)$/
++
+ const ATTRIBUTE =
+   /(?:^|\s)(?:title|file(?:name)?)=(?:"(?!\s*")([^"]+)"|'(?!\s*')([^']+)'|([^\s"']\S*))/i
+ const FILE_NAME =
+   /^(?:\/|(?:\.{1,2}\/)*)\.?[\p{L}\p{N}_@][\p{L}\p{M}\p{N}_@./-]*\.[A-Za-z0-9]+$/u
+ 
++const isFile = (word: string) =>
++  FILE_NAME.test(word) && (word.includes('/') || inlineFileIcon(word) !== null)
++
+ /**
+  * What a fence says about itself after its language: "```ts src/app.ts" or
+- * "```ts title="src/app.ts"".
++ * "```ts title="src/app.ts"". The lines stay in it: `src/app.ts:12-20`.
+  */
+ export function fenceTitle(meta: unknown): string | null {
+   if (typeof meta !== 'string') return null
+   const attribute = ATTRIBUTE.exec(meta)
++  const words = meta.split(/\s+/)
+   return (
+     attribute?.[1] ??
+     attribute?.[2] ??
+     attribute?.[3] ??
+-    meta
+-      .split(/\s+/)
+-      .find(
+-        (word) =>
+-          FILE_NAME.test(word) &&
+-          (word.includes('/') || inlineFileIcon(word) !== null),
+-      ) ??
++    words.find(isFile) ??
++    words.find((word) => isFile(word.replace(LINES, ''))) ??
+     null
+   )
+ }
+diff --git a/ade/web/src/lib/markdown.tsx b/ade/web/src/lib/markdown.tsx
+index 43476eec2d..9fc49ba39d 100644
+--- a/ade/web/src/lib/markdown.tsx
++++ b/ade/web/src/lib/markdown.tsx
+@@ -43,7 +43,7 @@ import {
+   TableRow,
+   TableViewport,
+ } from '@/components/ui/Table'
+-import { fenceTitle } from '@/lib/fence-title'
++import { fenceTitle, LINES } from '@/lib/fence-title'
+ import {
+   type FileMentionRef,
+   parseFileMentionInner,
+@@ -556,7 +556,7 @@ function InlineCode({
+ /** The file a code block is from, over the code: a click opens it. */
+ function FenceFile({ title }: { title: string }) {
+   const openFile = useOpenMessageFile()
+-  const icon = inlineFileIcon(title)
++  const icon = inlineFileIcon(title.replace(LINES, ''))
+   const ref = parseMarkdownFileLink(title)
+   // Too long for the head: the folders are cut, not the file's own name.
+   const base = title.slice(title.lastIndexOf('/') + 1)
+@@ -575,7 +575,7 @@ function FenceFile({ title }: { title: string }) {
+     <FileReferenceButton
+       reference={ref}
+       look="code-head"
+-      title={`open ${ref.path} in the IDE (current file on disk)`}
++      title={`open ${title} in the IDE (current file on disk)`}
+     >
+       {name}
+     </FileReferenceButton>
