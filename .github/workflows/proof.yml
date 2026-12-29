@@ -101,6 +101,9 @@ jobs:
           - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
           - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
           - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "style", run: "pnpm exec biome check src/components/sidebar/use-undoable-list.ts src/components/sidebar/use-undoable-list.test.tsx src/hooks/use-chat-placement.ts src/hooks/use-conversations.ts src/lib/sessions/api.ts" }
+          - { pr: console of 5 January, at: 9cb936416a68a7069864a8bc411d81bb98e49378, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: console of 5 January, at: 9cb936416a68a7069864a8bc411d81bb98e49378, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: console of 5 January, at: 9cb936416a68a7069864a8bc411d81bb98e49378, what: "types, design lint, build, style", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec vite build && pnpm exec biome check src/components/sidebar/ConversationSidebar.rows.test.tsx" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
