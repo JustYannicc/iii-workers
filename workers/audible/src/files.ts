@@ -15,7 +15,8 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 
 import { Effect, Schema } from "effect";
-import { call, defineFunction } from "iii-effect";
+import { call, defineFunction, failureName } from "iii-effect";
+import { isNotInStorage } from "iii-effect-adapters/storage-error";
 
 import { Copy } from "./contracts.ts";
 import type { Marketplace } from "./service.ts";
@@ -37,7 +38,7 @@ export const putObject = defineFunction({
   description: "Write a small object (iii's storage worker).",
   id: "storage::putObject",
   input: Schema.Struct({
-    body: Schema.String,
+    body_base64: Schema.String,
     bucket: Schema.String,
     content_type: Schema.String,
     key: Schema.String,
@@ -49,7 +50,7 @@ export const getObject = defineFunction({
   description: "Read a small object (iii's storage worker).",
   id: "storage::getObject",
   input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
-  output: Schema.Struct({ body: Schema.String }),
+  output: Schema.Struct({ body_base64: Schema.String }),
 });
 
 export const headObject = defineFunction({
@@ -93,7 +94,7 @@ const CopyJson = Schema.fromJsonString(Copy);
 /** The copy storage holds of a book, if it holds one. */
 export const storedCopy = (bucket: string, prefix: string, place: Place) =>
   call(getObject, { bucket, key: keysOf(prefix, place).meta }).pipe(
-    Effect.flatMap(({ body }) =>
+    Effect.flatMap(({ body_base64: body }) =>
       Schema.decodeUnknownEffect(CopyJson)(
         Buffer.from(body, "base64").toString("utf-8")
       )
@@ -102,6 +103,14 @@ export const storedCopy = (bucket: string, prefix: string, place: Place) =>
     // no copy: it is made again.
     Effect.tap((copy) =>
       call(headObject, { bucket: copy.file.bucket, key: copy.file.key })
+    ),
+    // One that cannot be read is made again too, and said: a whole book is fetched for it.
+    Effect.tapError((failed) =>
+      failed._tag === "CallFailed" && isNotInStorage(failed)
+        ? Effect.void
+        : Effect.logWarning(
+            `the copy in storage could not be read: ${failureName(failed)}`
+          )
     ),
     Effect.option
   );
@@ -114,7 +123,9 @@ export const recordCopy = (
   copy: Copy
 ) =>
   call(putObject, {
-    body: Buffer.from(Schema.encodeSync(CopyJson)(copy)).toString("base64"),
+    body_base64: Buffer.from(Schema.encodeSync(CopyJson)(copy)).toString(
+      "base64"
+    ),
     bucket,
     content_type: "application/json",
     key: keysOf(prefix, place).meta,

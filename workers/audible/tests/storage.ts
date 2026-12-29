@@ -66,6 +66,14 @@ export const loopback = async (
   };
 };
 
+/** As iii's storage worker fails for an object it has not. */
+const missing = (key: string) =>
+  Effect.die(
+    new Error(
+      `handler error: ${JSON.stringify({ code: "OBJECT_NOT_FOUND", key })}`
+    )
+  );
+
 /**
  * iii's storage worker in memory, and connect's device facts for the account: none when connect
  * does not answer, or `not_owner` when it refuses this worker as connect refuses another's.
@@ -83,7 +91,7 @@ export const storageAndDevice = (
           url: `${base}/put/${bucket}/${key}`,
         })
       ),
-      implement(putObject, ({ body, bucket, key }) =>
+      implement(putObject, ({ body_base64: body, bucket, key }) =>
         Effect.sync(() => {
           objects.set(`${bucket}/${key}`, Buffer.from(body, "base64"));
           return {};
@@ -92,7 +100,7 @@ export const storageAndDevice = (
       implement(headObject, ({ bucket, key }) => {
         const found = objects.get(`${bucket}/${key}`);
         return found === undefined
-          ? Effect.die(new Error(`OBJECT_NOT_FOUND ${key}`))
+          ? missing(key)
           : Effect.succeed({ content_type: "audio/mp4", size: found.length });
       }),
       // iii's web worker, fetching for real from the loopback server.
@@ -110,8 +118,8 @@ export const storageAndDevice = (
       implement(getObject, ({ bucket, key }) => {
         const found = objects.get(`${bucket}/${key}`);
         return found
-          ? Effect.succeed({ body: found.toString("base64") })
-          : Effect.die(new Error(`OBJECT_NOT_FOUND ${key}`));
+          ? Effect.succeed({ body_base64: found.toString("base64") })
+          : missing(key);
       })
     ),
     device === null
