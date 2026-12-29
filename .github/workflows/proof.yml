@@ -1,0 +1,23 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/tailscale-policy-1229"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: "routes, the tests that read iii-permissions.yaml"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b7fd7cfdd070dcff93c1316c5c9ea05787d96731 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Run them
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+          bash "$RUNNER_TEMP/policy.sh"
