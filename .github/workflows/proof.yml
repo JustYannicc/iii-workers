@@ -69,6 +69,17 @@ jobs:
             if [ -d "$w/tests/golden" ] && [ -n "$stored" ]; then
               (cd "$w" && (UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast -- $stored >/dev/null 2>&1 || true); git diff --binary -- . ':!*.lock' > "$RUNNER_TEMP/$w.goldens.log"; git checkout -q -- .)
             fi
+            if [ "$w" = harness ]; then
+              python3 - <<'PY'
+          import re
+          p='harness/src/functions/stop.rs'; s=open(p).read()
+          t=re.sub(r"\.is_some_and\(\|record\| record\.began_after\(plan\.noted_at\)\)", ".is_some_and(|_| false)", s)
+          assert t!=s; open(p,'w').write(t)
+          PY
+              (cd harness && cargo test --locked --all-features --lib a_stop_leaves_a_sub_agent_the_person_wrote_to_after_it 2>&1 | tail -25) > "$RUNNER_TEMP/without-the-condition.log" || true
+              git checkout -q -- harness
+              grep -q 'the_person_wrote_to_after_it ... FAILED' "$RUNNER_TEMP/without-the-condition.log" && echo "without the condition: red, as it should be" || { echo "without the condition: NOT red"; tail -20 "$RUNNER_TEMP/without-the-condition.log"; red="$red harness:new-test-proves-nothing"; }
+            fi
             [ -d "$w/target" ] && rm -rf "$w/target"
             echo "::endgroup::"
           done
