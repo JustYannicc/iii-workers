@@ -1,52 +1,14 @@
 name: A link that has no address stays an element
 on:
   push:
-    branches: ["proof/link-label-1"]
+    branches: ["proof/link-label-2"]
 permissions:
   contents: read
   actions: read
 env:
   COMMIT: 61c9cf13152e5a6c230bca205848e541e21d40f0
 jobs:
-  web:
-    name: the console's Markdown
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 61c9cf13152e5a6c230bca205848e541e21d40f0 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-      - run: cd ade/web && pnpm exec biome check src/lib/markdown.tsx src/lib/markdown-file-navigation.test.tsx && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components/chat
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: console, workers: "ade" }
-    name: build ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/all" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in ${{ matrix.workers }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done; done
-          [ "${{ matrix.name }}" != console ] || (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
-      - name: Workers
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' harness/tests/integration/src/types/scenario/compiled.rs && git diff --stat | grep compiled.rs
-          mkdir -p bin
-          for w in ${{ matrix.workers }}; do cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w" || exit 1; cp target/all/debug/$w bin/; done
-          [ "${{ matrix.name }}" != harness ] || { cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration && cp target/all/debug/harness-integration bin/; }
-          ls -la bin; tar --zstd -cf bin.tar.zst bin $(ls -d ade/web/dist 2>/dev/null)
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "bin-${{ matrix.name }}", path: bin.tar.zst, compression-level: 0, retention-days: 3 }
   try:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -56,7 +18,7 @@ jobs:
         # The other workers as an earlier run built them.
         with: { pattern: "bin-*", path: got/old, run-id: 52525094120, github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { pattern: "bin-*", path: got/new }
+        with: { name: bin-console, path: got/new/console, run-id: 52581077229, github-token: "${{ github.token }}" }
       - name: Programs, engine, packages and browser side by side
         run: |
           for t in got/old/*/bin.tar.zst got/new/*/bin.tar.zst; do tar --zstd -xf "$t"; done
