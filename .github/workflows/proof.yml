@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 70b5ce4349a23bad3c572437438ade2eb2f78992 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 712cd9ef8716244b3531d63c33a1d4efd7707fc3 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 70b5ce4349a23bad3c572437438ade2eb2f78992 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 712cd9ef8716244b3531d63c33a1d4efd7707fc3 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: the group, commit: 70b5ce4349a23bad3c572437438ade2eb2f78992, back: "", key: group }
+          - { what: the group, commit: 712cd9ef8716244b3531d63c33a1d4efd7707fc3, back: "", key: group }
     steps:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
