@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/chat-traffic-5"]
+    branches: ["proof/chat-traffic-6"]
 permissions:
   contents: read
 env:
@@ -16,10 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "an open chat keeps its limits, six times", cold: true, at: 006f723d427bfda9f182ba8b6ca23b7b95f79a39, folder: ade, run: "(cd web && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/chat-traffic.spec.ts && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 6)" }
-          - { name: "everything the cold start step runs", cold: true, at: 006f723d427bfda9f182ba8b6ca23b7b95f79a39, folder: ade, run: "(cd web && pnpm test:cold-start)" }
-          - { name: "the same limits with 2870", cold: true, at: cf2b367f23d4ad37d6b6cae6994f2060b310dd9c, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
-          - { name: "the same limits with 3009", cold: true, at: ec4e1d709af34ed4a520b52e66b9552a69f41e0a, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
+          - { name: "an open chat keeps its limits, six times", cold: true, at: a6a73bfd185773ba6b25ca91cf0fa99e96e105aa, folder: ade, run: "(cd web && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/chat-traffic.spec.ts && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 6)" }
+          - { name: "everything the cold start step runs", cold: true, at: a6a73bfd185773ba6b25ca91cf0fa99e96e105aa, folder: ade, run: "(cd web && pnpm test:cold-start)" }
+          - { name: "the same limits with 2870", cold: true, at: 2022eb403c2a166ac86a5dc732111f0eb235ea96, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
+          - { name: "the same limits with 3009", cold: true, at: 12d353f1c2d2754a27381ca95f3c1dd1efcf561e, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
