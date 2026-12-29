@@ -1,4 +1,4 @@
-name: The view button of the chat list, and Home's lines of the notices
+name: A chat that waits for its provider, in the list
 on:
   push:
     branches: ["proof/**"]
@@ -10,7 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: 2911, at: 29d602afc73178527906bdfa909c74420eb3e4a6, what: "style", run: "cd ../.. && npx --yes @biomejs/biome@2.4.10 check ade/web/src/components/sidebar/ConversationFilterMenu.tsx ade/web/src/components/sidebar/ConversationSidebar.working.test.tsx" }
+          - { pr: list, at: 596f475b5a2938fe9fb8c3314e59840925f8feeb, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: list, at: 596f475b5a2938fe9fb8c3314e59840925f8feeb, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: list, at: 596f475b5a2938fe9fb8c3314e59840925f8feeb, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: list, at: 596f475b5a2938fe9fb8c3314e59840925f8feeb, what: "style", run: "npx --yes @biomejs/biome@2.4.10 check src/hooks/use-limit-waits.ts src/hooks/use-limit-waits.test.tsx src/hooks/use-conversations-with-limit-waits.ts src/hooks/use-conversations-with-limit-waits.test.ts src/lib/limit-wait-words.ts src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/row-story-data.ts src/components/chat/ChatPanel.placement.test.tsx src/types/chat.ts" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -22,33 +25,3 @@ jobs:
       - name: Run it
         working-directory: ade/web
         run: ${{ matrix.run }}
-  rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { pr: 2946, at: dc7e4c98a06bff473a053cc5bd702bec45c29732, crate: home, what: tests }
-          - { pr: 2947, at: 9ca7dbf7eabdadda0cb37fd2cbdc729e876746b2, crate: home, what: tests }
-    name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - name: Get the commit, and an engine some tests start
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD && git log --oneline -1
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-          c=${{ matrix.crate }}; for ui in $(printf '%s\n' harness/ui state/ui ${c%%/*}/ui | sort -u); do if [ -d $ui ]; then pnpm --dir $ui build | tail -3; fi; done
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ matrix.crate }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          # As in iii's own job: without an engine its live tests skip.
-          if [ "${{ matrix.crate }}" = approval-gate ]; then unset III_ENGINE_BIN; export PATH=$(printf %s "$PATH" | tr : "\n" | grep -v "$RUNNER_TEMP/engine" | paste -sd:); fi
-          if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
