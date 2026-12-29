@@ -1,201 +1,34 @@
-name: Proof of public commits
+name: The worktree worker keeps new files
 on:
   push:
-    branches: ["proof/n22-fourteen"]
+    branches: ["proof/n22-worktree-files"]
 permissions:
   contents: read
+env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
 jobs:
-  test:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      max-parallel: 7
-      matrix:
-        include:
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "996558a74daadb917a15ba157102c94edc32c104", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925, through a real engine", os: ubuntu-24.04, commit: "996558a74daadb917a15ba157102c94edc32c104", folder: ide, run: "e2e worktree_create repository_clone" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "dd9d8f55b0725f511eb5325afe89e29b33cb29cd", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "dd9d8f55b0725f511eb5325afe89e29b33cb29cd", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      FOLDER: ${{ matrix.folder }}
-      COMMIT: ${{ matrix.commit }}
+  worktree:
+    name: "worktree: all tests, Clippy, format, and the new test fails without the fix"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
-      - name: Get the commit
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ce224e97484983503288e2423409eaf5835caab8 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" worktree
+      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt
+      - name: Words iii retired
+        run: sudo apt-get install -y -qq ripgrep >/dev/null && scripts/check-terminology.sh
+      - working-directory: worktree
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1 && git --version
-      - name: Repair the random test in ide (iii-hq/workers#2933, only turn_observe.rs)
-        if: matrix.folder == 'ide'
+          red=0
+          cargo fmt --all -- --check || red=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || red=1
+          cargo test --locked --all-features --no-fail-fast || red=1
+          exit $red
+      - name: Without the fix the new test has to fail
+        working-directory: worktree
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff
-          if git apply --reverse --check "$RUNNER_TEMP/2933.diff" 2>/dev/null; then echo "it has it already"; else git apply "$RUNNER_TEMP/2933.diff" && git diff --stat; fi
-      - name: Build the worker's pages, if it has any
-        if: matrix.folder != 'ade/web'
-        run: |
-          pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
-          # Its tests build the harness, which wants its own page.
-          if [ "$FOLDER" = approval-gate ]; then pages="$pages harness/ui"; fi
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Packages of the page
-        if: matrix.folder == 'ide/ui'
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Get the engine some tests start
-        if: matrix.folder == 'harness'
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ matrix.folder }}
-        run: |
-          # All there is first, then the check: "-D warnings" ends at the first crate that has one.
-          lint() { cargo clippy --locked --all-targets --all-features --keep-going || true; cargo clippy --locked --all-targets --all-features -- -D warnings; }
-          # As iii's own "ide E2E" does it.
-          e2e() {
-            at=https://github.com/iii-hq/iii/releases/download/iii/v0.27.0/iii-x86_64-unknown-linux-gnu; mkdir -p "$RUNNER_TEMP/iii" "$HOME/.local/bin"
-            (cd "$RUNNER_TEMP/iii" && curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c - && tar xzf e.tar.gz && install -m755 "$(find . -name iii -type f | head -1)" "$HOME/.local/bin/iii")
-            export PATH="$HOME/.local/bin:$PATH"; iii --version; sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134 >/dev/null
-            red=0; (cd tests/e2e && ./run-tests.sh) || red=1
-            for w in "$@"; do grep -B1 -A3 "$w" tests/e2e/reports/report.json || red=1; done
-            return $red
-          }
-          on_btrfs() {
-            sudo apt-get install -y -qq btrfs-progs >/dev/null
-            truncate -s 3G "$RUNNER_TEMP/disk" && mkfs.btrfs -q "$RUNNER_TEMP/disk"
-            sudo mkdir /mnt/cow && sudo mount -o loop "$RUNNER_TEMP/disk" /mnt/cow && sudo chmod 1777 /mnt/cow
-            TMPDIR=/mnt/cow "$@"
-          }
-          # A failed look prints how many files each turn holds.
-          show_turns() {
-            perl -0pi -e 's/(                return true;\n            \}\n        \}\n)(        false\n    \}\n\n    #\[tokio::test\]\n    async fn a_lone_watch)/$1        let record = observers.log.load("s1").await.unwrap();\n        eprintln!("TURNS {:?}", record.turns.iter().map(|t| (t.turn_id.clone(), t.files.len())).collect::<Vec<_>>());\n$2/' src/turn_observe.rs
-            grep -q 'eprintln!("TURNS' src/turn_observe.rs
-          }
-          # The fault put back in, once for each half of the test: it has to fail both times, at another place.
-          bites() {
-            T=trees_renamed_or_deleted_mid_turn_stop_counting; K='self.watched.retain(|dir| dir.is_dir());'; red=0
-            cargo test --locked --bin ide $T || red=1
-            for with in '' 'self.watched.retain(|dir| dir.is_dir() || dir.to_string_lossy().contains("big2"));'; do
-              K="$K" W="$with" perl -0pi -e 's/\Q$ENV{K}\E/$ENV{W}/' src/events.rs; git diff --stat
-              if cargo test --locked --bin ide $T >"$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND with: $with"; red=1; else grep -A1 "panicked at" "$RUNNER_TEMP/bite" || { tail -30 "$RUNNER_TEMP/bite"; red=1; }; fi
-              git checkout -q -- src/events.rs
-            done; return $red
-          }
-          # The watch gets behind by 0.7 seconds, as on a busy machine. $1 has the test as it was, $2 the repaired one.
-          slowed() {
-            T=trees_renamed_or_deleted_mid_turn_stop_counting; bad=0
-            for c in "$1" "$2"; do
-              get "$c"; show_turns
-              perl -0pi -e 's/(        let Some\(\(turn_id, turn_root\)\) = observers\.current_turn\(&session_id\) else \{)/        tokio::time::sleep(Duration::from_millis(700)).await;\n$1/' src/turn_observe.rs; grep -c 'from_millis(700)' src/turn_observe.rs
-              cargo test --locked --bin ide --no-run
-              for i in 1 2 3 4 5; do if cargo test -q --locked --bin ide $T >"$RUNNER_TEMP/s" 2>&1; then echo "$c $i PASSED"; [ "$c" = "$2" ] || bad=1; else echo "$c $i FAILED"; grep -A1 "panicked at\|^TURNS" "$RUNNER_TEMP/s"; [ "$c" = "$1" ] || bad=1; fi; done
-              git -C "$GITHUB_WORKSPACE" checkout -q -- .
-            done; return $bad
-          }
-          # Reports a number, is never red.
-          whole_many() {
-            show_turns; cargo test --locked --bin ide --no-run; bad=0
-            for i in $(seq 25); do cargo test -q --locked --bin ide >"$RUNNER_TEMP/w$i" 2>&1 || { bad=$((bad+1)); echo "RED $i"; grep -E "^test .* FAILED|^    [a-z_:]+$|panicked at|^TURNS" "$RUNNER_TEMP/w$i" | sort -u; }; done
-            echo "failed $bad of 25"
-          }
-          # Four at once, as busy as the whole suite is. Reports a number, is never red.
-          watch_many() {
-            cargo test --locked --bin ide --no-run
-            one() { for i in $(seq 12); do cargo test -q --locked --bin ide turn_observe:: >"$RUNNER_TEMP/w$1.$i" 2>&1 || { echo "RED $1.$i"; grep -A1 "panicked at" "$RUNNER_TEMP/w$1.$i"; }; done; }
-            for n in 1 2 3 4; do one $n & done | tee "$RUNNER_TEMP/red"; wait
-            echo "failed $(grep -c "^RED" "$RUNNER_TEMP/red" || true) of 48"
-          }
-          # Then each part of the fix taken out: its test has to fail.
-          after_deletion() {
-            red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1
-            out() {
-              K="$1" W="$2" perl -0pi -e 's/\Q$ENV{K}\E/$ENV{W}/' src/turns.rs; git diff --stat | grep turns.rs || red=1
-              if cargo test --locked --bin ide "$3" >"$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND: $3"; red=1; else grep -A3 "panicked at" "$RUNNER_TEMP/bite" || { tail -30 "$RUNNER_TEMP/bite"; red=1; }; fi
-              git checkout -q -- src/turns.rs
-            }
-            out 'if by_calls >= MAX_FILES_PER_TURN' 'if by_calls >= MAX_FILES_PER_TURN || turn.files.len() >= MAX_FILES_PER_TURN' a_big_deletion_leaves_room
-            out 'if full && read_by_call' 'if false && full && read_by_call' revert_keeps_a_file_whose_rename
-            out '|before| before.revision.is_some()' '|before| !before.missing' revert_skips_a_folder
-            out 'turn.files.iter().all(|f| f.path != path)' 'false' a_full_record_adopts
-            return $red
-          }
-          # The newest has all three; the two below it are checked by themselves too.
-          answers() {
-            red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1
-            get "$1"; lint || red=1; cargo test --locked worktree || red=1; cargo test --locked delegation || red=1
-            get "$2"; lint || red=1; cargo test --locked confirmed_scripts || red=1
-            return $red
-          }
-          ci_scripts() { python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pytest pyyaml && (cd .. && "$RUNNER_TEMP/py/bin/python" -m pytest -q .github/scripts/tests/test_discover_changed_workers.py); }
-          # Each step by itself, then the lock taken out of the second one: its tests have to fail.
-          steps() {
-            red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked worktree || red=1; cargo test --locked delegation || red=1
-            get "$1"; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked projects || red=1; cargo test --locked confirmed_scripts || red=1
-            perl -0pi -e 's/self\.scripts\.lock\(\)\.await/Box::leak(Box::new(Mutex::new(()))).lock().await/' src/projects.rs; git diff --stat | grep projects.rs || red=1
-            if cargo test --locked --lib confirmed_scripts >"$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND"; red=1; else grep -A3 "panicked at" "$RUNNER_TEMP/bite" || { tail -30 "$RUNNER_TEMP/bite"; red=1; }; fi
-            git checkout -q -- src/projects.rs
-            get "$2"; lint || red=1; cargo test --locked projects || red=1; return $red
-          }
-          many_times() {
-            cargo test --locked --test autocompact --no-run
-            failed=0
-            for i in $(seq 60); do cargo test -q --locked --test autocompact "$1" >"$RUNNER_TEMP/out" 2>&1 || { failed=$((failed+1)); grep -A4 panicked "$RUNNER_TEMP/out" | head -6; }; done
-            echo "failed $failed of 60"
-          }
-          get() { git -C "$GITHUB_WORKSPACE" fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$1" && git -C "$GITHUB_WORKSPACE" checkout -qf FETCH_HEAD && git log --oneline -1; }
-          each_alone() {
-            red=0; lint || red=1
-            for c in "$@"; do get "$c"; lint || red=1; done; return $red
-          }
-          console_ready() { npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node scripts/generate-vendor-shims.mjs; }
-          console_checks() { console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; return $red; }
-          console_steps() {
-            console_ready; red=0
-            for c in "$@"; do get "$c"; pnpm typecheck || red=1; pnpm exec vitest run src/components/chat src/components/projects src/pages/Configuration src/lib src/hooks || red=1; done; return $red
-          }
-          case "$FOLDER" in ade/web) ;; *) rustup show active-toolchain || rustup toolchain install ;; esac
-          ${{ matrix.run }}
-  windows:
-    name: "ide, ${{ matrix.n }}, on Windows: the new lines of iii's Windows workflow"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { n: "#2925", commit: "996558a74daadb917a15ba157102c94edc32c104" }
-          - { n: "#2936", commit: "dd9d8f55b0725f511eb5325afe89e29b33cb29cd" }
-    runs-on: windows-latest
-    timeout-minutes: 75
-    defaults: { run: { shell: bash } }
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
-      III_URL: "ws://127.0.0.1:9"
-    steps:
-      - name: Get the commit
-        run: |
-          git config --global core.autocrlf false; git config --global core.longpaths true
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          git log --oneline -1; mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
-          rustup show active-toolchain || rustup toolchain install
-      - name: IDE CLI, as in the workflow
-        run: cargo run --locked --manifest-path ide/Cargo.toml --bin ide -- --version
-      - name: Disk space and clones, as in the workflow
-        run: |
-          git config --global user.name t; git config --global user.email t@example.com
-          for t in worktree_disk_space repository_on_windows; do
-            grep -q "cargo test --locked --manifest-path ide/Cargo.toml --test $t" .github/workflows/windows-harness-workers.yml
-            cargo test --locked --manifest-path ide/Cargo.toml --test $t
-          done
+          sed -i '/"--untracked-files=normal",/d' src/git/ops.rs && test "$(git diff --numstat | cut -f2)" = 1
+          if cargo test --locked --test git_ops -- new_files_keep_a_worktree > "$RUNNER_TEMP/out" 2>&1; then echo "it passed without the fix"; exit 1; fi
+          grep -a "panicked at" -A2 "$RUNNER_TEMP/out"
