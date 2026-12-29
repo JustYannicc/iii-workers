@@ -1,46 +1,27 @@
-name: A snooze that runs out is told of, with the real workers
+name: No chat hidden behind 1 more
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  scenario:
-    name: "2902: snooze-ends ten times, then without the wake"
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "style", run: "pnpm exec biome --version && pnpm exec biome check src/lib/conversation-groups.ts src/lib/conversation-groups.chat-projects.test.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx" }
+    name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", INTEGRATION_PROFILE: debug }
+    timeout-minutes: 30
     steps:
-      - name: Get the commit and the engine
+      - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1efa40ec3707393479f5de6f1a36bd7396a0f503 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-          for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Format, lints and the runner's own tests
-        working-directory: harness/tests/integration
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
-      - name: Build the workers
-        run: make -C harness integration-build
-      - name: Ten times, and the other one
-        run: |
-          for i in $(seq 10); do make -C harness integration-run INTEGRATION_SCENARIO=snooze-ends INTEGRATION_ARTIFACTS=$RUNNER_TEMP/ends-$i; done
-          make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/wakes
-      - name: Without the loop that tells of it, it has to fail
-        run: |
-          grep -c 'tokio::spawn(wakes::run(state.clone()));' session-manager/src/main.rs
-          sed -i 's/tokio::spawn(wakes::run(state.clone()));/let _ = wakes::run;/' session-manager/src/main.rs
-          make -C harness integration-build
-          if make -C harness integration-run INTEGRATION_SCENARIO=snooze-ends INTEGRATION_ARTIFACTS=$RUNNER_TEMP/broken; then echo "green without the loop"; exit 1; else echo "red without the loop, as it should be"; fi
-      - name: Keep what it saw
-        if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: evidence, path: "${{ runner.temp }}/*/ir*", if-no-files-found: ignore }
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
