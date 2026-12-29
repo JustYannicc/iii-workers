@@ -1,36 +1,47 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/chat-traffic-6"]
+    branches: ["proof/draft-after-break-1"]
 permissions:
   contents: read
-env:
-  III_TELEMETRY_ENABLED: "false"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
-  SKIP_UI_BUILD: "1"
 jobs:
-  green:
+  harness:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
         include:
-          - { name: "an open chat keeps its limits, six times", cold: true, at: a6a73bfd185773ba6b25ca91cf0fa99e96e105aa, folder: ade, run: "(cd web && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/chat-traffic.spec.ts && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 6)" }
-          - { name: "everything the cold start step runs", cold: true, at: a6a73bfd185773ba6b25ca91cf0fa99e96e105aa, folder: ade, run: "(cd web && pnpm test:cold-start)" }
-          - { name: "the same limits with 2870", cold: true, at: 2022eb403c2a166ac86a5dc732111f0eb235ea96, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
-          - { name: "the same limits with 3009", cold: true, at: 12d353f1c2d2754a27381ca95f3c1dd1efcf561e, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
+          - name: "console on the real stack"
+            commit: 6b1f0cf6a95575ff67ff72854dbbdc21823ff01e
+            dir: .
+            run: "unset SKIP_UI_BUILD; .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database ide harness harness-integration ade && B=\"$PWD/target/stack\" && cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm typecheck:e2e && export III_BIN=\"$III_ENGINE_BIN\" HARNESS_INTEGRATION_BIN=\"$B/harness-integration\" HARNESS_BIN=\"$B/harness\" CONSOLE_BIN=\"$B/ade\" QUEUE_BIN=\"$B/queue\" III_DIRECTORY_BIN=\"$B/iii-directory\" SESSION_MANAGER_BIN=\"$B/session-manager\" CONTEXT_MANAGER_BIN=\"$B/context-manager\" CRON_BIN=\"$B/cron\" STATE_BIN=\"$B/state\" DATABASE_BIN=\"$B/database\" IDE_BIN=\"$B/ide\" CONSOLE_E2E_ARTIFACTS_DIR=\"$B/../console-e2e\" && pnpm test:e2e e2e/connection-break.spec.ts --repeat-each 3"
+          - name: "the old code fails the new test"
+            commit: 2e87889026f929e1c28816681b35b1f6905172c1
+            dir: .
+            run: "unset SKIP_UI_BUILD; .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database ide harness harness-integration ade && B=\"$PWD/target/stack\" && cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm typecheck:e2e && export III_BIN=\"$III_ENGINE_BIN\" HARNESS_INTEGRATION_BIN=\"$B/harness-integration\" HARNESS_BIN=\"$B/harness\" CONSOLE_BIN=\"$B/ade\" QUEUE_BIN=\"$B/queue\" III_DIRECTORY_BIN=\"$B/iii-directory\" SESSION_MANAGER_BIN=\"$B/session-manager\" CONTEXT_MANAGER_BIN=\"$B/context-manager\" CRON_BIN=\"$B/cron\" STATE_BIN=\"$B/state\" DATABASE_BIN=\"$B/database\" IDE_BIN=\"$B/ide\" CONSOLE_E2E_ARTIFACTS_DIR=\"$B/../console-e2e\" && { pnpm test:e2e e2e/connection-break.spec.ts -g 'another device' --retries 0 > old.log 2>&1 && exit 1; tail -60 old.log; grep -q 'Water the beds' old.log; }"
+          - name: "types, style and every test of the page"
+            commit: 6b1f0cf6a95575ff67ff72854dbbdc21823ff01e
+            dir: .
+            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/draft-after-break.ts src/lib/draft-after-break.test.ts src/lib/draft-replaced.ts src/lib/reload-hold.ts src/hooks/use-conversations.ts src/hooks/use-conversations.draft-break.test.tsx src/components/EngineDisconnectOverlay.tsx src/lib/onboarding/api.ts e2e/connection-break.spec.ts && pnpm exec vitest run"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Build the worker's pages, if it has any
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's pages
         run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          more=; [ "${{ matrix.dir }}" != approval-gate ] || more="state queue session-manager"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness ${{ matrix.dir }} $more
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -39,16 +50,12 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: The ADE and a browser
-        if: matrix.cold
-        run: |
-          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
-          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
-          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
-          cargo build --locked --manifest-path ../session-manager/Cargo.toml
-          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
       - name: Run it
-        working-directory: ${{ matrix.folder }}
+        working-directory: ${{ matrix.dir }}
         run: |
-          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
           ${{ matrix.run }}
+      - name: Keep what the console's tests left
+        if: failure() && matrix.name == 'console on the real stack'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: console-e2e, path: target/console-e2e, retention-days: 1, if-no-files-found: ignore }
