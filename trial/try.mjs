@@ -116,6 +116,7 @@ try {
     check(`${name} signed in at the provider`, end.text.includes('Signed in'), [end.status, end.text.match(/<h1>[^<]*/)?.[0]])
   }
   await Promise.all(Object.keys(people).map(signIn))
+  if (bad) throw new Error('not everybody could sign in')
 
   r = await join_(people.ada)
   check('Ada, of an allowed group, is on the team', r.ok?.name === 'ada' && r.ok.provider === 'oidc', r)
@@ -130,6 +131,7 @@ try {
   check('what Ada\'s machine shows is Ada, and no admin', before.ok?.name === 'ada' && before.ok.admin === false, before)
   r = await verify(people.bo)
   check('Bo, of the admins\' group, is one', r.ok?.name === 'bo' && r.ok.admin === true, r)
+  if (!before.shown || !r.shown) throw new Error('nobody to go on with')
   const parts = (shown) => shown.split('~')
   const signedIn = claims(parts(before.shown)[0])
   console.log(`     an ID token's claims: ${Object.keys(signedIn).join(', ')}`)

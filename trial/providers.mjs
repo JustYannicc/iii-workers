@@ -80,7 +80,7 @@ async function keycloak({ redirects }) {
   await ask('POST', `${at}/admin/realms`, { bearer: await admin(), body: {
     realm: 'work', enabled: true, sslRequired: 'none', accessTokenLifespan: LASTS,
     groups: ['ops', 'admins', 'guests'].map((name) => ({ name })), clients: [client],
-    users: PEOPLE.map(([username, name, of]) => ({ username, enabled: true, email: `${username}@example.com`, emailVerified: true, firstName: name, lastName: 'Example', groups: of.map((group) => `/${group}`), credentials: [{ type: 'password', value: passwords[username], temporary: false }] })),
+    users: PEOPLE.map(([username, name, of]) => ({ username, enabled: true, email: `${username}@example.com`, emailVerified: true, firstName: name, lastName: 'Example', groups: of.map((group) => `/${group}`), realmRoles: ['default-roles-work'], credentials: [{ type: 'password', value: passwords[username], temporary: false }] })),
   } })
   const api = async (method, path, body) => ask(method, `${at}/admin/realms/work${path}`, { bearer: await admin(), body })
   return {
