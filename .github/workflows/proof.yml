@@ -11,7 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness-e2e, a live scenario for every time", commit: 38438493f26e3c8c7bcef986f20316da23507d92, dir: harness }
+          - { name: "harness, the end of a session's work", commit: 929a51079e2fea5acd2ca3ac3cdb77d978857a4d, dir: harness }
+          - { name: "iii-directory, the end of a session's work", commit: 929a51079e2fea5acd2ca3ac3cdb77d978857a4d, dir: iii-directory }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -28,7 +29,7 @@ jobs:
       - name: Install the packages and build the page the worker embeds
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          if [ "${{ matrix.dir }}" != ade/web ] && [ -f ${{ matrix.dir }}/ui/package.json ]; then pnpm --dir ${{ matrix.dir }}/ui build; fi
+          if [ -f ${{ matrix.dir }}/ui/package.json ]; then pnpm --dir ${{ matrix.dir }}/ui build; fi
       - name: Get the engine the tests start
         if: matrix.dir == 'harness'
         run: |
@@ -38,9 +39,15 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
           bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
       - name: Rust
-        if: matrix.dir != 'ade/web'
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - name: The live suite's own crate, no model
-        working-directory: harness
+      - name: Format and Clippy
+        working-directory: ${{ matrix.dir }}
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Every test of the worker
+        working-directory: ${{ matrix.dir }}
+        shell: bash
         run: |
-          cargo fmt -p harness-e2e -- --check && cargo clippy --locked -p harness-e2e --all-targets -- -D warnings && cargo test --locked -p harness-e2e
+          set -o pipefail
+          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+          grep -E '^test result' "$RUNNER_TEMP/tests.txt"
+          if grep -iE '^(skipping|skipped)[: ]' "$RUNNER_TEMP/tests.txt"; then echo "::error::a test skipped itself"; exit 1; fi
