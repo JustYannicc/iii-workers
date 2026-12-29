@@ -47,6 +47,7 @@ test('several files fit a link', async ({ page, stack }) => {
     } catch (error) {
       failed.push(name)
       say('FAILED', name, String((error as Error).message).slice(0, 900))
+      await page.keyboard.press('Escape').catch(() => undefined)
     }
     await page.screenshot({ path: `${PICS}/${name.replace(/\W+/g, '-').slice(0, 50)}.png` }).catch(() => undefined)
   }
@@ -110,13 +111,13 @@ test('several files fit a link', async ({ page, stack }) => {
       await expect(rows.nth(1)).toBeFocused()
       await page.screenshot({ path: `${PICS}/3-keys.png` })
       await page.keyboard.press('Enter')
-      await expect(page.getByText('the plan of the garden').first()).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText('the plan of the garden').first()).toBeVisible({ timeout: 10_000 })
       await expect(menu).toHaveCount(0)
     })
     await step('4 a click opens the other one', async () => {
       await link('plan.md').click()
       await rows.first().click()
-      await expect(page.getByText('the plan of the orchard').first()).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText('the plan of the orchard').first()).toBeVisible({ timeout: 10_000 })
     })
     await step('5 more than eight', async () => {
       await link('index.ts').click()
@@ -150,18 +151,18 @@ test('several files fit a link', async ({ page, stack }) => {
     await step('5d more of them only in the other checkout', async () => {
       await link('crate.ts').click()
       await expect(rows).toHaveCount(8, { timeout: 15_000 })
-      await expect(menu.getByText('More files fit', { exact: true })).toBeVisible()
+      await expect(menu.getByText('More files may fit', { exact: true })).toBeVisible()
       await page.waitForTimeout(400)
       await page.screenshot({ path: `${PICS}/5d-elsewhere.png` })
       await page.keyboard.press('Escape')
     })
     await step('5e one that fits, in the other checkout', async () => {
       await link('the press').click()
-      await expect(page.getByText('// press line 12').first()).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText('// press line 12').first()).toBeVisible({ timeout: 10_000 })
       await link('cider.md').click()
-      await expect(page.getByText('cider in the orchard').first()).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText('cider in the orchard').first()).toBeVisible({ timeout: 10_000 })
       await link('src/both.ts').click()
-      await expect(page.getByText('// both, in the garden').first()).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText('// both, in the garden').first()).toBeVisible({ timeout: 10_000 })
       await expect(menu).toHaveCount(0)
     })
     await step('6 in dark mode', async () => {
