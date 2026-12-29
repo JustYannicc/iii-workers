@@ -12,6 +12,7 @@ import { test } from "vitest";
 import {
   causeWords,
   GENERIC,
+  RAN,
   inWords,
   SaidHere,
   wordsFor,
@@ -53,6 +54,17 @@ test("an interruption stays one and is never turned into words", async () => {
   const cause = await ended(Effect.interrupt);
   assert.ok(Cause.hasInterruptsOnly(cause));
   assert.equal(words(cause), undefined);
+});
+
+test("a call that ran and whose answer was lost is not said to have failed, nor to be tried again at once", () => {
+  const failed = new CallFailed({
+    code: "answer_unwritten",
+    functionId: "connect::accounts::remove",
+    message: PLANTED,
+  });
+  assert.equal(wordsFor(failed, "Notes"), RAN);
+  assert.equal(causeWords(Cause.fail(failed), "Notes"), RAN);
+  assert.doesNotMatch(RAN, /didn't go through|Try again\.$/u);
 });
 
 test("a failure that is none of connect's, or carries a planted message, is the generic sentence", () => {

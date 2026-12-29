@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { waitFor } from "iii-effect";
 import { typedFailure, fakeConsole } from "iii-effect-ui/testing";
+import { CallFailed } from "iii-effect/contract";
 import type { OnBehalf } from "iii-effect/contract";
 import { onTestFinished, test, vi } from "vitest";
 
@@ -13,7 +14,7 @@ import { describe, summarise } from "../src/describe.ts";
 import { diagramsOf } from "../src/diagram.ts";
 import { indexOf } from "../src/lookup.ts";
 import type { AppSummary } from "../src/shapes.ts";
-import { actsOf, countsOf, lastRunOf, noneYet } from "../ui/src/say.ts";
+import { actsOf, countsOf, lastRunOf, noneYet, whyNot } from "../ui/src/say.ts";
 import {
   apps,
   appView,
@@ -49,6 +50,24 @@ test("the list is in three groups, and a search looks in names and sentences", (
   assert.deepEqual(titles(groupsOf(all, "PAYS exp").apps), ["Expenses"]);
   assert.deepEqual(titles(groupsOf(all, "times").partsOfIii), ["Cron"]);
   assert.deepEqual(groupsOf(all, "nothing like it").apps, []);
+});
+
+/** What the page says of a start that failed with this code. */
+const startFailing = (code: string) =>
+  whyNot(
+    new CallFailed({
+      code,
+      functionId: "apps::saved::start",
+      message: "from the engine",
+    })
+  );
+
+test("a start whose answer was lost is not said to be worth trying again at once: it may have run", () => {
+  assert.match(
+    startFailing("answer_unwritten"),
+    /may have gone through.*Look before you try again\.$/u
+  );
+  assert.equal(startFailing("TIMEOUT"), "iii did not answer. Try again.");
 });
 
 test("the list reads again when an app changed, and keeps what it shows meanwhile", async () => {

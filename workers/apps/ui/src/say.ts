@@ -1,4 +1,13 @@
-// What the page says about counts, times and what a tool does.
+// What the page says about counts, times, what a tool does and why something asked for did not happen.
+import { ranUnwritten } from "iii-effect/client";
+import { CallFailed } from "iii-effect/contract";
+
+import {
+  ChangedMeanwhile,
+  NoSuchAutomation,
+  NotAllowedHere,
+  NotStarted,
+} from "../../src/page-contracts.ts";
 import type { Acts, AppSummary, Tool } from "../../src/shapes.ts";
 import type { Run } from "./state.ts";
 
@@ -76,4 +85,27 @@ export const lastRunOf = ({ lastRun }: Pick<AppSummary, "lastRun">): string => {
   const { startedAt, state, why } = lastRun;
   const how = RUN_STATES[state];
   return `Last run ${timeOf(startedAt)}: ${how}${why === undefined ? "" : `. ${why}`}`;
+};
+
+/** Why something asked for did not happen, for the person who asked. */
+export const whyNot = (failure: Error | undefined): string => {
+  if (failure instanceof NoSuchAutomation) {
+    return "This automation is no longer here.";
+  }
+  if (failure instanceof ChangedMeanwhile) {
+    return "It was changed somewhere else at the same moment. Try again.";
+  }
+  if (failure instanceof NotAllowedHere) {
+    return failure.message;
+  }
+  if (failure instanceof NotStarted) {
+    return failure.reason === "tooMany"
+      ? "It started too often within an hour. It may be starting itself."
+      : "It already ran for this.";
+  }
+  // It ran, and only its answer was lost: started once more, an automation would run twice.
+  if (failure instanceof CallFailed && ranUnwritten(failure)) {
+    return "This may have gone through, but its answer couldn't be read. Look before you try again.";
+  }
+  return "iii did not answer. Try again.";
 };

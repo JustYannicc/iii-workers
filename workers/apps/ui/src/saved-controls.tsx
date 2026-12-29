@@ -11,34 +11,9 @@ import { useAtom, useAtomValue, useStanding } from "iii-effect-ui/react";
 import { CircleAlert, Play, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 
-import {
-  ChangedMeanwhile,
-  NoSuchAutomation,
-  NotAllowedHere,
-  NotStarted,
-} from "../../src/page-contracts.ts";
-import { lastRunOf } from "./say.ts";
+import { lastRunOf, whyNot } from "./say.ts";
 import { removing, savedRows, starting, switching } from "./state.ts";
 import type { SavedRow } from "./state.ts";
-
-/** Why something asked for did not happen, for the person who asked. */
-export const whyNot = (failure: Error | undefined): string => {
-  if (failure instanceof NoSuchAutomation) {
-    return "This automation is no longer here.";
-  }
-  if (failure instanceof ChangedMeanwhile) {
-    return "It was changed somewhere else at the same moment. Try again.";
-  }
-  if (failure instanceof NotAllowedHere) {
-    return failure.message;
-  }
-  if (failure instanceof NotStarted) {
-    return failure.reason === "tooMany"
-      ? "It started too often within an hour. It may be starting itself."
-      : "It already ran for this.";
-  }
-  return "iii did not answer. Try again.";
-};
 
 const Failed = ({ result }: { readonly result: Asked }) =>
   AsyncResult.isFailure(result) && !result.waiting ? (
