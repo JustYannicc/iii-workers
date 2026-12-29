@@ -132,6 +132,21 @@ test("a change connect never took is offline, and nobody says that it may have h
   }
 });
 
+test("nor of one for which connect found nobody at GitLab", async () => {
+  const nobody = new ServiceUnavailable({
+    not_sent: true,
+    reason: "GitLab did not answer: it could not be reached",
+    service: "gitlab",
+  });
+  const { result, went } = await edit(
+    having({}, (at) => (at === `PUT ${NOTE}` ? nobody : undefined))
+  );
+  const { code, message } = endOf({ result });
+  assert.equal(code, "offline");
+  assert.match(message, /it could not be reached\.$/u);
+  assert.equal(went.filter((one) => !isRead(one)).length, 1);
+});
+
 const OPEN = [
   ["no answer", new ServiceUnavailable({ reason: "away", service: "GitLab" })],
   ["an error of its own", refused(500)],

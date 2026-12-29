@@ -35,7 +35,7 @@ import {
   withoutWayOut,
 } from "./api.ts";
 import type { ApiRequest, ApiResponse } from "./api.ts";
-import { neverLeft } from "./check-retry.ts";
+import { neverLeft, reachedNobody } from "./check-retry.ts";
 import { AnswerTooLarge, isCenter } from "./contracts.ts";
 import type {
   RequestRefused,
@@ -48,6 +48,7 @@ import { Credentials } from "./credentials.ts";
 import {
   fromSaid,
   maybeMade,
+  notSent,
   requestRefused,
   signInRequired,
   unavailable as serviceUnavailable,
@@ -425,8 +426,14 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
                 service: nameOf(service),
                 why: (isOpen ? kindOfOpen : kindOf)(failure),
               });
+        if (isOpen) {
+          return Effect.fail(maybeMade(service.id, reason));
+        }
         return Effect.fail(
-          (isOpen ? maybeMade : serviceUnavailable)(service.id, reason)
+          (reachedNobody(failure) ? notSent : serviceUnavailable)(
+            service.id,
+            reason
+          )
         );
       }
     ),

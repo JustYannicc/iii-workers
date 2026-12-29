@@ -23,10 +23,17 @@ export const UNSURE = /Nobody can tell whether the change was made/u;
 
 /** Where it takes a request and drops the connection; an answer of `/licence` would be key material. */
 const DROPPED = new Set(["/gone", "/lapsed", "/licence"]);
+/** Where the first sign-in ends, with how often it is refused before nobody listens any more. */
+const ENDING = new Map([
+  ["/lapsed", Number.POSITIVE_INFINITY],
+  // The refusal, and the one that confirms it.
+  ["/lapsed-last", 2],
+]);
 /**
  * A server here: `/to/<status>` answers with that status and `leads` as its location, `/no/<status>`
  * refuses, `/no/<status>/later` with a Retry-After of 30 seconds, `/gone` and `/licence` drop the connection, `/half` does so in the middle of its answer,
  * `/lapsed` ends the first sign-in it gets, everywhere, and drops the connection of any other,
+ * `/lapsed-last` does so too, and nobody listens any more once that sign-in was refused a second time,
  * `/large` answers with 1000 letters, anything else 200 as a page.
  */
 const serverHere = async (leads: (path: string) => string) => {
@@ -40,6 +47,14 @@ const serverHere = async (leads: (path: string) => string) => {
   const conditions: string[] = [];
   /** The sign-in that ended, refused from then on. */
   let ended: string | undefined;
+  /** How many refusals are left before nobody listens any more. */
+  let left = Number.POSITIVE_INFINITY;
+  const refusedOnce = () => {
+    left -= 1;
+    if (left === 0) {
+      server.close();
+    }
+  };
   const server = createServer((request, response) => {
     const { headers, method = "", url = "" } = request;
     const asked = `${method} ${url}`;
@@ -61,11 +76,13 @@ const serverHere = async (leads: (path: string) => string) => {
         conditions.push(`${asked} ${headers["if-match"]}`);
       }
       response.setHeader("content-type", "application/json");
-      if (url === "/lapsed") {
+      if (ENDING.has(url)) {
         ended ??= headers.authorization;
+        left = ENDING.get(url) ?? left;
       }
       if (ended !== undefined && headers.authorization === ended) {
-        response.writeHead(401).end("{}");
+        response.writeHead(401, { connection: "close" }).end("{}");
+        refusedOnce();
         return;
       }
       if (DROPPED.has(url)) {

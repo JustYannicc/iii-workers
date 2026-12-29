@@ -453,6 +453,21 @@ test("a change that certainly was not sent did not happen, and the failure says 
   assert.doesNotMatch(result.failure.message, /look before/u);
 });
 
+test("nor did one for which connect found nobody at Google", async () => {
+  const { run } = withConnect(
+    functions,
+    new ServiceUnavailable({
+      not_sent: true,
+      reason: "Google Photos did not answer: it could not be reached",
+      service: "google-photos-library",
+    })
+  );
+  const result = await run(call(libraryCreateAlbum, { title: "Trip" }));
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure._tag, "LibraryUnavailable");
+  assert.doesNotMatch(result.failure.message, /look before/u);
+});
+
 test("a failure connect adds later is passed on for a read and may have happened for a change", () => {
   // A tag this worker does not know, as a later connect could send.
   const later = { _tag: "QuotaWaiting", message: "Google asked to wait." };

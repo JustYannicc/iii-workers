@@ -8,9 +8,14 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import { provingRequest } from "../src/api.ts";
-import { neverLeft } from "../src/check-retry.ts";
+import { neverLeft, reachedNobody } from "../src/check-retry.ts";
 import { request, requestSecret } from "../src/contracts.ts";
-import { AnswerTooLarge, ServiceUnavailable } from "../src/kit.ts";
+import {
+  AnswerTooLarge,
+  ServiceUnavailable,
+  wasNotAsked,
+  wasNotSent,
+} from "../src/kit.ts";
 import { asksForChange } from "../src/left-open.ts";
 import { provider, signedIn, UNSURE } from "./redirecting.ts";
 
@@ -147,6 +152,35 @@ test("a change nobody was there to take was surely not made", async () => {
     /^No usable answer from tasks, and the saved sign-in was kept: .* did not answer: it could not be reached$/u
   );
   assert.deepEqual(home.seen, []);
+  // A worker reads that from a mark, not from the words; what it makes again by itself stays the same.
+  assert.equal(failure.not_sent, true);
+  assert.equal(wasNotSent(failure), true);
+  assert.equal(wasNotAsked(failure), false);
+});
+
+test("a change cut off after it was sent carries no such mark", async () => {
+  const { kit, run } = await signedIn();
+  for (const path of [...CUT, "/lapsed"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other.
+    const failure = failureOf(await run(kit.send({ method: "POST", path })));
+    assert.ok(failure instanceof ServiceUnavailable, String(failure));
+    assert.equal(failure.not_sent, undefined, path);
+    assert.equal(wasNotSent(failure), false, path);
+  }
+});
+
+test("one refused and sent again went out the first time, though nobody was there for the second", async () => {
+  const { home, kit, run } = await signedIn();
+  const path = "/lapsed-last";
+  const failure = failureOf(await run(kit.send({ method: "POST", path })));
+  assert.ok(failure instanceof ServiceUnavailable, String(failure));
+  assert.match(failure.reason, /it could not be reached$/u);
+  assert.deepEqual(
+    home.seen.filter((one) => one.startsWith("POST")),
+    [`POST ${path}`]
+  );
+  assert.equal(failure.not_sent, undefined);
+  assert.equal(wasNotSent(failure), false);
 });
 
 test("connect's own check of a key changes nothing, whatever its method", () => {
@@ -182,4 +216,48 @@ test("Node's own errors tell what never left from what may have", async () => {
   assert.equal(neverLeft(await failureAt(`http://localhost:${port}`)), true);
   assert.equal(neverLeft(await failureAt("http://no-such.example.com")), true);
   assert.equal(neverLeft({ _tag: "TimeoutError" }), false);
+});
+
+/** An error of Node's as the HTTP client hands it on: `code` while it did `syscall`. */
+const nodeError = (code: string, syscall?: string) =>
+  Object.assign(new Error(code), syscall === undefined ? {} : { syscall }, {
+    code,
+  });
+const wrapped = (cause: Error) => new Error("fetch failed", { cause });
+test("only an address nobody found or a connection nobody took says that no byte went out", async () => {
+  const { home } = await signedIn();
+  assert.equal(reachedNobody(await failureAt(`${home.origin}/gone`)), false);
+  await home.stop();
+  assert.equal(reachedNobody(await failureAt(home.origin)), true);
+  const refused = nodeError("ECONNREFUSED", "connect");
+  const late = nodeError("ETIMEDOUT", "connect");
+  for (const error of [
+    refused,
+    nodeError("ENETUNREACH", "connect"),
+    nodeError("ENOTFOUND", "getaddrinfo"),
+    nodeError("EAI_AGAIN", "getaddrinfo"),
+    new AggregateError(
+      [refused, nodeError("EHOSTUNREACH", "connect")],
+      "each address"
+    ),
+  ]) {
+    assert.equal(reachedNobody(wrapped(error)), true, String(error));
+  }
+  for (const error of [
+    late,
+    nodeError("ECONNRESET", "connect"),
+    nodeError("ECONNRESET", "read"),
+    nodeError("EPIPE", "write"),
+    nodeError("ENETUNREACH", "write"),
+    nodeError("UND_ERR_CONNECT_TIMEOUT"),
+    nodeError("UND_ERR_SOCKET"),
+    nodeError("ERR_SSL_SSL/TLS_ALERT_HANDSHAKE_FAILURE"),
+    nodeError("ERR_SSL_WRONG_VERSION_NUMBER"),
+    // One of its addresses may have taken it.
+    new AggregateError([refused, late], "each address"),
+    new AggregateError([], "each address"),
+  ]) {
+    assert.equal(reachedNobody(wrapped(error)), false, String(error));
+  }
+  assert.equal(reachedNobody({ _tag: "TimeoutError" }), false);
 });

@@ -167,19 +167,44 @@ test("a draft changed before the next try of a scheduled mail does not go out", 
   assert.match(told[0]?.details ?? "", /its draft changed after you approved/u);
 });
 
-test.each(["never", "unfit"] as const)(
+test.each([
+  ["never", 5],
+  // Made again, it would not fit either.
+  ["unfit", 1],
+] as const)(
   "a scheduled mail that can never be started (%s) did not go out, and the person is told so",
-  async (meets) => {
+  async (meets, most) => {
     const { row, sends, told, tries } = await meeting(
       Array.from({ length: 20 }, () => meets),
       isTold
     );
     assert.equal(row.status, "failed");
     assert.equal(row.may_have_gone_out, false);
-    assert.deepEqual({ sends, tries }, { sends: 0, tries: 5 });
+    assert.deepEqual({ sends, tries }, { sends: 0, tries: most });
     assert.equal(told[0]?.title, "A scheduled mail was not sent");
   }
 );
+
+test("a scheduled mail for which connect found nobody at Gmail did not go out, and is not sent again by itself", async () => {
+  let tries = 0;
+  const { row, sends, told } = await scheduled(() => DRAFT, isTold, {
+    findsNobody: (request) => {
+      if (!isSend(request)) {
+        return false;
+      }
+      tries += 1;
+      return true;
+    },
+  });
+  assert.equal(row.status, "failed");
+  assert.equal(row.may_have_gone_out, false);
+  assert.deepEqual({ sends, tries }, { sends: 0, tries: 1 });
+  assert.equal(told[0]?.title, "A scheduled mail was not sent");
+  assert.match(
+    told[0]?.details ?? "",
+    /Gmail could not be reached.*The draft is still in Gmail/u
+  );
+});
 
 test.each([
   ["lost its answer", "lost", 1],

@@ -237,6 +237,30 @@ const cameBeforeSending = (error: Error) =>
     Predicate.isString(error.code) &&
     NEVER_CONNECTED.has(error.code));
 
+/** A connection nobody took: refused, or no way to the address. Neither a time that ran out nor a reset. */
+const NOT_TAKEN = new Set([
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETDOWN",
+  "ENETUNREACH",
+]);
+
+const foundNobody = (error: Error) =>
+  Predicate.hasProperty(error, "syscall") &&
+  (error.syscall === "getaddrinfo" ||
+    (error.syscall === "connect" &&
+      Predicate.hasProperty(error, "code") &&
+      Predicate.isString(error.code) &&
+      NOT_TAKEN.has(error.code)));
+
+/**
+ * Whether no byte of a request that failed went out: its address was not found, or nobody there took the
+ * connection. Stricter than `neverLeft`, since a worker tells people by it that nothing was sent.
+ */
+export const reachedNobody = (
+  failure: Error | { readonly _tag: string }
+): boolean => isBehind(failure, foundNobody);
+
 /**
  * Whether a request that failed surely never left: no address was found, or no connection came about.
  * False says nothing: it may have left. A time that ran out is such a case, since nobody knows when.

@@ -8,6 +8,7 @@ import { test } from "vitest";
 import {
   maybeMade,
   noClearAnswer,
+  notSent,
   toolFailed,
   toolRefused,
 } from "../src/failures.ts";
@@ -37,6 +38,13 @@ test("a tool call says it beside its reason", () => {
     assert.equal(looks(failure), 1, failure.message);
     assert.equal(failure.may_have_run, true);
   }
+});
+
+test("one of which nothing went out says nowhere that it may have been made", () => {
+  const failure = notSent("tasks", say("said.kind.transport"));
+  assert.equal(looks(failure), 0, failure.message);
+  assert.equal(failure.may_have_run, undefined);
+  assert.ok(wasNotSent(failure) && !wasNotAsked(failure));
 });
 
 /** The failures a change sent to these paths of a service on this machine ends in. */

@@ -77,6 +77,13 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
   "ServiceUnavailable",
   {
     may_have_run: MayHaveRun,
+    // Read by `wasNotSent` (the kit): a mark, so that no worker goes by the words.
+    not_sent: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Nothing of the request went out: the service's address was not found, or nobody there took the connection. Left out, it says nothing either way.",
+      })
+    ),
     reason: SaidReason,
     said: Schema.optionalKey(SaidSpec),
     service: Schema.String,
