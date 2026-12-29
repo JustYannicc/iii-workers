@@ -40,7 +40,7 @@ const landmines = {
       allow: {
         "workers/anki/tests/private.test.ts": 1,
         "workers/gitlab/tests/private.test.ts": 1,
-        "workers/obsidian/tests/private.test.ts": 1,
+        "workers/markdown-notes/tests/private.test.ts": 1,
       },
     },
   ],
@@ -54,7 +54,7 @@ const landmines = {
         "packages/iii-effect/tests/main.test.ts": 3,
         "scripts/check-public.test.ts": 6,
         "scripts/tarball.test.ts": 2,
-        "workers/obsidian/tests/repository.test.ts": 3,
+        "workers/markdown-notes/tests/repository.test.ts": 3,
       },
     },
   ],

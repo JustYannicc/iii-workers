@@ -80,6 +80,11 @@
     "why": "google-forms alone may put a form in the bin here; everyone else is told its function, which looks who answers it."
   },
   {
+    "worker": "markdown-notes",
+    "id": "markdown-notes::conflicts::resolve",
+    "why": "Only the name shown in the history depends on it: a choice made in Obsidian is written down as that device's, any other as an agent's, and what the gate runs is an agent's."
+  },
+  {
     "worker": "messages",
     "id": "messages::attachments::get",
     "why": "Only a console page is shown a network closed to agents; the gate's call gets none of it, and every other answer is the same as any other worker's."
@@ -243,11 +248,6 @@
     "worker": "messages",
     "id": "messages::typing",
     "why": "Who calls decides only what the call may use or be told of a network closed to agents, and there the gate counts as any other worker; the write is the same whoever asks."
-  },
-  {
-    "worker": "obsidian",
-    "id": "obsidian::conflicts::resolve",
-    "why": "Only the name shown in the history depends on it: a choice made in Obsidian is written down as that device's, any other as an agent's, and what the gate runs is an agent's."
   },
   {
     "worker": "photos",

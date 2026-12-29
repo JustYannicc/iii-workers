@@ -50,7 +50,7 @@ So `testLayer` stands on its own. It does what those fakes do, through the same 
 
 ### Rolldown
 
-`scripts/pack-worker.ts` bundles each worker into one ES module for Node 24 with [Rolldown](https://rolldown.rs) 1.4.0, the version Vite brings for the tests, so the repository holds one. `scripts/settings-asset.ts`, the checks that bundle a page to look inside it (`scripts/worker-ui.ts`), `packages/pools-cli/build.ts` and `workers/obsidian/plugin/build.ts` use it too. `scripts/bundle.ts` has what they share.
+`scripts/pack-worker.ts` bundles each worker into one ES module for Node 24 with [Rolldown](https://rolldown.rs) 1.4.0, the version Vite brings for the tests, so the repository holds one. `scripts/settings-asset.ts`, the checks that bundle a page to look inside it (`scripts/worker-ui.ts`), `packages/pools-cli/build.ts` and `workers/markdown-notes/plugin/build.ts` use it too. `scripts/bundle.ts` has what they share.
 
 It was chosen so that the repository, and iii after it, builds with the same family of tools that tests, lints and formats it. Against esbuild 0.27.7, on the same sources, all bundles together were 34 % smaller, and bundling 31 of them took about half the processor time (24 December 2026). They are smaller because Rolldown leaves out more unused code and drops documentation comments. The gateway packs slower: its guard (`scripts/gateway-bundle.ts`) reads the source for loads the graph cannot name, which esbuild reported itself. Packing the same source twice gives the same bytes, from any folder.
 

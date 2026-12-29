@@ -1,0 +1,35 @@
+{
+  "name": "markdown-notes",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts.ts"
+  },
+  "scripts": {
+    "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p plugin/tsconfig.json",
+    "test": "vitest run --config ../../vitest.config.ts",
+    "live:device": "node --env-file-if-exists=../../.env live/device.ts",
+    "build:plugin": "node plugin/build.ts",
+    "live:plugin": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env live/plugin.ts"
+  },
+  "dependencies": {
+    "effect": "4.2.1",
+    "evlog": "2.39.0",
+    "iii-effect": "workspace:*",
+    "person-approval": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/ws": "8.18.2",
+    "iii-browser-sdk": "0.28.0",
+    "obsidian": "1.12.3",
+    "typescript": "7.1.2",
+    "ws": "8.23.1"
+  },
+  "connections": {
+    "needs": []
+  }
+}
