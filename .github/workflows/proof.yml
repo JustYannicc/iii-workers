@@ -14,14 +14,19 @@ jobs:
           - { what: "all tests, part 2 of 3", run: "pnpm exec vitest run --shard=2/3" }
           - { what: "all tests, part 3 of 3", run: "pnpm exec vitest run --shard=3/3" }
           - { what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit; t=$?; node --run lint:design; l=$?; pnpm run build; exit $((t + l + $?))" }
+          - { what: "in the browser", run: "pnpm exec playwright install --with-deps chromium | tail -1; cp -r /tmp/look look-list; SHOTS=/tmp/out bash look-list/run.sh settled.mjs" }
     name: "list of 7 January: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0f85327149cf09ab4f67711af701df2dcf5e718f && git checkout -qf FETCH_HEAD && git log --oneline -1
+          cp -r look-list /tmp/look; mkdir -p /tmp/out; rm -rf .git && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c5d7b51808afface3b391afff1f4be6ab111e810 && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - name: Run it
         working-directory: ade/web
         run: ${{ matrix.run }}
+      - if: always() && matrix.what == 'in the browser'
+        uses: actions/upload-artifact@v4
+        with: { name: pictures, path: /tmp/out }
