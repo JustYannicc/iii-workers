@@ -41,9 +41,10 @@ async function start(page: Page, query: string) {
 const pane = () => tmux('capture-pane', '-p')
 const size = () => tmux('display', '-p', '#{client_width}x#{client_height}')
 const grid = (page: Page) => page.evaluate(() => (window as any).grid)
-for (const [query, n] of [['dark', 1], ['light', 1], ['old', 1], ['broken', 1], ['broken', 2], ['broken', 3]] as const) {
+for (const [query, n] of [['dark', 1], ['light', 1], ['old', 1], ['broken', 1], ['broken', 2], ['broken', 3], ['nowasm', 1], ['nowasm', 2]] as const) {
   test(`tmux: ${query} ${n}`, async ({ page }) => {
-    const own = query === 'old' || query === 'broken'
+    const own = query !== 'dark' && query !== 'light'
+    if (query === 'nowasm') await page.addInitScript(() => { delete (globalThis as any).WebAssembly })
     const s = await start(page, query)
     await expect.poll(() => s.opens.length, { timeout: 15_000 }).toBeGreaterThan(0)
     await expect(page.getByText('Attached', { exact: true })).toBeVisible()
@@ -81,6 +82,30 @@ for (const [query, n] of [['dark', 1], ['light', 1], ['old', 1], ['broken', 1], 
     await expect.poll(() => tmux('display', '-p', '#{pane_in_mode} #{scroll_position}')).toMatch(/^1 [1-9]/)
     await page.screenshot({ path: `${pics}/${query}-back.png` })
     expect(s.errors.filter((e) => !e.includes('no engine'))).toEqual([])
+  })
+}
+// A pane that changes while the Ports tab hides it: the next client opens at the size it has then.
+for (const [how, wait] of [['shown at once', 0], ['shown later', 1500]] as const) for (const query of ['dark', 'old']) {
+  test(`hidden while the window changes, ${how}: ${query}`, async ({ page }) => {
+    const s = await start(page, query)
+    await expect.poll(() => s.opens.length, { timeout: 15_000 }).toBe(1)
+    await expect.poll(size).toBe(await grid(page))
+    const hide = (on: boolean) => page.evaluate((h) => { (document.querySelector('[data-iii-ui]') as HTMLElement).style.display = h ? 'none' : 'flex' }, on)
+    await hide(true)
+    await page.setViewportSize({ width: 760, height: 420 })
+    await page.evaluate(() => (window as any).reconnect())
+    await page.waitForTimeout(wait)
+    expect(s.opens).toHaveLength(1)
+    await hide(false)
+    await expect.poll(() => s.opens.length, { timeout: 5_000 }).toBe(2)
+    await page.waitForTimeout(800)
+    console.log('AGAIN', query, how, s.opens.join(), 'grid', await grid(page))
+    expect(s.opens[1]).toBe(await grid(page))
+    expect(s.opens[1]).not.toBe(s.opens[0])
+    // Nothing changed: it opens again without one.
+    await page.evaluate(() => (window as any).reconnect())
+    await expect.poll(() => s.opens.length, { timeout: 5_000 }).toBe(3)
+    expect(s.opens[2]).toBe(s.opens[1])
   })
 }
 test.describe('on a phone', () => {

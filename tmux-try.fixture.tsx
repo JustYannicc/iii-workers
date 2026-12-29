@@ -26,6 +26,7 @@ function App() {
   const api = useMemo(() => createApi(iii), [])
   const terminal = useTmuxTerminal({ host, api, router, target })
   w.focusTerminal = terminal.focus
+  w.reconnect = () => terminal.reconnect()
   w.grid = `${terminal.cols}x${terminal.rows}`
   return <div data-iii-ui="tmux" style={{ height: '100dvh', display: 'flex' }}><TerminalView terminal={terminal} sessionName="try" windowLabel="0" live empty={null} onReconnect={() => terminal.reconnect()} /></div>
 }
