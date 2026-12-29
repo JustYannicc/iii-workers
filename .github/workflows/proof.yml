@@ -11,10 +11,12 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "small tests 1", commit: c4e0f389ac93e95f4e59fe11372062d6e0065605, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "small tests 2", commit: c4e0f389ac93e95f4e59fe11372062d6e0065605, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "small types and pictures", commit: c4e0f389ac93e95f4e59fe11372062d6e0065605, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design' 'pictures after small'" }
-          - { name: "small pictures before", commit: e46818dde338548e075036470f7d433d3a71bccd, run: "pictures before small" }
+          - { name: "typed tests 1", commit: 17d5b2313d25884cfba2f94b3868d5a37e2f53c6, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "typed tests 2", commit: 17d5b2313d25884cfba2f94b3868d5a37e2f53c6, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "typed types and design", commit: 743d47d1596fe3aa976cceffa121eac372c0ab00, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && cd ade/web && pnpm exec biome check src/App.tsx src/components/chat/AutocompactDialog.tsx src/components/chat/ModelLibraryDialog.tsx src/components/shadcn/dialog-typed-text.test.tsx src/components/shadcn/dialog.tsx src/components/ui/CodeEditor.tsx src/lib/typed-text.tsx" }
+          - { name: "typed pages", commit: 17d5b2313d25884cfba2f94b3868d5a37e2f53c6, run: "for w in iii-cloud kanban ios-simulator sandbox-code-runner; do page $w/ui || bad=1; done; pnpm --filter @iii-dev/traces-ui typecheck && pnpm --filter @iii-dev/traces-ui test && npx --yes @biomejs/biome@2.4.10 ci packages/traces-ui && [ -z \"$bad\" ]" }
+          - { name: "typed browser after pictures", commit: 17d5b2313d25884cfba2f94b3868d5a37e2f53c6, run: "typed after" }
+          - { name: "typed browser before pictures", commit: 74447764bb09033d3e0c3a26665e7e939c9be04d, run: "typed before" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -42,6 +44,10 @@ jobs:
           pictures() {
             cp ../proof/pictures/* ade/web/e2e/ && mv ade/web/e2e/shoot.mjs ade/web/ && cd ade/web || return 1
             node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && node --max-old-space-size=6000 shoot.mjs e2e/$2.fixture.tsx "$GITHUB_WORKSPACE/pictures-$2-$1"; local r=$?; cd ../..; return $r
+          }
+          typed() {
+            cp ../proof/pictures/typed.fixture.tsx ade/web/e2e/ && cp ../proof/pictures/typed.mjs ade/web/ && cd ade/web || return 1
+            node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && node --max-old-space-size=6000 typed.mjs "$GITHUB_WORKSPACE/pictures-typed-$1" $1; local r=$?; cd ../..; return $r
           }
           # Builds and tests every worker page whose number leaves $1 when divided by $2, three at a time.
           page() { local p=$1; { pnpm --dir "$p" build && { ! node -e "process.exit(require('./$p/package.json').scripts?.test ? 0 : 1)" || pnpm --dir "$p" test; }; } >"/tmp/${p%/ui}.log" 2>&1 && echo "ok $p" || { echo "BROKEN $p"; tail -60 "/tmp/${p%/ui}.log"; return 1; }; }
