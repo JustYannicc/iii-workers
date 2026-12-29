@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: bb94dc793b100ee691ee5a112af634f2c7671dd3
+  COMMIT: f34a14c637851eedd9c4df9ca814b3598a8dcc8e
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -22,16 +22,17 @@ jobs:
           - ide
           - acp-client
           - session-manager
+          - provider-claude-code
           - browser
           - tailscale
-          - acp fp memory-consolidate state
-          - backup grok provider-anthropic stories
-          - code-runner home provider-elevenlabs telegram-bot
-          - codex iii-directory provider-llamacpp voice
-          - computer judge-clef provider-openrouter workflow
-          - devin judge-semif pubsub worktree
-          - email llm-router sandbox-code-runner
-          - eval lsp secrets
+          - a2ui cron grok ios-simulator kanban oauth provider-github-copilot provider-xai sentinel tunnel
+          - acp database harness-tui judge llm-router pdf provider-kimi provider-zai slack usage
+          - backup devin home judge-clef lsp provider-anthropic provider-llamacpp pubsub state voice
+          - bridge document http judge-decider mcp-client provider-antigravity provider-openai rbac-proxy storage web
+          - code-runner email identity-oidc judge-laya mcp-server provider-command-code provider-openai-codex reader stories workers-dev
+          - codex eval iii-cloud judge-openai memory provider-deepseek provider-opencode-go sandbox-code-runner system workflow
+          - computer fp iii-directory judge-semif memory-consolidate provider-elevenlabs provider-openrouter secrets telegram-bot worktree
+          - context-manager github image-resize judge-typesafe notifications provider-gemini provider-sarvam security-scan tmux writing
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
