@@ -144,9 +144,10 @@ export interface StandInOptions extends Pick<
    * What connect::inputs::ask answers: asked, unless given. A function of what was asked says it for
    * each ask, such as given for one person and taken for another. The stand-in keeps none of it: a
    * request with `inputFor` goes through whether or not anything was asked for or given, where
-   * connect would refuse it, so assert what a function asked. Only once the input was asked for is a
-   * request for nobody it was asked for refused: a worker that takes two ids for one person would
-   * ask again and again.
+   * connect would refuse it, so assert what a function asked. One thing it holds: after an
+   * account was asked for an input, its next request with that input is for somebody it was asked for,
+   * or is refused. A worker that takes two ids for one person would ask again and again. A request
+   * that goes through ends that, and so does emptying `askedAhead`, where a test asks and sends nothing.
    */
   readonly asks?: (asked: AskedInput) => AskAnswer;
 }
@@ -250,23 +251,35 @@ const sendsTo = Effect.fnUntraced(function* sendsTo(
   );
 });
 
+/** The account a call means that names none. */
+const DEFAULT_ACCOUNT = "work";
+
 /**
- * Whether a request carries an input for somebody it was never asked for, though it was asked for
- * others: connect compares the ids as they are, so it would refuse every such request.
+ * The asks a request answers: of its account, for the inputs it carries for one person. Undefined when
+ * one of them was asked for others only: connect compares the ids as they are, so it would refuse it.
  */
-const isForAnother = (
+const asksAnswered = (
   asked: readonly AskedInput[],
   input: typeof request.input.Type
-) =>
-  namedInputs(Option.getOrUndefined(readJson(input.body))).some((marked) => {
+): readonly AskedInput[] | undefined => {
+  const answered: AskedInput[] = [];
+  for (const marked of namedInputs(
+    Option.getOrUndefined(readJson(input.body))
+  )) {
     const { name, whom } = namedBy(marked);
-    const askedFor = asked.filter((one) => one.input === name);
-    return (
-      whom !== undefined &&
-      askedFor.length > 0 &&
-      !askedFor.some((one) => one.for?.id === whom)
+    const asks = asked.filter(
+      (one) =>
+        whom !== undefined &&
+        one.input === name &&
+        (one.account ?? DEFAULT_ACCOUNT) === (input.account ?? DEFAULT_ACCOUNT)
     );
-  });
+    if (asks.length > 0 && !asks.some((one) => one.for?.id === whom)) {
+      return undefined;
+    }
+    answered.push(...asks);
+  }
+  return answered;
+};
 
 /**
  * Where a request went, as one line a test asserts: its method, its path as connect filled it in,
@@ -345,6 +358,8 @@ export const withConnect = (
   });
   const sent: Sent[] = [];
   const askedAhead: AskedInput[] = [];
+  /** The asks a request went through for since. */
+  const done = new WeakSet<AskedInput>();
   // connect::request and connect::request-secret, one stand-in: `secret` is the door it serves.
   const standIn = (secret: boolean) => (input: Sent) =>
     Effect.gen(function* standInHandler() {
@@ -363,13 +378,20 @@ export const withConnect = (
           return yield* requestRefused(door);
         }
         const url = yield* sendsTo(at, input);
-        if (isForAnother(askedAhead, input)) {
+        const answered = asksAnswered(
+          askedAhead.filter((ahead) => !done.has(ahead)),
+          input
+        );
+        if (answered === undefined) {
           return yield* requestRefused(
             say("testing.refused", {
               reason: say("testing.asked-for-other"),
               service: nameOf(at),
             })
           );
+        }
+        for (const ahead of answered) {
+          done.add(ahead);
         }
         // The service sees the resolved media origin. The request log keeps what was asked.
         if (input.media !== undefined) {

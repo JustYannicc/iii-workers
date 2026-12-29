@@ -26,8 +26,9 @@ import {
   withAhead,
   withoutAhead,
 } from "./inputs-ahead.ts";
+import type { Ahead } from "./inputs-ahead.ts";
 import { deleteKept, letGo, noteAgain, noteKept } from "./inputs-kept.ts";
-import { isOfAnotherKey, keyMarkOf } from "./inputs-key.ts";
+import { isOfAnotherKey, lookAtKey, underKey } from "./inputs-key.ts";
 import {
   givenKey,
   tellInput,
@@ -98,22 +99,22 @@ export const setInputLive = implement(setInput, (input) =>
     // For one person: only while the page still asks for the very one it showed, and the account has
     // the key it was asked under.
     const isForOne = declared.for_whom === true;
-    const mark = isForOne
-      ? yield* keyMarkOf(record).pipe(Effect.mapError(unavailable(service)))
+    const seen = isForOne
+      ? yield* lookAtKey(record).pipe(Effect.mapError(unavailable(service)))
       : undefined;
     const isAskedFor = (current: AccountRecord) => {
-      if (!isForOne) {
+      if (seen === undefined) {
         return true;
       }
       const standing = aheadOf(current, key, at);
       return (
         input.for_id !== undefined &&
         standing?.for?.id === input.for_id &&
-        !isOfAnotherKey(standing, mark)
+        !isOfAnotherKey(standing, seen)
       );
     };
-    if (isForOne) {
-      yield* dropOfAnotherKey(record, mark);
+    if (seen !== undefined) {
+      yield* dropOfAnotherKey(record, seen);
     }
     if (!isAskedFor(record)) {
       return yield* inputRefused(say("input-functions.for-whom-changed"));
@@ -150,15 +151,16 @@ export const setInputLive = implement(setInput, (input) =>
         return Option.none();
       }
       const standing = isForOne ? aheadOf(current, key, at) : undefined;
-      return Option.some(
-        standing === undefined
-          ? withInput(current, key)
-          : withAhead(current, {
-              ...Struct.omit(standing, ["refused"]),
-              given: true,
-              until,
-            })
-      );
+      if (standing === undefined || seen === undefined) {
+        return Option.some(withInput(current, key));
+      }
+      const given: Ahead = {
+        ...Struct.omit(standing, ["refused"]),
+        given: true,
+        until,
+      };
+      // An ask of a connect from before says nothing of a key: from now on it is this one.
+      return Option.some(withAhead(current, underKey(given, seen)));
     });
     if (Option.isNone(recorded)) {
       // Not on the account, so nothing would ever use it.

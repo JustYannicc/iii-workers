@@ -2180,7 +2180,11 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   }
   const renewed = yield* credentials.token(service, record, token, exact);
   // A client's secret can have been replaced meanwhile: what is for one person does not go out with that.
-  if (yield* isUnderAnotherKey(service, record, filled.once)) {
+  const isOver = yield* isUnderAnotherKey(service, record, filled.once).pipe(
+    // Swallowed on purpose: the first try went out, so its answer is told, not that the store was silent.
+    Effect.catchTag("RequestRefused", () => Effect.succeed(true))
+  );
+  if (isOver) {
     return yield* answered(first.response);
   }
   const second = yield* attempt(renewed);

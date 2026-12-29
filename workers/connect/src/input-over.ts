@@ -15,6 +15,7 @@ import { isPast, partsOf, withoutAhead } from "./inputs-ahead.ts";
 import type { Ahead } from "./inputs-ahead.ts";
 import { deleteUnnamed, letGo, whileHeld } from "./inputs-kept.ts";
 import { isOfAnotherKey } from "./inputs-key.ts";
+import type { KeySeen } from "./inputs-key.ts";
 import { tellInput, withoutGiven } from "./inputs.ts";
 
 /** Takes off an account what is over, and lets go of it, for one that holds the account already. */
@@ -57,10 +58,8 @@ export const dropPastHeld = Effect.fnUntraced(function* dropPastHeld(
 });
 
 /** The same for what is for one person and was asked for under another key than this one. */
-export const dropOfAnotherKey = (
-  record: AccountRecord,
-  mark: string | undefined
-) => dropHeld(record, (ahead) => isOfAnotherKey(ahead, mark));
+export const dropOfAnotherKey = (record: AccountRecord, seen: KeySeen) =>
+  dropHeld(record, (ahead) => isOfAnotherKey(ahead, seen));
 
 /**
  * Lets go of what an account was asked for or given ahead and whose time has come. Neither while a

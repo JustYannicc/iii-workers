@@ -50,14 +50,19 @@ const change = defineFunction({
   description: "Gives a user the password that was asked for.",
   error: tasks.Failure,
   id: "tasks::users::change",
-  input: Schema.Struct({ given_for: Schema.String, user: Schema.String }),
+  input: Schema.Struct({
+    account: Schema.optionalKey(Schema.String),
+    given_for: Schema.String,
+    user: Schema.String,
+  }),
   onBehalf: "nobody_else",
   output: Schema.Unknown,
 });
 const working = serve(
   implement(askFor, (whom) => tasks.askInput({ for: whom, input: "password" })),
-  implement(change, ({ given_for: id, user }) =>
+  implement(change, ({ account, given_for: id, user }) =>
     tasks.send({
+      account,
       body: { password: inputFor("password", id) },
       method: "POST",
       params: { user },
@@ -113,6 +118,36 @@ test("a worker that takes two ids for one person finds out in its own tests, onc
   await runs(call(askFor, { ...BO, id: bo }));
   assert.ok(Result.isSuccess(await sends(bo)));
   assert.equal(went.length, 4);
+});
+
+test("an ask says nothing of another account, nor of what comes after the request it was for", async () => {
+  const { askedAhead, run: runs } = withConnect(
+    working,
+    { body: {}, status: 200 },
+    { service: tasks.service }
+  );
+  const sends = async (id: string, account?: string) =>
+    Result.isSuccess(
+      await runs(
+        call(change, {
+          given_for: id,
+          user: id,
+          ...(account !== undefined && { account }),
+        })
+      )
+    );
+  await runs(call(askFor, BO));
+  assert.equal(await sends(ADA.id, "other"), true);
+  assert.equal(await sends(ADA.id), false);
+  // The stand-in's own account, by its name.
+  assert.equal(await sends(ADA.id, "work"), false);
+  assert.equal(await sends(BO.id), true);
+  assert.equal(await sends(ADA.id), true);
+  // A test that only asked empties the list for the next one.
+  await runs(call(askFor, BO));
+  assert.equal(await sends(ADA.id), false);
+  askedAhead.length = 0;
+  assert.equal(await sends(ADA.id), true);
 });
 
 test("a worker that gives one person's password to another finds out in its own tests", async () => {
