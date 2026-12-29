@@ -39,12 +39,6 @@ async function start(page: Page, stack: HarnessStack, project = true) {
   router.registerFunction('router::provider::list', async () => ({
     providers: [{ id: model.provider, available: true, configured: true, credential_env_var: null, default_model: model.id }],
   }))
-  // This stack has no approval gate; one that only knows the mode of a chat.
-  const gate = registerWorker(stack.ready.engine_url, { workerName: 'approval-gate' })
-  let mode = 'manual'
-  const settings = async () => ({ mode, approved_always: [], always_allow: [], mode_set_at: 1 })
-  gate.registerFunction('approval::get-settings', settings)
-  gate.registerFunction('approval::set-mode', async (asked: { mode: string }) => ((mode = asked.mode), settings()))
   router.registerFunction(`provider::${model.provider}::refresh_models`, async () => ({}))
   router.registerFunction('github::pending', async ({ repos, before }: { repos?: unknown; before?: unknown }) => {
     asked.push(before ? { repos, before } : { repos })
@@ -58,6 +52,33 @@ async function start(page: Page, stack: HarnessStack, project = true) {
     await stack.invoke('harness::folders::upsert', { path: shop })
   }
   await page.waitForTimeout(5_000)
+  // This stack has no approval gate: the page is told of one that only knows a chat's mode.
+  let mode = 'manual'
+  const lists = new Set<string>()
+  await page.routeWebSocket(/.*/, (ws) => {
+    const server = ws.connectToServer()
+    ws.onMessage((raw) => {
+      let m
+      try { m = JSON.parse(String(raw)) } catch { return server.send(raw) }
+      if (m.type === 'invokefunction') {
+        if (m.function_id === 'engine::workers::list') lists.add(m.invocation_id)
+        if (/^approval::(get-settings|set-mode)$/.test(m.function_id)) {
+          if (m.data?.mode) mode = m.data.mode
+          return ws.send(JSON.stringify({ type: 'invocationresult', invocation_id: m.invocation_id, function_id: m.function_id, result: { settings: { mode, approved_always: [], always_allow: [], mode_set_at: 1 } } }))
+        }
+      }
+      server.send(raw)
+    })
+    server.onMessage((raw) => {
+      let m
+      try { m = JSON.parse(String(raw)) } catch { return ws.send(raw) }
+      if (m.type === 'invocationresult' && lists.delete(m.invocation_id) && Array.isArray(m.result?.workers)) {
+        m.result.workers.push({ ...m.result.workers[0], id: 'gate', name: 'approval-gate' })
+        return ws.send(JSON.stringify(m))
+      }
+      ws.send(raw)
+    })
+  })
   await page.goto(stack.consoleUrl)
   await expect(page.getByLabel('message composer').first()).toBeVisible({ timeout: 45_000 })
   return shop

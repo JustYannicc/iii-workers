@@ -18,7 +18,7 @@ async function scene(size, name, { on = true, mode = 'ok' }, act) {
   await page.route(/:4747\//, (r) => r.abort())
   await page.route(/agentation/, (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const Agentation = () => null' }))
   const calls = new Map()
-  const lists = new Set(), settings = new Set()
+  const lists = new Set(), settings = new Set(), workers = new Set(); let gate = 'manual'
   await page.routeWebSocket(/.*/, (ws) => {
     const server = ws.connectToServer()
     const answer = (m, result) => ws.send(JSON.stringify({ type: 'invocationresult', invocation_id: m.invocation_id, function_id: m.function_id, ...result }))
@@ -28,6 +28,8 @@ async function scene(size, name, { on = true, mode = 'ok' }, act) {
         const f = m.function_id
         s.mark(`> ${f}`); if (t0) calls.set(m.invocation_id, f)
         if (f === 'engine::functions::list') lists.add(m.invocation_id)
+        if (f === 'engine::workers::list') workers.add(m.invocation_id)
+        if (/^approval::(get-settings|set-mode)$/.test(f)) { if (m.data?.mode) gate = m.data.mode; return answer(m, { result: { settings: { mode: gate, approved_always: [], always_allow: [], mode_set_at: 1 } } }) }
         if (f === 'harness::chat-settings::get') settings.add(m.invocation_id)
         if (f === 'harness::chat-settings::set' && m.data?.patch?.worktrees) { s.sets.push(m.data.patch.worktrees); if ('new_chats' in m.data.patch.worktrees) s.on = m.data.patch.worktrees.new_chats; m.data.patch = {}; settings.add(m.invocation_id); return server.send(JSON.stringify(m)) }
         if (f === 'shell::worktree::create') {
@@ -47,6 +49,7 @@ async function scene(size, name, { on = true, mode = 'ok' }, act) {
       let m; try { m = JSON.parse(raw) } catch { return ws.send(raw) }
       if (m.type === 'invocationresult' && calls.has(m.invocation_id)) { s.mark(`< ${calls.get(m.invocation_id)}`); calls.delete(m.invocation_id) }
       if (m.type === 'invocationresult' && m.result) {
+        if (workers.delete(m.invocation_id) && Array.isArray(m.result.workers)) { m.result.workers.push({ ...m.result.workers[0], id: 'gate', name: 'approval-gate' }); return ws.send(JSON.stringify(m)) }
         if (lists.delete(m.invocation_id) && Array.isArray(m.result.functions)) { m.result.functions.push({ function_id: 'shell::worktree::create' }); return ws.send(JSON.stringify(m)) }
         if (settings.delete(m.invocation_id)) { (m.result.settings ?? m.result).worktrees = { new_chats: s.on, from_remote: true }; return ws.send(JSON.stringify(m)) }
       }
