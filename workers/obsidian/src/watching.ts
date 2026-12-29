@@ -74,19 +74,22 @@ export const lookAtFolder = Effect.gen(function* lookAtFolderEffect() {
   const took = Date.now() - start;
   const looks = lines.toSorted().join("\n");
   if (seen.get(dir) !== looks) {
-    const moved = yield* vaultIo(
+    const { now, was } = yield* vaultIo(
       exclusively(
         Effect.gen(function* takeIn() {
           const before = yield* headOf(dir);
           const after = yield* absorbFolder(dir);
-          return before === after ? undefined : after;
+          return { now: after, was: before };
         })
       )
     );
+    // Opening the folder has taken in what changed while no worker ran, so the first look finds
+    // nothing new: whoever follows the vault is told where it is all the same.
+    const isFirst = !seen.has(dir);
     // What the worker writes itself looks different too: the next look finds nothing to take in.
     seen.set(dir, looks);
-    if (moved !== undefined) {
-      yield* announce(dir, moved);
+    if (isFirst || was !== now) {
+      yield* announce(dir, now);
     }
   }
   return Math.max(PAUSE, took * SHARE);
