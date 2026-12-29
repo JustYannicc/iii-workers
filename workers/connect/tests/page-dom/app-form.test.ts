@@ -280,6 +280,11 @@ test("a client for agents goes only by its tick, whatever else was typed for it"
     return label?.querySelector("input");
   };
   const cleared = draw(FOR_AGENTS);
+  assert.ok(
+    cleared.container.textContent.includes(
+      "It stays at Board, and its secret stays saved on this server."
+    )
+  );
   type(cleared.field("Client ID for agents"), "");
   assert.equal(
     cleared.save(),
