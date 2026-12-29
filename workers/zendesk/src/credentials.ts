@@ -1,4 +1,4 @@
-import { given } from "connect/service";
+import { given, ServiceRefused, ServiceUnavailable } from "connect/service";
 // API tokens, OAuth clients and the tokens they gave out: listed and removed, never shown.
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
@@ -42,6 +42,32 @@ const remove = (account: string | undefined, path: string, id: number) =>
     yield* exactly({ account, method: "DELETE", params: { id }, path });
     return { removed: true };
   });
+
+const offAlready = (reason: string) =>
+  `the API token was turned off and no longer works; what failed is deleting it after that: ${reason}`;
+
+/**
+ * A token is turned off before it is deleted, so a deletion that failed leaves one that works no more.
+ * The failure says that first; that nothing was sent would be true of the deletion alone.
+ */
+const turnedOff = <E>(failure: E): E | ServiceRefused | ServiceUnavailable => {
+  if (failure instanceof ServiceRefused) {
+    const { code, may_have_run, redirected_to, retry_after, status } = failure;
+    return new ServiceRefused({
+      ...given({ code, may_have_run, redirected_to, retry_after }),
+      reason: offAlready(failure.reason),
+      service: failure.service,
+      status,
+    });
+  }
+  return failure instanceof ServiceUnavailable
+    ? new ServiceUnavailable({
+        ...given({ may_have_run: failure.may_have_run }),
+        reason: offAlready(failure.reason),
+        service: failure.service,
+      })
+    : failure;
+};
 
 const ApiTokens = Schema.Struct({
   api_tokens: Schema.Array(
@@ -131,7 +157,9 @@ export const deleteApiTokenLive = implement(deleteApiToken, (input) =>
       params: { id },
       path: `/api/v2/api_tokens/{id}.json`,
     });
-    return yield* remove(account, "/api/v2/api_tokens/{id}.json", id);
+    return yield* remove(account, "/api/v2/api_tokens/{id}.json", id).pipe(
+      Effect.mapError(turnedOff)
+    );
   })
 );
 

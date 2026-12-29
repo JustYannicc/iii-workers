@@ -3,6 +3,7 @@
 // hold.
 import assert from "node:assert/strict";
 
+import { ServiceUnavailable } from "connect/service";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -842,6 +843,42 @@ test("a token made for an agent who is deleted by now can be deleted", async () 
     return sent.method === "GET" ? has(sent) : ok(null);
   });
   assert.equal(ran.failure, undefined, ran.said);
+});
+
+test("a token that was turned off and then not deleted is told as one that no longer works", async () => {
+  const input = {
+    created_now: "2026-01-01",
+    description_now: "Support",
+    id: 4,
+  };
+  const kept = { created_at: "2026-01-01", description: "Support", id: 4 };
+  const nobody = new ServiceUnavailable({
+    not_sent: true,
+    reason: "Zendesk did not answer: it could not be reached",
+    service: "zendesk",
+  });
+  for (const answer of [
+    { body: { error: "words of the service" }, status: 403 },
+    nobody,
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gate, one call at a time.
+    const ran = await allowed(contracts.deleteApiToken, input, (sent) => {
+      if (sent.method === "DELETE") {
+        return answer;
+      }
+      return ok(
+        sent.method === "GET"
+          ? { api_tokens: [{ ...kept, last_used: null }] }
+          : null
+      );
+    });
+    assert.deepEqual(
+      ran.changes.map(({ method }) => method),
+      ["PUT", "DELETE"]
+    );
+    assert.match(ran.said, /was turned off and no longer works/u);
+    assert.doesNotMatch(ran.said, /words of the service|nothing was sent/u);
+  }
 });
 
 test("an OAuth client Zendesk says nothing of is told as that, not as used by nobody known", async () => {

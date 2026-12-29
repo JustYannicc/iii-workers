@@ -2,6 +2,7 @@
 // no to, one made outside any session, and the line they read.
 import assert from "node:assert/strict";
 
+import type { ServiceUnavailable } from "connect/service";
 import { wentTo } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Schema } from "effect";
@@ -13,7 +14,7 @@ import { GateStandIn } from "person-approval/testing";
 
 import { answering, ok } from "./harness.ts";
 
-export type Has = (sent: Sent) => Answer;
+export type Has = (sent: Sent) => Answer | ServiceUnavailable;
 export type Describe<I> = FunctionSpec<
   { readonly arguments: I },
   { readonly summary: string },

@@ -29,7 +29,7 @@ import {
   transformObject,
   updateNotes,
 } from "../src/contracts.ts";
-import { slides, watched } from "./harness.ts";
+import { google, slides, watched } from "./harness.ts";
 
 const batches = (sent: readonly { path: string; body?: unknown }[]) =>
   sent
@@ -264,6 +264,32 @@ test("lines that end as Windows ends them are the lines Google has", async () =>
   assert.deepEqual(batches(sent).slice(1), [
     batchAt("rev2", deletedNotes(8, 13), insertedNotes(8, "Four")),
   ]);
+});
+
+test("notes that were written are not told as failed when their new shape cannot be read back", async () => {
+  let isWritten = false;
+  const { run, sent } = slides((request) => {
+    if (request.method === "GET" && isWritten) {
+      return { body: {}, status: 503 };
+    }
+    isWritten ||= request.method === "POST";
+    return google(request);
+  });
+  const answer = success(
+    await run(
+      call(updateNotes, {
+        account: "notes-unread",
+        presentation_id: "deck-notes-unread",
+        slide_id: "slide_two",
+        text: "Say hello",
+      })
+    )
+  );
+  assert.equal(answer.before.text, "");
+  assert.deepEqual(
+    sent.map(({ method }) => method),
+    ["GET", "POST", "GET"]
+  );
 });
 
 test("notes with a slide number Google fills in are replaced whole", async () => {

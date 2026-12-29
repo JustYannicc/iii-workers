@@ -2,7 +2,7 @@ import { given, UnexpectedAnswer } from "connect/service";
 // The handlers that change text: in a shape or a table cell, across the deck, and a slide's
 // speaker notes. Each is one batchUpdate; the request shapes are Google's:
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/request
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -264,14 +264,17 @@ export const updateNotesLive = implement(
         return { ...changed(answer), before, notes_object_id: notesId };
       }
       // The insert made the shape, and Google may have given it another id than the one it
-      // reserved: read it back.
+      // reserved: read it back. The notes are written by then, so a look that fails does not say that
+      // they are not: the answer has the reserved id.
       const after = yield* fetchPresentation(
         account,
         presentation_id,
         "slides(objectId,slideProperties)"
-      );
+      ).pipe(Effect.option);
       const made = notesOf(
-        (after.slides ?? []).find((each) => each.objectId === slide_id) ?? slide
+        Option.getOrUndefined(after)?.slides?.find(
+          (each) => each.objectId === slide_id
+        ) ?? slide
       );
       return {
         ...changed(answer),
