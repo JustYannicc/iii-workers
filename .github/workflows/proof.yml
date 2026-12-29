@@ -1,7 +1,7 @@
 name: Chat keys, the rest
 on:
   push:
-    branches: ["proof/keys-2-1229"]
+    branches: ["proof/own-keys-1229"]
 permissions:
   contents: read
   actions: read
@@ -11,19 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: snooze, run: checks, commit: 341cfe4a2afef877a3fbf9986cfcb71042c57de7, files: "src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/use-go-on.ts src/components/chat/use-leave-archived.ts src/components/chat/use-snooze-actions.ts src/components/sidebar/ArchiveQuestion.tsx src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.keys.test.tsx src/components/sidebar/ConversationSidebar.snooze.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/OpenChatFiling.tsx src/components/sidebar/use-list-commands.ts" }
-          - { part: sweep, run: checks, commit: 15003c4ce21e1dfa2ee5db615e62b1466e25b2de, files: "src/components/chat/ChatPanel.placement.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/use-go-on.ts src/components/chat/use-leave-archived.ts src/components/chat/use-remove-several.test.tsx src/components/chat/use-remove-several.tsx src/components/chat/use-snooze-actions.ts src/components/sidebar/ArchiveQuestion.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationRowMenu.tsx src/components/sidebar/ConversationSidebar.keys.test.tsx src/components/sidebar/ConversationSidebar.select.test.tsx src/components/sidebar/ConversationSidebar.snooze.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/OpenChatFiling.tsx src/components/sidebar/SelectedChatsMenu.tsx src/components/sidebar/use-archive-sweep.ts src/components/sidebar/use-list-commands.ts" }
-          - { part: sweep, run: tests-1, commit: 15003c4ce21e1dfa2ee5db615e62b1466e25b2de, files: "" }
-          - { part: sweep, run: tests-2, commit: 15003c4ce21e1dfa2ee5db615e62b1466e25b2de, files: "" }
-          - { part: numbers, run: checks, commit: 031f233c542414bf1f5c2d0ce6aeb9c0e5c24fef, files: "src/components/sidebar/ChatNumber.tsx src/components/sidebar/ConversationSidebar.chat-order.test.tsx src/components/sidebar/ConversationSidebar.tsx src/lib/keybindings/bindings.ts src/lib/keybindings/held-keys.test.ts src/lib/keybindings/held-keys.ts" }
-          - { part: numbers, run: tests-1, commit: 031f233c542414bf1f5c2d0ce6aeb9c0e5c24fef, files: "" }
-          - { part: numbers, run: tests-2, commit: 031f233c542414bf1f5c2d0ce6aeb9c0e5c24fef, files: "" }
-          - { part: link, run: checks, commit: a97e441db16688ee65726ac64474d32dc32d1207, files: "src/components/PaletteHost.chat-window.test.tsx src/components/PaletteHost.tsx src/components/chat/ChatView.tsx src/components/chat/CopyLinkCommand.test.tsx src/components/chat/CopyLinkCommand.tsx" }
-          - { part: link, run: tests-1, commit: a97e441db16688ee65726ac64474d32dc32d1207, files: "" }
-          - { part: link, run: tests-2, commit: a97e441db16688ee65726ac64474d32dc32d1207, files: "" }
-          - { part: own, run: checks, commit: 12102d9ec1f80c85bf2ab58387088f4389b3559a, files: "src/components/ShortcutKeys.tsx src/components/ShortcutsDialog.test.tsx src/components/ShortcutsDialog.tsx src/components/sidebar/ConversationSidebar.tsx src/components/ui/KeyHint.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/pane-controls.tsx src/hooks/use-bindings-for.ts src/hooks/use-own-keys.ts src/lib/keybindings/own-keys.test.ts src/lib/keybindings/own-keys.ts src/lib/keybindings/record.test.ts src/lib/keybindings/record.ts src/lib/keybindings/registry.ts src/lib/page-commands.ts src/main.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
-          - { part: own, run: tests-1, commit: 12102d9ec1f80c85bf2ab58387088f4389b3559a, files: "" }
-          - { part: own, run: tests-2, commit: 12102d9ec1f80c85bf2ab58387088f4389b3559a, files: "" }
+          - { part: own, run: checks, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1, files: "src/components/ShortcutKeys.tsx src/components/ShortcutsDialog.test.tsx src/components/ShortcutsDialog.tsx src/components/sidebar/ConversationSidebar.tsx src/components/ui/KeyHint.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/pane-controls.tsx src/hooks/use-bindings-for.ts src/hooks/use-own-keys.ts src/lib/keybindings/own-keys.test.ts src/lib/keybindings/own-keys.ts src/lib/keybindings/record.test.ts src/lib/keybindings/record.ts src/lib/keybindings/registry.ts src/lib/page-commands.ts src/main.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
+          - { part: own, run: tests-1, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1, files: "" }
+          - { part: own, run: tests-2, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1, files: "" }
+          - { part: own, run: one, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1, files: "" }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -46,6 +37,7 @@ jobs:
             step style pnpm exec biome check ${{ matrix.files }}
             # What it would write, to be taken over.
             pnpm exec biome check --write ${{ matrix.files }} > /dev/null 2>&1; git diff | sed 's/^/FIX /' ;;
+          one) cd ade/web; step tests pnpm exec vitest run src/components/ShortcutsDialog.test.tsx src/lib/keybindings src/lib/theme-hover-conformance.test.ts src/lib/page-commands.test.ts src/hooks/use-keybindings.test.ts src/components/ui ;;
           tests-1) cd ade/web; step tests pnpm exec vitest run --shard=1/2 ;;
           tests-2) cd ade/web; step tests pnpm exec vitest run --shard=2/2 ;;
           *) exit 1 ;;
@@ -60,7 +52,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 12102d9ec1f80c85bf2ab58387088f4389b3559a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 57d58f67904339dd66e4d2efe8d6a363d2c99ed1 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -71,10 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: sweep, commit: 15003c4ce21e1dfa2ee5db615e62b1466e25b2de }
-          - { what: numbers, commit: 031f233c542414bf1f5c2d0ce6aeb9c0e5c24fef }
-          - { what: link, commit: a97e441db16688ee65726ac64474d32dc32d1207 }
-          - { what: own, commit: 12102d9ec1f80c85bf2ab58387088f4389b3559a }
+          - { what: own, commit: 57d58f67904339dd66e4d2efe8d6a363d2c99ed1 }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
