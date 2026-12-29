@@ -1,5 +1,5 @@
-// The pace on its own, on the test clock at its real value: one request at a time, a full second
-// apart from the start and the end of the last.
+// The pace on its own, on the test clock at its real value: requests a full second apart whoever they
+// are for, and one member's slow request holding up nobody else.
 import assert from "node:assert/strict";
 
 import { Clock, Effect, Fiber, Layer } from "effect";
@@ -26,13 +26,18 @@ const advance = (ms: number) =>
 
 const now = Clock.currentTimeMillis;
 
-test("callers at once go one at a time, exactly the real gap apart", async () => {
+test("callers at once are sent the real gap apart, whoever they ask for", async () => {
   const times = await run(
     Effect.gen(function* calling() {
       const pace = yield* Pace;
       const callers = yield* Effect.forkChild(
         Effect.all(
-          Array.from({ length: 6 }, () => pace.turn(now)),
+          Array.from({ length: 6 }, (_, index) =>
+            pace.turn(
+              index % 2 === 0 ? "public" : { account: `member-${index}` },
+              now
+            )
+          ),
           { concurrency: "unbounded" }
         )
       );
@@ -47,17 +52,42 @@ test("callers at once go one at a time, exactly the real gap apart", async () =>
   );
 });
 
-test("the gap counts from the end of a slow request too", async () => {
+test("the same member's next request waits for a slow one, and the gap after it", async () => {
   const times = await run(
     Effect.gen(function* calling() {
       const pace = yield* Pace;
       const slow = yield* Effect.forkChild(
-        pace.turn(Effect.sleep("5 seconds").pipe(Effect.andThen(now)))
+        pace.turn(
+          { account: "work" },
+          Effect.sleep("5 seconds").pipe(Effect.andThen(now))
+        )
       );
-      const next = yield* Effect.forkChild(pace.turn(now));
+      const next = yield* Effect.forkChild(pace.turn({ account: "work" }, now));
       yield* advance(8000);
       return { ended: yield* Fiber.join(slow), next: yield* Fiber.join(next) };
     })
   );
   assert.equal(times.next - times.ended, GAP_MS);
+});
+
+test("a member's slow request holds up neither the timetable nor another member", async () => {
+  const sent = await run(
+    Effect.gen(function* calling() {
+      const pace = yield* Pace;
+      const slow = yield* Effect.forkChild(
+        pace.turn({ account: "work" }, Effect.sleep("118 seconds"))
+      );
+      const others = yield* Effect.forkChild(
+        Effect.all(
+          [pace.turn("public", now), pace.turn({ account: "home" }, now)],
+          { concurrency: "unbounded" }
+        )
+      );
+      yield* advance(3 * GAP_MS);
+      const times = yield* Fiber.join(others);
+      yield* Fiber.interrupt(slow);
+      return times;
+    })
+  );
+  assert.deepEqual(sent, [GAP_MS, 2 * GAP_MS]);
 });
