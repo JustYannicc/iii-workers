@@ -724,3 +724,57 @@ test('closed: the key opens a closed panel and fills the workspace', async ({ pa
   console.log('TRY failed steps closed', JSON.stringify(failed))
   expect(failed).toEqual([])
 })
+
+test('stays: a page closed beside a chat stays closed, its sub-agent keeps it', async ({ page, stack }) => {
+  const { ide, site } = await start(page, stack)
+  const { failed, shot, step } = steps(page, 'stays')
+  const root = stack.ready.session.id
+  const { session_id: sub } = (await stack.invoke('session::create', { title: 'Researcher', metadata: { parent_session_id: root } })) as { session_id: string }
+  const open = (chat: string) => stack.invoke('ade::workspace::open', { screen: 'ext:ide', conversation_id: chat })
+  const idePane = page.locator('[data-workspace-pane-id]').filter({ hasText: 'What are we working on?' })
+  const line = page.getByRole('button', { name: /has .* open$/ })
+  const stored = async () => {
+    const got = (await stack.invoke('ade::workspace::get', {})) as { value: Record<string, Record<string, unknown>> }
+    return { panels: Object.keys(got.value.chatPanels ?? {}), closed: got.value.chatClosedPages ?? {} }
+  }
+  const close = () => idePane.getByRole('button', { name: /^close/i }).first().click()
+  await openSession(page, stack)
+  await expect(async () => void (await stack.invoke('shell::pty::sessions', {}))).toPass({ timeout: 90_000, intervals: [1_000] })
+  await step('1 the sub-agent has a page beside the chat, closing it leaves it there', async () => {
+    await open(sub)
+    await expect(idePane).toHaveCount(1, { timeout: 30_000 })
+    await expect(line).toHaveCount(0)
+    await close()
+    await expect(idePane).toHaveCount(0, { timeout: 10_000 })
+    await expect(line).toHaveText(/Researcher has IDE open/)
+    await expect.poll(stored).toEqual({ panels: [sub], closed: { [root]: ['ext:ide'] } })
+    await shot('1-closed')
+  })
+  await step('2 after a reload it is the same, and one click brings it back', async () => {
+    await page.reload()
+    await openSession(page, stack)
+    await expect(line).toHaveCount(1, { timeout: 20_000 })
+    await expect(idePane).toHaveCount(0)
+    await line.click()
+    await expect(idePane).toHaveCount(1, { timeout: 15_000 })
+    await expect(line).toHaveCount(0)
+    await shot('2-back')
+  })
+  await step('3 the chat closes its own, and the sub-agent\'s does not come up', async () => {
+    await open(root)
+    await expect.poll(async () => (await stored()).panels.length).toBe(2)
+    await page.waitForTimeout(1_500)
+    await expect(idePane).toHaveCount(1)
+    await close()
+    await expect(idePane).toHaveCount(0, { timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    await expect(idePane).toHaveCount(0)
+    await expect(line).toHaveCount(1)
+    await expect.poll(stored).toEqual({ panels: [sub], closed: { [root]: ['ext:ide'] } })
+    await shot('3-own-closed')
+  })
+  ide.kill('SIGTERM')
+  site.close()
+  console.log('TRY failed steps stays', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})
