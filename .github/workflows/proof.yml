@@ -13,7 +13,7 @@ jobs:
       III_URL: ws://127.0.0.1:9
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9fccaf794dbc68195df37c4677c71d401283ae23 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4aac7bc1262033a7e6ea79858472c0bbc1c7f680 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -30,3 +30,28 @@ jobs:
           git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 74447764bb09033d3e0c3a26665e7e939c9be04d && git checkout -q FETCH_HEAD -- src/components/chat/ChatAside.tsx
           if node node_modules/vitest/vitest.mjs run src/components/chat/ChatAside.side-chats.test.tsx > old.txt 2>&1; then echo "still green"; exit 1; fi
           grep -E "×|Tests " old.txt
+  harness:
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - cargo test --locked --all-features --no-fail-fast
+          - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      III_TELEMETRY_ENABLED: "false"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4aac7bc1262033a7e6ea79858472c0bbc1c7f680 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's page
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Run it
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd harness && ${{ matrix.run }}
