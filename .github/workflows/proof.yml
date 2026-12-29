@@ -31,7 +31,7 @@ jobs:
       matrix:
         of:
           - {name: kilo, commit: ed6624627ec1535e64482e40c22502bd3c8baeec}
-          - {name: quoted, commit: af1a4eafc3d54c982771ce0a23b750fbc77a1844}
+          - {name: quoted, commit: 2034807c07624669453227dcaf2c5b8042aaf55c}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
