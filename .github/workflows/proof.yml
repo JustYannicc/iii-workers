@@ -11,15 +11,15 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - commit: b9439bc108dcfa4b3e1744af5a5a14d22cb89887
+          - commit: 1b2cad74b19468427680aa9b9a96ce63ccc3e2b9
             run: >-
-              cd provider-claude-code && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
-          - commit: b9439bc108dcfa4b3e1744af5a5a14d22cb89887
+              cd ide && cargo fmt --check && cargo test --locked --all-features --no-fail-fast 2>&1 | tee all.txt; test ${PIPESTATUS[0]} = 0 && for m in revert_tests undo_tests; do echo "$m $(grep -c "$m::.* ok$" all.txt)"; done
+          - commit: 1b2cad74b19468427680aa9b9a96ce63ccc3e2b9
             run: >-
-              cd home && cargo test --locked every_function_of_the_repository && cd ../harness && cargo check --locked --workspace --all-targets
-          - commit: b9439bc108dcfa4b3e1744af5a5a14d22cb89887
+              cd ide && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - commit: 1b2cad74b19468427680aa9b9a96ce63ccc3e2b9
             run: >-
-              cd ade/web && export III_ENGINE_URL=ws://127.0.0.1:9 III_CONSOLE_URL=http://127.0.0.1:9 && pnpm run typecheck && pnpm exec vitest run src/components/chat src/lib
+              cd ide/ui && pnpm exec tsc --noEmit && pnpm test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
