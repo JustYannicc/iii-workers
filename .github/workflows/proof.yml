@@ -15,7 +15,7 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { pr: 'a stopped command', commit: a37ef572771f3753b17041b55cc9f8a1752ff6c7, folder: provider-claude-code, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: 'a stopped command', commit: 24f8671920797f30cdd1c33ecaf48e9bcedb1c79, folder: provider-claude-code, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
