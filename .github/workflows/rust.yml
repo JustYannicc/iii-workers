@@ -14,7 +14,7 @@ jobs:
         name: [settings]
         what: [test, clippy, fails-without-the-lock]
         include:
-          - { name: settings, commit: 4ac070946e2a4339eb63497c3e8f0cce5b1c67ae }
+          - { name: settings, commit: 30c5ea7209ebcf752a09c96ba9436c7a486ac192 }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: fails-without-the-lock, run: "bash \"$RUNNER_TEMP/without.sh\"" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
