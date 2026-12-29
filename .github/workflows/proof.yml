@@ -1,0 +1,64 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: e4da9477426e4e0569da28a5a7f377f04b676945
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: taiki-e/install-action@82cd3e7658a6f96c86c0234aeeda1748937cb0a1 # v2.85.13
+        with: { tool: cargo-audit@0.22.2, fallback: none }
+      - name: Before, the audit names zbus
+        run: |
+          cd code; git show HEAD^:computer/Cargo.lock > /tmp/Cargo.lock
+          if cargo audit --file /tmp/Cargo.lock > /tmp/before.txt 2>&1; then cat /tmp/before.txt; echo "::error::it was green before"; exit 1; fi
+          grep -A8 RUSTSEC-2026-0724 /tmp/before.txt
+      - name: Now all three pass
+        run: |
+          cd code; status=0
+          for f in computer/Cargo.lock computer/tests/fixture/Cargo.lock computer/vendor/xa11y-linux/Cargo.lock; do echo "== $f"; cargo audit --file "$f" || status=1; done
+          exit $status
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Build the page
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" computer
+      - name: Tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          cd code/computer && cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        run: cd code/computer && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The vendored xa11y-linux
+        if: always()
+        run: cd code/computer && cargo test --locked --manifest-path vendor/xa11y-linux/Cargo.toml --lib
+      - name: A real D-Bus, AT-SPI and X, as ci.yml does
+        if: always()
+        timeout-minutes: 25
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb dbus at-spi2-core libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
+          cd code/computer && cargo build --locked --manifest-path tests/fixture/Cargo.toml && COMPUTER_A11Y_FIXTURE_LOG_DIR="$RUNNER_TEMP" tests/run-linux-live.sh
+      - name: Pure-Rust Linux build (musl)
+        if: always()
+        run: sudo apt-get install -y musl-tools && rustup target add x86_64-unknown-linux-musl && cd code/computer && cargo build --locked --target x86_64-unknown-linux-musl
