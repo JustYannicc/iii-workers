@@ -1,0 +1,46 @@
+name: Words, format and page tests of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  pages:
+    name: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: profiles, commit: 614e519cbf166760f205032c2426bdac8b9491d7 }
+          - { what: sign-ins, commit: 964478a3a9eca381f1228b0b053dd36c4c879f32 }
+          - { what: take-control, commit: c57f09ff096b9ddfd57afae353ee8097a5a4d4a0 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMMIT: ${{ matrix.commit }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --format='%H %s' -1
+      - name: Get ripgrep
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ripgrep
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Words
+        run: scripts/check-terminology.sh --self-test && scripts/check-terminology.sh
+      - name: Format of the phone page
+        if: ${{ !cancelled() }}
+        run: npx --yes @biomejs/biome@2.4.10 ci browser/native-ui
+      - name: Install
+        if: ${{ !cancelled() }}
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Console page
+        if: ${{ !cancelled() }}
+        run: pnpm --dir browser/ui test
+      - name: Phone page, types
+        if: ${{ !cancelled() }}
+        run: pnpm --dir browser/native-ui typecheck
+      - name: Phone page
+        if: ${{ !cancelled() }}
+        run: pnpm --dir browser/native-ui test
