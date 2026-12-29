@@ -20,6 +20,10 @@ jobs:
             commit: 194b74a96231f1eb817b2bf667d4e157252e265f
             dir: .
             run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/draft-after-break.ts src/lib/draft-after-break.test.ts src/lib/draft-replaced.ts src/lib/reload-hold.ts src/hooks/use-conversations.ts src/hooks/use-conversations.draft-break.test.tsx src/hooks/use-draft-after-break.ts src/components/EngineDisconnectOverlay.tsx src/lib/onboarding/api.ts src/components/chat/ChatView.tsx src/lib/functions-catalog.ts src/lib/engine-return.readers.test.tsx e2e/connection-break.spec.ts && pnpm exec vitest run"
+          - name: "types, style and every test of the page with 2912"
+            commit: 8b1dbcfacbf0f14278092c3e0007c0949c10529e
+            dir: .
+            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/hooks/use-conversations.ts src/hooks/use-draft-after-break.ts && pnpm exec vitest run"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
