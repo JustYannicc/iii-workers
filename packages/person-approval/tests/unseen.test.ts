@@ -142,6 +142,47 @@ test("an emoji stays whole in a text, and in a name what joins or colours it is 
   }
 });
 
+/** The black flag with letters nobody sees behind it, and the sign that ends them. */
+const flagOf = (letters: string, end = "\u{E007F}") =>
+  `\u{1F3F4}${letters.replaceAll(/./gu, (letter) => String.fromCodePoint(0xe_00_00 + (letter.codePointAt(0) ?? 0)))}${end}`;
+
+test("the flags of England, Scotland and Wales stand in a name with their letters in one", () => {
+  for (const letters of ["gbeng", "gbsct", "gbwls"]) {
+    const flag = flagOf(letters);
+    assert.equal(quotedName(flag), `"\u{1F3F4}\\u{${letters}}"`);
+    // The same letters typed behind the flag read differently.
+    assert.equal(
+      quotedName(`\u{1F3F4}\\u{${letters}}`),
+      `"\u{1F3F4}\\\\u{${letters}}"`
+    );
+    // Without the flag, or without their end, each letter has its number.
+    for (const other of [flag.slice(2), flagOf(letters, "")]) {
+      assert.ok(quotedName(other).includes(String.raw`\u{e0067}`), other);
+    }
+  }
+  // Letters that are a number too, and a flag Unicode does not recommend.
+  for (const letters of ["e0041", "usca", "gbengx"]) {
+    const said = quotedName(flagOf(letters));
+    assert.equal(
+      said.match(/\\u\{e00[\da-f]{2}\}/gu)?.length,
+      letters.length + 1
+    );
+  }
+});
+
+test("a name of many such flags is never shown as whole when it is not", () => {
+  const flag = flagOf("gbeng");
+  const asShown = quotedName(flag).slice(1, -1);
+  for (let many = 1; many <= 60; many += 1) {
+    const name = `${flag.repeat(many)}z`;
+    const whole = `"${asShown.repeat(many)}z"`;
+    assert.equal(told(exact(name)), whole.length <= 256 ? whole : "");
+    for (const said of [told(cutName(name)), told(cutList([name]))]) {
+      assert.ok(said === whole || said.endsWith(`${asShown}…"`), said);
+    }
+  }
+});
+
 test("half a character is written out, in a name and in a text", () => {
   for (const says of [...Object.values(NAMES), ...Object.values(TEXTS)]) {
     assert.equal(says("a\uD83Db"), String.raw`"a\ud83db"`);

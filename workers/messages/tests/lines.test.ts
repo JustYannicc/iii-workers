@@ -298,6 +298,24 @@ test("in a group an edit says the new text, whom it reaches and as whom, all on 
   );
 });
 
+test("in a group whose title starts with the flag of England an edit and a deletion fit too", () => {
+  const letters = Array.from("gbeng", (letter) =>
+    String.fromCodePoint(0xe_00_00 + (letter.codePointAt(0) ?? 0))
+  );
+  const england = {
+    ...mine,
+    ...group,
+    to: `\u{1F3F4}${letters.join("")}\u{E007F} Family and friends`,
+  };
+  for (const line of [
+    c.askedLines.edit({ ...england, text: "See you at 9" }),
+    c.askedLines.remove(england),
+  ]) {
+    assert.ok(line.length <= 256, line);
+    assert.ok(line.includes('"\u{1F3F4}\\u{gbeng}'), line);
+  }
+});
+
 test("where room is short a person's name is cut, never their number, and a call without room even so is refused", () => {
   const long = {
     ...ada,
