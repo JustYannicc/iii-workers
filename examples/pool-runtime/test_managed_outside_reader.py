@@ -1411,6 +1411,12 @@ class OutsideReader(unittest.TestCase):
 
 
 class Guide(unittest.TestCase):
+    def test_a_pool_that_needs_attention_names_both_lists(self):
+        # The reader does not know the provider. A Claude account that waits for its usage page is only in the second.
+        self.assertEqual(rules.SENTENCES["unhealthy"], (
+            "Watch reports that the pool needs attention. See \"accountsOut\" in the operator report first, "
+            "for Claude \"usagePages\" too, then capacity and quota readings."))
+
     def test_every_sentence_and_the_restart_steps_are_documented(self):
         guide = (release.HERE / "outside-reader.md").read_text()
         for name, sentence in rules.SENTENCES.items():

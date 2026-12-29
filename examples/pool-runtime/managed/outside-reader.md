@@ -59,7 +59,7 @@ Start it before the pool and leave it running across planned stops, replacements
 | The pool refuses requests, because its database and its writer disagree about a quarter hour | The same for a quarter hour that cannot be closed. Here a new writer may not start at all. |
 | The pool keeps losing one of its own workers | The same worker was found missing three times within an hour. The [host history](supervisor.md#read-the-private-host-history) names it. |
 | Watch has not reported for 120 seconds | Counted from the last valid reading, or from readiness if there is none. Damaged and future readings count as none. |
-| Watch reports that the pool needs attention | `healthy` is false. Ignored for readings from the first two minutes after a start. Read `accountsOut` in the [operator report](supervisor.md#monitor-the-task-and-stop-it) first: an account may need a new sign-in. If it is empty, check capacity and quota readings. |
+| Watch reports that the pool needs attention | `healthy` is false. Ignored for readings from the first two minutes after a start. Read `accountsOut` in the [operator report](supervisor.md#monitor-the-task-and-stop-it) first: an account may need a new sign-in. A Claude account that is only in `usagePages`, with `answered: false`, waits for Claude's usage page: leave it alone, a new sign-in does not help. If neither list explains it, check capacity and quota readings. |
 | Watch could not deliver a notice | `deliveryFailed` stays true for 45 seconds. |
 | The pool's writer has not updated its health files | `audit.json` or `usage.json` is older than 90 seconds. |
 | Delivery of administrative records is delayed | `audit.json` stays unhealthy for 45 seconds. |

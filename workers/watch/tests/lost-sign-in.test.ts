@@ -26,8 +26,8 @@ const serving = { status: "connected" };
 const where = `See "accountsOut" in the operator report for which one.`;
 
 /** What is sent while the account is in this state for five minutes. */
-const told = async (state: { status: string }) => {
-  const { client, connect, messages } = await fixture();
+const told = async (state: { status: string }, provider?: string) => {
+  const { client, connect, messages } = await fixture(provider);
   await Effect.runPromise(
     Effect.gen(function* lost() {
       const { sample, send } = yield* connect;
@@ -69,6 +69,14 @@ test.each(["unavailable", "missing_permission", "unknown_quota"])(
     ]);
   }
 );
+
+// A Claude account also fails to read until its usage page answers for the first
+// time. It is not in the first list then, unless its sign-in was refused as well.
+test("for Claude they also say which account no new sign-in helps", async () => {
+  assert.deepEqual(await told({ status: "unavailable" }, "claude"), [
+    `CRITICAL · claude · opened. Readings stale or unavailable. Look first at "accountsOut" in the operator report: an account there may need a new sign-in. One that is only in "usagePages", with "answered": false, waits for Claude's usage page. Leave it alone: a new sign-in does not help.`,
+  ]);
+});
 
 test("an account that an administrator signed out is still no reason for a message", async () => {
   const signedOut = {
