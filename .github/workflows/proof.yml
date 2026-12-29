@@ -1,0 +1,52 @@
+name: A worker can offer another chat list
+on:
+  push:
+    branches: ["proof/chat-list-main"]
+permissions:
+  contents: read
+env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+jobs:
+  tests:
+    name: tests ${{ matrix.part }} of 3
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - &code
+        run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git 88799e64c673b06a35d478f2823d455cbd07213d && git checkout -q FETCH_HEAD
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - &packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}/3
+        working-directory: ade/web
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *code
+      - *node
+      - *packages
+      - name: types
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+        working-directory: ade/web
+      - name: style of the changed files
+        if: always()
+        run: |
+          F=$(git fetch -q --depth 1 https://github.com/iii-hq/workers.git f9fc8cf6b3cf58bcc0285680ad479d746e35c85b && git diff --name-only --diff-filter=d f9fc8cf6b3cf58bcc0285680ad479d746e35c85b HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
+          pnpm exec biome check $F
+        working-directory: ade/web
+      - name: design rules
+        if: always()
+        run: pnpm lint:design
+        working-directory: ade/web
+      - name: words
+        if: always()
+        run: sudo apt-get install -y -q ripgrep > /dev/null && bash scripts/check-terminology.sh
+      - name: build
+        if: always()
+        run: pnpm run build
+        working-directory: ade/web
