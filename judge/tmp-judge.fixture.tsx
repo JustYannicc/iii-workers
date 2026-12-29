@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { RichComposerFromProps } from '../src/components/chat/composer/tiptap/like-classic/props.fixture'
 import { composerControlNodes } from '../src/components/chat/composer/worker-controls'
 import { TooltipProvider } from '../src/components/shadcn/tooltip'
+import { ScopedExtension } from '../src/lib/ui-loader'
 import { createJudgeSessionControl } from '../../../judge/ui/src/session'
 import '../src/index.css'
 import '../../../judge/ui/styles.css'
@@ -23,7 +24,13 @@ const iii = {
     return {}
   },
 }
-const Judge = createJudgeSessionControl(iii as never)
+const Own = createJudgeSessionControl(iii as never)
+// In the wrapper every worker's control gets, or its own styles don't apply.
+const Judge = (props: never) => (
+  <ScopedExtension scope="judge" path="page.js">
+    <Own {...(props as object as Parameters<typeof Own>[0])} />
+  </ScopedExtension>
+)
 
 function Chat({ id }: { id: string }) {
   const [metadata, setMetadata] = useState<Record<string, unknown>>({})
