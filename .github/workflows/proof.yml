@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: e60b18f4e1c2ca66e8829a5523b502cefede3f9f
+      COMMIT: 0374ef383d6f4443a50e4230ef8a0dc0bbe47b9c
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: e60b18f4e1c2ca66e8829a5523b502cefede3f9f
+      COMMIT: 0374ef383d6f4443a50e4230ef8a0dc0bbe47b9c
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: e60b18f4e1c2ca66e8829a5523b502cefede3f9f
+      COMMIT: 0374ef383d6f4443a50e4230ef8a0dc0bbe47b9c
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -2
