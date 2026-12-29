@@ -1,12 +1,12 @@
 diff --git a/ade/README.md b/ade/README.md
-index 2e477e5f82..d522c4390c 100644
+index 2e477e5f82..32cb451704 100644
 --- a/ade/README.md
 +++ b/ade/README.md
 @@ -126,6 +126,7 @@ Returns `{ http_port, engine_url, version }` — useful for liveness and readine
  
  A purpose-built agentic chat UI on top of [Lexical](https://lexical.dev). Lives in [`web/src/components/chat/`](web/src/components/chat).
  
-+- **Quiet schedules** — With “Only tell me when it finds something”, a chat can show work in progress. Once cron marks the run quiet (`metadata.cron_quiet`), the row returns to its previous place with no new Done mark. A question that was waiting for your answer stays visible. Each browser keeps earlier unread answers until you open the chat. It tracks the latest 1,000 unread scheduled finishes individually. Older ones keep a plain unread mark.
++- **Quiet schedules** — With “Only tell me when it finds something”, a chat can show work in progress. Once cron marks the run quiet (`metadata.cron_quiet`), the row returns to its previous place with no new Done mark. A question that was waiting for your answer stays visible. Each browser keeps earlier unread answers until you open the chat.
  - **Two modes** — `ask` and `agent` toggle right in the composer
  - **Harness** — on an engine with `harness::harnesses::list` (chat harnesses), the composer's bar starts with the chat's harness: iii by default, the catalogue in a menu with each harness's state (Ready, Sign in, Install, Soon; only a Ready one can be picked). Between turns, a started chat can move to another agent that supports switching (`harness::switch`, after a confirm): the new agent gets the earlier messages as text, and the menu says why a row can't take the chat. The session records it (`session::ensure`, then `harness::send`), its mark shows in the chat list, the header and each answer's footer ("iii · Claude Opus 5.5"), and the composer shows only the controls the harness describes (model, effort, profile, attachments, `/compact`). An answer another harness wrote, before a switch or in an imported conversation, names that harness and its model id in its footer ("Codex · gpt-5.5"). **Settings › General › Harnesses** lists them, with iii's models and providers
  - **Live model picker** — provider-grouped from the chat's harness (`harness::harnesses::models`, re-read on `harness::harnesses::on-models-changed`; iii's list is the router's), or from `router::models::list` on an engine without it; static fallback (OpenAI, Anthropic, Google) when the catalog is unreachable
@@ -322,10 +322,10 @@ index 67af8dcc37..3d20560974 100644
      expect(a.getItem('iii-chat-active')).toBeNull()
      expect(b.getItem('iii-chat-active')).toBe('b-chat')
 diff --git a/ade/web/src/lib/finished-unseen.ts b/ade/web/src/lib/finished-unseen.ts
-index af5833842d..c48e9cee78 100644
+index af5833842d..57c432bd11 100644
 --- a/ade/web/src/lib/finished-unseen.ts
 +++ b/ade/web/src/lib/finished-unseen.ts
-@@ -1,121 +1,202 @@
+@@ -1,121 +1,200 @@
  import { useEffect, useRef, useState } from 'react'
 +import { storageKeys } from '@/lib/engine-storage'
 +import { quietRun } from '@/lib/quiet-run'
@@ -340,7 +340,8 @@ index af5833842d..c48e9cee78 100644
  export const FINISHED_UNSEEN_KEY = 'iii-chat-finished-unseen'
 +export const SCHEDULED_UNSEEN_PREFIX = 'iii-chat-scheduled-unseen:'
 +const MAX_UNSEEN = 200
-+const MAX_SCHEDULED = 1_000
++/** Of one chat, from each end: enough to know that something is unread. */
++const KEPT_FINISHES = 10
 +
 +type Row = Pick<
 +  Conversation,
@@ -358,7 +359,8 @@ index af5833842d..c48e9cee78 100644
 -function load(): ReadonlySet<string> {
 -  if (typeof window === 'undefined') return new Set()
 +function load(local = new Map<string, Finish>()) {
-+  const plain = new Set<string>()
++  const ids = new Set<string>()
++  const plain: ReadonlySet<string> = ids
 +  const dated = new Map(local)
    try {
 -    const raw = window.localStorage.getItem(FINISHED_UNSEEN_KEY)
@@ -376,9 +378,9 @@ index af5833842d..c48e9cee78 100644
 +      if (id && Number.isSafeInteger(at)) dated.set(key, { id, at })
 +    }
 +    const raw = localStorage.getItem(FINISHED_UNSEEN_KEY)
-+    const ids: unknown = raw && JSON.parse(raw)
-+    if (Array.isArray(ids)) {
-+      for (const id of ids) if (typeof id === 'string') plain.add(id)
++    const saved: unknown = raw && JSON.parse(raw)
++    if (Array.isArray(saved)) {
++      for (const id of saved) if (typeof id === 'string') ids.add(id)
 +    }
    } catch {
 -    return new Set()
@@ -426,6 +428,10 @@ index af5833842d..c48e9cee78 100644
 +    c.statusReason !== 'stopped'
 +  )
 +}
++
++function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>) {
++  return a.size === b.size && [...a].every((id) => b.has(id))
++}
  
 -/**
 - * The next unseen set, from the statuses seen last time and now. A root chat
@@ -435,10 +441,6 @@ index af5833842d..c48e9cee78 100644
 - * loading). Pure: no transition is read from a first snapshot, so loading
 - * the list never marks anything.
 - */
-+function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>) {
-+  return a.size === b.size && [...a].every((id) => b.has(id))
-+}
-+
 +/** A scheduled check cannot clear an older, undated unread answer. */
  export function nextFinishedUnseen(
    unseen: ReadonlySet<string>,
@@ -480,6 +482,14 @@ index af5833842d..c48e9cee78 100644
 +      ? new Set([...next].slice(-MAX_UNSEEN))
 +      : next
 +  return sameIds(capped, unseen) ? unseen : capped
++}
++
++type Marks = ReturnType<typeof load>
++
++function unread({ plain, dated }: Marks) {
++  const ids = new Set(plain)
++  for (const { id } of dated.values()) ids.add(id)
++  return ids
  }
  
 -/**
@@ -487,14 +497,6 @@ index af5833842d..c48e9cee78 100644
 - * open one); opening a chat clears its mark. Shared across tabs through the
 - * storage event.
 - */
-+type Marks = ReturnType<typeof load>
-+
-+function unread({ plain, dated }: Marks) {
-+  const ids = new Set(plain)
-+  for (const { id } of dated.values()) ids.add(id)
-+  return ids
-+}
-+
 +/** A verdict can race another tab writing a newer finish. Each write or
 + * removal touches only the one finish it knows about. */
 +function update(
@@ -504,6 +506,11 @@ index af5833842d..c48e9cee78 100644
 +  visible: ReadonlySet<string>,
 +) {
 +  const { dated, local } = marks
++  const forget = (key: string) => {
++    write(key, null)
++    dated.delete(key)
++    local.delete(key)
++  }
 +  const quiet = new Map(rows.map((c) => [c.id, quietRun(c)]))
 +  for (const c of rows) {
 +    const at = c.serverStatusUpdatedAt
@@ -523,32 +530,23 @@ index af5833842d..c48e9cee78 100644
 +  for (const [key, { id, at }] of dated) {
 +    const run = quiet.get(id)
 +    if (visible.has(id) || (run && run.previous < at && at <= run.through)) {
-+      write(key, null)
-+      dated.delete(key)
-+      local.delete(key)
++      forget(key)
 +    }
 +  }
 +
-+  const next = new Set(nextFinishedUnseen(marks.plain, previous, rows, visible))
-+  // Keep the newest dates. Save the older ids before retiring their keys.
-+  const oldest =
-+    dated.size > MAX_SCHEDULED
-+      ? [...dated].sort((a, b) => a[1].at - b[1].at).slice(0, -MAX_SCHEDULED)
-+      : []
-+  for (const [, { id }] of oldest) next.add(id)
-+  if (oldest.length || !sameIds(next, marks.plain)) {
-+    const saved = write(
-+      FINISHED_UNSEEN_KEY,
-+      next.size ? JSON.stringify([...next]) : null,
-+    )
++  // Any one of them keeps the chat unread, so those in between can go.
++  const byChat = new Map<string, string[]>()
++  for (const [key, { id }] of [...dated].sort((a, b) => a[1].at - b[1].at)) {
++    byChat.set(id, [...(byChat.get(id) ?? []), key])
++  }
++  for (const keys of byChat.values()) {
++    for (const key of keys.slice(KEPT_FINISHES, -KEPT_FINISHES)) forget(key)
++  }
++
++  const next = nextFinishedUnseen(marks.plain, previous, rows, visible)
++  if (!sameIds(next, marks.plain)) {
++    write(FINISHED_UNSEEN_KEY, next.size ? JSON.stringify([...next]) : null)
 +    marks.plain = next
-+    if (saved) {
-+      for (const [key] of oldest) {
-+        write(key, null)
-+        dated.delete(key)
-+        local.delete(key)
-+      }
-+    }
 +  }
 +  return unread(marks)
 +}
@@ -667,10 +665,10 @@ index 0000000000..d71ff68cda
 +}
 diff --git a/ade/web/src/lib/scheduled-unseen.test.tsx b/ade/web/src/lib/scheduled-unseen.test.tsx
 new file mode 100644
-index 0000000000..d53291544f
+index 0000000000..36dcdc407e
 --- /dev/null
 +++ b/ade/web/src/lib/scheduled-unseen.test.tsx
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,193 @@
 +// @vitest-environment jsdom
 +import { act } from 'react'
 +import { createRoot, type Root } from 'react-dom/client'
@@ -828,24 +826,26 @@ index 0000000000..d53291544f
 +  expect(localStorage.getItem(FINISHED_UNSEEN_KEY)).toBe(full)
 +})
 +
-+it('moves the oldest mark to plain ids and forgets a new quiet finish', () => {
-+  for (let i = 1_000; i > 0; i--) {
-+    localStorage.setItem(key(i, `other:${i}`), '1')
-+  }
++it('keeps the first and last finishes of a chat nobody opens', () => {
++  localStorage.setItem(key(1, 'other'), '1')
++  for (let at = 1; at <= 40; at++) localStorage.setItem(key(at), '1')
 +  const reader = tab()
-+  reader.show(chat('working', 1_001))
-+  reader.show(chat('done', 1_002))
-+  expect(stored(1_002)).toBe('1')
-+  expect(localStorage.getItem(key(1, 'other:1'))).toBeNull()
-+  expect(localStorage.getItem(FINISHED_UNSEEN_KEY)).toBe('["other:1"]')
-+  const row = chat('done', 1_002, { previous: 1_000, through: 1_002 })
++  reader.show(chat('working', 41))
++  reader.show(chat('done', 42))
++  const kept = Array.from({ length: 42 }, (_, i) => i + 1).filter(stored)
++  expect(kept).toHaveLength(20)
++  expect(kept.slice(9, 11)).toEqual([10, 32])
++  expect(stored(42)).toBe('1')
++  // Its verdict takes back that one alone, after a reload too.
++  const row = chat('done', 42, { previous: 40, through: 42 })
 +  reader.show(row)
-+  expect(stored(1_002)).toBeNull()
-+  expect(reader.state()).toBe('read')
++  expect(stored(42)).toBeNull()
++  expect(stored(40)).toBe('1')
 +  const reload = tab()
 +  reload.show(row)
-+  expect(reload.state()).toBe('read')
-+  expect(localStorage.getItem(FINISHED_UNSEEN_KEY)).toBe('["other:1"]')
++  expect(reload.state()).toBe('unread')
++  expect(localStorage.getItem(key(1, 'other'))).toBe('1')
++  expect(localStorage.getItem(FINISHED_UNSEEN_KEY)).toBeNull()
 +})
 +
 +it('keeps a finding in this tab when storage fills up', () => {
