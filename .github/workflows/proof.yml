@@ -1,0 +1,67 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: lint
+            run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - part: unit
+            run: cargo test --locked --lib --bins --test schemas -- --test-threads=1
+          - part: recording
+            run: cargo test --locked --test recording -- --test-threads=1
+          - part: live
+            run: >-
+              cargo test --locked --test integration -- --test-threads=1 --exact
+              a_chromium_provider_supplies_the_launch_and_its_absence_falls_back
+              a_render_draws_while_a_provider_still_downloads
+              a_stop_answers_while_a_launch_waits_for_a_provider
+              render_pdf_page_two_has_both_markers_after_a_short_settle
+              idle_and_expired_tabs_go_on_their_own_deadlines
+              a_tab_is_recorded_in_real_time_and_kept
+              a_tab_whose_recording_broke_makes_room
+              | tee "$RUNNER_TEMP/run.log" && grep -q 'test result: ok. 7 passed' "$RUNNER_TEMP/run.log"
+    env:
+      COMMIT: 0d38ebbdca54765fbf8749a63d20ccdf30c3fe56
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages and the pinned library
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" browser
+          ./browser/scripts/fetch_curl_impersonate_artifacts.sh x86_64-unknown-linux-gnu
+          rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
+      - name: Engine and ffmpeg
+        if: matrix.part != 'lint'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.27.0
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/iii" --version; google-chrome --version
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          echo "BROWSER_TEST_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
+      - name: Run
+        working-directory: browser
+        run: ${{ matrix.run }}
