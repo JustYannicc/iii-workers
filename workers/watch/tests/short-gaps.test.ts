@@ -14,7 +14,7 @@ import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "../src/projection.ts";
 import { LONGEST_CARRIED_MS } from "../src/readings.ts";
-import type { Reading } from "../src/readings.ts";
+import type { Reading, RouteReading } from "../src/readings.ts";
 import { settleBalances } from "../src/settled-balances.ts";
 import { fillShortGaps } from "../src/short-gaps.ts";
 import { weekAlone } from "../src/week-alone.ts";
@@ -476,9 +476,29 @@ test("beside a longer gap a filled one asks for no more than the whole pool", ()
 });
 
 const codexPool = pools["Codex with a week alone"];
-// Two of the four accounts of one provider are gone from noon on. The other one
-// can be there too.
-const beside = (own: "claude" | "codex", both: boolean, minutes: number) => {
+// Why the gap of one provider at noon stays: two of its four accounts are gone
+// from then on, or its weeks end at another time.
+const faults = {
+  accounts: (routes: readonly RouteReading[]) => routes.slice(0, 2),
+  dates: (routes: readonly RouteReading[]) =>
+    routes.map((r) => ({
+      ...r,
+      windows: r.windows.map((w) => ({
+        ...w,
+        resetAt:
+          w.periodMs === week && w.resetAt !== null
+            ? w.resetAt + 10 * minute
+            : w.resetAt,
+      })),
+    })),
+};
+// The other provider can be there too.
+const beside = (
+  own: "claude" | "codex",
+  both: boolean,
+  minutes: number,
+  fault: keyof typeof faults
+) => {
   const cache: LayoutCache = new Map();
   const [mine, others] =
     own === "codex" ? [codexPool, pools.Claude] : [pools.Claude, codexPool];
@@ -488,7 +508,7 @@ const beside = (own: "claude" | "codex", both: boolean, minutes: number) => {
       at: row.at,
       routes: [
         ...(both ? (otherRows[i]?.routes ?? []) : []),
-        ...row.routes.filter((_, a) => a < (row.at > noon ? 2 : 4)),
+        ...(row.at > noon ? faults[fault](row.routes) : row.routes),
       ],
     });
     return sample(row.at, routes, cache);
@@ -514,16 +534,17 @@ const beside = (own: "claude" | "codex", both: boolean, minutes: number) => {
 };
 // Two readings exactly two minutes apart are a special case.
 test.each([
-  ["codex", 2],
-  ["codex", 3],
-  ["claude", 2],
-  ["claude", 3],
+  ["codex", 2, "accounts"],
+  ["codex", 3, "accounts"],
+  ["claude", 2, "accounts"],
+  ["claude", 2, "dates"],
+  ["claude", 3, "dates"],
 ] as const)(
-  "%s with a gap of %i minutes of its own gets what it got before",
-  (own, minutes) => {
+  "%s with a gap of %i minutes and other %s gets what it got before",
+  (own, minutes, fault) => {
     const [both, alone] = [
-      beside(own, true, minutes),
-      beside(own, false, minutes),
+      beside(own, true, minutes, fault),
+      beside(own, false, minutes, fault),
     ];
     const other = own === "codex" ? "claude" : "codex";
     assert.ok(filledIn(both.history, other).length > 0);
