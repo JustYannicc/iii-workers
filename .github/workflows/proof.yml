@@ -1,48 +1,35 @@
-name: Tables, media, text, notebooks and documents after the review
+name: File links with the real IDE worker
 on:
   push:
-    branches: ["proof/office-fixes-3"]
+    branches: ["proof/links-real-1"]
 permissions:
   contents: read
-env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
 jobs:
-  page:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { pr: "2815", commit: 335bffc3b8b6493c9f83fb7a31e08cf855f496de }
-          - { pr: "2828", commit: 82dc16278d2b5fe125ceb40c38e5ae69db176ef8 }
-    name: "#${{ matrix.pr }}: types and tests"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: cd ide/ui && pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run
-      - run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components/ui
   real:
     strategy:
       fail-fast: false
       matrix:
-        engine: ["0.27.1", "0.28.0"]
-    name: Real workers and Compose, engine ${{ matrix.engine }}
+        include:
+          - { name: "#3535 the folders", commit: e29272f53d75ee25cff2c727b52298b300ce13ff, engine: "0.27.1" }
+          - { name: "#3535 the folders", commit: e29272f53d75ee25cff2c727b52298b300ce13ff, engine: "0.28.0" }
+          - { name: "#3543 the menu", commit: 4c3ab0f27a7c746397bb437d72ecfcb3844931d9, engine: "0.28.0" }
+    name: ${{ matrix.name }}, engine ${{ matrix.engine }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 82dc16278d2b5fe125ceb40c38e5ae69db176ef8 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Engine
         run: |
           cd "$RUNNER_TEMP" && at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine }}/iii-x86_64-unknown-linux-gnu && curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c - && mkdir -p e && tar xzf e.tar.gz -C e && cp "$(find "$PWD/e" -name iii -type f | head -1)" iii && ./iii --version
-      - name: Build both workers
+      - name: Build the IDE worker
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cargo build --locked --manifest-path document/Cargo.toml --bin document & doc=$!
-          pnpm --dir ide/ui build && SKIP_UI_BUILD=1 cargo build --locked --manifest-path ide/Cargo.toml --bin ide; wait $doc
-      - name: Office files with the real document worker and Compose
-        env:
-          III_E2E_REQUIRE: '1'
-        run: III_IDE_BIN=$PWD/ide/target/debug/ide III_DOCUMENT_BIN=$PWD/document/target/debug/document III_BIN=$RUNNER_TEMP/iii pnpm --dir ide/ui exec vitest run e2e
-      - run: cd ide/ui && pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run src/page/__tests__/document-worker.test.ts src/page/__tests__/document-preview.test.tsx
+          pnpm --dir ide/ui build && SKIP_UI_BUILD=1 cargo build --locked --manifest-path ide/Cargo.toml --bin ide
+      - name: File links with the real IDE worker
+        env: { III_E2E_REQUIRE: "1" }
+        run: III_IDE_BIN=$PWD/ide/target/debug/ide III_BIN=$RUNNER_TEMP/iii pnpm --dir ade/web exec vitest run src/lib/find-chat-file.real.test.ts
+      - name: Types and the console's tests
+        if: matrix.engine == '0.28.0'
+        run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components/chat
