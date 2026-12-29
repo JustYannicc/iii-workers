@@ -95,6 +95,7 @@ jobs:
       matrix:
         include:
           - { what: only a person's own message clears a chat, commit: 9e56bc83070f695a18d2c053b51d15220d251936, test: only_a_persons_own_message_clears_a_chat }
+          - { what: only the person says what a summary keeps, commit: 6219b35857d3bbf4c019422f01f5d7f97ada735b, test: only_the_person_says_what_a_summary_keeps }
     env: { SKIP_UI_BUILD: "1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
