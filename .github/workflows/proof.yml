@@ -4,13 +4,14 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+env: { III_TELEMETRY_ENABLED: "false" }
 jobs:
   tests:
     name: tests ${{ matrix.part }} of 3
     strategy:
       fail-fast: false
       matrix: { part: [1, 2, 3] }
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -24,6 +25,7 @@ jobs:
       - run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}/3
         working-directory: ade/web
   checks:
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -52,6 +54,7 @@ jobs:
         working-directory: ade/web
   rust:
     name: ade, format, clippy and tests
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -72,7 +75,6 @@ jobs:
     name: One browser chooses, the other follows
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:27630", III_URL: "ws://127.0.0.1:27630" }
     steps:
       - name: Get the commit and the look
         run: |
@@ -98,8 +100,9 @@ jobs:
       - name: The console, from this commit's source
         working-directory: ade/web
         run: |
-          for i in $(seq 200); do $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && break; sleep 2; done
-          $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+          up() { timeout 10 $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1; }
+          end=$((SECONDS + 300)); until up || [ $SECONDS -gt $end ]; do sleep 2; done
+          up || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
           III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/vite.log"; exit 1
       - name: Look
