@@ -50,8 +50,8 @@ const nextDue = (at: number) =>
 // A limit that ended before the next capture was due would not have been read
 // again, gap or not. One that ended later can have been used after its last
 // reading, and nobody saw it.
-const lostNothing = (end: number, last: WindowReading, readAt: number) =>
-  end <= nextDue(readAt) || last.remaining === 0;
+const lostNothing = ({ remaining, resetAt }: WindowReading, readAt: number) =>
+  (resetAt ?? 0) <= nextDue(readAt) || remaining === 0;
 
 const samePlans = (
   before: readonly RouteReading[],
@@ -88,7 +88,7 @@ export const endsAcross = (
         return;
       }
       if (limit.end !== undefined) {
-        if (!lostNothing(limit.end, last, before.at)) {
+        if (!lostNothing(last, before.at)) {
           return;
         }
         ends.set(last.bucket, limit.end);
