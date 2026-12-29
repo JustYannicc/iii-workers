@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the host's clock: pages", at: fb98d9161e79b10989456de67b5827c2ef63767e, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/host-clock.ts src/lib/host-clock.test.ts src/lib/sessions src/lib/backend/context-items.ts src/components/chat/context-items-rows.tsx && pnpm exec eslint src && pnpm test" }
+          - { name: "the host's clock: pages", at: 67cec635c1bf1c7758a35149f0d9d7e1ee3570a9, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/host-clock.ts src/lib/host-clock.test.ts src/lib/sessions src/lib/backend/context-items.ts src/lib/backend/context-items.hook.test.tsx src/components/chat/context-items-rows.tsx src/components/chat/context-items-rows.test.ts && pnpm exec eslint src && pnpm test" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
