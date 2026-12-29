@@ -6,7 +6,8 @@ import type { Server } from "node:http";
 import * as Schema from "effect/Schema";
 import { test } from "vitest";
 
-import { accessRoute, inferenceKey } from "../src/team/identity.ts";
+import { inferenceKey } from "../src/inference-key.ts";
+import { accessRoute } from "../src/team/identity.ts";
 
 const listenOn = async (server: Server) => {
   server.listen(0, "127.0.0.1");
