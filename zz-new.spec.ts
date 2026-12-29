@@ -452,6 +452,15 @@ test.describe('key', () => {
       say('middles', h.x + h.width / 2, box.x + box.width / 2)
       expect(Math.abs(h.x + h.width / 2 - box.x - box.width / 2)).toBeLessThan(3)
     })
+    await step('the row has the folder, and opens it', async () => {
+      const folder = page.locator('.composer-context-row [data-new-chat-folder] button').first()
+      say('row', await page.locator('.composer-context-row').innerText().catch(() => 'none'))
+      await expect(folder).toBeVisible()
+      await folder.click()
+      await expect(page.getByRole('dialog', { name: 'Choose a folder' })).toBeVisible()
+      await picture('1b-folder')
+      await page.keyboard.press('Escape')
+    })
     await step('narrow and light', async () => {
       await page.setViewportSize({ width: 390, height: 844 })
       await page.waitForTimeout(500)
@@ -605,13 +614,13 @@ test.describe('like T3', () => {
         await picture('1-new')
         await expect(row(page)).toBeVisible()
         await expect(page.locator('.composer-tray')).toHaveCount(0)
-        const permissions = row(page).locator('[data-permission-button]')
+        const permissions = row(page).locator('[data-new-chat-permissions] button').first()
         await expect(permissions).toBeVisible()
         expect((await permissions.boundingBox())?.height).toBeGreaterThanOrEqual(44)
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThan(1)
       })
       await step('the permissions', async () => {
-        await row(page).locator('[data-permission-button]').tap()
+        await row(page).locator('[data-new-chat-permissions] button').first().tap()
         await page.waitForTimeout(700)
         await picture('2-permissions')
         await page.keyboard.press('Escape')
@@ -704,9 +713,8 @@ test.describe('first message', () => {
   }
   test.describe('desktop', () => {
     test.use({ viewport: { width: 1440, height: 900 } })
-    test('first message, the new box', async ({ page, stack }) => {
-      await page.addInitScript(() => localStorage.setItem('iii-composer', 'rich'))
-      await send(page, stack, 'first-rich', false)
+    test('first message, desktop', async ({ page, stack }) => {
+      await send(page, stack, 'first-desktop', false)
     })
   })
   test.describe('small', () => {

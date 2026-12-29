@@ -1,7 +1,7 @@
-name: A new chat in a worktree of its own
+name: A new chat's row under its box
 on:
   push:
-    branches: ["proof/new-chat-11"]
+    branches: ["proof/quiet-row-1"]
 permissions:
   contents: read
   actions: read
@@ -16,10 +16,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "worktree, types and lint", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467, kind: lint }
-          - { name: "worktree, all tests 1", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "worktree, all tests 2", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "worktree, all tests 3", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467, kind: test, tests: "--shard=3/3", times: 1 }
+          - { name: "row, types and lint", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, kind: lint, base: f3b16253d405fddb929b8b78ad24b3786f49dde0 }
+          - { name: "row, all tests 1", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, kind: test, tests: "--shard=1/3" }
+          - { name: "row, all tests 2", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, kind: test, tests: "--shard=2/3" }
+          - { name: "row, all tests 3", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, kind: test, tests: "--shard=3/3" }
+          - { name: "worktree, types and lint", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, kind: lint, base: 09d3a5d325efc043fc60a66de4d1bc71f2e798f0 }
+          - { name: "worktree, all tests 1", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, kind: test, tests: "--shard=1/3" }
+          - { name: "worktree, all tests 2", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, kind: test, tests: "--shard=2/3" }
+          - { name: "worktree, all tests 3", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, kind: test, tests: "--shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -33,18 +37,23 @@ jobs:
       - name: Lint of what changed
         if: always() && matrix.kind == 'lint'
         working-directory: ade/web
-        run: git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7f3f6e909edb475fc54f625f49248c12a333eae0 && git diff --name-only --relative --diff-filter=AM FETCH_HEAD HEAD -- src e2e | grep -E '\.(tsx?|css)$' | xargs pnpm exec biome check && pnpm lint:design
+        run: git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.base }} && git diff --name-only --relative --diff-filter=AM FETCH_HEAD HEAD -- src e2e | grep -E '\.(tsx?|css)$' | xargs pnpm exec biome check && pnpm lint:design
       - name: Tests
         if: always() && matrix.kind == 'test'
         working-directory: ade/web
-        run: for i in $(seq ${{ matrix.times }}); do pnpm exec vitest run ${{ matrix.tests }} || exit 1; done
+        run: pnpm exec vitest run ${{ matrix.tests }}
   try:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: worktree, on: "worktrees, all scenes", commit: d5b1834a7d7eed24332823337dc0b266f9a1a467 }
-    name: try, ${{ matrix.kind }}, ${{ matrix.on }}
+          - { kind: old, on: "an empty chat", commit: f3b16253d405fddb929b8b78ad24b3786f49dde0, name: "before" }
+          - { kind: old, on: "an empty chat", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, name: "after" }
+          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, name: "looks" }
+          - { kind: new, on: "first message", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, name: "first message" }
+          - { kind: new, on: "no project yet", commit: 84c02bc6f9b894ebe19e139932cf6fcca285d3bb, name: "no project" }
+          - { kind: worktree, on: "worktrees, all scenes", commit: 390191f319a87ab103fd0a09c60e6ad6f4ce83f1, name: "worktrees" }
+    name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -61,10 +70,8 @@ jobs:
       - name: The page, and a test stack that lives longer
         env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/stack" }
         run: |
-          # The harness of the console's state before it moved to iii's newer main: at the moved head it doesn't compile.
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a7cb9e91be11255c7cdbf81743ca588180a20ce6 && git worktree add -q "$RUNNER_TEMP/old" FETCH_HEAD
-          O=$RUNNER_TEMP/old; sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' $O/harness/tests/integration/src/types/scenario/compiled.rs; git -C $O diff --stat | grep compiled.rs
-          (cd $O && pnpm install --frozen-lockfile --ignore-scripts > /dev/null && pnpm --dir harness/ui build && test -s harness/ui/dist/page.js)
+          O=$GITHUB_WORKSPACE; sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' $O/harness/tests/integration/src/types/scenario/compiled.rs; git -C $O diff --stat | grep compiled.rs
+          pnpm --dir harness/ui build && test -s harness/ui/dist/page.js
           (cd $O/harness && { rustup show active-toolchain || rustup toolchain install; })
           (cd $O/harness && cargo build --locked -p harness -p harness-integration) > "$RUNNER_TEMP/stack.log" 2>&1 & stack=$!
           (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && test -f dist/index.html)
@@ -79,4 +86,4 @@ jobs:
           pnpm exec playwright test e2e/zz-new.spec.ts -g "${{ matrix.on }}" --browser=chromium --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-${{ matrix.kind }}-${{ matrix.on }}", path: "pics/\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: warn }
+        with: { name: "pics-${{ matrix.name }}", path: "pics/\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: warn }
