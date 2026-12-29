@@ -1,0 +1,339 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 3fcb1798a6..a87baf58e6 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -9,6 +9,8 @@
+ - Enter that finishes a word in an input method (Japanese, Chinese, Korean) no longer runs the
+   palette's first result.
+ - A double click on inline code in a reply marks all of it, a command or a branch, not one word of it.
++- **A long reply costs less while it is written.** Blocks that are finished keep what was drawn; only
++  the last one is read again as text arrives.
+ - **One set of logos.** A harness, the service behind it and its models show the same logo in the
+   same colours in the composer, the chat, the sidebar, the pickers, Settings and setup. Codex was a
+   blue cloud in one place and OpenAI's mark in another. The logos are T3 Code's, and the ACP
+diff --git a/ade/web/src/lib/markdown.tsx b/ade/web/src/lib/markdown.tsx
+index b96e2511ec..335b920d11 100644
+--- a/ade/web/src/lib/markdown.tsx
++++ b/ade/web/src/lib/markdown.tsx
+@@ -64,6 +64,11 @@ import {
+   type StorageLink,
+   storageLinkLabel,
+ } from '@/lib/storage-link'
++import {
++  type BlockRange,
++  createStreamingMarkdown,
++  type ParsedMarkdown,
++} from '@/lib/streaming-markdown'
+ import { cn } from '@/lib/utils'
+ 
+ interface MarkdownProps {
+@@ -1064,7 +1069,8 @@ const parsed = new Map<string, ReactElement>()
+  * Parse once per text. Opening a long chat parsed every reply, and every
+  * later update to the chat (a streamed token, a status change) parsed them
+  * all again; the element tree for a given text never changes, so it is kept
+- * and shared. A reply still streaming changes every token and is not kept.
++ * and shared. A reply still streaming changes every token and is not kept:
++ * `createStreamingMarkdown` reads that one.
+  */
+ export function markdownTree(source: string, keep: boolean): ReactElement {
+   const hit = parsed.get(source)
+@@ -1091,15 +1097,56 @@ export function markdownTree(source: string, keep: boolean): ReactElement {
+   return tree
+ }
+ 
++interface MarkdownNode {
++  type: string
++  children?: MarkdownNode[]
++  position?: { start: { offset?: number }; end: { offset?: number } }
++}
++
++/** `markdownTree` in pieces, with what `createStreamingMarkdown` asks for. */
++export function parseMarkdownBlocks(source: string): ParsedMarkdown {
++  const blocks: BlockRange[] = []
++  let hasDefinition = false
++  const visit = (node: MarkdownNode) => {
++    if (node.type === 'definition' || node.type === 'footnoteDefinition') {
++      hasDefinition = true
++    }
++    node.children?.forEach(visit)
++  }
++  const readBlocks = () => (tree: MarkdownNode) => {
++    for (const { position } of tree.children ?? []) {
++      const start = position?.start.offset
++      const end = position?.end.offset
++      if (start !== undefined && end !== undefined) blocks.push({ start, end })
++    }
++    visit(tree)
++  }
++  const tree = renderMarkdownTree({
++    children: source,
++    urlTransform,
++    remarkPlugins: [...remarkPlugins, readBlocks],
++    rehypePlugins,
++    components,
++  }) as ReactElement<{ children?: ReactNode }>
++  const { children } = tree.props
++  const nodes = Array.isArray(children) ? children : children ? [children] : []
++  return { nodes, blocks, hasDefinition }
++}
++
+ /** Render sanitized Markdown, routing local references through the enclosing chat when available. */
+ export const Markdown = memo(function Markdown({
+   children,
+   className,
+   streaming = false,
+ }: MarkdownProps) {
++  const [readStream] = useState(() =>
++    createStreamingMarkdown(parseMarkdownBlocks),
++  )
++  // Both hold the same keyed blocks, so a reply that finishes keeps the
++  // elements it was written into.
+   const tree = useMemo(
+-    () => markdownTree(children, !streaming),
+-    [children, streaming],
++    () => (streaming ? readStream(children) : markdownTree(children, true)),
++    [children, streaming, readStream],
+   )
+   return (
+     <MermaidStreamingContext.Provider value={streaming}>
+diff --git a/ade/web/src/lib/streaming-markdown.test.tsx b/ade/web/src/lib/streaming-markdown.test.tsx
+new file mode 100644
+index 0000000000..dc76e57f7a
+--- /dev/null
++++ b/ade/web/src/lib/streaming-markdown.test.tsx
+@@ -0,0 +1,121 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot } from 'react-dom/client'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { Markdown, markdownTree, parseMarkdownBlocks } from './markdown'
++import { createStreamingMarkdown } from './streaming-markdown'
++
++;(
++  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
++).IS_REACT_ACT_ENVIRONMENT = true
++
++const REPLIES: Record<string, string> = {
++  prose: '# One\n\nSome **bold** text\nover two lines.\n\nTitle\n===\n\nEnd.',
++  'a loose list that goes on':
++    '- a\n\n- b\n\n  more b\n\n      code in b\n\n- c\n\nAfter.\n\n* other\n* list',
++  'numbers as written': 'Steps:\n\n3. three\n6. six\n\nThen:\n\n7) seven\n',
++  'code with blank lines':
++    'Look:\n\n```ts\nconst a = 1\n\n\n# not a heading\n```\n\nDone.\n\n~~~\nopen\n\nstill',
++  'indented code': 'Text.\n\n    one\n\n    two\n\nText.\n\n    three\n',
++  table: 'Before.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nAfter.\n',
++  'a rule that turns into a list item': '* a\n\n* * * x\n\nend\n',
++  'a list indented differently below':
++    'Text.\n\n  - a\n\n   - b\n\n    c\n\nend\n',
++  'indented code without a blank line below': '    ```\n2) y\n',
++  quotes: '> one\n\n> two\n> - x\n>\n> - y\n\nend\n',
++  html: '<div>\n\ninside\n\n</div>\n\n<!-- a\n\nb -->\n\nend',
++  'a link defined below':
++    'See [docs] and [more][m].\n\nText.\n\n[docs]: https://a.example\n\nText.\n\n[m]: https://b.example\n\nend',
++  footnotes: 'A claim[^1].\n\nMore.\n\n[^1]: The note.\n\nend[^1]',
++  mentions: 'Use @fn(a::b).\n\nRead #file(src/a b.ts) and `x`.\n\nend',
++  'windows line ends': 'One.\r\n\r\n- a\r\n- b\r\n\r\nTwo.\r\n\r\nThree.',
++}
++
++const keys = (nodes: unknown) =>
++  (nodes as Array<{ key?: string } | string>).map((node) =>
++    typeof node === 'string' ? node : node.key,
++  )
++
++describe('createStreamingMarkdown', () => {
++  it.each(Object.entries(REPLIES))('shows %s as one parse does', (_, text) => {
++    for (const step of [1, 7]) {
++      const read = createStreamingMarkdown(parseMarkdownBlocks)
++      for (let end = step; end < text.length + step; end += step) {
++        const prefix = text.slice(0, end)
++        const nodes = read(prefix)
++        expect(renderToStaticMarkup(nodes), prefix).toBe(
++          renderToStaticMarkup(markdownTree(prefix, false)),
++        )
++        expect(keys(nodes), prefix).toEqual(
++          keys(parseMarkdownBlocks(prefix).nodes),
++        )
++      }
++    }
++  })
++
++  it('parses only the open end, and keeps the elements above it', () => {
++    const parse = vi.fn(parseMarkdownBlocks)
++    const read = createStreamingMarkdown(parse)
++    const above = 'A finished paragraph.\n\n'.repeat(50)
++    const before = read(`${above}The open end\n`)
++    parse.mockClear()
++    const after = read(`${above}The open end\ngrows`)
++    expect(after[0]).toBe(before[0])
++    expect(after[98]).toBe(before[98])
++    const longest = Math.max(...parse.mock.calls.map(([text]) => text.length))
++    expect(longest).toBeLessThan(60)
++  })
++
++  it.each([
++    ['rewritten', '- a\n\n# h\n', '- a\n\n- b\n'],
++    ['cut short', '* a\n\n* * *\n', '* a\n\n* '],
++  ])('reads a finished block again when what follows is %s', (_, was, is) => {
++    const read = createStreamingMarkdown(parseMarkdownBlocks)
++    read(was)
++    expect(renderToStaticMarkup(read(is))).toBe(
++      renderToStaticMarkup(markdownTree(is, false)),
++    )
++  })
++
++  it('goes on in pieces after what only looked like a definition', () => {
++    const parse = vi.fn(parseMarkdownBlocks)
++    const read = createStreamingMarkdown(parse)
++    read('[Note]: this')
++    const above = `[Note]: this is prose\n\n${'A paragraph.\n\n'.repeat(20)}`
++    read(`${above}The end\n`)
++    read(`${above}The end\ngrows`)
++    parse.mockClear()
++    read(`${above}The end\ngrows on`)
++    const longest = Math.max(...parse.mock.calls.map(([text]) => text.length))
++    expect(longest).toBeLessThan(60)
++  })
++
++  it('starts over when the text is replaced', () => {
++    const read = createStreamingMarkdown(parseMarkdownBlocks)
++    read('One.\n\nTwo.\n\nThree.\n')
++    expect(renderToStaticMarkup(read('Other.'))).toBe(
++      renderToStaticMarkup(markdownTree('Other.', false)),
++    )
++  })
++})
++
++describe('Markdown while streaming', () => {
++  afterEach(() => document.body.replaceChildren())
++
++  it('keeps every block in place when the reply finishes', () => {
++    const container = document.body.appendChild(document.createElement('div'))
++    const root = createRoot(container)
++    const text = '# Title\n\nOne.\n\nTwo.\n\n- a\n- b'
++    act(() => root.render(<Markdown streaming>{text.slice(0, 20)}</Markdown>))
++    act(() => root.render(<Markdown streaming>{text}</Markdown>))
++    const blocks = [...(container.firstElementChild?.children ?? [])]
++    expect(blocks).toHaveLength(4)
++    act(() => root.render(<Markdown>{text}</Markdown>))
++    expect([...(container.firstElementChild?.children ?? [])]).toEqual(blocks)
++    expect(
++      blocks.every((b, i) => container.firstElementChild?.children[i] === b),
++    ).toBe(true)
++    act(() => root.unmount())
++  })
++})
+diff --git a/ade/web/src/lib/streaming-markdown.ts b/ade/web/src/lib/streaming-markdown.ts
+new file mode 100644
+index 0000000000..1012fc8e75
+--- /dev/null
++++ b/ade/web/src/lib/streaming-markdown.ts
+@@ -0,0 +1,108 @@
++import { cloneElement, isValidElement, type ReactNode } from 'react'
++
++/** A top-level block of a parsed text, as offsets into that text. */
++export interface BlockRange {
++  start: number
++  end: number
++}
++
++export interface ParsedMarkdown {
++  /** The document's top-level nodes, keyed `<tag>-<n>` by react-markdown. */
++  nodes: ReactNode[]
++  blocks: BlockRange[]
++  /**
++   * A link or footnote definition. It reaches back into text above it, so
++   * the document can only be read as a whole.
++   */
++  hasDefinition: boolean
++}
++
++type ParseMarkdown = (source: string) => ParsedMarkdown
++
++/**
++ * Where the open end of `source` starts: everything above it is finished,
++ * whatever arrives next. 0 when nothing is.
++ *
++ * A block is finished once a blank line and a later block follow it. That
++ * later block has to start on a complete line: `* * *` is a rule until the
++ * next character makes it an item of the list above.
++ */
++function openEnd(source: string, blocks: BlockRange[]): number {
++  const lastBreak = source.lastIndexOf('\n')
++  for (let i = blocks.length - 1; i > 0; i--) {
++    const { start } = blocks[i]
++    if (start > lastBreak) continue
++    if (/\n[ \t]*\r?\n/.test(source.slice(blocks[i - 1].end, start))) {
++      // From the line's start: a block's offset leaves out its indentation.
++      return source.lastIndexOf('\n', start - 1) + 1
++    }
++  }
++  return 0
++}
++
++/**
++ * Reads a reply while it is being written. The text grows many times a
++ * second, so finished blocks keep the elements they already have and only
++ * the open end is parsed again. React then skips them too.
++ *
++ * Nodes carry the keys a parse of the whole text gives them, so nothing
++ * remounts when the finished reply is parsed in one piece.
++ */
++export function createStreamingMarkdown(parse: ParseMarkdown) {
++  let last = ''
++  let finishedText = ''
++  let finished: ReactNode[] = []
++  let counts = new Map<string, number>()
++  let whole = false
++
++  const reset = () => {
++    finishedText = ''
++    finished = []
++    counts = new Map()
++    whole = false
++  }
++
++  /** Read all of it, for as long as a definition is in it. */
++  const readWhole = (source: string) => {
++    const { nodes, hasDefinition } = parse(source)
++    whole = hasDefinition
++    return nodes
++  }
++
++  /** Number `nodes` on from the finished ones, in `seen`. */
++  const numbered = (nodes: ReactNode[], seen: Map<string, number>) =>
++    nodes.map((node) => {
++      if (!isValidElement(node) || node.key === null) return node
++      const tag = node.key.slice(0, node.key.lastIndexOf('-'))
++      const count = seen.get(tag) ?? 0
++      seen.set(tag, count + 1)
++      const key = `${tag}-${count}`
++      return key === node.key ? node : cloneElement(node, { key })
++    })
++
++  return (source: string): ReactNode[] => {
++    // What is finished was decided by the text after it, so that has to be
++    // the same too.
++    if (!source.startsWith(last)) reset()
++    last = source
++    if (whole) return readWhole(source)
++
++    const open = source.slice(finishedText.length)
++    let tail = parse(open)
++    if (tail.hasDefinition) {
++      reset()
++      return readWhole(source)
++    }
++
++    const cut = openEnd(open, tail.blocks)
++    if (cut > 0) {
++      const done = numbered(parse(open.slice(0, cut)).nodes, counts)
++      finished = [...finished, ...(finished.length ? ['\n'] : []), ...done]
++      finishedText += open.slice(0, cut)
++      tail = parse(open.slice(cut))
++    }
++    if (tail.nodes.length === 0) return finished
++    const rest = numbered(tail.nodes, new Map(counts))
++    return finished.length ? [...finished, '\n', ...rest] : rest
++  }
++}
