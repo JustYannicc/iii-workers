@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { part: ["1/3", "2/3", "3/3"], commit: [19a469ce36f9a3ed0c869adc66d34522bcb7f1f1, 3a7141c1aadbef44ddc73c1d66bb5a924dd98a47] }
+      matrix: { part: ["1/3", "2/3", "3/3"], commit: [3915b44739938dd80303f7cae41da30fd86b4d21, baf3c2dbdb4b1d28fe4beaad3007ab113b2bc628] }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { commit: [19a469ce36f9a3ed0c869adc66d34522bcb7f1f1, 3a7141c1aadbef44ddc73c1d66bb5a924dd98a47] }
+      matrix: { commit: [3915b44739938dd80303f7cae41da30fd86b4d21, baf3c2dbdb4b1d28fe4beaad3007ab113b2bc628] }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { commit: [19a469ce36f9a3ed0c869adc66d34522bcb7f1f1, 3a7141c1aadbef44ddc73c1d66bb5a924dd98a47] }
+      matrix: { commit: [3915b44739938dd80303f7cae41da30fd86b4d21, baf3c2dbdb4b1d28fe4beaad3007ab113b2bc628] }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       # Engine and workers from an earlier public run; the pages are built here from the commit above.
