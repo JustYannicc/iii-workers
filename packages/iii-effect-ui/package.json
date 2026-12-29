@@ -11,7 +11,8 @@
     "./react": "./src/react.tsx",
     "./settings": "./src/settings-form.tsx",
     "./testing": "./src/testing.ts",
-    "./tsconfig.page.json": "./tsconfig.page.json"
+    "./tsconfig.page.json": "./tsconfig.page.json",
+    "./unused-contracts": "./src/unused-contracts.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p browser/tsconfig.json",
@@ -19,6 +20,7 @@
     "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
+    "@babel/parser": "8.0.4",
     "@effect/atom-react": "4.2.1",
     "effect": "4.2.1",
     "iii-effect": "workspace:*",
