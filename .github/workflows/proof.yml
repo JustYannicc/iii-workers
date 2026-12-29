@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2832630eaa4d8321d2281c6b0cdc9fec52733aa4 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bffb650ab2eb291df92b197ba308f39567f10580 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get the engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -33,6 +33,7 @@ jobs:
           cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration
           cargo test --locked --manifest-path harness/Cargo.toml --lib tool_switches
           cargo clippy --locked --manifest-path harness/Cargo.toml -p harness-integration --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path harness/Cargo.toml --all-targets -- -D warnings
       - run: make -C harness integration-build
       - name: The scenarios, one by one
         shell: bash {0}
