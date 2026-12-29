@@ -1,0 +1,34 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 696fd318eec0b2c3aae11836d5bb808eb12f1140
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  pages:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "types and lint", run: "(cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck) && ade/web/node_modules/.bin/biome check $(git diff --name-only HEAD^ HEAD -- ade/web)" }
+          - { name: "chat tests", run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "the judge's page", run: "pnpm --dir judge/ui build && pnpm --dir judge/ui test" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: ${{ matrix.run }}
