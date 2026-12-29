@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/chat-traffic-2"]
+    branches: ["proof/small-questions-1"]
 permissions:
   contents: read
 env:
@@ -16,11 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "an open chat keeps its limits, six times", cold: true, at: f079e4605a2f52e0f7267a6b2f738760c9e0ef3b, folder: ade, run: "(cd web && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 6 && pnpm test:cold-start)" }
-          - { name: "only measured: with 2685", cold: true, at: 6300b8b36bb52318679335c8cdca0f43e2a1d6e4, folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
-          - { name: "only measured: with 2870", cold: true, at: 38e29f0042a700391452208927a0e55eceb0a435, folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
-          - { name: "only measured: with 3009", cold: true, at: f9671278ceff098e53ebc8e2d290f14b10afb3bd, folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
-          - { name: "only measured: with all three", cold: true, at: , folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
+          - { name: "a page opens with one whole list at most, and the startup limits", cold: true, at: 3936d79e7837439260fe40d1822dfd2af7476f92, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts cold-start -g 'whole function list' --repeat-each 4 && pnpm test:cold-start)" }
+          - { name: "types and every test of the page", at: 3936d79e7837439260fe40d1822dfd2af7476f92, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec vitest run)" }
+          - { name: "only measured: before the change", cold: true, at: ce3276d2322647b8882fd6df8d6c48bfd3373543, folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts cold-start -g 'whole function list' --repeat-each 4)" }
+          - { name: "only measured: a chat's traffic with it", cold: true, at: 146ea789fc56cb5fd6bb12f3a97b3af8546591b8, folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 4)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
