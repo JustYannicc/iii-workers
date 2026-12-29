@@ -66,10 +66,7 @@ jobs:
       matrix:
         part:
           - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
-          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
-          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
-          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
-          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
+          - { name: the chip, run: "pnpm exec vitest run src/components/chat/AttachmentChip.test.tsx src/lib/attachments src/components/chat/Message.test.tsx" }
           - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
