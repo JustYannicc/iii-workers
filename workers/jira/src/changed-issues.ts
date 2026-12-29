@@ -11,6 +11,7 @@
 // (https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/), and reconcileIssues
 // helps only for issues already known. So a look reads the last ten minutes again, by Jira's clock,
 // and leaves out what was seen in them (`seen`).
+import { sendingAs } from "atlassian";
 import { given } from "connect/service";
 import { Effect, Option, Schema } from "effect";
 
@@ -107,6 +108,8 @@ export interface Look {
 export interface At {
   readonly account: string;
   readonly cloudId: string;
+  /** The account is an API token. */
+  readonly token: boolean;
 }
 
 const Found = Schema.Struct({
@@ -138,7 +141,7 @@ const reachOf = (read: readonly { readonly at: string }[]) =>
 
 /** One page of the site's issues of the person's, each issue read by itself. */
 const readPage = (
-  { account, cloudId }: At,
+  { account, cloudId, token: isToken }: At,
   asked: {
     readonly from?: string;
     readonly only?: string | undefined;
@@ -152,7 +155,10 @@ const readPage = (
       from === undefined
         ? `${whichOf(only, unwatched)} ORDER BY updated DESC`
         : `${whichOf(only, unwatched)} AND updated >= ${minuteOf(from)} ORDER BY updated ASC, key ASC`;
-    const { body, headers } = yield* service.sendWithHeaders({
+    const { body, headers } = yield* sendingAs(
+      service,
+      isToken
+    ).sendWithHeaders({
       account,
       body: given({
         fields: FIELDS,

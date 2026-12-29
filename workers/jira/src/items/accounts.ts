@@ -2,12 +2,10 @@
 // them sees is never asked of another site.
 import { createHash } from "node:crypto";
 
-import { SiteLookup } from "atlassian";
-import { isServiceAccount, listAccounts } from "connect/contracts";
+import { accountsOn, isTokenAccount, SiteLookup } from "atlassian";
 import type { Account } from "connect/contracts";
 import { given } from "connect/service";
 import { Clock, Effect } from "effect";
-import { call } from "iii-effect";
 import {
   ANSWERS_WITHIN,
   invalid,
@@ -21,13 +19,15 @@ import { ItemsFailed } from "item-pages/format";
 import type { Problem } from "item-pages/format";
 
 import { service } from "../service.ts";
-import { preferredSite, siteOf } from "../site.ts";
+import { siteOf } from "../site.ts";
 import type { Address } from "./address.ts";
 import { asPage } from "./problems.ts";
 
 /** One site as one account sees it. */
 export interface Source extends Who {
   readonly cloudId: string;
+  /** The account is an API token. */
+  readonly token: boolean;
 }
 
 /**
@@ -61,25 +61,26 @@ const whoIs = ({ account, identity }: typeof Account.Type): Who => ({
 });
 
 /** The sites an account reaches; while Atlassian does not say, those it said last. */
-const sitesOf = (who: Who) =>
+const sitesOf = (who: Who, token: boolean) =>
   sites(
     who,
     "sites",
     { age: SITES_AGE },
     Effect.gen(function* listSites() {
       const lookup = yield* SiteLookup;
-      const listed = yield* lookup.list(who.account, yield* preferredSite);
+      const listed = yield* lookup.list(who.account);
       if (listed.length === 0) {
         return yield* new ItemsFailed({
           account: who.account,
           code: "unsupported",
-          said: `No Jira site of the account ${who.account} is known. One linked by API token needs default_site in this worker's settings.`,
+          said: `No Jira site of the account ${who.account} is known.`,
           source: who.source,
         });
       }
       return listed.map(({ id, url }): Source => ({
         ...who,
         cloudId: id,
+        token,
         host: new URL(url).host.toLowerCase(),
         source: sourceOf(id, who.me, who.account),
       }));
@@ -110,7 +111,7 @@ const broughtBy = (one: typeof Account.Type) =>
       };
       return { problems: [waits], sources: [] } satisfies Known;
     }
-    const found = yield* Effect.result(sitesOf(who));
+    const found = yield* Effect.result(sitesOf(who, isTokenAccount(one)));
     return (
       found._tag === "Failure"
         ? { problems: [problemOf(found.failure)], sources: [] }
@@ -120,9 +121,7 @@ const broughtBy = (one: typeof Account.Type) =>
 
 /** Every site of every account, the default account first. An account that waits is a problem. */
 export const known = Effect.gen(function* findSources() {
-  const { accounts } = yield* call(listAccounts, {
-    service: service.service.suite?.id ?? service.id,
-  }).pipe(
+  const accounts = yield* accountsOn(service).pipe(
     Effect.mapError(
       () =>
         new ItemsFailed({
@@ -131,10 +130,7 @@ export const known = Effect.gen(function* findSources() {
         })
     )
   );
-  const on = accounts
-    .filter(isServiceAccount)
-    .filter((each) => each.services.includes(service.id))
-    .toSorted((a, b) => Number(b.default) - Number(a.default));
+  const on = accounts.toSorted((a, b) => Number(b.default) - Number(a.default));
   const each: readonly Known[] = yield* Effect.forEach(on, broughtBy, {
     concurrency: "unbounded",
   });

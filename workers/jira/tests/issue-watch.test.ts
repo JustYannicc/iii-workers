@@ -121,14 +121,7 @@ const jiraWith = (
       }
       return path.endsWith("/comment") ? now.comments : now.issue;
     },
-    functions: issueWatching.layer.pipe(
-      Layer.provide(
-        settings.of({
-          ...SETTINGS,
-          default_site: options.token === true ? "private-site" : "",
-        })
-      )
-    ),
+    functions: issueWatching.layer.pipe(Layer.provide(settings.of(SETTINGS))),
     product: "jira",
     service,
     sites: { "private-site.atlassian.net": SITE },
@@ -200,10 +193,10 @@ test("an issue that did not change is one request, by its id", async () => {
   assert.deepEqual(asked().slice(2), [`GET ${API}/issue/10001${READ}`]);
 });
 
-test("an account that is an API token goes on at its site's address", async () => {
+test("an account that is an API token is watched at the site given with it", async () => {
   const { said } = jiraWith({}, { token: true });
   const answer = await said({});
-  assert.equal(answer.thing.site, "private-site.atlassian.net");
+  assert.equal(answer.thing.site, SITE);
   assert.equal(answer.snapshot.site_id, SITE);
 });
 

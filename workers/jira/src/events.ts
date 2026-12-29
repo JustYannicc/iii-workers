@@ -5,7 +5,13 @@
 // page. changed-issues.ts says how a site is read on, issue-kinds.ts what happened to an issue.
 import { createHash } from "node:crypto";
 
-import { SiteLookup, sitesLayer } from "atlassian";
+import {
+  connectedNames,
+  findAccount,
+  isTokenAccount,
+  SiteLookup,
+  sitesLayer,
+} from "atlassian";
 import { given } from "connect/service";
 import { Clock, Effect, Layer, Result, Schema } from "effect";
 import { constUndefined } from "effect/Function";
@@ -22,7 +28,6 @@ import { happenedTo, isLimit, PAUSE } from "./issue-kinds.ts";
 import { issueWatching } from "./issue-watch.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { preferredSite } from "./site.ts";
 
 // How long a look goes on asking. Another site is not begun after it and no moves or comments asked
 // for, since a look that ran out of its two minutes would ask the same again for ever: what begins
@@ -85,7 +90,7 @@ const lookAtSite = (
 const sitesOf = (account: string, sites: Sites) =>
   Effect.gen(function* listSites() {
     const lookup = yield* SiteLookup;
-    const listed = yield* lookup.list(account, yield* preferredSite).pipe(
+    const listed = yield* lookup.list(account).pipe(
       // Not its own words: they can name the site.
       Effect.mapError((failure) => {
         const { retry_after_ms } = refusedPoll(failure);
@@ -98,7 +103,7 @@ const sitesOf = (account: string, sites: Sites) =>
     if (listed.length === 0) {
       return yield* new PollFailed({
         reason:
-          "this account reaches no Jira site: the person has no access to one, or it is an API token and no default site is set",
+          "this account reaches no Jira site: the person has no access to one",
       });
     }
     return listed
@@ -121,7 +126,14 @@ const isOfOneSite = (failure: {
   ].includes(failure._tag);
 
 /** One page of each site, as far as the look's time goes; a site that fails holds up no other. */
-const lookAtSites = (account: string, user: string, kept: Sites) =>
+const lookAtSites = (
+  {
+    account,
+    token,
+    user,
+  }: Pick<At, "account" | "token"> & { readonly user: string },
+  kept: Sites
+) =>
   Effect.gen(function* readSites() {
     const until = (yield* Clock.currentTimeMillis) + ASKING_MS;
     const sites = new Map(Object.entries(kept));
@@ -144,7 +156,7 @@ const lookAtSites = (account: string, user: string, kept: Sites) =>
         yield* Effect.sleep(PAUSE);
       }
       const place = kept[cloudId]?.place;
-      const answer = yield* lookAtSite({ account, cloudId }, place, {
+      const answer = yield* lookAtSite({ account, cloudId, token }, place, {
         until,
         user,
       }).pipe(Effect.result);
@@ -190,9 +202,9 @@ const lookAtSites = (account: string, user: string, kept: Sites) =>
 
 const pollIssues = (stored: string | undefined, account: string) =>
   Effect.gen(function* lookFromCursor() {
-    const connected = yield* service
-      .find(account)
-      .pipe(Effect.mapError(refusedPoll));
+    const connected = yield* findAccount(service)(account).pipe(
+      Effect.mapError(refusedPoll)
+    );
     const user = connected.identity.id;
     const whose = whoseOf(user);
     const at =
@@ -206,8 +218,7 @@ const pollIssues = (stored: string | undefined, account: string) =>
       restarted = at === undefined ? "token_dropped" : "account_changed";
     }
     const { found, listed, said, sites, unreadable } = yield* lookAtSites(
-      account,
-      user,
+      { account, token: isTokenAccount(connected), user },
       restarted === undefined ? (at?.sites ?? {}) : {}
     );
     (yield* EvlogLogger).set({
@@ -229,7 +240,7 @@ const pollIssues = (stored: string | undefined, account: string) =>
 // Every connected account with Jira on, unless the person named some.
 const watched = settings.get.pipe(
   Effect.flatMap(({ event_accounts }) =>
-    service.connected.pipe(
+    connectedNames(service).pipe(
       Effect.map((accounts) =>
         event_accounts.length === 0
           ? accounts
