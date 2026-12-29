@@ -1,0 +1,168 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index f72a005af1..a5c7b4520f 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -81,6 +81,9 @@
+   A picture of the ADE's own origin, `data:` and `blob:` show as before. The address decides, as the
+   browser reads it: `//host`, `https:/host`, `name@host` and another port are other origins. A signed
+   storage link is one too.
++- **A jump far back in a long chat costs less.** Finding old text or following a link to an old
++  message loads everything in between. Putting 1,000 turns together took 11 seconds of computing,
++  and takes a tenth of one now.
+ - **A Mermaid diagram no longer loads anything from another site.** A node's `img`, an actor's `icon`
+   and `url()` in a style or in `themeCSS` were fetched while the diagram was drawn, though the
+   finished one never shows them. Mermaid now draws in a document of its own, whose policy lets only
+diff --git a/ade/web/src/lib/sessions/entry-mapper.test.ts b/ade/web/src/lib/sessions/entry-mapper.test.ts
+index 390913b298..b396407c7a 100644
+--- a/ade/web/src/lib/sessions/entry-mapper.test.ts
++++ b/ade/web/src/lib/sessions/entry-mapper.test.ts
+@@ -1927,6 +1927,69 @@ describe('inChainOrder', () => {
+   })
+ })
+ 
++describe('a long transcript', () => {
++  const user = (id: string) => userItem(id, 'go on')
++  const calls = (id: string, ...ids: string[]) =>
++    assistantItem(
++      id,
++      ids.map((call) => ({
++        type: 'function_call',
++        id: call,
++        function_id: 'shell::run',
++        arguments: { command: call },
++      })),
++    )
++
++  it('is put together at once', () => {
++    // One entry after the other over the whole list took 11 s for this.
++    const items = Array.from({ length: 1000 }, (_, turn) => [
++      user(`e-u${turn}`),
++      ...Array.from({ length: 9 }, (_, step) => [
++        calls(`e-${turn}-${step}`, `fc-${turn}-${step}`),
++        resultItem(`fr-${turn}-${step}`, `fc-${turn}-${step}`, 'ok'),
++      ]).flat(),
++      assistantItem(`e-${turn}`, [{ type: 'text', text: 'done' }]),
++    ]).flat()
++    const messages = transcriptToMessages(items, 's')
++    expect(messages).toHaveLength(11_000)
++    expect(messages.every((m) => m.role !== 'function-call' || m.output)).toBe(
++      true,
++    )
++  })
++
++  it('reads as when every entry is looked up in the whole list', () => {
++    // Results that come late, twice or before their call, ids used again,
++    // entries that come again: made up, but the same ones each time.
++    let seed = 7
++    const pick = (below: number) => {
++      seed = (seed * 48271) % 2147483647
++      return seed % below
++    }
++    for (let round = 0; round < 60; round++) {
++      const items = Array.from({ length: 220 }, (_, at) => {
++        const near = `fc-${Math.max(0, at - pick(6))}`
++        const far = `fc-${pick(at + 1)}`
++        const id = pick(60) === 0 ? `e-${pick(at + 1)}` : `e-${at}`
++        const kind = pick(10)
++        if (kind === 0) return user(id)
++        if (kind < 5) return calls(id, `fc-${at}`)
++        if (kind === 5) return calls(id, `fc-${at}`, near)
++        if (kind === 6) return assistantItem(id, [{ type: 'text', text: id }])
++        return resultItem(id, pick(40) === 0 ? far : near, `${at}`)
++      })
++      const working = round % 2 === 0
++      const last = items.map((i) => i.message?.role).lastIndexOf('assistant')
++      let expected: Message[] = []
++      for (const [at, item] of items.entries())
++        expected = applyEntryUpsert(expected, item, {
++          sessionId: 's',
++          working: working && at === last,
++        })
++      expect(transcriptToMessages(items, 's', { working })).toEqual(expected)
++    }
++  })
++})
++
+ describe('applyEntryUpsert', () => {
+   // `/compact` never becomes a user message: the harness writes its start
+   // notice under the send's entry id, so the sender's optimistic command row
+diff --git a/ade/web/src/lib/sessions/entry-mapper.ts b/ade/web/src/lib/sessions/entry-mapper.ts
+index a37e4d9135..d36e0dc0a9 100644
+--- a/ade/web/src/lib/sessions/entry-mapper.ts
++++ b/ade/web/src/lib/sessions/entry-mapper.ts
+@@ -1606,6 +1606,49 @@ export function inChainOrder(
+   ]
+ }
+ 
++/** Short enough to look through for every entry in it. */
++const PART_ENTRIES = 40
++
++/** What an entry can share with another one: its own id, and its calls'. */
++function linksOf({ entry_id, message }: TranscriptItem): string[] {
++  const links = [`entry ${entryIdOfMessage(entry_id)}`]
++  if (message?.role === 'function_result')
++    links.push(`call ${message.function_call_id}`)
++  if (message?.role === 'assistant')
++    for (const block of message.content)
++      if (block.type === 'function_call') links.push(`call ${block.id}`)
++  return links
++}
++
++/**
++ * Where each part of a transcript starts, so that no entry of a later part
++ * meets a row of an earlier one. Every entry is looked up among the rows
++ * before it: over a whole long chat that takes seconds, over parts it is
++ * nothing. A chat that uses the same call ids all over stays in one part.
++ */
++function partsOf(items: TranscriptItem[]): number[] {
++  const first = new Map<string, number>()
++  const reaches = items.map((item, at) => {
++    let back = at
++    for (const link of linksOf(item)) {
++      const seen = first.get(link)
++      if (seen === undefined) first.set(link, at)
++      else back = Math.min(back, seen)
++    }
++    return back
++  })
++  const starts: number[] = []
++  let end = items.length
++  let back = items.length
++  for (let at = items.length - 1; at > 0; at--) {
++    back = Math.min(back, reaches[at])
++    if (back < at || end - at < PART_ENTRIES) continue
++    starts.push(at)
++    end = at
++  }
++  return [0, ...starts.reverse()]
++}
++
+ /** Full hydration: fold the active path into an ordered message list. */
+ export function transcriptToMessages(
+   items: TranscriptItem[],
+@@ -1624,14 +1667,17 @@ export function transcriptToMessages(
+       }
+     }
+   }
+-  let messages: Message[] = []
+-  for (const [i, item] of items.entries()) {
+-    messages = applyEntryUpsert(messages, item, {
+-      sessionId,
+-      working: i === lastAssistantIdx,
+-    })
+-  }
+-  return messages
++  return partsOf(items).flatMap((start, part, starts) => {
++    let messages: Message[] = []
++    const end = starts[part + 1] ?? items.length
++    for (let i = start; i < end; i++) {
++      messages = applyEntryUpsert(messages, items[i], {
++        sessionId,
++        working: i === lastAssistantIdx,
++      })
++    }
++    return messages
++  })
+ }
+ 
+ /**
