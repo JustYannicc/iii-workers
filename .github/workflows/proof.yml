@@ -28,6 +28,14 @@ jobs:
             commit: b63153690a43ec6dea29901ebf3f4bf9b83e0968
             dir: .
             run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" session-manager && cd session-manager && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
+          - name: "cloud page"
+            commit: c90ba427db366405ca02fc0221916c126332198c
+            dir: .
+            run: "cd iii-cloud/ui && pnpm exec tsc --noEmit && pnpm exec vitest run && pnpm build"
+          - name: "cloud rust"
+            commit: c90ba427db366405ca02fc0221916c126332198c
+            dir: .
+            run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" iii-cloud && cd iii-cloud && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
