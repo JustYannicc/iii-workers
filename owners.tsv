@@ -1410,6 +1410,7 @@ ade/web/src/components/projects/ProjectDialog.stories.tsx	#2976 #3230 #3383 #346
 ade/web/src/components/projects/ProjectDialog.test.tsx	#2928 #2976 #3015 #3025 #3029 #3070 #3074 #3230 #3269 #3309 #3383 #3393 #3456 #3468
 ade/web/src/components/projects/ProjectDialog.tools.test.tsx	#3381 #3405
 ade/web/src/components/projects/ProjectDialog.tsx	#2928 #2976 #3015 #3025 #3029 #3070 #3074 #3168 #3230 #3255 #3269 #3309 #3310 #3381 #3383 #3393 #3405 #3456 #3468
+ade/web/src/components/projects/ProjectDialogHost.tsx	#2976 #3230 #3383 #3468
 ade/web/src/components/projects/ProjectFileNote.tsx	#3310
 ade/web/src/components/projects/ProjectIcon.test.tsx	#3168 #3255 #3271
 ade/web/src/components/projects/ProjectIcon.tsx	#3168 #3255 #3271
@@ -1461,6 +1462,7 @@ ade/web/src/components/projects/add-project/use-repository-lists.ts	#2976 #3230 
 ade/web/src/components/projects/ask-project-test-world.tsx	#2858 #2976 #3015 #3025 #3029 #3070 #3074 #3228 #3230 #3383 #3468
 ade/web/src/components/projects/new-chat-page-test-frame.tsx	#3228 #3230 #3383 #3468
 ade/web/src/components/projects/new-chat-page.tsx	#3228 #3230 #3383 #3468
+ade/web/src/components/projects/project-dialog-request.ts	#2976 #3230 #3383 #3468
 ade/web/src/components/projects/use-project-file.ts	#3310
 ade/web/src/components/projects/useTurnIntoProject.test.tsx	#3093
 ade/web/src/components/projects/useTurnIntoProject.tsx	#3093
