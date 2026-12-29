@@ -253,6 +253,55 @@ test("what the host refuses is said without a way for Git to ask the person's ow
   }
 });
 
+test("a redirect is never followed: the login goes to the one repository, or nowhere", async () => {
+  const elsewhere = await gitHost();
+  const { asked: addresses, host, reach, seen } = await gitHost();
+  // Whatever address a relay would go to is told apart by its name.
+  const { port } = await doorTo({
+    reach: (address, options) =>
+      address.host === "gitlab.example.com"
+        ? reach(address, options)
+        : elsewhere.reach(address, options),
+  });
+  const asking = [
+    { headers: [SECRET] },
+    { ...posted, body: "want", headers: asked },
+  ] as const;
+  const leading = [
+    "https://elsewhere.example.com/team/engine.git/info/refs",
+    "//elsewhere.example.com/team/engine.git",
+    // On the same host too: the repository is the one that was opened.
+    "/team/other.git/info/refs?service=git-upload-pack",
+  ];
+  let expected = 0;
+  for (const status of [301, 302, 303, 307, 308]) {
+    for (const location of leading) {
+      host.answer = (_request, response) => {
+        response.writeHead(status, { location });
+        response.end();
+      };
+      for (const ask of asking) {
+        // oxlint-disable-next-line no-await-in-loop -- each with an answer of its own
+        const came = await asks(port, ask);
+        expected += 1;
+        const what = `${status} ${location}`;
+        assert.equal(came.status, 502, what);
+        assert.equal(came.headers.location, undefined, what);
+        assert.ok(!came.text.includes("elsewhere"), what);
+        assert.equal(seen.length, expected, `${what}: asked once`);
+      }
+    }
+  }
+  assert.deepEqual(elsewhere.seen, []);
+  assert.deepEqual(
+    [...new Set(addresses)],
+    [
+      "https://gitlab.example.com/team/engine.git/info/refs?service=git-upload-pack",
+      "https://gitlab.example.com/team/engine.git/git-upload-pack",
+    ]
+  );
+});
+
 test("an answer with the login in it ends there, wherever its pieces are cut", async () => {
   const { host, reach } = await gitHost();
   const { port, said } = await doorTo({ reach });
