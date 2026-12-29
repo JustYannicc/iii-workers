@@ -1,11 +1,11 @@
 name: A link finds the file where the agent worked
 on:
   push:
-    branches: ["proof/agent-folders-3"]
+    branches: ["proof/agent-folders-4"]
 permissions:
   contents: read
 env:
-  COMMIT: 71b354bc7e79c299fda53d13970c0446fb05b416
+  COMMIT: fad5b86ef0f52c3faf6c2b809437ab4c28aef906
 jobs:
   check:
     name: console types and link tests

@@ -27,6 +27,10 @@ test('a link finds the file where the agent worked', async ({ page, stack }) => 
   put('packages/web/gate.ts', '// the gate of the web\n')
   put('src/both.ts', '// both, in the garden\n')
   there('src/both.ts', '// both, in the orchard\n')
+  there('.git/HEAD', 'ref: refs/heads/main\n')
+  there('plan.md', 'the plan of the orchard\n')
+  put('beds/plan.md', 'the plan of the garden\n')
+  put('packages/api/latch.ts', '// the latch\n')
   there('src/press.ts', Array.from({ length: 30 }, (_, i) => `// press line ${i + 1}`).join('\n'))
   there('deep/down/cider.md', 'cider in the orchard\n')
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
@@ -63,7 +67,7 @@ test('a link finds the file where the agent worked', async ({ page, stack }) => 
     await ran('call-b', { command: 'ls', args: [], cwd: path.join(shop, 'packages/api') })
     await ran('call-c', { command: `cd ${path.join(path.dirname(shop), 'gone')} && ls` })
     await ran('call-d', { command: 'date' })
-    await said([{ type: 'text', text: 'I fixed [the press](src/press.ts:12). The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, and `gone.ts` is no more.' }], 'end')
+    await said([{ type: 'text', text: 'I fixed [the press](src/press.ts:12). The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, the `plan.md` too, `latch.ts` is new, and `gone.ts` is no more.' }], 'end')
     const page1 = await call('session::messages-tail', { session_id })
     say('left out', JSON.stringify(page1).split('"elided":true').length - 1)
     const asked: string[] = []
@@ -76,9 +80,22 @@ test('a link finds the file where the agent worked', async ({ page, stack }) => 
       await expect(page.getByText('// press line 12').first()).toBeVisible({ timeout: 30_000 })
       say('asked for the calls', asked.length - before)
     })
-    await step('2 the one of two where it worked', async () => {
+    const several = page.getByRole('alert').filter({ hasText: 'Several files fit' })
+    await step('2 one file, found in two ways', async () => {
+      await link('latch.ts').click()
+      await expect(page.getByText('// the latch').first()).toBeVisible({ timeout: 30_000 })
+      await expect(several).toHaveCount(0)
+    })
+    await step('2b two of a name in the chat s folder', async () => {
       await link('gate.ts').click()
-      await expect(page.getByText('// the gate of the api').first()).toBeVisible({ timeout: 30_000 })
+      await expect(several.first()).toBeVisible({ timeout: 15_000 })
+      say('alert', await several.first().textContent())
+    })
+    await step('2c one here and one there', async () => {
+      await link('plan.md').click()
+      await expect(several.filter({ hasText: 'beds/plan.md' }).first()).toBeVisible({ timeout: 15_000 })
+      say('alert', await several.filter({ hasText: 'beds/plan.md' }).first().textContent())
+      await expect(page.getByText('the plan of the')).toHaveCount(0)
     })
     await step('3 a bare name in the other checkout', async () => {
       await link('cider.md').click()
