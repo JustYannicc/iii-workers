@@ -1,0 +1,67 @@
+name: Steering a running ACP turn
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  fx:
+    name: real fx ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["0.0.17", "latest"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Steer a reply from the local model
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          v='${{ matrix.version }}'
+          case "$v" in
+            latest) at=https://github.com/vercel-labs/fx/releases/latest/download ;;
+            *) at=https://github.com/vercel-labs/fx/releases/download/v$v ;;
+          esac
+          at="$at/fx-linux-x86_64.tar.gz"
+          curl -fsSL --retry 3 -o fx.tar.gz "$at"
+          curl -fsSL --retry 3 -o sum "$at.sha256"
+          echo "$(cut -d' ' -f1 sum)  fx.tar.gz" | sha256sum -c -
+          tar xzf fx.tar.gz
+          bin=$(find "$PWD" -type f -name fx | head -1)
+          "$bin" --version
+          timeout 60 node "$GITHUB_WORKSPACE/try.mjs" "$bin" "$v"
+  rust:
+    name: acp-client, steer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q .
+          git fetch -q https://github.com/JustYannicc/workers.git 492a773896cdac1c31375f63b2a3e5cb211aecd2
+          git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Format, lint, test
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
