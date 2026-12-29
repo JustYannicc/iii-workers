@@ -6,10 +6,17 @@ permissions:
   contents: read
 jobs:
   cron:
-    name: cron
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "the wait (3356)", commit: 141d89d28e95afae5620ed5f95e31629207c22db }
+          - { name: "one function (3378)", commit: ab7090dbe071c020cece6f5deed42a7e34dd9a16 }
+          - { name: "provider away (3504)", commit: 0763434b79d8b73549fefa59836e903bd868f90b }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env: { COMMIT: 3bac27d82cd061cf9ded5b87457833f43561d2c1, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    env: { COMMIT: "${{ matrix.commit }}", SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - name: Get the commit
         run: |
