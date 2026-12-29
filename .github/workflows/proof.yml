@@ -17,9 +17,9 @@ jobs:
           - { name: "ide, #2922", os: ubuntu-24.04, commit: "e5d3e63d6df083759b00b733110eb19df250611d", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "ide, #3178", os: ubuntu-24.04, commit: "2016e8a14e183fa4afa5c97498911a35433b6007", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
           - { name: "ide, #2924", os: ubuntu-24.04, commit: "cc3dd15f5361e94879f4177ab7edd7564d79b88d", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "426c9ac461cbacbad21edf30c7775e4182341b86", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "4d2540568bd907611f62854d6a5b19f3330ccb30", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "4d2540568bd907611f62854d6a5b19f3330ccb30", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "053e4b46b310448783483fa837ce87181513fc6b", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "afd9b28acb26127c5054199e72b063138233ce27", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "afd9b28acb26127c5054199e72b063138233ce27", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
           - { name: "ide, #2922: the new tests fail without the fix", os: ubuntu-24.04, commit: "e5d3e63d6df083759b00b733110eb19df250611d", folder: ide, run: "without_the_fix" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -184,7 +184,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: "#2936", commit: "4d2540568bd907611f62854d6a5b19f3330ccb30" }
+          - { n: "#2936", commit: "afd9b28acb26127c5054199e72b063138233ce27" }
     runs-on: windows-latest
     timeout-minutes: 75
     defaults: { run: { shell: bash } }
