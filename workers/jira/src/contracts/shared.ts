@@ -34,6 +34,26 @@ export class CommentNotChanged extends Schema.TaggedError<CommentNotChanged>()(
   }
 }
 
+/** A comment was not added: the call does not say who reads it, or says it where nobody can choose. */
+export class CommentNotAdded extends Schema.TaggedError<CommentNotAdded>()(
+  "CommentNotAdded",
+  { reason: Schema.String }
+) {
+  override get message() {
+    return `Nothing was added: ${this.reason}.`;
+  }
+}
+
+/** A comment is there that was to be an internal note, and Jira does not say that it is one. */
+export class CommentMayBePublic extends Schema.TaggedError<CommentMayBePublic>()(
+  "CommentMayBePublic",
+  { id: Schema.String.annotate({ description: "The comment's id." }) }
+) {
+  override get message() {
+    return `half_done: The comment ${this.id} is on the request, but Jira does not say that it is an internal note, so the customer may read it. Look at it in Jira now, and delete it there if they must not.`;
+  }
+}
+
 /** An issue was not changed: it could not be read first. */
 export class IssueNotChanged extends Schema.TaggedError<IssueNotChanged>()(
   "IssueNotChanged",

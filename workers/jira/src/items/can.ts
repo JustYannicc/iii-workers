@@ -7,7 +7,7 @@ import { act, need } from "./actions.ts";
 import type { Input } from "./actions.ts";
 import { plainOf } from "./plain.ts";
 import type { Readers } from "./readers.ts";
-import { isForCustomer, readersOf, whyUnsaid } from "./readers.ts";
+import { readersOf, whyUnsaid } from "./readers.ts";
 
 /** Jira's names for what somebody may do: https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-permissions/ */
 export const PERMISSIONS = [
@@ -103,8 +103,18 @@ const edits = (subject: Subject): readonly Action[] => {
   ];
 };
 
+/** Asked for on a service desk's request, with nothing chosen beforehand. */
+const WHO_READS = need("internal", "Who reads it", {
+  of: "boolean",
+  values: [
+    { id: true, name: "Internal note" },
+    { id: false, name: "Reply to the customer" },
+  ],
+});
+
 export const canDo = (subject: Subject): readonly Action[] => {
   const { isDone, may, moves, thing, title } = subject;
+  const { isRequest } = subject.readers;
   const readers = readersOf(subject.readers);
   return [
     ...(may.has("ADD_COMMENTS")
@@ -115,12 +125,16 @@ export const canDo = (subject: Subject): readonly Action[] => {
               ...thing,
               names: {
                 issue: title,
-                ...(readers !== undefined && { seenBy: readers }),
+                // On a request `internal` says it.
+                ...(isRequest === false &&
+                  readers !== undefined && { seenBy: readers }),
               },
             },
             {
-              also: isForCustomer(readers) ? ["The customer reads it"] : [],
-              needs: [need("text", "Comment")],
+              needs: [
+                need("text", "Comment"),
+                ...(isRequest === true ? [WHO_READS] : []),
+              ],
               why:
                 readers === undefined
                   ? whyUnsaid(subject.readers, "Write it in Jira.")

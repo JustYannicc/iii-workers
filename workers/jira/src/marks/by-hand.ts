@@ -34,6 +34,7 @@ import {
   commentText,
   fieldNames,
   issueTitle,
+  newCommentReadBy,
   subtasks,
   transitionNames,
 } from "../names/issues.ts";
@@ -42,7 +43,13 @@ import { asks, has, issueOf } from "../names/reads.ts";
 import type { Fails, Needs, Site } from "../names/reads.ts";
 import { customFieldsAt, issueFields } from "../shows/fields.ts";
 import { isId, isSaid } from "../transition.ts";
-import { theComment, toCustomer, wrongReaders } from "../visibility.ts";
+import {
+  theComment,
+  toCustomer,
+  toWhom,
+  unsaidReaders,
+  wrongReaders,
+} from "../visibility.ts";
 import {
   commentWithin,
   isShortest,
@@ -268,13 +275,13 @@ export const transitionIssueMark: JiraAsks = {
 export const createCommentMark: JiraAsks = {
   asks: asks({
     also: { text: richText("saying") },
-    names: { issue: issueTitle("key"), seenBy: commentReadBy() },
-    said: ["key"],
+    names: { issue: issueTitle("key"), seenBy: newCommentReadBy },
+    said: ["internal", "key"],
     says: (call) =>
-      `${toCustomer(call.given)}Comment on ${theIssue(call)}, mailing its watchers`,
+      `${toWhom(call.given)}Comment on ${theIssue(call)}, mailing its watchers`,
   }),
   mark: "sends",
-  refusedFor: wrongReaders,
+  refusedFor: unsaidReaders,
   why: "Its watchers are mailed.",
 };
 

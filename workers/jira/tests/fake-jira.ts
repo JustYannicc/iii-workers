@@ -130,8 +130,18 @@ const TransitionBody = Schema.Struct({
 });
 const CommentBody = Schema.Struct({
   body: Schema.Unknown,
+  properties: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown }))
+  ),
   visibility: Schema.optionalKey(Schema.Unknown),
 });
+/** Whether it is sent with the mark of an internal note. */
+const isNote = ({ properties = [] }: typeof CommentBody.Type) =>
+  properties.some(
+    ({ key, value }) =>
+      key === "sd.public.comment" &&
+      JSON.stringify(value) === JSON.stringify({ internal: true })
+  );
 const Ref = Schema.Struct({
   accountId: Schema.optionalKey(Schema.String),
   id: Schema.optionalKey(Schema.String),
@@ -420,7 +430,10 @@ export const fakeJira = (
     if (ask === undefined) {
       return invalid("comment", "Comment body can not be empty!");
     }
-    const added = comment(ask.body);
+    const added = {
+      ...comment(ask.body),
+      ...(isNote(ask) && { jsdPublic: false }),
+    };
     issue.comments.push(added);
     return ok({ ...added, author: ME }, 201);
   });

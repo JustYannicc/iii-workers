@@ -26,7 +26,21 @@ test("every field a function written by hand takes shows in the line too", () =>
           all.find(([key]) => id === `jira::${key}`)?.[1].asked.shown(given),
         marks: Object.fromEntries(all.map(([key, { mark }]) => [key, mark])),
       },
-      byHand
+      {
+        ...byHand,
+        "comments::create": [
+          byHand["comments::create"],
+          // On a service desk's request, which the other examples are not on.
+          {
+            call: {
+              internal: true,
+              key: "PROJ-1",
+              names: { issue: "Fix the roof" },
+              text: "Done",
+            },
+          },
+        ],
+      }
     ),
     []
   );
