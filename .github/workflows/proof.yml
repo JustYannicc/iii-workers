@@ -14,7 +14,7 @@ jobs:
       max-parallel: 3
       matrix:
         part:
-          - { name: maths, commit: 5b3fb459e8ad1795cacccfb067abc49712149e12 }
+          - { name: maths, commit: 6515b14f15f18dde9e8675dec17c3d3adc1314e4 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -62,7 +62,7 @@ jobs:
       max-parallel: 3
       matrix:
         shot:
-          - { part: maths, commit: 5b3fb459e8ad1795cacccfb067abc49712149e12 }
+          - { part: maths, commit: 6515b14f15f18dde9e8675dec17c3d3adc1314e4 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
