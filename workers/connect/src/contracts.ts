@@ -1687,6 +1687,19 @@ export const Service = Schema.Struct({
     })
   ),
   connecting: Schema.optionalKey(Connecting),
+  git: Schema.optionalKey(
+    Schema.Struct({
+      user: Schema.String.check(
+        Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u)
+      ).annotate({
+        description:
+          "The user name Git signs in with over HTTPS beside the account's token, such as oauth2 for GitLab.",
+      }),
+    }).annotate({
+      description:
+        "For a service that hosts Git repositories at https://<its address>/<path>.git and takes the account's own token there: its worker may open a relay (connect::git-relay::open), through which Git fetches one repository without getting to know the token. Without it, none opens.",
+    })
+  ),
   vendor_reads: Schema.optionalKey(VendorReads),
   vendor_sites: Schema.optionalKey(VendorSites),
   vendor_site: Schema.optionalKey(
@@ -6191,6 +6204,74 @@ export const requestExact = defineFunction({
     status: Schema.Int,
   }),
   readOnly: true,
+});
+
+/**
+ * `connect::git-relay::open`: a port on this machine through which Git fetches one repository as one
+ * account. Whoever fetches made a secret, of which only the SHA-256 comes here, so no trace of a call
+ * can open the relay. For the service's own worker, which opens one once the person asked for that
+ * repository; an agent asks for a clone in its chat.
+ */
+export const openGitRelay = defineFunction({
+  callerBound: true,
+  description:
+    "Opens a port on 127.0.0.1 through which Git fetches one repository of a service as one of its accounts, without getting to know the account's token. Only for a service whose description says git, and only for its own worker, or one listed beside it as for connect::request. It takes the two requests of a fetch and none that changes anything. It closes with connect::git-relay::close, after two minutes of silence, once the account is not connected any more, and when connect ends. Not for agents.",
+  error: Schema.Union([
+    UnknownService,
+    AccountNotFound,
+    SignInRequired,
+    ServiceUnavailable,
+    RequestRefused,
+    NotOwner,
+  ]),
+  id: "connect::git-relay::open",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    host: Schema.String.check(Schema.isMaxLength(262)).annotate({
+      description:
+        "The host the repository is on. Refused unless it is the one the account is connected at.",
+    }),
+    path: Schema.String.check(Schema.isMaxLength(1024)).annotate({
+      description:
+        "The repository's path on that host as the service gives it, without .git: group/project, or group/subgroup/project.",
+    }),
+    secret_sha256: Schema.String.check(
+      Schema.isPattern(/^[0-9a-f]{64}$/u)
+    ).annotate({
+      description:
+        "The SHA-256 of the secret Git sends with each request, as 64 hexadecimal digits. The secret itself is not sent.",
+    }),
+    service: ServiceId,
+  }),
+  // Which repository a person fetches is for the worker that asked.
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    account: AccountLabel.annotate({
+      description: "The account it is fetched as.",
+    }),
+    id: Schema.String.annotate({
+      description: "For connect::git-relay::close.",
+    }),
+    port: Schema.Int.annotate({
+      description: "On 127.0.0.1 of the machine connect runs on.",
+    }),
+  }),
+});
+
+export const closeGitRelay = defineFunction({
+  callerBound: true,
+  description:
+    "Closes a relay of connect::git-relay::open. Once it answers, nothing listens any more. closed: false when it was closed before, or is another service's. Not for agents.",
+  error: Schema.Union([UnknownService, ServiceUnavailable, NotOwner]),
+  id: "connect::git-relay::close",
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isMaxLength(64)),
+    service: ServiceId,
+  }),
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ closed: Schema.Boolean }),
 });
 
 /**

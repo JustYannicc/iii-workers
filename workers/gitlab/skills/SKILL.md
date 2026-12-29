@@ -58,7 +58,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 
 ## Functions
 
-- `gitlab::user::view` — who the connected account is; `gitlab::repo::list`, `gitlab::repo::view` — the account's projects, a group's, or those matching a search; one project.
+- `gitlab::user::view` — who the connected account is; `gitlab::repo::list`, `gitlab::repo::view` — the account's projects, a group's, or those matching a search; one project; `gitlab::relay::open`, `gitlab::relay::close` — not for agents: they answer the `ide` worker alone, which clones a project with the account once the person asked for it.
 - `gitlab::project::create` — a private, empty project in the person's own namespace, without asking. `gitlab::project::create-in-group`, `gitlab::project::unarchive` — one in a group; bring an archived one back: both ask. `gitlab::project::change-address` — its path, which breaks what others have by it; `gitlab::project::change-merging` — how it merges; `gitlab::project::change-features` — who can use its issues, wiki, CI/CD, website and other parts: all ask. `gitlab::project::delete`, `gitlab::project::restore` — mark one for deletion, bring it back while GitLab keeps it: both ask. Tell the person `address_now`, and that it is done only when `marked` is true.
 - `gitlab::repo::tree`, `gitlab::repo::read` — files and folders at a path, or all of them below it; one file, as text or base64.
 - `gitlab::repo::compare`, `gitlab::branch::list` — the commits and diff between two refs; branches with their last commit.

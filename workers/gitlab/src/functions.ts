@@ -30,12 +30,14 @@ import * as mrs from "./mrs.ts";
 import { pipelineWatching } from "./pipeline-watch.ts";
 import * as planned from "./planned.ts";
 import * as projects from "./projects.ts";
+import * as relay from "./relay.ts";
 import * as repoChanges from "./repo-changes.ts";
 import * as repos from "./repos.ts";
 import * as search from "./search.ts";
 import * as variableChanges from "./variable-changes.ts";
 
 export const functions = serve(
+  ...Object.values(relay),
   ...Object.values(repos),
   ...Object.values(mrs),
   ...Object.values(issues),

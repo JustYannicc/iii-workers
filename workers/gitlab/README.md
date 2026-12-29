@@ -99,6 +99,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::repo::compare` | The commits and diff between two refs |
 | `gitlab::repo::commit` | Commit file changes without a clone, as the Web IDE does. [Runs in the person's own](#what-runs-in-the-persons-own-projects) |
 | `gitlab::repo::archive` | The repository at a ref, as one archive |
+| `gitlab::relay::open`, `gitlab::relay::close` | For the `ide` worker alone, once the person asked for that project: a port on this machine through which Git fetches it as the connected account. The token stays in Connect, which opens the port ([Git through a relay](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect)); this worker says which project it is as GitLab has it now, who sees it, and as whom it is fetched. A project on another GitLab than the account's is refused. Not for agents |
 | `gitlab::branch::list` | Branches with their last commit |
 | `gitlab::branch::create`, `gitlab::branch::delete` | Make one, which runs in the person's own; delete one for good, answering the commit it ended at, which asks |
 | `gitlab::project::create` | Make a private, empty project in the person's own namespace. Runs without asking |

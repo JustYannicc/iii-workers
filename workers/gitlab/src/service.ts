@@ -206,6 +206,9 @@ export const service = defineService({
       how: "gitlab.com, or the address of your company's GitLab.",
     },
   },
+  // A project is cloned over HTTPS with the token as the password, and this name beside it.
+  // https://docs.gitlab.com/topics/git/clone/#clone-using-a-token
+  git: { user: "oauth2" },
   identity: {
     email: "email",
     id: "id",

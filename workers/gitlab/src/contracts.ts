@@ -259,6 +259,7 @@ export {
   jobTerminal,
   type Plan,
 } from "./contracts/planned.ts";
+export { closeRelay, NotForThisCaller, openRelay } from "./contracts/relay.ts";
 export {
   Branch,
   Project,

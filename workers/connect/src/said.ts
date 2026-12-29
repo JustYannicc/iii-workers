@@ -29,6 +29,7 @@ import { discoveredAnswersPhrases } from "./phrases/discovered-answers.ts";
 import { discoveredPhrases } from "./phrases/discovered.ts";
 import { fileAnswersPhrases } from "./phrases/file-answers.ts";
 import { functionsPhrases } from "./phrases/functions.ts";
+import { gitRelayPhrases } from "./phrases/git-relay.ts";
 import { identityCenterPhrases } from "./phrases/identity-center.ts";
 import { importerPhrases } from "./phrases/importer.ts";
 import { inputFunctionsPhrases } from "./phrases/input-functions.ts";
@@ -184,6 +185,7 @@ const PHRASES = {
   ...reportPhrases,
   ...requestHeadersPhrases,
   ...fileAnswersPhrases,
+  ...gitRelayPhrases,
   ...secretAnswersPhrases,
   ...serviceOwnersPhrases,
   ...servicesPhrases,
