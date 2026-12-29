@@ -351,7 +351,7 @@ test("the person is told of a new device once, also when that works only later",
   await tell();
   await tell();
   assert.equal(queue.handed.length, 2);
-  assert.match(queue.handed[1]?.body ?? "", /^Phone has a key/u);
+  assert.match(queue.handed[1]?.body ?? "", /^"Phone" has a key/u);
   assert.ok((queue.handed[1]?.body ?? "").includes(fingerprint(key)));
   assert.equal(queue.handed[0]?.deliveryId, queue.handed[1]?.deliveryId);
 });
