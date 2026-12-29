@@ -10,12 +10,8 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        commit: [dc38dde9fb7799a1deb9c4242daab83870ad4b1b, f34a14c637851eedd9c4df9ca814b3598a8dcc8e]
-        run: [chat-1, chat-2, rest]
-        include:
-          - { commit: dc38dde9fb7799a1deb9c4242daab83870ad4b1b, run: page }
-          - { commit: dc38dde9fb7799a1deb9c4242daab83870ad4b1b, run: switching }
-          - { commit: f34a14c637851eedd9c4df9ca814b3598a8dcc8e, run: switching }
+        commit: [2644907405208aaa796f3d9abd2b4be7f135d256]
+        run: [chat-1, chat-2, rest, page, switching]
     name: ${{ matrix.run }} ${{ matrix.commit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -48,7 +44,7 @@ jobs:
         working-directory: ade/web
         run: |
           [ -f result.json ] || exit 0
-          node -e 'const r=JSON.parse(require("fs").readFileSync("result.json"));console.log("passed",r.numPassedTests,"failed",r.numFailedTests);for(const f of r.testResults){const n=f.name.split("/ade/web/")[1];const b=f.assertionResults.filter(a=>a.status==="failed");if(f.status==="failed"&&!b.length)console.log("RED",n,"| the file itself");for(const a of b)console.log("RED",n,"|",a.fullName)}'
+          node -e 'const r=JSON.parse(require("fs").readFileSync("result.json"));console.log("passed",r.numPassedTests,"failed",r.numFailedTests);for(const f of r.testResults){const n=f.name.split("/ade/web/")[1];const b=f.assertionResults.filter(a=>a.status==="failed");if(f.status==="failed"&&!b.length)console.log("RED",n,"| the file itself");for(const a of b){console.log("RED",n,"|",a.fullName);const m=(a.failureMessages[0]||"").replace(/\x1b\[[0-9;]*m/g,"");console.log("WHY",m.split("\n").slice(0,/lost-enter|FileWindow|ChatAside.test|not-sent|marks.test|dropped-jump|ChatFindBar|changes-after/.test(n)?14:1).join("\nWHY "))}}'
       - uses: actions/upload-artifact@v4
         if: matrix.run == 'page'
         with: { name: page, path: ade/web/dist, retention-days: 3 }
