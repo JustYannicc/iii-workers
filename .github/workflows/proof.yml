@@ -29,11 +29,11 @@ jobs:
             dir: .
             run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" session-manager && cd session-manager && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
           - name: "cloud page"
-            commit: 0ea3539540f67f963f1b0fa0005a0491af12ffa4
+            commit: f33498274da3eb298f4b6c18c336519195bc10f1
             dir: .
             run: "cd iii-cloud/ui && pnpm exec tsc --noEmit && pnpm exec vitest run && pnpm build"
           - name: "cloud rust"
-            commit: 0ea3539540f67f963f1b0fa0005a0491af12ffa4
+            commit: f33498274da3eb298f4b6c18c336519195bc10f1
             dir: .
             run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" iii-cloud && cd iii-cloud && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
           - name: "page copy"
