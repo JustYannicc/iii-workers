@@ -4,6 +4,7 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { binLayer, binned } from "./bin.ts";
 import { explore } from "./explore.ts";
 import { reads } from "./functions.ts";
 import { records } from "./records.ts";
@@ -22,7 +23,8 @@ const worker = layer({
 });
 
 runMain(
-  serve(...reads, ...explore, ...writes, ...records, ...sync).pipe(
+  serve(...reads, ...explore, ...writes, ...records, ...binned, ...sync).pipe(
+    Layer.merge(binLayer),
     Layer.provide(settings.layer),
     Layer.provide(worker)
   )

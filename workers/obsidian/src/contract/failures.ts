@@ -52,6 +52,15 @@ export class NoteNotFound extends Schema.TaggedError<NoteNotFound>()(
   }
 }
 
+export class NoteChanged extends Schema.TaggedError<NoteChanged>()(
+  "NoteChanged",
+  { path: Schema.String }
+) {
+  override get message() {
+    return `Nothing was erased: ${JSON.stringify(this.path)} is not what the call says, or has changed since. Look again, and ask the person about what is there now`;
+  }
+}
+
 export class NoteExists extends Schema.TaggedError<NoteExists>()("NoteExists", {
   path: Schema.String,
 }) {

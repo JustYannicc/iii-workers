@@ -17,6 +17,7 @@ Reach for it before asking the person to paste a note. Notes are private: quote 
 - A person asks to jot something down or log the day: `obsidian::daily::append` adds to the agents' own note for the day; to see the person's, `obsidian::daily::read`.
 - A person asks to add to, rewrite, rename or remove a note: `obsidian::append`, `obsidian::edit` (with the `revision` from `obsidian::read`), `obsidian::move`, `obsidian::delete`; a new note is `obsidian::create`, in the agents' folder (`Agents/Trip plan`).
 - A person asks what changed, who changed it, or to get an old version back: `obsidian::history`, `obsidian::changes`, `obsidian::restore`.
+- A person wants a deleted note, or an old version with something private in it, really gone: `obsidian::bin::list`, then `obsidian::bin::erase`; or `obsidian::versions::list`, then `obsidian::versions::forget`. Pass on what the list says of the note as it is, `check` included. Each waits for their approval; on `NoteChanged` nothing was erased: list again and ask anew. Tell them that chats which read the note still quote it.
 - An edit fails with `Conflicted`: the same lines changed elsewhere first. Tell the person; `obsidian::conflicts::list` shows what waits, and `obsidian::conflicts::resolve` settles it only on their say.
 
 ## Boundaries
@@ -53,6 +54,10 @@ Reach for it before asking the person to paste a note. Notes are private: quote 
 - `obsidian::changes` — the notes that differ between two revisions.
 - `obsidian::conflicts::list` — changes that could not land and wait for the person.
 - `obsidian::conflicts::resolve` — writes: settles a conflict as the person chose.
+- `obsidian::bin::list` — deleted notes that can still come back, who deleted each and when it goes.
+- `obsidian::bin::erase` — erases a deleted note for good, on the person's approval.
+- `obsidian::versions::list` — how many older versions a note has, and the names they were under.
+- `obsidian::versions::forget` — erases a note's older versions for good, on the person's approval.
 - `obsidian::devices` — the devices that sync the vault, and when each last synced.
 - `obsidian::sync::hello` — device sync: a device announces itself.
 - `obsidian::sync::changes` — device sync: files changed since a revision.
