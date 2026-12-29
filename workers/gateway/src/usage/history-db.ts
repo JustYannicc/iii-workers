@@ -109,8 +109,11 @@ export const openHistory = (
   key: HistoryKey,
   busyMs = busyTimeoutMs
 ) => {
-  mkdirSync(fsPath.dirname(path), { mode: 0o700, recursive: true });
-  closeSync(openSync(path, "a", 0o600));
+  // A database in memory has no file, and one of that name would be left behind.
+  if (path !== ":memory:") {
+    mkdirSync(fsPath.dirname(path), { mode: 0o700, recursive: true });
+    closeSync(openSync(path, "a", 0o600));
+  }
   const db = new Database(path);
   try {
     db.exec(init);
