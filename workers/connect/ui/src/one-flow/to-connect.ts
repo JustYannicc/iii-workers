@@ -219,7 +219,9 @@ export const appInputFrom = (
   }
   if (agents !== undefined) {
     input.agents =
-      agents.secret === "" ? { clientId: agents.clientId } : agents;
+      agents !== "remove" && agents.secret === ""
+        ? { clientId: agents.clientId }
+        : agents;
   }
   return input;
 };

@@ -5344,12 +5344,15 @@ export const updateClient = defineFunction({
   id: "connect::clients::update",
   input: Schema.Struct({
     agents: Schema.optionalKey(
-      Schema.Struct({
-        client_id: Schema.String.check(Schema.isMinLength(1)),
-        secret: Schema.optionalKey(GivenClientSecret),
-      }).annotate({
+      Schema.Union([
+        Schema.Struct({
+          client_id: Schema.String.check(Schema.isMinLength(1)),
+          secret: Schema.optionalKey(GivenClientSecret),
+        }),
+        Schema.Literal("remove"),
+      ]).annotate({
         description:
-          "The app's second client, marked for agents at the service. Its id is no other client's, this one's own included, and stays while an account is signed in for agents with it; without secret the one it has is kept.",
+          "The app's second client, marked for agents at the service. Its id is no other client's, this one's own included, and stays while an account is signed in for agents with it; without secret the one it has is kept. remove takes it off the app, refused while an account is signed in for agents with it; its secret stays in the secret store.",
       })
     ),
     client_id: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),

@@ -488,7 +488,9 @@ export interface AppInput {
   readonly secret?: string;
   readonly site?: string;
   readonly makeDefault?: true;
-  readonly agents?: { readonly clientId: string; readonly secret?: string };
+  readonly agents?:
+    | { readonly clientId: string; readonly secret?: string }
+    | "remove";
 }
 
 export interface AppRedirects {

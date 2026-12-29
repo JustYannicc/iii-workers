@@ -2415,7 +2415,9 @@ const takeOnce = (pasted: PastedOnce) => {
 export interface AppGiven extends Omit<AppInput, "agents" | "secret"> {
   readonly suite: SuiteRow;
   readonly secret?: PastedOnce;
-  readonly agents?: { readonly clientId: string; readonly secret?: PastedOnce };
+  readonly agents?:
+    | { readonly clientId: string; readonly secret?: PastedOnce }
+    | "remove";
   /** The sign-in to start with the app once it is saved. */
   readonly signIn?: SignInStart;
 }
@@ -2423,12 +2425,13 @@ export interface AppGiven extends Omit<AppInput, "agents" | "secret"> {
 const PASTE_AGAIN = "Paste the client secret again.";
 
 /** The app's client for agents as connect takes it; nothing where its secret is gone already. */
-const agentsOf = ({
-  clientId,
-  secret,
-}: NonNullable<AppGiven["agents"]>):
-  | NonNullable<typeof updateClient.input.Type.agents>
-  | undefined => {
+const agentsOf = (
+  given: NonNullable<AppGiven["agents"]>
+): NonNullable<typeof updateClient.input.Type.agents> | undefined => {
+  if (given === "remove") {
+    return given;
+  }
+  const { clientId, secret } = given;
   if (secret === undefined) {
     return { client_id: clientId };
   }

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
 import { call } from "iii-effect";
-import { stateSet } from "iii-effect/state";
+import { memoryState, stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -22,7 +22,11 @@ import { isOAuth } from "../src/contracts.ts";
 import { forgetPlaces, nameFor, nameToWrite } from "../src/declared-places.ts";
 import { checkAccountsLive, removeAccountLive } from "../src/functions.ts";
 import { leaveOutServicesLive } from "../src/leave-out.ts";
-import { addClientLive } from "../src/oauth-client-functions.ts";
+import {
+  addClientLive,
+  updateClientLive,
+} from "../src/oauth-client-functions.ts";
+import { clientsOf } from "../src/oauth-clients.ts";
 import { Operator } from "../src/operator.ts";
 import { say } from "../src/said.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -209,6 +213,63 @@ test("an account removed while the agents' page is open leaves no sign-in behind
       assert.match(failure.message, /was removed before it finished/u);
       assert.deepEqual(yield* accountsOf(), []);
       assert.ok(!holdsToken(made));
+    }),
+    { made }
+  );
+});
+
+test("a client for agents removed while its page is open signs nobody in, and the account stays", async () => {
+  const made = makeWorld({ agent_sign_in: true });
+  await inWorld(
+    Effect.gen(function* removed() {
+      const [app] = (yield* clientsOf("google")).clients;
+      const { done } = yield* press(
+        { service: "mail", services: ["mail", OWN] },
+        updateClientLive.handler({
+          agents: "remove",
+          client_ref: app?.client_ref ?? "",
+          suite: "google",
+        })
+      );
+      assert.deepEqual(done.withheld, ["Google's tools for agents"]);
+      assert.equal(yield* agentsOf, undefined);
+      assert.ok(!holdsToken(made));
+      assert.equal((yield* findAccount("google", "main")).status, "connected");
+    }),
+    { made }
+  );
+});
+
+test("a client for agents removed while its sign-in is saved leaves no sign-in and no token", async () => {
+  const state = memoryState();
+  const made = makeWorld({ agent_sign_in: true }, undefined, state);
+  await inWorld(
+    Effect.gen(function* removed() {
+      const [app] = (yield* clientsOf("google")).clients;
+      assert.ok(app?.agents !== undefined);
+      const { agents: _gone, ...left } = app;
+      const held: boolean[] = [];
+      made.afterWrite = (name) => {
+        if (name === tokenName(SUITE, "main")) {
+          made.afterWrite = undefined;
+          held.push(holdsToken(made));
+          state(stateSet.id, {
+            key: "google",
+            scope: "connect.oauth-clients",
+            value: { clients: [left] },
+          });
+        }
+      };
+      const { done } = yield* press({
+        service: "mail",
+        services: ["mail", OWN],
+      });
+      // Its token was there already: only the look at its client, just before the record, stops it.
+      assert.deepEqual(held, [true]);
+      assert.deepEqual(done.withheld, ["Google's tools for agents"]);
+      assert.equal(yield* agentsOf, undefined);
+      assert.ok(!holdsToken(made));
+      assert.equal((yield* findAccount("google", "main")).status, "connected");
     }),
     { made }
   );

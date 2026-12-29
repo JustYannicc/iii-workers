@@ -248,8 +248,10 @@ export interface AppGiven {
   readonly name?: string;
   /** New accounts sign in through it from now on. */
   readonly makeDefault?: true;
-  /** Its client for agents, where something of that was typed. */
-  readonly agents?: { readonly clientId: string; readonly secret: string };
+  /** Its client for agents, where something of that was typed, or that it goes. */
+  readonly agents?:
+    | { readonly clientId: string; readonly secret: string }
+    | "remove";
   /** The site it was made at, for a service whose apps belong to one. */
   readonly site?: string;
 }
