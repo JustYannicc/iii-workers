@@ -1,12 +1,12 @@
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import { Blocks } from "console-blocks/react";
-import { PageScroll, useAtomValue } from "iii-effect-ui/react";
+import { PageScroll } from "iii-effect-ui/react";
 import { Bot } from "lucide-react";
 
+import { useAnnouncement } from "./announcement.ts";
 import type { ConsoleUi } from "./connect-page.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
 import { useRowDialogs } from "./row-dialogs.ts";
-import { announcement } from "./state.ts";
 
 export const AgentsPage = ({
   onRequestClose,
@@ -14,7 +14,7 @@ export const AgentsPage = ({
 }: PageRenderProps & { ui: ConsoleUi }) => {
   const { LiveRegion, PageHeader, PageMain, PageShell } = ui;
   const { confirm } = useRowDialogs();
-  const said = useAtomValue(announcement);
+  const said = useAnnouncement();
   return (
     <PageShell>
       <PageHeader

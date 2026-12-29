@@ -6,6 +6,7 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test, vi } from "vitest";
 
 import { accountAttempt, listAccounts } from "../src/contracts.ts";
+import { readAs } from "../ui/src/both-ways.ts";
 import {
   APP_LACKS_RIGHTS,
   attemptWords,
@@ -128,7 +129,7 @@ test("the mismatch on the row names the attempted callback without repeating pro
   }));
   start("first");
   await settled();
-  const message = registry.get(problems).aws ?? "";
+  const message = readAs(registry.get(problems).aws ?? "", false);
   assert.ok(message.includes(sent));
   assert.ok(!message.includes("never show this"));
 });
@@ -140,7 +141,7 @@ test("a sign-in whose app may lack rights says so on the row, in the page's own 
   }));
   start("first");
   await settled();
-  const message = registry.get(problems).aws ?? "";
+  const message = readAs(registry.get(problems).aws ?? "", false);
   assert.match(message, /^AWS refused the rights this sign-in asks for\./u);
   assert.ok(saysAppLacksRights(message, "AWS"));
   assert.ok(!message.includes("never show this"));
@@ -303,7 +304,10 @@ test("an event about an earlier login cannot end the current account's attempt",
     status: "needs_sign_in",
   });
   await settled();
-  assert.match(registry.get(problems).aws ?? "", /access was declined/u);
+  assert.match(
+    readAs(registry.get(problems).aws ?? "", false),
+    /access was declined/u
+  );
 });
 
 test("a web attempt finishing after Continue clears Reopen even without an account event", async () => {

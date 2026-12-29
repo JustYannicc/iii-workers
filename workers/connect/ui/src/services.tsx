@@ -16,6 +16,7 @@ import {
   TabsTrigger,
 } from "console-blocks/ui/tabs";
 import * as Schema from "effect/Schema";
+import { useBroadcasting } from "iii-effect-ui/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -287,7 +288,8 @@ export const Services = ({
       },
       index > 0
     );
-  const filtered = searchServices(rows, search);
+  const live = useBroadcasting();
+  const filtered = searchServices(rows, search, live);
   const places = placesOf(
     rows,
     sort,

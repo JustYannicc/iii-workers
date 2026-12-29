@@ -32,9 +32,9 @@ export const isGivenAhead = (input: InputRow): input is InputAhead =>
 /** One an account asks for, on its row. */
 export interface AskedFor {
   readonly at: AheadAt;
-  /** What is asked for, on its button: no email in it. */
+  /** What is asked for, on its button: live with no email in it. */
   readonly aloud: string;
-  /** The sentence, drawn covered. */
+  /** The sentence, live drawn covered. */
   readonly said: string;
   /** Whose the email under its cover is, for a screen reader. */
   readonly whose: Called;
@@ -52,14 +52,17 @@ export const whoseOf = ({ for: whom }: AheadRow): Called =>
       "whoever it is for"
   );
 
-export const askedAheadOf = ({ inputs }: AccountRow): readonly AskedFor[] =>
+export const askedAheadOf = (
+  { inputs }: AccountRow,
+  live: boolean
+): readonly AskedFor[] =>
   inputs
     .filter(isAhead)
     .filter(askedAhead)
     .map((input) => ({
-      aloud: askedAloud(input, input.ahead),
+      aloud: askedAloud(input, input.ahead, live),
       at: aheadAt(input),
-      said: aheadLine(input, input.ahead),
+      said: aheadLine(input, input.ahead, live),
       whose: whoseOf(input.ahead),
     }));
 

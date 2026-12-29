@@ -51,7 +51,7 @@ export const AheadDialog = ({
           </Button>
         ) : (
           <Button
-            aria-label={`Stop asking for ${askedAloud(input, ahead)}`}
+            aria-label={`Stop asking for ${askedAloud(input, ahead, live)}`}
             onClick={() => {
               give.putAwayInputs(suite, row, [input]);
               onClose();
@@ -68,7 +68,7 @@ export const AheadDialog = ({
       title={askTitle(input, ahead, live)}
     >
       {ahead.refused === true && (
-        <p className="text-pretty">{aheadLine(input, unnamed)}</p>
+        <p className="text-pretty">{aheadLine(input, unnamed, live)}</p>
       )}
       {/* Another person's is another form: nothing typed for the one before is left in it. */}
       <OneInput

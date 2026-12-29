@@ -151,7 +151,12 @@ const show = async (first: Account, website?: Account) => {
   return { ...drawn, aloud, change, line, lists, sentTo };
 };
 
-const GIVE = "Give a new password for Bo Lee: main";
+const GIVE = "Give a new password for Bo Lee (bo@example.com): main";
+/** What Bo goes by where nothing is covered, and on a stream or a shared screen. */
+const MODES = [
+  ["on a console of one's own", false, "Bo Lee (bo@example.com)"],
+  ["on a shared screen", true, "Bo Lee"],
+] as const;
 const field = () => {
   const found = dialog().querySelector<HTMLInputElement>(
     "input[type=password]"
@@ -175,16 +180,42 @@ const broadcast = async () => {
   });
 };
 
-test("an account that works says for whom something is asked, with their email covered", async () => {
+const inMode = async (live: boolean) => {
+  if (live) {
+    await broadcast();
+  }
+};
+/** Live nothing of the page holds the email, what it said out loud included. */
+const holdsNone = (live: boolean, aloud = "") => {
+  if (live) {
+    assert.doesNotMatch(document.documentElement.outerHTML, /bo@example/u);
+    assert.doesNotMatch(labels(), EMAIL);
+    assert.doesNotMatch(aloud, EMAIL);
+  }
+};
+
+test("an account that works says for whom something is asked, with their email", async () => {
+  const { container, line } = await show(asking());
+  assert.match(line().textContent, /Connected/u);
+  assert.match(
+    line().textContent,
+    /iii needs a new password for Bo Lee \(bo@example\.com\)\./u
+  );
+  assert.ok(findButton(line(), GIVE));
+  assert.equal(has(container, "form"), false);
+});
+
+test("on a shared screen the line has their email covered", async () => {
+  await broadcast();
   const { container, line } = await show(asking());
   assert.match(line().textContent, /Connected/u);
   assert.match(line().textContent, /iii needs a new password for Bo Lee /u);
   assert.doesNotMatch(document.body.textContent, EMAIL);
   assert.doesNotMatch(document.body.innerHTML, /bo@example/u);
   assert.doesNotMatch(labels(), EMAIL);
-  assert.ok(findButton(line(), GIVE));
-  await pressIn(line(), "Show email of Bo Lee");
-  assert.match(line().textContent, /bo@example\.com/u);
+  assert.ok(findButton(line(), "Give a new password for Bo Lee: main"));
+  await pressIn(line(), "email of Bo Lee hidden in broadcast mode");
+  assert.doesNotMatch(document.body.innerHTML, /bo@example/u);
   assert.equal(has(container, "form"), false);
 });
 
@@ -208,31 +239,35 @@ test("it counts under Needs attention, and only while it is asked for", async ()
   assert.ok(findButton(line(), GIVE) === undefined, "nothing is asked for");
 });
 
-test("the dialog names whom the password is for, and sends it for that very person", async () => {
-  const { aloud, line, sentTo } = await show(asking());
-  await pressIn(line(), GIVE);
-  assert.equal(titleOf(), "Give a new password for Bo Lee (bo@example.com)");
-  assert.match(
-    dialog().textContent,
-    /It's used once, then forgotten\. If nothing uses it within an hour, it's forgotten too\./u
-  );
-  assert.doesNotMatch(labels(), EMAIL);
-  field().value = "the-password-for-bo";
-  await send("Save New password");
-  assert.deepEqual(sentTo("connect::inputs::set"), [
-    {
-      account: "main",
-      for_id: BO.id,
-      input: "next-password",
-      service: "admin",
-      text: "the-password-for-bo",
-    },
-  ]);
-  await vi.waitFor(() => {
-    assert.match(aloud(), /New password for Bo Lee is kept/u);
-  });
-  assert.doesNotMatch(aloud(), EMAIL);
-});
+test.each(MODES)(
+  "the dialog names whom the password is for, and sends it for that very person, %s",
+  async (_where, live, bo) => {
+    await inMode(live);
+    const { aloud, line, sentTo } = await show(asking());
+    await pressIn(line(), `Give a new password for ${bo}: main`);
+    assert.equal(titleOf(), `Give a new password for ${bo}`);
+    assert.match(
+      dialog().textContent,
+      /It's used once, then forgotten\. If nothing uses it within an hour, it's forgotten too\./u
+    );
+    holdsNone(live);
+    field().value = "the-password-for-bo";
+    await send("Save New password");
+    assert.deepEqual(sentTo("connect::inputs::set"), [
+      {
+        account: "main",
+        for_id: BO.id,
+        input: "next-password",
+        service: "admin",
+        text: "the-password-for-bo",
+      },
+    ]);
+    await vi.waitFor(() => {
+      assert.ok(aloud().includes(`New password for ${bo} is kept`), aloud());
+    });
+    holdsNone(live, aloud());
+  }
+);
 
 test("once it is given the dialog closes, and does not open by itself when it is asked for again", async () => {
   const { change, line } = await show(asking());
@@ -264,38 +299,46 @@ test("asked for somebody else meanwhile, what was typed goes to nobody", async (
   });
   assert.equal(dialogIsOpen(), false);
   assert.equal(typed.value, "");
-  await pressIn(line(), "Give a new password for Ada Lovelace: main");
+  await pressIn(
+    line(),
+    "Give a new password for Ada Lovelace (ada@example.com): main"
+  );
   assert.equal(field().value, "");
   assert.deepEqual(sentTo("connect::inputs::set"), []);
 });
 
-test("Stop asking puts only the asking away; closing the dialog changes nothing", async () => {
-  const { aloud, line, sentTo } = await show(asking());
-  await pressIn(line(), GIVE);
-  await act(async () => {
-    document.dispatchEvent(
-      new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
-    );
-    await Promise.resolve();
-  });
-  await vi.waitFor(() => {
+test.each(MODES)(
+  "Stop asking puts only the asking away; closing the dialog changes nothing, %s",
+  async (_where, live, bo) => {
+    await inMode(live);
+    const { aloud, line, sentTo } = await show(asking());
+    const give = `Give a new password for ${bo}: main`;
+    await pressIn(line(), give);
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
+      );
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      assert.equal(dialogIsOpen(), false);
+    });
+    assert.deepEqual(sentTo("connect::inputs::remove"), []);
+    await pressIn(line(), give);
+    await pressIn(dialog(), `Stop asking for a new password for ${bo}`);
     assert.equal(dialogIsOpen(), false);
-  });
-  assert.deepEqual(sentTo("connect::inputs::remove"), []);
-  await pressIn(line(), GIVE);
-  await pressIn(dialog(), "Stop asking for a new password for Bo Lee");
-  assert.equal(dialogIsOpen(), false);
-  assert.deepEqual(sentTo("connect::inputs::remove"), [
-    {
-      account: "main",
-      asked_only: true,
-      for_id: BO.id,
-      input: "next-password",
-      service: "admin",
-    },
-  ]);
-  assert.doesNotMatch(aloud(), EMAIL);
-});
+    assert.deepEqual(sentTo("connect::inputs::remove"), [
+      {
+        account: "main",
+        asked_only: true,
+        for_id: BO.id,
+        input: "next-password",
+        service: "admin",
+      },
+    ]);
+    holdsNone(live, aloud());
+  }
+);
 
 test("an account with its website on its line is asked there, for the app's account, and counts once", async () => {
   const { change, container, line, sentTo } = await show(asking(), WEBSITE);
@@ -325,7 +368,10 @@ test("an account with its website on its line is asked there, for the app's acco
     assert.match(line().textContent, /iii needs another for Bo Lee /u);
   });
   await pressIn(line(), give);
-  await pressIn(dialog(), "Stop asking for a new password for Bo Lee");
+  await pressIn(
+    dialog(),
+    "Stop asking for a new password for Bo Lee (bo@example.com)"
+  );
   assert.deepEqual(sentTo("connect::inputs::remove"), [
     { ...about, asked_only: true },
   ]);
@@ -359,7 +405,7 @@ test("what is given for the app's account is under What it may do of that accoun
   );
   await choose(container, "main", "What it may do");
   assert.match(dialog().textContent, /New password for Bo Lee .*Saved until/u);
-  await pressIn(dialog(), "Replace New password for Bo Lee");
+  await pressIn(dialog(), "Replace New password for Bo Lee (bo@example.com)");
   field().value = "another-for-bo";
   await send("Replace New password");
   assert.partialDeepStrictEqual(sentTo("connect::inputs::set"), [
@@ -371,7 +417,7 @@ test("what is given for the app's account is under What it may do of that accoun
       assert.match(dialog().textContent, /Saved until \d\d:55/u);
     }
   );
-  await pressIn(dialog(), "Delete New password for Bo Lee");
+  await pressIn(dialog(), "Delete New password for Bo Lee (bo@example.com)");
   await vi.waitFor(async () => {
     await pressIn(dialog(), "Delete");
     assert.partialDeepStrictEqual(sentTo("connect::inputs::remove"), [
@@ -389,70 +435,76 @@ test("on a shared screen neither the line nor the dialog shows the email", async
   assert.ok(findButton(line(), "email of Bo Lee hidden in broadcast mode"));
 });
 
-test("whoever has no name but an email is told of without it", async () => {
+test("whoever has no name but an email goes by it, and on a shared screen is told of without it", async () => {
   const only = { id: "bo@example.com", name: "bo@example.com" };
   const { line } = await show(asking({ for: only }));
-  assert.doesNotMatch(document.body.innerHTML, /bo@example/u);
-  assert.ok(findButton(line(), "Show email of whoever it is for"));
-  await pressIn(line(), "Give a new password: main");
+  await pressIn(line(), "Give a new password for bo@example.com: main");
   assert.equal(titleOf(), "Give a new password for bo@example.com");
   await broadcast();
+  assert.doesNotMatch(document.body.innerHTML, /bo@example/u);
+  assert.ok(
+    findButton(line(), "email of whoever it is for hidden in broadcast mode")
+  );
+  assert.ok(findButton(line(), "Give a new password: main"));
   assert.equal(
     titleOf(),
     "Give a new password for somebody whose email is hidden"
   );
 });
 
-test("what is given is listed with whom it is for, to replace or to delete", async () => {
-  const { aloud, change, container, sentTo } = await show(
-    asking({ given: true })
-  );
-  await choose(container, "main", "What it may do");
-  assert.match(
-    dialog().textContent,
-    /New password for Bo Lee [^().]*Saved until \d\d:40\. Only for a user/u
-  );
-  assert.doesNotMatch(dialog().textContent, EMAIL);
-  assert.doesNotMatch(labels(), EMAIL);
+test.each(MODES)(
+  "what is given is listed with whom it is for, to replace or to delete, %s",
+  async (_where, live, bo) => {
+    await inMode(live);
+    const { aloud, change, container, sentTo } = await show(
+      asking({ given: true })
+    );
+    await choose(container, "main", "What it may do");
+    assert.match(
+      dialog().textContent,
+      /New password for Bo Lee .*Saved until \d\d:40\. Only for a user/u
+    );
+    holdsNone(live);
 
-  await pressIn(dialog(), "Replace New password for Bo Lee");
-  assert.equal(titleOf(), "Replace “New password” for Bo Lee (bo@example.com)");
-  field().value = "another-for-bo";
-  await send("Replace New password");
-  assert.partialDeepStrictEqual(sentTo("connect::inputs::set"), [
-    { for_id: BO.id, text: "another-for-bo" },
-  ]);
-  await change(
-    asking({ given: true, until: "2026-12-26T14:55:00.000Z" }),
-    () => {
-      assert.match(dialog().textContent, /Saved until \d\d:55/u);
-    }
-  );
-
-  await pressIn(dialog(), "Delete New password for Bo Lee");
-  assert.equal(titleOf(), "Delete “New password” for Bo Lee (bo@example.com)?");
-  // The second click of the press that opened it is taken for no yes.
-  await vi.waitFor(async () => {
-    await pressIn(dialog(), "Delete");
-    assert.deepEqual(sentTo("connect::inputs::remove"), [
-      {
-        account: "main",
-        for_id: BO.id,
-        input: "next-password",
-        service: "admin",
-      },
+    await pressIn(dialog(), `Replace New password for ${bo}`);
+    assert.equal(titleOf(), `Replace “New password” for ${bo}`);
+    field().value = "another-for-bo";
+    await send("Replace New password");
+    assert.partialDeepStrictEqual(sentTo("connect::inputs::set"), [
+      { for_id: BO.id, text: "another-for-bo" },
     ]);
-  });
-  await vi.waitFor(() => {
-    assert.match(aloud(), /New password for Bo Lee is deleted/u);
-  });
-  assert.doesNotMatch(aloud(), EMAIL);
-});
+    await change(
+      asking({ given: true, until: "2026-12-26T14:55:00.000Z" }),
+      () => {
+        assert.match(dialog().textContent, /Saved until \d\d:55/u);
+      }
+    );
+
+    await pressIn(dialog(), `Delete New password for ${bo}`);
+    assert.equal(titleOf(), `Delete “New password” for ${bo}?`);
+    // The second click of the press that opened it is taken for no yes.
+    await vi.waitFor(async () => {
+      await pressIn(dialog(), "Delete");
+      assert.deepEqual(sentTo("connect::inputs::remove"), [
+        {
+          account: "main",
+          for_id: BO.id,
+          input: "next-password",
+          service: "admin",
+        },
+      ]);
+    });
+    await vi.waitFor(() => {
+      assert.ok(aloud().includes(`New password for ${bo} is deleted`), aloud());
+    });
+    holdsNone(live, aloud());
+  }
+);
 
 test("a question about one person's password is not answered for another's", async () => {
   const { change, container, sentTo } = await show(asking({ given: true }));
   await choose(container, "main", "What it may do");
-  await pressIn(dialog(), "Delete New password for Bo Lee");
+  await pressIn(dialog(), "Delete New password for Bo Lee (bo@example.com)");
   await change(asking({ for: ADA, given: true }), () => {
     assert.match(dialog().textContent, /New password for Ada Lovelace/u);
   });
@@ -469,7 +521,7 @@ test("a Delete that came too late says so, also once the list shows whose it is 
     asking({ given: true })
   );
   await choose(container, "main", "What it may do");
-  await pressIn(dialog(), "Delete New password for Bo Lee");
+  await pressIn(dialog(), "Delete New password for Bo Lee (bo@example.com)");
   lists.passedOn = true;
   await vi.waitFor(async () => {
     await pressIn(dialog(), "Delete");
@@ -489,7 +541,10 @@ test("a Stop asking that came too late says so on the account's row", async () =
   const { container, line, lists } = await show(asking());
   await pressIn(line(), GIVE);
   lists.passedOn = true;
-  await pressIn(dialog(), "Stop asking for a new password for Bo Lee");
+  await pressIn(
+    dialog(),
+    "Stop asking for a new password for Bo Lee (bo@example.com)"
+  );
   await vi.waitFor(() => {
     assert.ok(container.textContent.includes(CHANGED), "the row says why");
   });

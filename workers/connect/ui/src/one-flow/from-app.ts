@@ -126,7 +126,9 @@ const statusOf = (
 export const appAccountsFrom = (
   app: Installation,
   name: string,
-  checking: boolean
+  checking: boolean,
+  /** The console is on a stream or a shared screen. */
+  live = false
 ): readonly Account[] => {
   const { status, worker } = app;
   if (status === undefined) {
@@ -136,7 +138,7 @@ export const appAccountsFrom = (
     cannot: CANNOT,
     whyNot: whyNotOf(app, name),
     id: worker,
-    name: "Account",
+    name: live ? "Account" : name,
     nameless: true,
     status: checking ? { state: "checking" } : statusOf(status, name),
   };

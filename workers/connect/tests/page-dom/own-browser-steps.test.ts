@@ -18,6 +18,7 @@ import {
   pressIn,
   send,
 } from "./flow-dom.ts";
+import { broadcast, heldNow } from "./named-world.ts";
 
 const STEP = "connect::steps::step";
 const BRING = "connect::steps::bring";
@@ -43,7 +44,9 @@ const show = async (
   waits = false,
   /** What its worker's answer to a hand-over waits for. */
   held: Promise<unknown> = Promise.resolve(),
-  accounts: StepRow["accounts"] = []
+  accounts: StepRow["accounts"] = [],
+  /** Who the network says it is. */
+  name = "@ada"
 ) => {
   const reply = answers([]);
   const now = { answered: false, brought: waits };
@@ -56,9 +59,7 @@ const show = async (
         return { accounts: [] };
       }
       case "connect::steps::list": {
-        const unconfirmed = [
-          { account: "main", name: "@ada", sign_in: "brought-1" },
-        ];
+        const unconfirmed = [{ account: "main", name, sign_in: "brought-1" }];
         return {
           services: [
             now.brought && !now.answered
@@ -69,7 +70,7 @@ const show = async (
       }
       case STEP: {
         return now.brought
-          ? { account: "main", whose: { name: "@ada" } }
+          ? { account: "main", whose: { name } }
           : {
               account: "main",
               browser: { tab: "tab-1" },
@@ -206,3 +207,13 @@ for (const [press, yes] of [
     ]);
   });
 }
+
+test("the question on the row names a phone number, and on a shared screen covers it", async () => {
+  const { container } = await show(true, undefined, [], "+41 79 000 00 03");
+  await settles(() => {
+    assert.ok(container.textContent.includes("+41 79 000 00 03"));
+  });
+  await broadcast();
+  assert.doesNotMatch(heldNow(), /79 000|79-000/u);
+  buttonIn(container, "name hidden in broadcast mode");
+});

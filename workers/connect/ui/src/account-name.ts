@@ -1,3 +1,4 @@
+import { isDetail, isMadeFrom } from "./personal.ts";
 import type { Account, ServiceEntry } from "./suites.ts";
 
 // A provisional name from a paste, an opaque key identity, a hash or a record id.
@@ -28,6 +29,31 @@ export const identityName = (account: Account) => {
   return readable(identity.name);
 };
 
+/**
+ * An account's email, or its phone number, which counts as one here: the page reads it nowhere else.
+ * connect says an email by itself, and one from before says it only as who the account is.
+ */
+export const emailOf = (account: Account): string | undefined =>
+  [account.identity.email, identityName(account)].find(isDetail);
+
+/**
+ * The same for a website, which connect knows by its own name alone: the email of the app's account it
+ * was signed in for, else of the only one its name can have been made from.
+ */
+const emailAtApp = (
+  { account, app_account: tied }: Account,
+  atApp: readonly Account[]
+): string | undefined => {
+  const emails = atApp
+    .filter((each) =>
+      tied === undefined
+        ? isMadeFrom(account, emailOf(each) ?? "")
+        : each.account === tied
+    )
+    .flatMap((each) => emailOf(each) ?? []);
+  return new Set(emails).size === 1 ? emails[0] : undefined;
+};
+
 // Match labelFrom in keys.ts, including the space it leaves for a numeric suffix.
 const slugOf = (name: string) =>
   name
@@ -41,7 +67,9 @@ export const accountNames = (
   account: Account & { readonly display_name?: string },
   service: string,
   members: readonly { readonly name: string; readonly id: string }[],
-  peers: readonly Account[]
+  peers: readonly Account[],
+  /** For a website that belongs to an app: the app's accounts (accountsAtApp). */
+  atApp: readonly Account[] = []
 ) => {
   const generated = (text: string) => {
     const base = text.replace(/-\d+$/u, "");
@@ -74,6 +102,7 @@ export const accountNames = (
       : 0;
   const names = {
     displayName: display,
+    email: emailOf(account) ?? emailAtApp(account, atApp),
     serviceName: earlier === 0 ? service : `${service} ${earlier + 1}`,
     named,
     who: account.identity.name,
@@ -94,27 +123,33 @@ export const accountNames = (
     nameless: {
       addedAt: account.connected_at,
       name: count === undefined ? "Account" : `Account ${count}`,
+      service,
     },
   };
 };
 
-/**
- * Who the accounts of the app are that a website belongs to. Connect names a website's account like
- * the app's (src/web-links.ts), so its name can be made from an email it doesn't have itself.
- */
-export const appNamesOf = (
+/** The accounts of the app that a website belongs to. */
+export const accountsAtApp = (
   members: readonly ServiceEntry[],
   services: readonly ServiceEntry[],
   accounts: readonly Account[]
-): { readonly appNames?: readonly string[] } => {
+): readonly Account[] => {
   const apps = new Set(
     members.map(({ connecting }) => connecting?.part_of ?? "")
   );
   const suites = new Set(
     services.flatMap(({ id, suite }) => (apps.has(id) ? [suite] : []))
   );
-  const appNames = accounts.flatMap(({ identity, service }) =>
-    suites.has(service) ? [identity.name] : []
-  );
-  return appNames.length === 0 ? {} : { appNames };
+  return accounts.filter(({ service }) => suites.has(service));
 };
+
+/**
+ * Who they are. Connect names a website's account like the app's (src/web-links.ts), so its name can
+ * be made from an email it doesn't have itself.
+ */
+export const appNamesOf = (
+  atApp: readonly Account[]
+): { readonly appNames?: readonly string[] } =>
+  atApp.length === 0
+    ? {}
+    : { appNames: atApp.map(({ identity }) => identity.name) };

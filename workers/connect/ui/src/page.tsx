@@ -24,6 +24,7 @@ import {
   useAtomRefresh,
   useAtomSet,
   useAtomValue,
+  useBroadcasting,
 } from "iii-effect-ui/react";
 import { CircleAlert, Plug, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState, useEffect } from "react";
@@ -39,7 +40,9 @@ import {
 } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { inputAloud } from "./ahead-words.ts";
+import { useAnnouncement } from "./announcement.ts";
 import { useInstallations } from "./app-settings.ts";
+import { bothWays, readAll } from "./both-ways.ts";
 import { takeReturn } from "./come-back.ts";
 import type { ConsoleUi } from "./connect-page.tsx";
 import { RowLogo } from "./connection-logo.tsx";
@@ -75,7 +78,6 @@ import { Services } from "./services.tsx";
 import { BROWSER_PAGE, openedAhead } from "./sign-in-tab.ts";
 import type { Panels } from "./sign-in-tab.ts";
 import {
-  announcement as said,
   canSignInHere,
   cancelSignIn,
   webReadiness,
@@ -114,7 +116,13 @@ import { phases, stepRows } from "./steps-state.ts";
 import type { StepRow } from "./steps.ts";
 import { SuiteLogo } from "./suite-logo.tsx";
 import { retryable } from "./suites.ts";
-import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
+import type {
+  Action,
+  InputRow,
+  Mutable,
+  Snapshot,
+  SuiteRow,
+} from "./suites.ts";
 import { DescriptionRemoval } from "./unserved.tsx";
 import type { Waiting, WaitState } from "./waiting.ts";
 import type { WebReadiness } from "./web-readiness.ts";
@@ -256,6 +264,10 @@ const useReading = () => {
   const steps = useAtomValue(stepRows).waiting;
   return accounts || mcp || steps;
 };
+
+/** What a sentence about an input calls it. */
+const labelAloud = (input: InputRow) =>
+  bothWays((live) => inputAloud(input.label, input, live));
 
 const MINUTE_MS = 60_000;
 
@@ -419,6 +431,8 @@ const Body = ({
   const sitesRead = useAtomValue(webReadiness);
   const checkSites = useAtomRefresh(webReadiness);
   const now = useNow();
+  // Learned here once for all rows: what each account goes by, and whether anything is covered.
+  const live = useBroadcasting();
   const settled = useSettled();
   const locked = useAtomValue(listsAreOld);
   const stepsLocked = useIsOld(stepRows);
@@ -436,7 +450,8 @@ const Body = ({
             mcpServices,
             manual,
             tools,
-            fromVault
+            fromVault,
+            live
           ),
     [
       data,
@@ -448,6 +463,7 @@ const Body = ({
       manual,
       tools,
       fromVault,
+      live,
     ]
   );
   const reading = useReading();
@@ -459,12 +475,13 @@ const Body = ({
       settled && data !== null
         ? listedEnds(rows, {
             accounts: data.accounts,
+            live,
             phases: stepPhases,
             removing,
             waiting,
           })
         : [],
-    [data, removing, rows, settled, stepPhases, waiting]
+    [data, live, removing, rows, settled, stepPhases, waiting]
   );
   const tryAgain = <TryAgain onPress={refresh} />;
   if (data === null && error !== null) {
@@ -740,7 +757,9 @@ export const AccountsPage = ({
       dispatch(wait);
     }
   }, [areOld, panelContext, data, dispatch]);
-  const problems = useAtomValue(suiteProblems);
+  const kept = useAtomValue(suiteProblems);
+  const live = useBroadcasting();
+  const problems = useMemo(() => readAll(kept, live), [kept, live]);
   const leaving = usePanelReturn(rootRef, useAtomRefresh(webReadiness));
   const openingMcp = usePanelReturn(rootRef, useAtomRefresh(mcpAccountRows));
   const checkedSites = useAtomValue(webReadiness);
@@ -759,7 +778,7 @@ export const AccountsPage = ({
     : AsyncResult.getOrElse(checkedSites, () => new Map());
   const pressContinue = useAtomSet(continueSignIn);
   const finish = useAtomSet(continueSignIn, { mode: "promise" });
-  const announcement = useAtomValue(said);
+  const announcement = useAnnouncement();
   const start = useAtomSet(startSignIn);
   // Asked before any click, so a click that cannot go to iii's browser opens its tab at once.
   const hereAnswer = useAtomValue(canSignInHere);
@@ -862,7 +881,7 @@ export const AccountsPage = ({
         const given: Mutable<InputGiven> = {
           account,
           input: input.name,
-          label: inputAloud(input.label, input),
+          label: labelAloud(input),
           service: input.service,
           suite,
           who: whoAloud(suite, row),
@@ -956,7 +975,7 @@ export const AccountsPage = ({
           account: row.account,
           ...(input.ahead?.for !== undefined && { forId: input.ahead.for.id }),
           input: input.name,
-          label: inputAloud(input.label, input),
+          label: labelAloud(input),
           service: input.service,
           suite,
           who: whoAloud(suite, row),

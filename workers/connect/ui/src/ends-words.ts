@@ -137,6 +137,8 @@ export interface EndsAccount {
   readonly title: string;
   /** What it goes by, where its name is covered: the title stands for that name. */
   readonly covered?: Called | undefined;
+  /** What it goes by, where what stands beside that is readable too. */
+  readonly beside?: Called | undefined;
   /** Its stored name was made from an email or a phone number, so no line says it. */
   readonly made?: true | undefined;
   readonly wants?: Wants | undefined;
@@ -151,7 +153,7 @@ export interface EndsLine {
   readonly url?: string;
   readonly text: string;
   readonly who: string;
-  /** What is drawn covered beside who it is. */
+  /** What is drawn beside who it is, live under a cover. */
   readonly covered?: Called;
   /** Every account it is about, where its button does away with their end. */
   readonly cures?: readonly EndsAccount[];
@@ -285,7 +287,7 @@ const whoIs = (
     : `${serviceName} (${title})`;
 };
 
-/** One account's line, with its covered name where the line would say that name. */
+/** One account's line, with what stands beside its name where the line would say that name. */
 const drawn = (
   account: EndsAccount,
   accounts: readonly EndsAccount[],
@@ -296,7 +298,8 @@ const drawn = (
       each.service === account.service && each.account !== account.account
   );
   const line = lineFor(whoIs(account, others));
-  const { covered, named } = account;
+  const { named } = account;
+  const covered = account.covered ?? account.beside;
   return covered === undefined ||
     covered.details.length === 0 ||
     (!named && others.length === 0)
@@ -312,8 +315,17 @@ const namedTogether = (
   if (services.length > 1) {
     return { text: "", who: namesIn(services) };
   }
-  const names = accounts.map(({ account, made, title }) =>
-    title === "" ? (made === true && "Account") || account : title
+  const names = accounts.map(
+    ({ account, beside, made, serviceName, title }) => {
+      if (title !== "") {
+        return title;
+      }
+      // Its stored name can be made from an email, which its row then calls it by.
+      if (beside !== undefined) {
+        return serviceName;
+      }
+      return made === true ? "Account" : account;
+    }
   );
   return { text: ` (${namesIn(names)})`, who: services.join("") };
 };
@@ -327,7 +339,7 @@ const firstDay = (accounts: readonly EndsAccount[], now: Date): string => {
     .toSorted((one, other) => Date.parse(one.at) - Date.parse(other.at));
   return first === undefined
     ? ""
-    : `The first ends ${first.latest ? "by" : "on"} ${whenOf(first.at, now)}. `;
+    : `The next ends ${first.latest ? "by" : "on"} ${whenOf(first.at, now)}. `;
 };
 
 /** What does away with the end of these accounts, all by one page: said once, naming each. */

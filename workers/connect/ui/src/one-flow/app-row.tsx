@@ -2,7 +2,7 @@
 // any other. The dialog says where it is set up, with its settings one press away.
 import { Button } from "console-blocks/ui/button";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { useAtom, useAtomValue, useBroadcasting } from "iii-effect-ui/react";
 import { useState } from "react";
 
 import { settingsOf } from "../app-settings.ts";
@@ -30,6 +30,7 @@ export const AppRow = ({ app }: { readonly app: Installation }) => {
   const locked = useIsOld(installed);
   const [open, setOpen] = useState<{ readonly own?: string }>();
   const name = installationName(app);
+  const live = useBroadcasting();
   const service = appServiceFrom(app, name);
   const settings = settingsOf(app);
   const failed =
@@ -43,7 +44,7 @@ export const AppRow = ({ app }: { readonly app: Installation }) => {
   };
   return (
     <FlowRow
-      accounts={appAccountsFrom(app, name, check.waiting)}
+      accounts={appAccountsFrom(app, name, check.waiting, live)}
       dialog={{
         blockedAction: (
           <div className="flex gap-2">

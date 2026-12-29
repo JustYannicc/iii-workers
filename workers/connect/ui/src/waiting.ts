@@ -4,6 +4,9 @@
 // needing a person) connect raises connect::accounts::on-changed with the suite and the account.
 // The page also follows the attempt itself, including failures that raise no account event.
 import type { AccountEvent, codeSignIn } from "../../src/contracts.ts";
+import { bothWays, readAs } from "./both-ways.ts";
+import type { BothWays } from "./both-ways.ts";
+import { ofService } from "./called.ts";
 import type { RedirectConfirmation } from "./redirect-confirmation.ts";
 import type { Action, SignInInput } from "./suites.ts";
 
@@ -150,9 +153,8 @@ export const inBrowserWaiting = (
 
 /**
  * What an event ends, and the sentence to announce for each wait it ends. The sentence names the
- * account by `who`, what stands readable for it on its row (a login, Account 2), or only the suite when
- * the page does not know it yet or it is the suite's only one and its name is covered; never an email, connect's name for the
- * account, or anything the event says in words.
+ * account by `who`, what it goes by on its row, or only the suite when the page does not know it yet
+ * or that says no more; never connect's name for the account, or anything the event says in words.
  */
 export const settle = (
   waiting: readonly Waiting[],
@@ -166,7 +168,8 @@ export const settle = (
   const named = who === undefined || who.trim() === "" ? undefined : who;
   return {
     done: over.map((each) => {
-      const whom = named === undefined ? each.name : `${each.name}: ${named}`;
+      const whom =
+        named === undefined ? each.name : ofService(each.name, named);
       if (event.status === "connected") {
         return `${whom} is connected.`;
       }
@@ -182,7 +185,7 @@ export const settle = (
 export interface WaitState {
   readonly undo: readonly { readonly suite: string; readonly action: Action }[];
   readonly waiting: readonly Waiting[];
-  readonly said: { readonly seq: number; readonly text: string } | null;
+  readonly said: { readonly seq: number; readonly text: BothWays } | null;
 }
 
 export type WaitAction =
@@ -224,7 +227,7 @@ export type WaitAction =
       readonly type: "event";
       readonly event: AccountEvent;
       /** Who the event's account is, as its row shows it, when the page knows. */
-      readonly who?: string;
+      readonly who?: BothWays;
     };
 
 export const noWaits: WaitState = { said: null, undo: [], waiting: [] };
@@ -348,7 +351,10 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
           ),
         };
       }
-      const { done, left } = settle(state.waiting, action.event, action.who);
+      const { event: ended, who = "" } = action;
+      const settled = (live: boolean) =>
+        settle(state.waiting, ended, readAs(who, live));
+      const { done, left } = settled(true);
       const next =
         event.status === "connected"
           ? {
@@ -367,7 +373,10 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
         ? next
         : {
             ...next,
-            said: { seq: (state.said?.seq ?? 0) + 1, text: done.join(" ") },
+            said: {
+              seq: (state.said?.seq ?? 0) + 1,
+              text: bothWays((live) => settled(live).done.join(" ")),
+            },
             waiting: left,
           };
     }

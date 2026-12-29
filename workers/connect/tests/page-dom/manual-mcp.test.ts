@@ -355,9 +355,7 @@ test("unapproved, conflicting and unsupported servers leave their configuration 
   }
   page.find("1password");
   assert.equal(page.list()?.children.length, 2);
-  assert.ok(
-    has(page.container, '[aria-label="Sign in again: Account at 1Password"]')
-  );
+  assert.ok(has(page.container, '[aria-label="Sign in again: 1Password"]'));
   assert.match(
     page.list()?.textContent ?? "",
     /Change it in its settings\..*This can't be managed here yet\./u

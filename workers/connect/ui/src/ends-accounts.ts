@@ -130,11 +130,18 @@ const opensForm = (suite: SuiteRow, row: AccountRow): boolean =>
   secretPlace(suite, row)?.at === "app" &&
   statusFrom(suite, row).fix?.does !== "app";
 
-/** What the list calls an account: its name where that can be read, else what stands for it. */
+/**
+ * What the list calls an account: what its row does. Live its name where that can be read, else what
+ * stands for it.
+ */
 const titled = (
   called: Called,
+  live: boolean,
   name = called.tag
-): Pick<EndsAccount, "covered" | "made" | "title"> => {
+): Pick<EndsAccount, "beside" | "covered" | "made" | "title"> => {
+  if (!live) {
+    return { beside: called, title: called.tag };
+  }
   const made = called.made === undefined ? {} : { made: true as const };
   return called.hidden === true
     ? { ...made, covered: called, title: called.tag }
@@ -178,14 +185,22 @@ const ofSuite = (
         waits.some((wait) => wait.account === row.account),
       // Nothing is asked of the person for an account they are removing.
       leaving: going.includes(row.account),
-      ...titled(calledIn(suite, row), accountTitle(row).title),
+      ...titled(
+        calledIn(suite, row),
+        suite.live === true,
+        accountTitle(row).title
+      ),
       wants: wantsOf(suite, row),
     },
     suite,
   }));
 };
 
-const ofStep = (step: StepRow, phase: Phase): readonly ListedEnd[] =>
+const ofStep = (
+  step: StepRow,
+  phase: Phase,
+  live: boolean
+): readonly ListedEnd[] =>
   step.accounts.map((account) => ({
     account,
     from: "step",
@@ -203,7 +218,7 @@ const ofStep = (step: StepRow, phase: Phase): readonly ListedEnd[] =>
         inProgress(phase) &&
         "account" in phase &&
         phase.account === account.account,
-      ...titled(stepCalled(step, account)),
+      ...titled(stepCalled(step, account, live), live),
     },
     step,
   }));
@@ -211,7 +226,8 @@ const ofStep = (step: StepRow, phase: Phase): readonly ListedEnd[] =>
 /** Only the accounts connect keeps: one set up outside this page is not renewed from it. */
 const ofMcp = (
   service: McpServiceShown,
-  waiting: readonly Waiting[]
+  waiting: readonly Waiting[],
+  live: boolean
 ): readonly ListedEnd[] => {
   const { row } = service;
   if (row === undefined) {
@@ -232,7 +248,10 @@ const ofMcp = (
       serviceName: service.name,
       signingIn:
         wait?.server === account.server && !finishedSignIn(wait, account),
-      ...titled(mcpCalled(service.name, row.accounts, account.label)),
+      ...titled(
+        mcpCalled(service.name, row.accounts, account.label, live),
+        live
+      ),
     },
   }));
 };
@@ -244,11 +263,14 @@ export const listedEnds = (
   rows: readonly ServiceRow[],
   {
     accounts,
+    live = false,
     phases,
     removing = NONE,
     waiting,
   }: {
     readonly accounts: readonly Account[];
+    /** The console is on a stream or a shared screen. */
+    readonly live?: boolean;
     readonly phases: Readonly<Record<string, Phase>>;
     /** Those the person is removing now. */
     readonly removing?: readonly Removing[];
@@ -259,8 +281,8 @@ export const listedEnds = (
     ...row.suites
       .flatMap(waysOf)
       .flatMap((suite) => ofSuite(suite, accounts, waiting, removing)),
-    ...row.steps.flatMap((step) => ofStep(step, phases[step.id] ?? IDLE)),
-    ...row.mcp.flatMap((service) => ofMcp(service, waiting)),
+    ...row.steps.flatMap((step) => ofStep(step, phases[step.id] ?? IDLE, live)),
+    ...row.mcp.flatMap((service) => ofMcp(service, waiting, live)),
   ]);
 
 /** Those with something for their person to do, one whose sign-in is open now among them. */

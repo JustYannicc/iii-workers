@@ -11,6 +11,7 @@ import { test, vi } from "vitest";
 
 import { answers, service } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
+import { broadcast } from "./named-world.ts";
 import {
   dialogButtons,
   dialogNow,
@@ -308,33 +309,45 @@ test("an account that works says that its new sign-in could not be confirmed, wi
   assert.match(text(), /Connected/u);
 });
 
-/** Who an account is that nobody named: the page covers the email. */
+/** Who an account is that nobody named: it goes by its email, on a shared screen by a stand-in. */
 const byEmail = (name: string) => ({
   identity: { id: `network:${name}`, name },
   named: false,
 });
 
-test("a kept sign-in names an account called by its email only as the page does, on its line and out loud", async () => {
-  const { called, page, text } = await mount({
-    answer: {
-      "connect::accounts::web-check": () => ({ state: "not_confirmed" }),
-    },
-    other: () => ({ ...WORKS, ...byEmail("bo@example.com") }),
-    stands: () => ({ ...WITH_KEPT, ...byEmail("ada@example.com") }),
-  });
-  const check = "Check again: Account 1 at Network";
-  await vi.waitFor(() => {
-    assert.equal(page.button(check).disabled, false);
-  });
-  await page.press(check);
-  await vi.waitFor(() => {
-    assert.match(text(), /still couldn't confirm the sign-in/u);
-  });
-  assert.deepEqual(called("connect::accounts::web-check"), [key]);
-  const aloud = [...page.said.values()].join(" ");
-  assert.match(aloud, /Account 1 · We still couldn't confirm the sign-in/u);
-  assert.doesNotMatch(aloud, /example\.com/u);
-});
+test.each([
+  ["ada@example.com", false],
+  ["Account 1", true],
+])(
+  "a kept sign-in names its account as the page does, on its line and out loud: %s",
+  async (name, live) => {
+    if (live) {
+      await broadcast();
+    }
+    const { called, page, text } = await mount({
+      answer: {
+        "connect::accounts::web-check": () => ({ state: "not_confirmed" }),
+      },
+      other: () => ({ ...WORKS, ...byEmail("bo@example.com") }),
+      stands: () => ({ ...WITH_KEPT, ...byEmail("ada@example.com") }),
+    });
+    const check = `Check again: ${name} at Network`;
+    await vi.waitFor(() => {
+      assert.equal(page.button(check).disabled, false);
+    });
+    await page.press(check);
+    await vi.waitFor(() => {
+      assert.match(text(), /still couldn't confirm the sign-in/u);
+    });
+    assert.deepEqual(called("connect::accounts::web-check"), [key]);
+    const aloud = [...page.said.values()].join(" ");
+    assert.ok(
+      aloud.includes(`${name} · We still couldn't confirm the sign-in`),
+      aloud
+    );
+    assert.equal(/example\.com/u.test(aloud), !live);
+  }
+);
 
 test("a new sign-in that turns out to be no good leaves the account as it was, and says so once", async () => {
   let isKept = true;

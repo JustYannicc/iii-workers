@@ -8,6 +8,7 @@ import type { stepsList, StepShown } from "../../src/contracts.ts";
 import { readable } from "./account-name.ts";
 import { calledAmong, labelNumber, openly } from "./called.ts";
 import type { Called } from "./called.ts";
+import { isDetail } from "./personal.ts";
 
 type ListedStep = (typeof stepsList.output.Type)["services"][number];
 
@@ -240,15 +241,38 @@ export const stepAccountTitle = (
     : { title, who: identity };
 };
 
+/** Its email or phone number: the network says it only as who the account is. */
+const stepEmailOf = ({ name }: StepAccountRow): string | undefined =>
+  [readable(name)].find(isDetail);
+
+/** Whether nothing names it, neither the person nor its network. */
+const isUnnamed = (account: StepAccountRow): boolean =>
+  account.title === undefined &&
+  readable(account.display_name) === undefined &&
+  readable(account.name) === undefined;
+
 /** What an account goes by on its row. */
-export const stepCalled = (row: StepRow, account: StepAccountRow): Called =>
+export const stepCalled = (
+  row: StepRow,
+  account: StepAccountRow,
+  /** Whether the console is on a stream or a shared screen. */
+  live: boolean
+): Called =>
   calledAmong(
     row.accounts
       .toSorted((a, b) => labelNumber(a.account) - labelNumber(b.account))
       .map((each) => {
         const { title, who } = stepAccountTitle(each, row.name);
-        return { id: each.account, name: title, who };
-      })
+        return {
+          id: each.account,
+          name: title,
+          who,
+          email: stepEmailOf(each),
+          isGiven: each.title !== undefined,
+          service: isUnnamed(each) ? row.name : undefined,
+        };
+      }),
+    live
   ).get(account.account) ?? openly("Account");
 
 /** The most a name Rename gives may hold, as connect takes it. */
