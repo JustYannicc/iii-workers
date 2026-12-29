@@ -20,6 +20,7 @@ import {
   noteOf,
   renews,
 } from "../look.ts";
+import { isMadeFrom } from "../personal.ts";
 import { givenSite, NOT_TIED } from "../suites.ts";
 import type {
   AccountRow,
@@ -474,8 +475,11 @@ const aboutOf = (
     called.details.includes(accountTitle(row).who ?? "")
       ? undefined
       : accountTitle(row).who,
-    // Of several, the person has to know which one an approval means.
-    suite.accounts.length > 1 && called.tag !== row.account
+    // Of several, the person has to know which one an approval means. The email it goes by tells
+    // that of ada-example-com.
+    suite.accounts.length > 1 &&
+    called.tag !== row.account &&
+    (suite.live === true || !isMadeFrom(row.account, row.email ?? ""))
       ? `Approvals may call it ${row.account}.`
       : undefined,
     // With no name to tell it by, the day it was added does.

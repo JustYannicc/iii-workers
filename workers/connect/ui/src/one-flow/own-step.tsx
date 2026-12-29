@@ -8,6 +8,7 @@ import { QrCode } from "../qr.tsx";
 import { SECRET_INPUT_CLASS, takeSecret } from "../secret-field.ts";
 import { doThis, lastsFor, secondsLeft } from "../steps.ts";
 import type { AskedField, Instead, Phase } from "../steps.ts";
+import { useStreams } from "../streams.ts";
 import { Said } from "./app-form.tsx";
 import { Busy } from "./waiting-step.tsx";
 
@@ -50,6 +51,7 @@ const AskForm = ({
 }) => {
   const id = useId();
   const [problem, setProblem] = useState<string>();
+  const streams = useStreams();
   return (
     <form
       className="flex flex-col gap-3"
@@ -85,6 +87,12 @@ const AskForm = ({
             className={SECRET_INPUT_CLASS}
             id={`${id}-${field.name}`}
             inputMode={field.kind === "phone" ? "tel" : undefined}
+            // A password is masked and a code is nobody's: what was typed of those stays.
+            key={
+              field.kind === "phone" || field.kind === "text"
+                ? streams
+                : undefined
+            }
             name={field.name}
             type={INPUT_TYPE[field.kind]}
           />

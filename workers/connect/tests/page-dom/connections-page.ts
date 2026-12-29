@@ -54,6 +54,8 @@ export const mountConnections = async (
   const prompts: string[] = [];
   /** What the page said out loud, by its number. */
   const said = new Map<number, string>();
+  /** What its live region holds now. */
+  let region = "";
   const host: ComponentProps<typeof ConnectPage>["host"] = { iii: client.iii };
   if (options.panels === true) {
     host.panels = {
@@ -69,6 +71,7 @@ export const mountConnections = async (
     PageHeader: ({ title }) => createElement("h1", null, title),
     PageMain: ({ children }) => createElement("main", null, children),
     LiveRegion: ({ announcement }) => {
+      region = announcement?.text ?? "";
       if (announcement !== null) {
         said.set(announcement.seq, announcement.text);
       }
@@ -156,6 +159,7 @@ export const mountConnections = async (
     timeouts: client.timeouts,
     fire: client.fire,
     said,
+    region: () => region,
     prompts,
     opened,
     tabs,

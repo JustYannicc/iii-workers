@@ -86,9 +86,14 @@ export const CONSENT = "00000000-0000-4000-8000-000000000001";
 
 export const show = async ({
   accounts = [ADA, BO],
+  cloud = "connected",
+  phones = PHONES.accounts,
   services = [MUSIC],
 }: {
   readonly accounts?: readonly Account[];
+  /** How the MCP server's account stands. */
+  readonly cloud?: "connected" | "sign_in_again";
+  readonly phones?: StepRow["accounts"];
   readonly services?: readonly ServiceEntry[];
 } = {}) => {
   const reply = answers([]);
@@ -107,7 +112,7 @@ export const show = async ({
           return { clients: [APP] };
         }
         case "connect::steps::list": {
-          return { services: [PHONES] };
+          return { services: [{ ...PHONES, accounts: phones }] };
         }
         case "connect::mcp-accounts::list": {
           return {
@@ -118,7 +123,7 @@ export const show = async ({
                     by: "connect",
                     label: "main",
                     server: "cloud-main",
-                    state: "connected",
+                    state: cloud,
                     title: "dana@example.com",
                   },
                 ],
@@ -159,7 +164,7 @@ export const show = async ({
     // The last list that is read, however it names its accounts.
     assert.match(
       page.container.textContent,
-      /WhatsApp[^]*(?:Account 2|79 000 00 02)/u
+      /WhatsApp[^]*(?:Account [12]|79 000 00 0[24])/u
     );
   });
   return {

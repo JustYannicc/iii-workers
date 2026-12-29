@@ -23,6 +23,7 @@ import {
   send,
   type,
 } from "./flow-dom.ts";
+import { broadcast, heldNow } from "./named-world.ts";
 
 /** A key's account its service named, or one the person did. */
 const accountOf = (
@@ -322,4 +323,22 @@ test("a key that goes with an email asks for it, and a slip beside the key leave
     [again?.required, again?.placeholder],
     [false, "Leave empty to keep it"]
   );
+});
+
+test("an email typed beside a key goes when the console goes on a stream; the key and the address stay", async () => {
+  const { press } = await page(DESK, [], () =>
+    accountOf("desk", "ada", { site: "acme" })
+  );
+  await press("Add account for Desk");
+  const [site, user, secret] = fields();
+  assert.ok(site && user && secret);
+  type(secret, "typed-already");
+  type(site, "acme");
+  type(user, "ada@exam");
+  await broadcast();
+  assert.deepEqual(
+    fields().map(({ value }) => value),
+    ["acme", "", "typed-already"]
+  );
+  assert.equal(heldNow().includes("ada@exam"), false);
 });
