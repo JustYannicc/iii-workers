@@ -6,8 +6,8 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  SHORTCUTS: e8d2cdd3950e1d18586b42da8683802654964549
-  LOCK: 61335ed4c65b5ae6977ce98bf422d18c7f998c5b
+  SHORTCUTS: 15dd84160e6957a39de5e0986298d038a8a7c693
+  LOCK: abec27850f48ef44a2eb4e869b14c59642e37165
   III_TELEMETRY_ENABLED: "false"
 jobs:
   shortcuts:
@@ -25,7 +25,7 @@ jobs:
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ade/web typecheck
       - if: "!cancelled()"
-        run: pnpm --dir ade/web exec biome check src/App.tsx src/lib/launch-shortcuts.ts src/lib/launch-shortcuts.test.ts public/manifest.webmanifest
+        run: pnpm --dir ade/web exec biome check src/App.tsx src/hooks/use-conversations.new-draft.test.tsx src/lib/launch-shortcuts.ts src/lib/launch-shortcuts.test.ts public/manifest.webmanifest
       - if: "!cancelled()"
         run: sudo apt-get install -y -q ripgrep >/dev/null && bash scripts/check-terminology.sh
       - if: "!cancelled()"

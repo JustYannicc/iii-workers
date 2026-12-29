@@ -24,7 +24,7 @@ for (const [name, query] of [['plain', ''], ['new-chat', '?open=new-chat'], ['se
     page.on('pageerror', (error) => errors.push(error.message))
     const address = new URL(query, stack.url)
     await page.goto(address.href)
-    await page.waitForTimeout(6000)
+    await page.waitForTimeout(11_000)
     await page.screenshot({ path: path.join(out, `${name}.png`) })
     const seen = await page.evaluate(() => ({
       address: location.search,
