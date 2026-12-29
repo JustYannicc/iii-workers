@@ -1,12 +1,27 @@
 name: Several files fit a link
 on:
   push:
-    branches: ["proof/choose-the-file-8"]
+    branches: ["proof/choose-the-file-9"]
 permissions:
   contents: read
 env:
-  COMMIT: 7e50128f84a30b61215cd5a09e8cf528af134f60
+  COMMIT: e1042d817349d85ee108474a6d037239b167f8ce
 jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: the menu, commit: e1042d817349d85ee108474a6d037239b167f8ce }
+          - { name: the folders, commit: b1a8b2bff774958ab6c3517d2a982d567ab75dc2 }
+    name: console types and link tests, ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components/chat
   build:
     strategy:
       fail-fast: false

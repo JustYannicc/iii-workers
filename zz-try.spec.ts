@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, openSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, openSession, test } from './harness-stack'
 
@@ -23,6 +23,10 @@ test('several files fit a link', async ({ page, stack }) => {
     mkdirSync(path.dirname(path.join(other, file)), { recursive: true })
     writeFileSync(path.join(other, file), text)
   }
+  put('.git/HEAD', 'ref: refs/heads/main\n')
+  // The chat's folder by another path.
+  const lane = path.join(path.dirname(shop), 'lane')
+  symlinkSync(shop, lane)
   put('packages/api/gate.ts', '// the gate of the api\n')
   put('packages/web/gate.ts', '// the gate of the web\n')
   put('src/both.ts', '// both, in the garden\n')
@@ -69,7 +73,7 @@ test('several files fit a link', async ({ page, stack }) => {
       say('result', await call('session::append', { session_id, message: { role: 'function_result', function_call_id: id, function_id: 'shell::exec', content: [{ type: 'text', text: 'done' }], is_error: false, timestamp: Date.now() } }))
     }
     await ran('call-a', { command: `cd ${other}/deep && ls` })
-    await ran('call-b', { command: 'ls', args: [], cwd: path.join(shop, 'packages/api') })
+    await ran('call-b', { command: 'ls', args: [], cwd: path.join(lane, 'packages/api') })
     await ran('call-c', { command: `cd ${path.join(path.dirname(shop), 'gone')} && ls` })
     await ran('call-d', { command: 'date' })
     await said([{ type: 'text', text: 'I fixed [the press](src/press.ts:12). The check is in `gate.ts`, the recipe in `cider.md`. `src/both.ts` stays, the `plan.md` too, `latch.ts` is new, `index.ts` as well, `harvest.config.ts` is set, `crate.ts` full, and `gone.ts` is no more.' }], 'end')
