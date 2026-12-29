@@ -1,6 +1,6 @@
 // Accounts that are API keys. The person picks a key the secret store already holds; connect
 // keeps only its name, reads the key at each use, and is the only one that sends it anywhere.
-import { Cause, Effect, Option, Redacted, Struct } from "effect";
+import { Cause, Effect, Option, Predicate, Redacted, Struct } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -38,7 +38,7 @@ import type { CallingWorker } from "./calling-worker.ts";
 import { paidMiss } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
-import type { Service, SignInFailed } from "./contracts.ts";
+import type { Service, SignInFailed, UnknownService } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import {
@@ -143,7 +143,7 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
     return yield* refused(
       withheld === true
         ? say("keys.withheld", { service: serviceName })
-        : keyCheckRefusal(service, status)
+        : (whereAndWho(service, status) ?? keyCheckRefusal(service, status))
     );
   }
   const at = yield* now;
@@ -207,6 +207,27 @@ export const keyCheckRefusal = (
       ? say("keys.answered-server", { status })
       : say("keys.answered-other", { status }));
   return say("keys.check-answered", { meant, service });
+};
+
+/**
+ * What a refusal says of what the person gave beside the key, where it can: the address, for a
+ * service each account has at its own, and the user, for a key sent as basic auth.
+ */
+const whereAndWho = (
+  { auth, id, site }: Service,
+  status: number
+): Said | undefined => {
+  const service = nameOf({ id });
+  if (site !== undefined && status === 404) {
+    return say("keys.nothing-at-site", { service });
+  }
+  if (auth.type !== "api_key" || auth.in !== "basic") {
+    return undefined;
+  }
+  if (status === 401) {
+    return say("keys.refused-with-user", { service });
+  }
+  return status === 403 ? say("keys.user-not-let-in", { service }) : undefined;
 };
 
 /** The user a key sent as basic auth goes with; none for other keys. */
@@ -1168,6 +1189,27 @@ const forAccount = Effect.fnUntraced(function* forAccount(
   return { ...given, account: made.account };
 });
 
+/**
+ * Why a pasted key was refused, for whoever reads the log: the id of what connect said, and of what
+ * it says the service's answer meant. Both are connect's own; nothing the person gave is in them.
+ */
+const noteRefusal = Effect.fnUntraced(function* noteRefusal(
+  failure: SignInFailed | UnknownService
+) {
+  if (failure._tag !== "SignInFailed" || failure.said === undefined) {
+    return;
+  }
+  const { args, id } = failure.said;
+  const { meant } = args;
+  const log = yield* EvlogLogger;
+  log.set({
+    connect: {
+      refused: id,
+      ...(Predicate.isObject(meant) && { refused_as: meant.id }),
+    },
+  });
+});
+
 export const linkNewKeyLive = implement(linkNewKey, (given) =>
   besideTakeOver(
     given.service,
@@ -1230,5 +1272,8 @@ export const linkNewKeyLive = implement(linkNewKey, (given) =>
       }
       return account;
     })
-  ).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
+  ).pipe(
+    Effect.tapError(noteRefusal),
+    Effect.tap(() => deliverAll().pipe(Effect.ignore))
+  )
 );

@@ -629,7 +629,7 @@ test("a key sent as basic auth goes with the user the person gave", async () => 
   const { colon, linked, response, without, wrong } = exit.value;
   assert.match(failure(without).message, /say which/u);
   assert.match(failure(colon).message, /colon/u);
-  assert.match(failure(wrong).message, /refused the key/u);
+  assert.match(failure(wrong).message, /refused the email address or the key/u);
   assert.equal(linked.user, ADA.email);
   assert.equal(response.status, 200);
 });
