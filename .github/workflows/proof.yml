@@ -1,0 +1,63 @@
+name: iii with everything joined
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 331d7c3dbb6e081724daf233856880881f1feca2
+  MORE: "provider-claude-code acp-client browser voice"
+jobs:
+  programs:
+    name: "the finished programs, tried in another folder"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env: { III_ENGINE_WS_URL: "", III_URL: "" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: What voice needs to compile, and room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get update >/dev/null && sudo apt-get install -y cmake libvulkan-dev glslc spirv-headers libcap-ng-dev >/dev/null
+          df -h / | tail -1
+      - name: Build
+        run: |
+          # A debug build reads the console's pages from the folder it was built in. Here they go into the program.
+          sed -i 's/^rust-embed = .*interpolate-folder-path"\]/rust-embed = { version = "8", features = ["interpolate-folder-path", "debug-embed"]/' ade/Cargo.toml
+          grep -n '^rust-embed.*debug-embed.*}' ade/Cargo.toml
+          # Commits before 29 December, 22:15: start.sh didn't build acp-client's second part yet.
+          grep -q '"$w/cursor"' try/start.sh || sed -i 's#"$w/ui" "$w/native-ui"; do#"$w/ui" "$w/native-ui" "$w/cursor"; do#' try/start.sh
+          grep -c '"$w/cursor"' try/start.sh
+          time TRY_MORE="$MORE" try/start.sh build
+      - name: Pack
+        run: |
+          strip .try/bin/*; mkdir -p .try/shim
+          printf '#!/bin/sh\necho "nothing is built here" >&2\nexit 1\n' > .try/shim/corepack; cp .try/shim/corepack .try/shim/rustup; chmod +x .try/shim/*
+          cat > start-package.sh <<'S'
+          #!/usr/bin/env bash
+          # Starts the finished programs, nothing is compiled. Lies in the root of a checkout of exactly this commit: 331d7c3dbb6e081724daf233856880881f1feca2
+          cd "$(dirname "$0")" || exit 1
+          [ "$(git rev-parse HEAD)" = 331d7c3dbb6e081724daf233856880881f1feca2 ] || { echo "This checkout isn't at 331d7c3dbb6e081724daf233856880881f1feca2. Nothing was started."; exit 1; }
+          PATH="$PWD/.try/shim:$PATH" TRY_MORE="provider-claude-code acp-client browser voice" exec try/start.sh "$@"
+          S
+          chmod +x start-package.sh; ls -lh .try/bin
+          for f in .try/bin/*; do ldd "$f" | awk '{print $1}'; done | sort | uniq -c
+          tar --zstd -cf "$RUNNER_TEMP/programs.tar.zst" .try/bin .try/shim .try/engine .try/built start-package.sh; ls -lh "$RUNNER_TEMP/programs.tar.zst"
+      - name: Try it in another folder, without a compiler and without the first one
+        run: |
+          mkdir /tmp/elsewhere && cd /tmp/elsewhere && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          mv "$GITHUB_WORKSPACE/ade" "$GITHUB_WORKSPACE/ade-away"
+          tar --zstd -xf "$RUNNER_TEMP/programs.tar.zst"
+          time ./start-package.sh
+          curl -fsS http://127.0.0.1:18113/ > page.html; J=$(grep -oE 'assets/[A-Za-z0-9_.-]+\.js' page.html | head -1); echo "page loads $J"
+          test -n "$J"; test "$(curl -fsS "http://127.0.0.1:18113/$J" | wc -c)" -gt 10000
+          .try/bin/iii call engine::workers::list -n try-everything --engine ws://127.0.0.1:18134 --json '{}' > workers.json || true
+          for w in $MORE harness ade; do grep -q "$w" workers.json && echo "there: $w" || { echo "MISSING: $w"; bad=1; }; done
+          ./start-package.sh stop; exit ${bad:-0}
+      - if: always()
+        run: tail -60 /tmp/elsewhere/.try/compose.log || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: programs, path: "${{ runner.temp }}/programs.tar.zst", retention-days: 10, compression-level: 0, if-no-files-found: ignore }
