@@ -182,11 +182,6 @@ const provenStatus = (suite: SuiteRow, row: AccountRow): Status => {
     };
   }
   if (proven(row)) {
-    if (row.useChecking === true) {
-      // When it was last checked is not said beside it. What is wrong besides is.
-      const { workedAt: _workedAt, ...besides } = status;
-      return { ...besides, state: "checking" };
-    }
     status.state = "connected";
     // What stops its checks is said beside it.
     if (row.trouble === "saved_unreadable") {

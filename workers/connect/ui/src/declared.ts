@@ -104,9 +104,17 @@ export const waitsForApis = (suite: SuiteRow, row: AccountRow): boolean =>
   (suite.notYet === undefined || proven(row)) &&
   !cantCheck(suite, row);
 
-/** Whether an account that works isn't used since a copy of its own isn't there. */
-const lacksCopy = (suite: SuiteRow, row: AccountRow): boolean =>
-  row.copyMissing === true && proven(row) && !cantCheck(suite, row);
+/** Whether nothing can check an account, and nothing is known against it. */
+const isUncheckable = (
+  { notYet }: SuiteRow,
+  { proof = "none", trouble }: AccountRow
+): boolean => proof === "none" && trouble === undefined && notYet === undefined;
+
+/** Whether an account isn't used since a copy of its own isn't there, by all else that is known of it. */
+export const lacksCopy = (suite: SuiteRow, row: AccountRow): boolean =>
+  row.copyMissing === true &&
+  (proven(row) || isUncheckable(suite, row)) &&
+  !cantCheck(suite, row);
 
 /** What its row says then, where nothing else is wrong. */
 export const missingLine = (suite: SuiteRow): string =>

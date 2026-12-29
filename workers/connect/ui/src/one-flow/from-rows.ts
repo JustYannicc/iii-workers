@@ -8,18 +8,20 @@ import {
   dayOf,
   declaredAccountLine,
   declaredLines,
+  lacksCopy,
   missingLine,
   takesNoKey,
 } from "../declared.ts";
 import { OLD_WORKS } from "../failure-words.ts";
 import {
+  NOTHING_TO_RENEW,
   accountTitle,
   calledIn,
   canCheckNow,
   isNameless,
-  NOTHING_TO_RENEW,
   noteOf,
   renews,
+  unprovenLine,
 } from "../look.ts";
 import { isMadeFrom } from "../personal.ts";
 import { givenSite, NOT_TIED } from "../suites.ts";
@@ -591,25 +593,43 @@ const sharesItsName = (
 ): boolean => isShared(called) || (live === true && isNameless(row));
 
 /**
- * An account that is Connected by everything else, while a copy of its own isn't there. It comes last,
- * so it takes no other word or button away.
+ * What is known of the use of an account that is Connected by everything else: that it is still found
+ * out, or that a copy of its own isn't there. It comes last, so it takes no other word or button away.
+ * The missing copy is said too in place of that nothing can check the account.
  */
-const withoutCopy = (
+const withUse = (
   suite: SuiteRow,
   row: AccountRow,
   account: Account
 ): Account => {
-  const { fix, said, state } = account.status;
-  if (row.copyMissing !== true || state !== "connected") {
+  const { checks: _checks, status: shown, ...rest } = account;
+  const {
+    stopped: _stopped,
+    unanswered: _missed,
+    workedAt: _at,
+    ...kept
+  } = shown;
+  if (shown.state === "connected" && row.useChecking === true) {
+    // Neither when it was last checked nor another check beside this one.
+    return { ...rest, status: { ...kept, state: "checking" } };
+  }
+  const isUnknown =
+    shown.state === undefined && shown.said === unprovenLine(suite, row);
+  if (!lacksCopy(suite, row) || (shown.state !== "connected" && !isUnknown)) {
     return account;
   }
+  const said = isUnknown ? undefined : shown.said;
   const status: Mutable<Status> = {
-    ...account.status,
+    ...shown,
     said: said ?? missingLine(suite),
     saved: true,
     state: "error",
   };
-  if (fix === undefined && said === undefined && canCheckNow(suite, row)) {
+  if (
+    shown.fix === undefined &&
+    said === undefined &&
+    canCheckNow(suite, row)
+  ) {
     status.fix = { does: "check" };
   }
   return { ...account, status };
@@ -673,5 +693,5 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     if (off !== undefined) {
       account.off = off;
     }
-    return withoutCopy(suite, row, withEnd(account, row.ends, suite.name));
+    return withUse(suite, row, withEnd(account, row.ends, suite.name));
   });

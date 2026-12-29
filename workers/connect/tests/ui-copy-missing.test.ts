@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { AccountProof, AccountTrouble } from "../src/contracts.ts";
+import { listedEnds } from "../ui/src/ends-accounts.ts";
+import { endsLines } from "../ui/src/ends-words.ts";
 import { done, needsAttention } from "../ui/src/look.ts";
 import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
@@ -14,6 +16,8 @@ import { service } from "./service-answers.ts";
 
 const NOT_THERE =
   "iii couldn't hand this account on to Mail yet. It keeps trying.";
+
+const UNCHECKED = "Nothing here can check this account yet.";
 
 const working: Account = {
   account: "home",
@@ -105,10 +109,19 @@ const shown = (
   assert.ok(suite);
   const [account] = accountsFrom(suite);
   assert.ok(account);
-  const { ends, off, status } = account;
+  const { checks, ends, off, status } = account;
+  const row = { apps: [], mcp: [], steps: [], unserved: [] };
+  const [line] = endsLines(
+    listedEnds([{ ...row, name: "Mail", suites: [suite] }], {
+      accounts: [{ ...working, ...over }],
+      phases: {},
+      waiting: [],
+    }).map(({ shown: ends_ }) => ends_)
+  );
   return {
     filed: { attention: needsAttention(suite), done: done(suite) },
-    says: { ends, fix: status.fix, off, said: status.said },
+    listed: line?.text,
+    says: { checks, ends, fix: status.fix, off, said: status.said },
     state: status.state,
   };
 };
@@ -130,6 +143,17 @@ test.each(CASES)(
     const plain = shown(takes, of, over);
     const missing = shown(takes, of, { ...over, delivery_pending: true });
     const tried = shown(takes, of, { ...over, use_checking: true });
+    if (plain.says.said === UNCHECKED) {
+      // Nothing can check it, but that its copy is missing is known.
+      assert.deepEqual(missing, {
+        ...plain,
+        filed: { attention: true, done: false },
+        says: { ...plain.says, said: NOT_THERE },
+        state: "error",
+      });
+      assert.deepEqual(tried, plain);
+      return;
+    }
     if (plain.state !== "connected") {
       assert.deepEqual(missing, plain);
       assert.deepEqual([tried.says, tried.state], [plain.says, plain.state]);
@@ -145,7 +169,11 @@ test.each(CASES)(
       fix: fix ?? (said === undefined ? { does: "check" } : undefined),
       said: said ?? NOT_THERE,
     });
-    assert.equal(tried.says.said, said);
+    // What it says and offers stays, but for a check beside the one that goes on.
+    assert.deepEqual(tried.says, { ...plain.says, checks: undefined });
+    for (const { listed } of [missing, tried]) {
+      assert.doesNotMatch(listed ?? "", /works for now/u);
+    }
   }
 );
 

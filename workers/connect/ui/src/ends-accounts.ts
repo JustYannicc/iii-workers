@@ -121,6 +121,7 @@ const wantsOf = (suite: SuiteRow, row: AccountRow): Wants | undefined => {
   // As its row says it: one that waits for something else as well is an error there.
   if (
     row.copyMissing !== true &&
+    row.useChecking !== true &&
     statusFrom(suite, row).state === "connected"
   ) {
     wants.works = true;

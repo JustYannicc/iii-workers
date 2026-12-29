@@ -66,12 +66,26 @@ const FILES = entryOf(files, "FILES_{ACCOUNT}_TOKEN");
 const NAMED = "NOTES_{ACCOUNT}_TOKEN";
 const NUMBERED = "NOTES_{PLACE}_TOKEN";
 
+/** An entry of the file, as whoever runs the engine writes it. */
+interface Entry {
+  readonly deliver_on_allow?: {
+    readonly reader: string;
+    readonly secret: string;
+  };
+  readonly description: Service;
+  readonly owner: string;
+}
+
 interface Hook {
   onCall: ((functionId: string) => void) | undefined;
 }
 
 /** Connect with a declared service whose copies have this name. */
-const world = (secret: string, others: readonly unknown[] = []) => {
+const world = (
+  secret: string,
+  others: readonly unknown[] = [],
+  first: Entry = entryOf(others.length === 0 ? notes : inOffice(notes), secret)
+) => {
   const called: string[] = [];
   /** What a test does as connect calls the engine. */
   const hook: Hook = { onCall: undefined };
@@ -95,13 +109,7 @@ const world = (secret: string, others: readonly unknown[] = []) => {
     const exit = await run(
       registerDeclared.pipe(
         Effect.andThen(scenario),
-        Effect.provideService(
-          Declared,
-          readOf(
-            entryOf(others.length === 0 ? notes : inOffice(notes), secret),
-            ...others
-          )
-        ),
+        Effect.provideService(Declared, readOf(first, ...others)),
         Effect.provide(running)
       )
     );
@@ -529,3 +537,78 @@ test("while another account still gets a number, nothing is promised to the next
     })
   );
 });
+
+test("a store that can't be read for some rounds says nothing against a copy that is there", async () => {
+  const { exercise, made } = world(NAMED);
+  await exercise(
+    Effect.gen(function* outage() {
+      yield* pastes("ada");
+      yield* pastes("bo");
+      made.readsDown = true;
+      yield* syncDeclared();
+      yield* syncDeclared();
+      const { missed } = yield* InUse;
+      assert.deepEqual([...missed.values()], [2, 2]);
+      assert.deepEqual(yield* said, { ada: "there", bo: "there" });
+      made.readsDown = false;
+      yield* syncDeclared();
+      assert.deepEqual(yield* said, { ada: "there", bo: "there" });
+    })
+  );
+});
+
+test("a key given for a suite goes to its other services too where its own copy can't be written", async () => {
+  const { exercise, made } = world(NAMED, [FILES]);
+  made.refuseWrites.add(COPY);
+  await exercise(
+    Effect.gen(function* others() {
+      const paste = yield* Effect.exit(pastes("ada"));
+      assert.ok(Exit.isFailure(paste));
+      assert.equal(made.secrets.get(FILES_COPY), "k-ada");
+    })
+  );
+});
+
+test("and where its own copy waits for the person's Allow", async () => {
+  const { exercise, made } = world(NAMED, [FILES], {
+    deliver_on_allow: { reader: "notes-worker", secret: NAMED },
+    description: inOffice(notes),
+    owner: "notes-worker",
+  });
+  await exercise(
+    Effect.gen(function* allowed() {
+      yield* pastes("ada");
+      assert.equal(made.secrets.has(COPY), false);
+      assert.equal(made.secrets.get(FILES_COPY), "k-ada");
+    })
+  );
+});
+
+test.each([
+  ["first", COPY, FILES_COPY],
+  ["last", FILES_COPY, COPY],
+])(
+  "of two copies the one connect tried twice counts, where it comes %s",
+  async (_where, late, waits) => {
+    const { exercise, made } = world(NAMED, [FILES]);
+    made.refuseWrites.add(late);
+    made.refuseWrites.add(waits);
+    await exercise(
+      Effect.gen(function* two() {
+        yield* Effect.exit(pastes("ada"));
+        const { missed } = yield* InUse;
+        for (const key of missed.keys()) {
+          missed.set(
+            key,
+            key.startsWith(late === COPY ? "notes " : "files ") ? 2 : 1
+          );
+        }
+        assert.deepEqual(
+          [...missed.values()].toSorted((a, b) => a - b),
+          [1, 2]
+        );
+        assert.deepEqual(yield* said, { ada: "late" });
+      })
+    );
+  }
+);

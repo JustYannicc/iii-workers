@@ -781,6 +781,23 @@ export const keptAccess = Effect.fn("connect.declared.keptAccess")(
   }
 );
 
+/** Hands an account on to the other services of its suite that keep a copy of its own. */
+const handOnToOthers = Effect.fnUntraced(function* handOnToOthers(
+  service: Service,
+  record: AccountRecord
+) {
+  for (const other of yield* otherOwnCopies(record, service)) {
+    yield* keepCurrent(other.service, other.handover, record).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          `could not keep ${other.service.id}'s declared copy`,
+          cause
+        )
+      )
+    );
+  }
+});
+
 /**
  * After a pasted key or a sign-in connected `record`: its copy, over a secret kept elsewhere only
  * when the person confirmed it for this very paste or sign-in and that secret's name (`replace`).
@@ -818,18 +835,9 @@ export const copyPasted = Effect.fn("connect.declared.copyPasted")(
         current,
         replace,
         permission
-      );
+      ).pipe(Effect.tapError(() => handOnToOthers(service, current)));
       yield* moveSiblings(suiteOf(service));
-      for (const other of yield* otherOwnCopies(current, service)) {
-        yield* keepCurrent(other.service, other.handover, current).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning(
-              `could not keep ${other.service.id}'s declared copy`,
-              cause
-            )
-          )
-        );
-      }
+      yield* handOnToOthers(service, current);
       // A newer choice or sign-in of the person's came first, and writes its own copy.
       return outcome === "superseded" ? "same" : outcome;
     }
@@ -837,6 +845,7 @@ export const copyPasted = Effect.fn("connect.declared.copyPasted")(
       return "not_begun_on_page";
     }
     yield* oneChange(mayWrite(service, handover, current));
+    yield* handOnToOthers(service, current);
     return "awaits_allow";
   }
 );
