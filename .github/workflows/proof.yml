@@ -30,6 +30,7 @@ jobs:
       - name: with a real engine, and red without one
         if: always()
         run: |
+          unset III_URL III_ENGINE_WS_URL
           export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) III_E2E_REQUIRE=1; $III_ENGINE_BIN --version
           cargo test --locked --all-features --test integration the_chosen_chat_list_outlives_a_restart_of_the_worker -- --nocapture 2>&1 | tee out; grep -q "1 passed" out; ! grep -q skipping out
           cargo test --locked --all-features --test integration
