@@ -1,0 +1,93 @@
+name: does everything joined compile
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 886a4fe3f6cc8e8d4788819bdbfeadfe87bf46bb
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  page:
+    name: page types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/owners.tsv" https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/owners.tsv
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --no-frozen-lockfile --ignore-scripts && git diff --stat -- pnpm-lock.yaml
+      - name: Types of the console and of every worker's page
+        run: |
+          mkdir -p out; red=""
+          (cd ade/web && node scripts/generate-vendor-shims.mjs)
+          (cd ade/web && pnpm exec tsc -b --noEmit --pretty false) > out/ade-web.txt 2>&1 || red="$red ade/web"
+          (cd ade/web && pnpm typecheck:e2e) > out/ade-web-e2e.txt 2>&1 || red="$red ade/web:e2e"
+          for p in */ui */native-ui packages/*; do
+            [ -f "$p/tsconfig.json" ] || continue
+            (cd "$p" && pnpm exec tsc --noEmit --pretty false) > "out/$(echo "$p" | tr / -).txt" 2>&1 || red="$red $p"
+          done
+          (cd ade/web && pnpm exec vite build) > out/vite.txt 2>&1 || red="$red vite"
+          cp pnpm-lock.yaml out/
+          echo "red:$red"; grep -hE 'error TS|ERROR|rror:' out/*.txt | head -300
+          test -z "$red"
+      - { name: Whose files, if: failure(), run: "grep -hoE '[A-Za-z0-9_./-]+\\.(tsx?|css)' out/*.txt | sort -u | while read f; do grep -E \"/?$f\t\" \"$RUNNER_TEMP/owners.tsv\" | head -1; done | sort -u | head -200" }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: page, path: out/, retention-days: 3 }
+  rust:
+    name: "compiles: ${{ matrix.workers }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        workers:
+          - harness
+          - ade
+          - ide
+          - acp-client
+          - session-manager
+          - browser
+          - voice
+          - provider-claude-code
+          - a2ui devin iii-cloud kanban provider-antigravity provider-openrouter slack workers-dev
+          - acp document iii-directory llm-router provider-command-code provider-sarvam state workflow
+          - approval-gate email image-resize lsp provider-deepseek provider-xai storage worktree
+          - backup eval ios-simulator mcp-client provider-elevenlabs provider-zai stories writing
+          - bridge fp judge mcp-server provider-gemini pubsub system
+          - code-runner github judge-clef memory provider-github-copilot rbac-proxy tailscale
+          - codex grok judge-decider memory-consolidate provider-kimi reader telegram-bot
+          - computer harness-tui judge-laya notifications provider-llamacpp sandbox-code-runner tmux
+          - context-manager home judge-openai oauth provider-openai secrets tunnel
+          - cron http judge-semif pdf provider-openai-codex security-scan usage
+          - database identity-oidc judge-typesafe provider-anthropic provider-opencode-go sentinel web
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/owners.tsv" https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/owners.tsv
+      - name: What some workers need from Ubuntu
+        run: sudo apt-get install -y cmake libvulkan-dev glslc spirv-headers libcap-ng-dev >/dev/null 2>&1 || { sudo apt-get update >/dev/null && sudo apt-get install -y cmake libvulkan-dev glslc spirv-headers libcap-ng-dev >/dev/null; } || true
+      - name: Empty pages, so that the build scripts go on
+        run: |
+          for d in */ui */native-ui */web; do
+            [ -f "$d/package.json" ] || continue; mkdir -p "$d/dist"
+            for f in page.js styles.css native.js index.html $(grep -ohE '"dist/[^"]+"' "${d%%/*}/build.rs" 2>/dev/null | tr -d '"' | sed 's#^dist/##'); do mkdir -p "$(dirname "$d/dist/$f")"; [ -e "$d/dist/$f" ] || : > "$d/dist/$f"; done
+          done
+      - name: cargo check, every worker even when one is red
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target/all"; mkdir -p out; red=""
+          for w in ${{ matrix.workers }}; do
+            (cd "$w" && cargo check --all-targets --all-features --keep-going --message-format short) > "out/$w.txt" 2>&1 || red="$red $w"
+            git diff --quiet -- "$w/Cargo.lock" || cp "$w/Cargo.lock" "out/$w.Cargo.lock"
+            (cd "$w" && cargo fmt --all -- --check -l) > "out/$w.fmt" 2>&1 || true
+            echo "$w: $(grep -cE ': error' "out/$w.txt") errors, $(grep -cE ': warning' "out/$w.txt") warnings"
+          done
+          echo "red:$red"; grep -hE ': error|^error' out/*.txt | sort -u | head -400
+          test -z "$red"
+      - { name: Whose files, if: failure(), run: "grep -hE ': error' out/*.txt | grep -oE '^[A-Za-z0-9_./-]+\\.rs' | sort -u | while read f; do grep -E \"/$f\t\" \"$RUNNER_TEMP/owners.tsv\" | head -2; done | sort -u | head -200" }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "rust-${{ strategy.job-index }}", path: out/, retention-days: 3 }
