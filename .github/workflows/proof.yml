@@ -12,9 +12,10 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "ide: its events on a real engine", commit: 8f2d6d3227fea4637d45a18db2091e3419938a38, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
-          - { name: "the same on iii's main, to compare", commit: 6123f3a24cea84096e5b790507c87e278ce11f57, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
-          - { name: "ide: Clippy, formatting", commit: 8f2d6d3227fea4637d45a18db2091e3419938a38, dir: ide, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "mcp-client: its tests", commit: 66e95ea4496242d9014576ee10dd1c5f5db7d291, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "mcp-client: on a real engine", commit: 66e95ea4496242d9014576ee10dd1c5f5db7d291, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
+          - { name: "mcp-client: Clippy, formatting", commit: 66e95ea4496242d9014576ee10dd1c5f5db7d291, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "mcp-client: red without its two checks", commit: 66e95ea4496242d9014576ee10dd1c5f5db7d291, dir: mcp-client, run: "sed -i 's/if !first.may_answer =>/if false \\&\\& !first.may_answer =>/; s/if asks_for_secret(parts) =>/if false \\&\\& asks_for_secret(parts) =>/' src/answer_first.rs; test $(git diff --numstat -- src/answer_first.rs | cut -f1) = 2 || exit 1; cargo test --locked --all-features --no-fail-fast --test forms > out 2>&1; tail -n 30 out; grep -q 'an_accept_without_may_answer_asks_the_person ... FAILED' out && grep -q 'a_form_about_a_secret_is_never_accepted_by_a_function ... FAILED' out" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -34,7 +35,7 @@ jobs:
           git log --oneline -1
           echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
       - name: Install the packages and build the pages the worker embeds
-        if: matrix.dir != 'ide'
+        if: false
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for w in ${{ matrix.dir }} ${{ matrix.dir == 'approval-gate' && 'state' || '' }} ${{ matrix.also }}; do
@@ -43,13 +44,12 @@ jobs:
             done
           done
       - uses: actions/setup-node@v4
-        if: matrix.dir == 'ide'
+        if: true
         with: { node-version: 22, package-manager-cache: false }
       - name: The pages of the worker and of those it depends on
-        if: matrix.dir == 'ide'
+        if: true
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff && git apply "$RUNNER_TEMP/2933.diff"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" mcp-client
       - name: Get the engine the tests start
         if: matrix.dir != 'ade/web'
         run: |
@@ -59,7 +59,7 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
           bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
       - name: How a test runs beside an engine
-        if: matrix.dir == 'ide'
+        if: true
         run: |
           cat > "$RUNNER_TEMP/with-engine.sh" <<'END'
           d=$(mktemp -d)
