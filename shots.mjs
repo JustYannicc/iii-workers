@@ -42,6 +42,11 @@ async function shoot(theme, build, phone) {
     colorScheme: theme,
   })
   await context.addInitScript((t) => localStorage.setItem('iii-theme', t), theme)
+  // The phone's header shows the mark only with one panel open.
+  if (phone)
+    await context.addInitScript(() =>
+      localStorage.setItem('iii-workspace-tabs', JSON.stringify({ tabs: [{ id: 'tab-home', columns: 1, screens: ['chat'] }], activeTabId: 'tab-home' })),
+    )
   const tab = await context.newPage()
   await tab.route('**/runtime', (route) =>
     route.fulfill({
@@ -66,7 +71,7 @@ async function shoot(theme, build, phone) {
       .catch(() => null)
     await tab.screenshot({
       path: `${out}/${name}.png`,
-      clip: { x: 0, y: 0, width: phone ? 390 : 640, height: phone ? 56 : 48 },
+      clip: { x: 0, y: 0, width: phone ? 390 : 640, height: phone ? 220 : 48 },
     })
     if (build === 'rc' && !phone)
       await tab.screenshot({ path: `${out}/full-${theme}.png` })
@@ -99,6 +104,7 @@ async function shoot(theme, build, phone) {
 const jobs = []
 for (const theme of ['light', 'dark'])
   for (const build of Object.keys(BUILDS)) jobs.push([theme, build, false])
+jobs.push(['light', 'stable', true], ['light', 'dev', true], ['dark', 'alpha', true], ['light', 'rc', true])
 // Two at a time: quick, and light on the shared machine.
 await Promise.all(
   [0, 1].map(async () => {
@@ -122,8 +128,11 @@ const rows = Object.keys(BUILDS)
     return `<tr><td>${build}<td><img width=72 src="${icon}"><img width=32 src="${icon}"><img width=16 src="${icon}"><td>${shot('light')}<td>${shot('dark')}`
   })
   .join('')
+const phones = [['light', 'stable'], ['light', 'dev'], ['dark', 'alpha'], ['light', 'rc']]
+  .map(([theme, build]) => `<img width=300 src="${data(`${out}/phone-${theme}-${build}.png`, 'image/png')}">`)
+  .join('')
 await sheet.setContent(
-  `<style>body{font:15px sans-serif;margin:20px;background:#888}td{padding:10px;color:#fff}img{margin-right:8px;vertical-align:middle}</style><table>${rows}</table>`,
+  `<style>body{font:15px sans-serif;margin:20px;background:#888}td{padding:10px;color:#fff}img{margin-right:8px;vertical-align:middle}</style><table>${rows}</table><p>${phones}</p>`,
 )
 await sheet.screenshot({ path: `${out}/sheet.png`, fullPage: true })
 await browser.close()
