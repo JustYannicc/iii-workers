@@ -11,16 +11,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Standing rules, harness", commit: 1e3ab95e67b4dbb80293c541510587caf28177fb, dir: harness, what: tests }
-          - { name: "Standing rules, harness, Clippy and format", commit: 1e3ab95e67b4dbb80293c541510587caf28177fb, dir: harness, what: lint }
-          - { name: "Standing rules, iii-directory", commit: 1e3ab95e67b4dbb80293c541510587caf28177fb, dir: iii-directory, what: tests }
-          - { name: "Standing rules, the chat's page", commit: 1e3ab95e67b4dbb80293c541510587caf28177fb, dir: ade/web, what: page }
-          - { name: "A session's end, harness", commit: d88e1491836405199128dfc233be9114d23415af, dir: harness, what: tests }
-          - { name: "A session's end, harness, Clippy and format", commit: d88e1491836405199128dfc233be9114d23415af, dir: harness, what: lint }
-          - { name: "A session's end, iii-directory", commit: d88e1491836405199128dfc233be9114d23415af, dir: iii-directory, what: tests }
-          - { name: "A session's end, state", commit: d88e1491836405199128dfc233be9114d23415af, dir: state, what: tests }
-          - { name: "A session's end, state, Clippy and format", commit: d88e1491836405199128dfc233be9114d23415af, dir: state, what: lint }
-          - { name: "A session's end, the live scenarios", commit: d88e1491836405199128dfc233be9114d23415af, dir: harness, what: scenarios }
+          - { name: "Standing rules, harness", commit: b2bf575a1890dadfbbfba27c3ab1ba0d2770ba19, dir: harness, what: tests }
+          - { name: "Standing rules, harness, Clippy and format", commit: b2bf575a1890dadfbbfba27c3ab1ba0d2770ba19, dir: harness, what: lint }
+          - { name: "Standing rules, iii-directory", commit: b2bf575a1890dadfbbfba27c3ab1ba0d2770ba19, dir: iii-directory, what: tests }
+          - { name: "Standing rules, the chat's page", commit: b2bf575a1890dadfbbfba27c3ab1ba0d2770ba19, dir: ade/web, what: page }
+          - { name: "A session's end, harness", commit: cc3dcbeb3a067158fe80953f83f59bc834337794, dir: harness, what: tests }
+          - { name: "A session's end, harness, Clippy and format", commit: cc3dcbeb3a067158fe80953f83f59bc834337794, dir: harness, what: lint }
+          - { name: "A session's end, iii-directory", commit: cc3dcbeb3a067158fe80953f83f59bc834337794, dir: iii-directory, what: tests }
+          - { name: "A session's end, state", commit: cc3dcbeb3a067158fe80953f83f59bc834337794, dir: state, what: tests }
+          - { name: "A session's end, state, Clippy and format", commit: cc3dcbeb3a067158fe80953f83f59bc834337794, dir: state, what: lint }
+          - { name: "A session's end, the live scenarios", commit: cc3dcbeb3a067158fe80953f83f59bc834337794, dir: harness, what: scenarios }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
