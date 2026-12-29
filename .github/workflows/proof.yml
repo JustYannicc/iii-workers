@@ -15,11 +15,16 @@ jobs:
           - cargo fmt --check && cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
           - pnpm --dir ui test
+          - |
+            # Without the fix this one test has to fail.
+            git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 149a0e154b726ca8cabd72d792e4c7785ae63ef4 && git checkout -q FETCH_HEAD -- src/worktree/git.rs src/worktree/create.rs src/worktree/base.rs
+            if cargo test --locked --lib a_cancel_leaves_what_somebody_made_after_git_had_cleaned_up > "$RUNNER_TEMP/old" 2>&1; then echo "not found on the old code"; tail -20 "$RUNNER_TEMP/old"; exit 1; fi
+            tail -40 "$RUNNER_TEMP/old"; grep -q "the cancel deleted somebody else's worktree" "$RUNNER_TEMP/old"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 149a0e154b726ca8cabd72d792e4c7785ae63ef4
+      COMMIT: ac593a2d440eb4170fed4275f9cb1e1e03f34f00
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
