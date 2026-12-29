@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-twelve"]
+    branches: ["proof/n22-thirteen"]
 permissions:
   contents: read
 jobs:
@@ -12,9 +12,10 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide, #2924", os: ubuntu-24.04, commit: "20e947c4389c52b212edff628f3f54663a3e45b6", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "e57723b6ac6c998420d61ea37d1fdf99f7347f7e", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "75c75cb19618a685702bb89607de3320f403eaaf", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "9f35706957cb009d263866e2c6325ec76005316e", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925, through a real engine", os: ubuntu-24.04, commit: "9f35706957cb009d263866e2c6325ec76005316e", folder: ide, run: "e2e worktree_create repository_clone" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "b081e68013a7a9c71b83ca136374b25bd2502bc5", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "b081e68013a7a9c71b83ca136374b25bd2502bc5", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -164,28 +165,3 @@ jobs:
           }
           case "$FOLDER" in ade/web) ;; *) rustup show active-toolchain || rustup toolchain install ;; esac
           ${{ matrix.run }}
-  windows:
-    name: "ide, #2924, on Windows: the new line of iii's Windows workflow"
-    runs-on: windows-latest
-    timeout-minutes: 75
-    defaults: { run: { shell: bash } }
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
-      III_URL: "ws://127.0.0.1:9"
-    steps:
-      - name: Get the commit
-        run: |
-          git config --global core.autocrlf false; git config --global core.longpaths true
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 20e947c4389c52b212edff628f3f54663a3e45b6 && git checkout -q FETCH_HEAD
-          git log --oneline -1; mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
-          rustup show active-toolchain || rustup toolchain install
-      - name: IDE CLI, as in the workflow
-        run: cargo run --locked --manifest-path ide/Cargo.toml --bin ide -- --version
-      - name: Disk space, the new line
-        run: |
-          grep -q "cargo test --locked --manifest-path ide/Cargo.toml --test worktree_disk_space" .github/workflows/windows-harness-workers.yml
-          cargo test --locked --manifest-path ide/Cargo.toml --test worktree_disk_space
