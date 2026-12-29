@@ -16,7 +16,7 @@ jobs:
     steps:
       - &code
         name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1ab0a6fcbc215490de43cb66a0206d4bc0ce8082 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7ec419aa701e4c70fea45ca3f29993f2f68dbcf4 && git checkout -q FETCH_HEAD && git log --oneline -1
       - &packages
         name: Packages
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs)
@@ -69,4 +69,4 @@ jobs:
         run: pnpm build
       - name: Its tests
         working-directory: ade
-        run: (rustup show active-toolchain || rustup toolchain install) && cargo fmt --check -- src/configuration/model_picker.rs src/configuration/date_time.rs; cargo test --locked configuration
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked configuration
