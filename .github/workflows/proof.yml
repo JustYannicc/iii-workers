@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-spawn-tidy"]
+    branches: ["proof/n22-clone-hosts"]
 permissions:
   contents: read
 jobs:
@@ -12,8 +12,9 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "harness, #2857", os: ubuntu-24.04, commit: "034dec054013cc6ba5d368629e4f06e5b58d6336", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --all-features --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "harness, #2923", os: ubuntu-24.04, commit: "e32b182e583fa05e335d91429b90ac387e5fa7d0", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --all-features --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "1b29f9f9f428e7a3f268d5ffc725715bb6fae930", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "b461b08450642e2e5cedf0083f28f3d87e6ef940", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "09dbf913e6625825a998cc0c3d52208b39a3ca5f", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
