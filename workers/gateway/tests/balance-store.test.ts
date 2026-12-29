@@ -99,8 +99,9 @@ test("each successful run replaces its vendor results, including with an empty s
   assert.deepEqual(await latest(), []);
 });
 
-const checkRuleFailure = async (code: string, expected: RegExp) => {
-  const stub = harness(
+/** The balancer with a rule of somebody's own that fails with this code. */
+const failingRule = (code: string) =>
+  harness(
     { "auth-files": { body: list() } },
     {
       balance: { rule: "fixture::shares" },
@@ -108,8 +109,13 @@ const checkRuleFailure = async (code: string, expected: RegExp) => {
         code,
         message: `Private: ${FILES[0]} member@example.com`,
       },
+      // Kept from one run to the next.
+      state: memoryState(),
     }
   );
+
+const checkRuleFailure = async (code: string, expected: RegExp) => {
+  const stub = failingRule(code);
   const result = await stub.run(tick());
   assert.ok(result._tag === "Failure");
   noFileName(JSON.stringify(result.failure));
@@ -121,8 +127,24 @@ test("replacement rule errors report an allow-listed code without private text",
   await checkRuleFailure("TIMEOUT", /ask rule: TIMEOUT$/u);
 });
 
-test("a replacement rule that ran and could not write its answer is told apart from one that crashed", async () => {
-  await checkRuleFailure("answer_unwritten", /ask rule: answer_unwritten$/u);
+test.each(["invalid_output", "answer_unwritten"])(
+  "a replacement rule whose result is not its contract's (%s) is said so, and kept as the balancer's issue",
+  async (code) => {
+    const stub = failingRule(code);
+    const issue =
+      "The balancing rule returned a result that did not match its contract.";
+    const ran = await stub.run(tick());
+    assert.ok(ran._tag === "Success", JSON.stringify(ran));
+    assert.equal(ran.success.issue, issue);
+    assert.deepEqual(ran.success.vendors, []);
+    const explained = await stub.run(call(balanceExplain, {}));
+    assert.ok(explained._tag === "Success");
+    assert.equal(explained.success.issue, issue);
+    noFileName(JSON.stringify(await stub.eventsOf(balanceRun.id)));
+  }
+);
+
+test("a replacement rule that crashed is no such result", async () => {
   await checkRuleFailure("invocation_failed", /ask rule: invocation_failed$/u);
 });
 
