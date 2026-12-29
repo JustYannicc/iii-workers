@@ -238,12 +238,12 @@ for (const [secretsFail, tries] of [
   });
 }
 
-test("one nobody used is deleted within the hour, and not at once", async () => {
+test("one nobody used is deleted after ten minutes, and not before", async () => {
   const x = await xBrowser({ own });
   const now = Date.now();
-  await x.run(dropStale("twitter", now));
+  await x.run(dropStale("twitter", now + 9 * 60_000));
   assert.deepEqual(x.deleted, []);
-  await x.run(dropStale("twitter", now + 3_600_000));
+  await x.run(dropStale("twitter", now + 11 * 60_000));
   assert.deepEqual(x.deleted, DELETED);
 });
 
