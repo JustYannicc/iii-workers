@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/pages-9"]
+    branches: ["proof/pages-10"]
 permissions:
   contents: read
 env:
@@ -17,16 +17,9 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { name: "traffic: an open chat keeps its limits, three times", cold: true, at: 1fcd49029c5c73216703ce8c20e9bb8419eaf151, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
-          - { name: "traffic: everything the cold start step runs", cold: true, at: 1fcd49029c5c73216703ce8c20e9bb8419eaf151, folder: ade, run: "(cd web && pnpm test:cold-start)" }
-          - { name: "traffic: types and style", at: 1fcd49029c5c73216703ce8c20e9bb8419eaf151, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/components/chat/ChatPanel.tsx src/components/chat/ChatPanel.panes.test.tsx e2e/stress/chat-traffic.spec.ts e2e/stress/address.ts)" }
-          - { name: "without the fix the new test fails, and no other", at: 84c3ea64756d42865c1e70209efa0a6059d64615, folder: ade, run: "(cd web && (pnpm exec vitest run src/components/chat/ChatPanel.panes.test.tsx 2>&1 || true) | tee /tmp/red.txt && grep -q 'Tests .*1 failed' /tmp/red.txt && grep -q 'FAIL.*holds that chat all along' /tmp/red.txt)" }
-          - { name: "2822 with the fix: types and tests of the chat", at: 0afb33097206ba040aa01d26ee9f6f4cd62ad531, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec vitest run src/components/chat src/hooks src/lib/chat-pane-selection.test.ts)" }
-          - { name: "joined: types", at: c9a5793e395219a9125db64fd398da7d9f4fe8b8, folder: ade, run: "(cd web && pnpm exec tsc -b)" }
-          - { name: "joined: clock and panes tests", at: c9a5793e395219a9125db64fd398da7d9f4fe8b8, folder: ade, run: "(cd web && pnpm exec vitest run src/lib/sessions src/components/chat/ChatPanel.panes.test.tsx)" }
-          - { name: "3435: page tests 1", at: cc4ffa03949a5b02314ee9238cf9e45cb3b9a63d, folder: ade, run: "(cd web && pnpm exec vitest run --shard=1/3)" }
-          - { name: "3435: page tests 2", at: cc4ffa03949a5b02314ee9238cf9e45cb3b9a63d, folder: ade, run: "(cd web && pnpm exec vitest run --shard=2/3)" }
-          - { name: "3435: page tests 3", at: cc4ffa03949a5b02314ee9238cf9e45cb3b9a63d, folder: ade, run: "(cd web && pnpm exec vitest run --shard=3/3)" }
+          - { name: "joined: types", at: a56f1466fe8f97eb4cee53946c77e724d77cc10c, folder: ade, run: "(cd web && pnpm exec tsc -b)" }
+          - { name: "joined: function readers, saved chats and briefs", at: a56f1466fe8f97eb4cee53946c77e724d77cc10c, folder: ade, run: "(cd web && pnpm exec vitest run src/lib/chat-capabilities.test.ts src/lib/engine-functions.test.ts src/lib/engine-functions.readers.test.ts src/pages/Items/api src/lib/sessions src/lib/export-session.test.ts src/lib/export-session-full.test.ts src/lib/saved-copy src/lib/token-estimate.test.ts src/hooks/use-refresh-saved-chats.test.tsx src/hooks/use-saved-chats.test.tsx)" }
+          - { name: "joined: the chat panel and its rows", at: a56f1466fe8f97eb4cee53946c77e724d77cc10c, folder: ade, run: "(cd web && pnpm exec vitest run src/components/chat/ChatPanel src/components/chat/MessageList src/components/function-call)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
