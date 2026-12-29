@@ -11,7 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "The user's own words", commit: 78f9ed6aedf9960428fc818c7b30614ae13bb19b, dir: harness, what: tests }
+          - { name: "Collecting", commit: 493c76ce94d79fda522971e65d926346c4572de0, dir: harness, what: tests }
+          - { name: "Asks before each call", commit: a378e73f7d29306e92e9ad6395f55a697c551edc, dir: harness, what: tests }
+          - { name: "A session's end", commit: 62e946d873a17353dd233d2e59d54c7eaab93d44, dir: harness, what: tests }
+          - { name: "A session's end, Clippy and format", commit: 62e946d873a17353dd233d2e59d54c7eaab93d44, dir: harness, what: lint }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -31,6 +34,7 @@ jobs:
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
       - name: Get the engine the tests start
         if: matrix.what == 'tests'
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV" && dirname "$bin" >> "$GITHUB_PATH"
