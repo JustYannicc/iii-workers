@@ -7,6 +7,7 @@ import { TestClock } from "effect/testing";
 import { asUnit, call } from "iii-effect";
 import { test } from "vitest";
 
+import { siteCookies } from "../src/brought-cookies.ts";
 import {
   bringSignInLive,
   confirmBroughtLive,
@@ -276,6 +277,9 @@ test("only cookies of the site's own hosts count, whoever sends them", async () 
   const { registered, w } = memberWorld();
   const strangers = [
     cookie("com", { host_only: false, name: "suffix" }),
+    cookie("co.uk", { host_only: false, name: "suffix-of-two" }),
+    cookie(".CO.UK.", { host_only: false, name: "suffix-written-oddly" }),
+    cookie("github.io", { host_only: false, name: "shared-by-many" }),
     cookie("example.com", { name: "parent-alone" }),
     cookie("accounts.google.com", { name: "elsewhere" }),
     cookie("other.example.com", { name: "sibling" }),
@@ -338,6 +342,29 @@ test("a prefixed cookie is saved as its name promises, since a browser refuses t
       ["__Secure-d", ".example.com", true],
     ]
   );
+});
+
+/** The shop at another host, and what of a shared cookie counts there. */
+const described = (host: string): Site => ({
+  ...named,
+  origins: [`https://${host}`],
+});
+
+const sharedAt = (site: Site, domain: string) =>
+  siteCookies(site, [cookie(domain, { host_only: false })], 0).own.map(
+    (each) => each.domain
+  );
+
+test("a public suffix above the site's own host is nobody's, and what is shared below it counts", () => {
+  const shopUk = described("www.shop.co.uk");
+  assert.deepEqual(sharedAt(shopUk, "co.uk"), []);
+  assert.deepEqual(sharedAt(shopUk, ".CO.UK"), []);
+  assert.deepEqual(sharedAt(shopUk, ".shop.co.uk"), [".shop.co.uk"]);
+  const pages = described("someone.github.io");
+  assert.deepEqual(sharedAt(pages, "github.io"), []);
+  assert.deepEqual(sharedAt(pages, "someone.github.io"), [
+    ".someone.github.io",
+  ]);
 });
 
 /** A handler run without a call around it, with an event of its own. */
