@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-claude-folder"]
+    branches: ["proof/n22-hosts-names"]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
       max-parallel: 9
       matrix:
         include:
-          - { name: "provider-claude-code, all of it", os: ubuntu-24.04, commit: "86c829834b338ab9efbca83347879fabcb7297d2", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, the hosts a clone may go to, on #2925", os: ubuntu-24.04, commit: "20bd82a1ee2ec97c708af7179f48958c092f68ca", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -32,11 +32,15 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff
           if git apply --reverse --check "$RUNNER_TEMP/2933.diff" 2>/dev/null; then echo "it has it already"; else git apply "$RUNNER_TEMP/2933.diff" && git diff --stat; fi
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Build the workers' pages
+      - name: Build the worker's pages, if it has any
+        if: matrix.folder != 'ade/web'
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" "$FOLDER"
+          pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
+          # Its tests build the harness, which wants its own page.
+          if [ "$FOLDER" = approval-gate ]; then pages="$pages harness/ui"; fi
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
       - name: Packages of the page
         if: matrix.folder == 'ide/ui'
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
