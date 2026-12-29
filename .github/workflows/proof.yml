@@ -12,8 +12,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "clone: ide lint", folder: ide, commit: f29eac246b23b8240da3d57682cf01c49785e49a, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "clone: ide tests", folder: ide, commit: f29eac246b23b8240da3d57682cf01c49785e49a, also: "", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "clone: github", folder: github, commit: b9e06d9e0441cfa39e664a7af140b4a5a01586ba, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && for n in $(seq 25); do cargo test --locked --all-features --lib relay > ../out.txt 2>&1 || { tail -n 40 ../out.txt; exit 1; }; done && tail -n 3 ../out.txt" }
+          - { name: "clone: ide lint", folder: ide, commit: b9e06d9e0441cfa39e664a7af140b4a5a01586ba, also: "", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "clone: ide tests", folder: ide, commit: b9e06d9e0441cfa39e664a7af140b4a5a01586ba, also: "", run: "cargo test --locked --all-features --no-fail-fast" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -72,7 +73,7 @@ jobs:
     steps:
       - run: |
           git config --global core.longpaths true
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f29eac246b23b8240da3d57682cf01c49785e49a && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b9e06d9e0441cfa39e664a7af140b4a5a01586ba && git checkout -q FETCH_HEAD
           mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           rustup show active-toolchain || rustup toolchain install
           (cd ide && cargo check --locked) && mkdir -p github/ui/dist && touch github/ui/dist/page.js github/ui/dist/styles.css && mkdir -p github/native-ui/dist && for f in $(sed -nE 's/.*"(\/native-ui\/dist\/[^"]+)".*/\1/p' github/src/native_ui.rs); do touch github$f; done && cd github && cargo check --locked
