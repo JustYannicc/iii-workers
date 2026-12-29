@@ -9,6 +9,8 @@ import { vaultNamed } from "./backend.ts";
 import { Callers } from "./callers.ts";
 import type { ErrorReply } from "./contracts.ts";
 import { findLogins, releaseLogin } from "./contracts.ts";
+import { findAtKeeper, releaseAtKeeper } from "./keeper.ts";
+import type { Keeper } from "./keeper.ts";
 import { loginOf } from "./login-item.ts";
 import type { OpenedLogin } from "./login-item.ts";
 import { fits, MOST_OFFERED, offerOf, releasedOf } from "./offer.ts";
@@ -35,6 +37,8 @@ const said = (message: string, ownToken: boolean) => {
 const answer = <A, R>(
   op: "find" | "release",
   origin: string,
+  /** The keeper's answer, when there is a keeper with a key. */
+  kept: Effect.Effect<A | undefined, Refused, Keeper>,
   body: (page: URL, vaultId: string) => Effect.Effect<A, Refused, R>
 ) =>
   Effect.gen(function* providerCall() {
@@ -56,15 +60,20 @@ const answer = <A, R>(
       if (page === undefined) {
         return yield* new Refused({ problem: "page_not_safe" });
       }
+      const fromKeeper = yield* kept;
+      if (fromKeeper !== undefined) {
+        log.set({ logins: { keeper: true } });
+        return fromKeeper;
+      }
       const { logins_vault: wanted } = yield* settings.get;
       const vault = yield* vaultNamed(wanted);
       return yield* body(page, vault.id);
     }).pipe(
-      Effect.catchTag("Refused", ({ problem }) => {
+      Effect.catchTag("Refused", ({ problem, words }) => {
         const { code, message } = saidOf(problem, store);
         log.set({ logins: { code } });
         return Effect.succeed({
-          error: { code, message: said(message, ownToken) },
+          error: { code, message: words ?? said(message, ownToken) },
         } satisfies typeof ErrorReply.Type);
       }),
       // What the shared vault lookup asks for is, here, the person's logins.
@@ -85,8 +94,32 @@ const opened = (vaultId: string, id: string, page: URL) =>
     return { login: loginOf(item), title: item.title };
   });
 
+/** What the keeper has for the page. With nothing to pick, the person hears why. */
+const foundAtKeeper = (origin: string) =>
+  Effect.gen(function* fromKeeper() {
+    const found = yield* findAtKeeper(origin);
+    if (found === undefined) {
+      return;
+    }
+    const { elsewhere, held, logins, message: words } = found;
+    if (logins.length === 0 && held.length > 0) {
+      return yield* new Refused({ problem: "keeper_held_back", words });
+    }
+    if (logins.length === 0 && elsewhere.length > 0) {
+      return yield* new Refused({ problem: "keeper_elsewhere", words });
+    }
+    const vaults = new Set(logins.map(({ vault }) => vault));
+    return {
+      logins: logins.map(({ vault, title, ...login }) => ({
+        ...login,
+        // Which vault it is from matters only where there are several.
+        title: vaults.size > 1 ? `${title} (${vault})` : title,
+      })),
+    };
+  });
+
 export const findLoginsLive = implement(findLogins, (input) =>
-  answer("find", input.origin, (page, vaultId) =>
+  answer("find", input.origin, foundAtKeeper(input.origin), (page, vaultId) =>
     Effect.gen(function* find() {
       const { store } = yield* PersonsLogins;
       const listed = yield* store
@@ -117,7 +150,7 @@ export const findLoginsLive = implement(findLogins, (input) =>
 );
 
 export const releaseLoginLive = implement(releaseLogin, (input) =>
-  answer("release", input.origin, (page, vaultId) =>
+  answer("release", input.origin, releaseAtKeeper(input), (page, vaultId) =>
     Effect.gen(function* release() {
       const { login, title } = yield* opened(vaultId, input.id, page);
       const now = yield* Clock.currentTimeMillis;

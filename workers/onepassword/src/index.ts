@@ -11,6 +11,7 @@ import { getLive, putLive, removeLive, statusLive } from "./backend.ts";
 import { callerCheckLive } from "./caller-check.ts";
 import { callersLayer } from "./callers.ts";
 import { itemsLive } from "./inventory.ts";
+import { keeperLayer } from "./keeper.ts";
 import { listKeysLive, releaseKeyLive } from "./keys.ts";
 import { findLoginsLive, releaseLoginLive } from "./logins.ts";
 import { roundTripLive } from "./round-trip.ts";
@@ -46,7 +47,8 @@ runMain(
         onePassword(manifest.version),
         loginsLayer(manifest.version),
         callersLayer,
-        handingLayer
+        handingLayer,
+        keeperLayer
       )
     ),
     Layer.provide(worker)
