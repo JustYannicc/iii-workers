@@ -600,23 +600,37 @@ export const routerWithStore = (
             yield* onDispatch(decision.ticket, principal);
             return [decision.state, decision.ticket] as const;
           });
-        const chosen = yield* db.update<Ticket>(
-          (state, now) => {
-            const saved = savedChoice(state);
-            return saved
-              ? Effect.succeed([state, saved] as const)
-              : reserveTurn(state, now);
-          },
-          false,
-          undefined,
-          persistence && {
-            open: persistence.open,
-            unsure: (ticket) => {
-              unsure = ticket;
+        const chosen = yield* db
+          .update<Ticket>(
+            (state, now) => {
+              const saved = savedChoice(state);
+              return saved
+                ? Effect.succeed([state, saved] as const)
+                : reserveTurn(state, now);
             },
-          }
-        );
+            false,
+            undefined,
+            persistence && {
+              open: persistence.open,
+              unsure: (ticket) => {
+                unsure = ticket;
+              },
+            }
+          )
+          .pipe(
+            Effect.tapError((error) =>
+              Effect.sync(() => {
+                if (
+                  error instanceof RoutingError &&
+                  error.reason === "capacity"
+                ) {
+                  options.onDecided?.();
+                }
+              })
+            )
+          );
         running.add(chosen.id, principal.caller);
+        options.onDecided?.();
         return chosen;
       });
       return queue(request.principal, turn, request.signal, prepare);
@@ -668,9 +682,12 @@ export const routerWithStore = (
     }).pipe(
       // Only once the settlement has committed, and only for a whole answer.
       Effect.tap(({ hold, now }) =>
-        outcome.kind === "completed"
-          ? Effect.sync(() => options.costs?.answered(hold, now))
-          : Effect.void
+        Effect.sync(() => {
+          options.onDecided?.();
+          if (outcome.kind === "completed") {
+            options.costs?.answered(hold, now);
+          }
+        })
       ),
       Effect.asVoid
     );

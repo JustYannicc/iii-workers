@@ -91,6 +91,8 @@ export const fixture = (
     admissionCaller?: string;
     onVerify?: () => void;
     ownRefusal?: (credential: string) => void;
+    asked?: () => (vain?: boolean) => void;
+    onDecided?: () => void;
     onSettlement?: (owner: string | undefined) => void;
   }
 ) => {
@@ -145,6 +147,7 @@ export const fixture = (
     maxWaitMs: 5000,
     pinMs: 300_000,
     maxAgeMs: 60_000,
+    ...(controls?.onDecided && { onDecided: controls.onDecided }),
     inventory: Effect.promise(async () => {
       await record(admitted ? "inventory" : "initial inventory");
       return controls?.inventory?.() ?? [candidate];
@@ -159,6 +162,7 @@ export const fixture = (
     "readmission",
   ];
   const authorize = authorization({
+    ...(controls?.asked && { asked: controls.asked }),
     fresh: () => controls?.fresh(calls) ?? true,
     access: {
       verify: async () => {
