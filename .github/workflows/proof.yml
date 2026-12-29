@@ -1,0 +1,61 @@
+name: One entry says which look is drawn
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", COMMIT: 9bb1a7f4d5a0a28744915a2a0d5bf3721210e675 }
+jobs:
+  rust:
+    name: ade, format, clippy and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
+      - run: cargo fmt --all -- --check
+        working-directory: ade
+      - if: always()
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: ade
+      - if: always()
+        run: cargo test --locked --all-features
+        working-directory: ade
+  entry:
+    name: a real engine keeps it
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+      - name: null at first, a look is kept, a wrong form is refused
+        run: |
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); mkdir e && cd e; $III --help | head -30
+          printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 27640 }\n  - name: configuration\n    config: { adapter: { name: fs, config: { directory: ./c } } }\n' > config.yaml
+          $III --config config.yaml > engine.log 2>&1 & sleep 6
+          call() { $III call --engine ws://127.0.0.1:27640 "$1" --json "$2"; }
+          call configuration::ensure '{"id":"console-model-picker","name":"Model picker","description":"d","initial_value":null,"metadata":{"iii_console":"part"},"schema":{"type":["string","null"],"pattern":"^(ade:|[^\\s/:]+/)[a-z][a-z0-9-]*$","maxLength":200,"default":null}}' || { cat engine.log; exit 1; }
+          call configuration::get '{"id":"console-model-picker","raw":true}' | tee a; grep -q null a
+          call configuration::set '{"id":"console-model-picker","value":"ade:t3"}'
+          if call configuration::set '{"id":"console-model-picker","value":"t3"}'; then echo "a wrong form was taken"; exit 1; fi
+          call configuration::get '{"id":"console-model-picker","raw":true}' | tee b; grep -q ade:t3 b
+  page:
+    name: the page's side
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/part-entries.ts src/lib/part-entries.test.ts src/pages/Configuration/lib/configuration-catalog.ts
+        working-directory: ade/web
+      - if: always()
+        run: pnpm exec vitest run src/lib/part-entries.test.ts src/pages/Configuration
+        working-directory: ade/web
+      - if: always()
+        run: sudo apt-get install -y -q ripgrep > /dev/null && bash scripts/check-terminology.sh
