@@ -319,10 +319,25 @@ const readText = (folder: Folder, path: string) =>
     }
   });
 
+/**
+ * Fails with BadPath when a folder on the way to `path` is a symlink: the note would have a second
+ * name, under which what goes by its place (the agents' folder, an excluded one) says something
+ * else. The disk may keep a name in another case or Unicode form than the path has it.
+ */
+const hasOneName = (folder: Folder, path: string) =>
+  Effect.gen(function* hasOneNameEffect() {
+    const at = absolute(folder, nodePath.posix.dirname(path));
+    const real = yield* unlessMissing(io(async () => await realpath(at)));
+    if (real !== undefined && same(real) !== same(nodePath.normalize(at))) {
+      return yield* new BadPath({ path, reason: "in a symlinked folder" });
+    }
+  });
+
 /** A note's text. A note deleted since it was listed reads as NoteNotFound. */
 export const readNote = (folder: Folder, path: string) =>
   Effect.gen(function* readNoteEffect() {
     yield* staysInside(folder, path, path);
+    yield* hasOneName(folder, path);
     return yield* readText(folder, path).pipe(
       Effect.mapError(noteFailure(path))
     );
