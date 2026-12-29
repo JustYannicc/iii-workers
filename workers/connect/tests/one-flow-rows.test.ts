@@ -564,6 +564,14 @@ test("an account whose end can be done away with says how in every state, with t
     state: "connected",
     workedAt: 1,
   });
+  // What its row has to press already stays: no sign-in works without the app's secret.
+  for (const does of ["app", "check"] as const) {
+    const own = { ...account.status, fix: { does } };
+    const busy = { ...account, status: own };
+    assert.deepEqual(withEnd(busy, ends, "Google").status, own);
+    const soon = withEnd(busy, { at, latest: false, soon: true }, "Google");
+    assert.deepEqual(soon.status.fix, { does });
+  }
   // It stopped: that comes first, and the cure stands with it.
   const status = { fix: { does: "sign-in" }, state: "needs_sign_in" } as const;
   const over = { ...ends, at: "2020-01-01T00:00:00.000Z" };

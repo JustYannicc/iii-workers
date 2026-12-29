@@ -39,14 +39,18 @@ const whenOf = (at: string, now: Date) => {
 const isOver = ({ at }: AccountEnd, now: Date): boolean =>
   !(Date.parse(at) > now.getTime());
 
-/** The page that does away with an end, as a button; none for an address that is no page. */
+/** The page that does away with an end, as a button; none for an address that is no page, or hides whose. */
 export const cureOf = (
   { for_good: cure }: AccountEnd,
   service: string
-): { readonly button: string; readonly url: string } | undefined =>
-  cure !== undefined && URL.parse(cure.at)?.protocol === "https:"
-    ? { button: `Open ${service}'s page`, url: cure.at }
+): { readonly button: string; readonly url: string } | undefined => {
+  const page = cure === undefined ? null : URL.parse(cure.at);
+  return page?.protocol === "https:" &&
+    page.username === "" &&
+    page.password === ""
+    ? { button: `Open ${service}'s page`, url: page.href }
     : undefined;
+};
 
 const cureSaid = ({
   because,
@@ -300,6 +304,32 @@ const drawn = (
     : { ...line, covered };
 };
 
+/** What several accounts go by in one line: their services, or their names where they are one service's. */
+const namedTogether = (
+  accounts: readonly EndsAccount[]
+): Pick<EndsLine, "text" | "who"> => {
+  const services = [...new Set(accounts.map(({ serviceName }) => serviceName))];
+  if (services.length > 1) {
+    return { text: "", who: namesIn(services) };
+  }
+  const names = accounts.map(({ account, made, title }) =>
+    title === "" ? (made === true && "Account") || account : title
+  );
+  return { text: ` (${namesIn(names)})`, who: services.join("") };
+};
+
+/** The day the first of several accounts ends, once it is time to act; each row says its own. */
+const firstDay = (accounts: readonly EndsAccount[], now: Date): string => {
+  const [first] = accounts
+    .flatMap(({ ends }) =>
+      ends?.soon === true && !isOver(ends, now) ? [ends] : []
+    )
+    .toSorted((one, other) => Date.parse(one.at) - Date.parse(other.at));
+  return first === undefined
+    ? ""
+    : `The first ends ${first.latest ? "by" : "on"} ${whenOf(first.at, now)}. `;
+};
+
 /** What does away with the end of these accounts, all by one page: said once, naming each. */
 const cureLine = (
   cures: readonly [EndsAccount, ...EndsAccount[]],
@@ -315,12 +345,9 @@ const cureLine = (
     const text = isOver(ends, now) ? `: ${said}` : ` ${uncapped(said)}`;
     return drawn(account, accounts, (who) => ({ ...given, text, who }));
   }
-  const names = namesIn(
-    cures.map(({ account: name, title }) => (title === "" ? name : title))
-  );
-  // Each row says its own day.
+  const { text, who } = namedTogether(cures);
   const said = ends.for_good === undefined ? "" : cureSaid(ends.for_good);
-  return { ...given, text: ` (${names}): ${said}`, who: serviceName };
+  return { ...given, text: `${text}: ${firstDay(cures, now)}${said}`, who };
 };
 
 /**
