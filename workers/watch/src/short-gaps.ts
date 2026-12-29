@@ -8,7 +8,6 @@ import { reserveUnits } from "./projection.ts";
 import { replayPosition, withPosition } from "./reading-order.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, LONGEST_CARRIED_MS } from "./readings.ts";
 import type { Reading, WindowReading } from "./readings.ts";
-import { unreadAccounts } from "./unread-accounts.ts";
 
 // Lost captures, or a database that was away for a moment. Carried any longer, a
 // balance is too old for the plan.
@@ -38,15 +37,13 @@ interface Proof extends Edges {
   readonly ends: ReadonlyMap<string, number>;
 }
 
-// Every account of the provider was read, and nobody holds one back.
+// Every account of the provider was read. One that is signed out or held back has
+// no balances either.
 const isWhole = (row: Reading | undefined, provider: string) =>
   row !== undefined &&
   row.unavailable !== true &&
   includesProvider(row, provider) &&
-  unreadAccounts(row, provider).size === 0 &&
-  statesIn(row).every(
-    (s) => s.provider !== provider || (s.connected && s.hold === undefined)
-  );
+  statesIn(row).every((s) => s.provider !== provider || s.read);
 
 // Two readings too far apart, or a capture that failed.
 const holesIn = (rows: readonly Reading[]) =>

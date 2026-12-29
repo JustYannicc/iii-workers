@@ -1,6 +1,5 @@
 import { resetLead } from "pool-routing/claude-windows";
 
-import { isFilled } from "./capture-format.ts";
 import { limit as whole, week } from "./claude-inventory.ts";
 import { limitsIn } from "./codex-limits.ts";
 import { LONGEST_CARRIED_MS } from "./readings.ts";
@@ -28,21 +27,6 @@ interface Level {
   part?: Part | undefined;
 }
 
-// Nobody gave the answers of a filled minute, so they confirm nothing. They only
-// say that the account was not unread.
-const answersIn = (row: Reading, levels: ReadonlyMap<string, Level>) => {
-  if (!isFilled(row)) {
-    return limitsIn(row);
-  }
-  for (const { bucket, observedAt } of limitsIn(row)) {
-    const level = levels.get(bucket);
-    if (level) {
-      level.observedAt = observedAt;
-    }
-  }
-  return [];
-};
-
 interface Span {
   readonly from: number;
   readonly to: number;
@@ -65,7 +49,7 @@ export const weekAlone = (
     const span = spans.findIndex(
       (s) => row.at >= s.from + LONGEST_CARRIED_MS && row.at < s.to
     );
-    for (const w of answersIn(row, levels)) {
+    for (const w of limitsIn(row)) {
       if (
         w.periodMs !== week ||
         w.limit === null ||

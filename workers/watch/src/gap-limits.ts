@@ -22,7 +22,7 @@ const follow = (
   next: WindowReading
 ): Limit | undefined => {
   const { periodMs, resetAt } = last;
-  if (periodMs === null || next.observedAt < last.observedAt) {
+  if (periodMs === null) {
     return;
   }
   if (resetAt !== null && renewed(resetAt, { ...next, periodMs })) {

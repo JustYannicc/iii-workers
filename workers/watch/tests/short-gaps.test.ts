@@ -13,6 +13,7 @@ import { planReadings } from "../src/plan-readings.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "../src/projection.ts";
+import { LONGEST_CARRIED_MS } from "../src/readings.ts";
 import type { Reading } from "../src/readings.ts";
 import { settleBalances } from "../src/settled-balances.ts";
 import { fillShortGaps } from "../src/short-gaps.ts";
@@ -296,8 +297,18 @@ const unproven = {
   "an account that somebody holds back after it": {
     change: (r, i) =>
       i > 30 && r.account === "b"
-        ? { ...r, hold: { kind: "admin_disconnected" } }
+        ? {
+            ...r,
+            connected: false,
+            healthy: false,
+            hold: { kind: "admin_disconnected" },
+            windows: [],
+          }
         : r,
+  },
+  "another plan": {
+    change: (r, i) =>
+      i > 30 && r.account === "b" ? { ...r, maxStreams: 2 } : r,
   },
   "another date": {
     change: (r, i) =>
@@ -348,15 +359,41 @@ test("a gap over the end of a week keeps the bound", () => {
   staysBound(lost);
 });
 
-test("each of many short gaps counts by itself", () => {
+test("each of several gaps counts by itself", () => {
   const twin = evidenceOf(pools.Claude);
-  const first = twin.history.findIndex((row) => row.at >= noon);
-  const history = twin.history.filter(
-    (_, i) =>
-      i < first || i >= first + 300 || ![1, 2].includes((i - first) % 20)
-  );
-  assert.ok(filledIn(history).length > 20);
-  same({ ...twin, history }, twin);
+  let lost = twin;
+  for (const later of [0, 10, 24 * 60]) {
+    lost = lose(lost, { from: noon + later * minute, minutes: 3 });
+  }
+  assert.equal(filledIn(lost.history).length, 6);
+  same(lost, twin);
+});
+
+test("a carried balance never looks too old for the plan", () => {
+  const cache: LayoutCache = new Map();
+  // The last answer was 71 seconds old, and the capture after the gap ran late.
+  const rows = [28, 29, 30, 33.4, 34].map((i) => {
+    const when = start + i * minute + 1000;
+    const own = route(when, [100, 100], "a");
+    const seen = i === 30 ? when - 71_000 : when;
+    return sample(
+      when,
+      [
+        {
+          ...own,
+          windows: own.windows.map((w) => ({ ...w, observedAt: seen })),
+        },
+      ],
+      cache
+    );
+  });
+  const own = fill(rows).filter(isFilled);
+  assert.equal(own.length, 3);
+  for (const { at: when, routes } of own) {
+    for (const w of routes.flatMap((r) => r.windows)) {
+      assert.ok(when - w.observedAt < LONGEST_CARRIED_MS);
+    }
+  }
 });
 
 const datedAfter = (end: number) =>
@@ -403,51 +440,91 @@ test("beside a longer gap a filled one asks for no more than the whole pool", ()
 });
 
 const codexPool = pools["Codex with a week alone"];
-// Two of the four Codex accounts are gone from noon on.
-const beside = (both: boolean, minutes: number) => {
-  const stop = { from: noon, minutes };
+// Two of the four accounts of one provider are gone from noon on. The other one
+// can be there too.
+const beside = (own: "claude" | "codex", both: boolean, minutes: number) => {
   const cache: LayoutCache = new Map();
-  const claude = bookedPool(pools.Claude);
-  const codex = bookedPool(codexPool).map((row, i) => {
+  const [mine, others] =
+    own === "codex" ? [codexPool, pools.Claude] : [pools.Claude, codexPool];
+  const otherRows = bookedPool(others);
+  const history = bookedPool(mine).map((row, i) => {
     const { routes } = asRecorded({
       at: row.at,
       routes: [
-        ...(both ? (claude[i]?.routes ?? []) : []),
+        ...(both ? (otherRows[i]?.routes ?? []) : []),
         ...row.routes.filter((_, a) => a < (row.at > noon ? 2 : 4)),
       ],
     });
     return sample(row.at, routes, cache);
   });
-  const input = lose(evidenceOf(codexPool, codex), stop);
+  const input = lose(evidenceOf(mine, history), { from: noon, minutes });
+  const { prices } = evidenceOf(others, otherRows).policy;
   const { request } = prepareCapacity(
     {
       ...input,
       policy: {
         ...input.policy,
-        prices: [
-          ...input.policy.prices,
-          ...evidenceOf(pools.Claude, claude).policy.prices,
-        ],
+        prices: [...input.policy.prices, ...prices],
       },
     },
     [],
     false,
     true
   );
-  const rowOf = (name: string) =>
-    JSON.stringify(request.providers.find((own) => own.provider === name));
-  return { claude: rowOf("claude"), codex: rowOf("codex"), input };
+  return {
+    history: input.history,
+    row: JSON.stringify(request.providers.find((p) => p.provider === own)),
+  };
 };
 // Two readings exactly two minutes apart are a special case.
-test.each([2, 3])(
-  "another provider gets exactly what it got before, beside a gap of %i minutes",
-  (minutes) => {
-    const [both, alone] = [beside(true, minutes), beside(false, minutes)];
-    assert.ok(filledIn(both.input.history).length > 0);
-    assert.equal(filledIn(both.input.history, "codex").length, 0);
-    assert.equal(both.codex, alone.codex);
+test.each([
+  ["codex", 2],
+  ["codex", 3],
+  ["claude", 2],
+  ["claude", 3],
+] as const)(
+  "%s with a gap of %i minutes of its own gets what it got before",
+  (own, minutes) => {
+    const [both, alone] = [
+      beside(own, true, minutes),
+      beside(own, false, minutes),
+    ];
+    const other = own === "codex" ? "claude" : "codex";
+    assert.ok(filledIn(both.history, other).length > 0);
+    assert.equal(filledIn(both.history, own).length, 0);
+    assert.equal(both.row, alone.row);
   }
 );
+
+test("another provider keeps its waits in a minute that lacks an account", () => {
+  const cache: LayoutCache = new Map();
+  const rows = Array.from({ length: 6 }, (_, i) => {
+    const when = start + (60 + i) * minute + 1000;
+    const lacks = { healthy: false, unavailable: true, windows: [] } as const;
+    const dates = [null, start + week] as const;
+    return sample(
+      when,
+      [
+        route(when, [100, 100], "a"),
+        { ...route(when, [100, 100], "b"), ...(i === 3 && lacks) },
+        codexRoute(when, "c", [0, 100], dates),
+        { ...codexRoute(when, "d", [0, 100], dates), healthy: i !== 3 },
+      ],
+      cache
+    );
+  }).filter((_, i) => i !== 2);
+  const own = fillShortGaps(settleBalances(planReadings(rows).rows).rows, {
+    counted: new Set(["claude"]),
+    reserve: 0.2,
+    weeks: [{ from: start, to: start + week }],
+  }).filter(isFilled);
+  assert.deepEqual(
+    own.map((row) =>
+      row.routes.flatMap((r) => (r.waits === true ? [r.account] : []))
+    ),
+    [[], ["d"]]
+  );
+});
 
 test("two providers with a gap each are filled by themselves", () => {
   const cache: LayoutCache = new Map();
@@ -522,8 +599,9 @@ test("a filled gap keeps an account known whose answers lie further apart", () =
   const own = fill(rows, "codex");
   assert.equal(own.filter(isFilled).length, 2);
   const [least] = weekAlone(own, [{ from: start, to: start + week }]);
-  // Everything but the first four minutes and one point for rounding.
-  assert.equal(least, 2000 - 400 - 100);
+  // Not what was confirmed in the first four minutes, and one point less for
+  // rounding.
+  assert.equal(least, 2000 - 200 - 100);
 });
 
 const warns = (input: Evidence) => {
@@ -545,11 +623,15 @@ const metered = (when: number): Route => ({
   ...route(when, [0, 0], "meter"),
   model: "other-model",
   provider: "other",
-  windows: route(when, [0, (when - start) / hour], "meter").windows.flatMap(
-    ({ claudeWindow: _name, ...w }, i) =>
-      i === 1
-        ? [{ ...w, remaining: Math.round(w.remaining), unit: "tokens" }]
-        : []
+  // Some of it is used just in the gap.
+  windows: route(
+    when,
+    [0, (when - start) / hour + (when > noon ? 500 : 0)],
+    "meter"
+  ).windows.flatMap(({ claudeWindow: _name, ...w }, i) =>
+    i === 1
+      ? [{ ...w, remaining: Math.round(w.remaining), unit: "tokens" }]
+      : []
   ),
 });
 test("a provider in another unit gets exactly what it got without Claude", () => {
