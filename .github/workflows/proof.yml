@@ -1,4 +1,4 @@
-name: A chat that will settle by itself says when
+name: A text button is readable in the dark theme
 on:
   push:
     branches: ["proof/**"]
@@ -10,10 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: list, at: b7ec6aabe557fda0a766931adce67dbac87322b0, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: list, at: b7ec6aabe557fda0a766931adce67dbac87322b0, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: list, at: b7ec6aabe557fda0a766931adce67dbac87322b0, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: list, at: b7ec6aabe557fda0a766931adce67dbac87322b0, what: "style", run: "pnpm exec biome --version && pnpm exec biome check src/components/chat/SettlesWhen.tsx src/components/chat/SettlesWhen.test.tsx src/components/chat/ChatView.tsx src/lib/backend/observers.ts src/lib/backend/observers.test.ts" }
+          - { pr: list, at: 8c1abe14bbc81996aeb61918b74f93d5facd4692, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: list, at: 8c1abe14bbc81996aeb61918b74f93d5facd4692, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: list, at: 8c1abe14bbc81996aeb61918b74f93d5facd4692, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: list, at: 8c1abe14bbc81996aeb61918b74f93d5facd4692, what: "style", run: "pnpm exec biome --version && pnpm exec biome check src/components/shadcn/button.tsx src/components/shadcn/badge.tsx" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
