@@ -21,15 +21,15 @@ jobs:
             dir: .
             run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" iii-cloud && cd iii-cloud && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
           - name: "again first"
-            commit: 287ede7cc8746ce32d23d556cf2d81521c87c428
+            commit: e3e6f8ad25962560dbf528f67387243f2a656373
             dir: .
             run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run"
           - name: "again second"
-            commit: aec6499c2b6432176ad7884ee63b00e6ca7db03a
+            commit: 6c130c81d9092372c9c6865cd15964fd476c0fbb
             dir: .
             run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run"
           - name: "again without a connection"
-            commit: b8c530990427fde2d70acd3c499e7b82de69dcf8
+            commit: 7ffcd1a5cc78e76596586742fcaa7156a10adc2c
             dir: .
             run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run"
     runs-on: ubuntu-24.04
