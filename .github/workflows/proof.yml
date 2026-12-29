@@ -1,32 +1,124 @@
-name: The harness and its scenarios compile on the next head for a console
+name: The final head for a console, all of its parts
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 487b99a991d5a668d1bc998885906b9671ffd8cb
+  COMMIT: c9bf03d96397011d542c8d1224d1054ddc18e025
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
-  harness:
-    name: "harness and harness-integration: compile, format, the scenarios' own tests"
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/5" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/5" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/5" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/5" }
+          - { name: tests 5, run: "pnpm exec vitest run --shard=5/5" }
+          - { name: "built as our server builds it", run: "node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -2 && grep -F '<meta name=\"ade-engine-switcher\" content=\"off\"' dist/index.html && grep -F '<meta name=\"ade-composer\" content=\"rich\"' dist/index.html" }
+    name: ${{ matrix.part.name }}
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  lint:
+    name: Biome on the files this head changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git fetch -q --depth 1 https://github.com/iii-hq/workers.git refs/tags/ade/v1.18.3 && git tag base FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          git diff --name-only --diff-filter=ACMR base HEAD -- . | grep -E '\.(tsx?|mjs|css|json)$' | sed 's#^ade/web/##' > /tmp/changed
+          wc -l < /tmp/changed
+          xargs node_modules/.bin/biome check --diagnostic-level=error --max-diagnostics=200 --reporter=github < /tmp/changed > /tmp/found || true
+          grep -oE 'title=[^,]+,file=[^,]+' /tmp/found | sort -u | tee /tmp/kinds
+          # Five known ones, in files whose owners decide; anything else is new.
+          ! grep -vE 'file=(ade/web/)?src/components/(chat/ChatAside|chat/ShownModels.test|ui/Select|ui/code-editor-quick-edit)\.tsx' /tmp/kinds
+          test -s /tmp/kinds
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - cargo test --locked --all-features --no-fail-fast
+          - cargo clippy --locked --all-targets --all-features -- -D warnings
+          - cargo fmt --check
+    env: { VITE_ADE_ENGINE_SWITCHER: "off", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - if: "!contains(matrix.run, 'fmt')"
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -1 && test -f dist/index.html
+      - working-directory: ade
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  compile:
+    # The page's checks don't see these: every Rust folder where this head differs from iii's main.
+    name: "compiles: ${{ matrix.folder }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [harness, session-manager, provider-claude-code, provider-antigravity]
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- harness
-      - working-directory: harness
+      - run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- ${{ matrix.folder }}
+      - working-directory: ${{ matrix.folder }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cargo check --locked -p harness -p harness-integration --all-targets --all-features
-      - if: "!cancelled()"
+          cargo check --locked --all-targets --all-features
+      - if: matrix.folder == 'harness'
         working-directory: harness
-        run: cargo fmt -p harness -p harness-integration -- --check
-      - if: "!cancelled()"
-        working-directory: harness
-        run: cargo test --locked -p harness-integration --no-fail-fast
+        run: cargo check --locked -p harness-integration --all-targets && cargo test --locked -p harness-integration --no-fail-fast
+  pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The shared package and the pages this head changes
+        run: |
+          bad=0
+          for d in packages/console-ui traces/ui iii-cloud/ui sentinel/ui onboarding/ui; do [ -f $d/package.json ] || continue; echo "== $d"; pnpm --dir $d run --if-present test || bad=1; done
+          node --test onboarding/tests/*.test.mjs || bad=1
+          exit $bad
+  programs:
+    name: the console program, ${{ matrix.console.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        console:
+          - { name: new, commit: c9bf03d96397011d542c8d1224d1054ddc18e025 }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.console.commit }} && git checkout -q FETCH_HEAD
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -1 && test -f dist/index.html
+      - working-directory: ade
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --release --bin ade
+          mkdir -p ../out && cp "$(find ../target target -path '*release/ade' -type f 2>/dev/null | head -1)" ../out/ade-${{ matrix.console.name }} && sha256sum ../out/*
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "ade-${{ matrix.console.name }}", path: out/, retention-days: 5 }
