@@ -735,7 +735,7 @@ test('stays: a page closed beside a chat stays closed, its sub-agent keeps it', 
   const line = page.getByRole('button', { name: /has .* open$/ })
   const stored = async () => {
     const got = (await stack.invoke('ade::workspace::get', {})) as { value: Record<string, Record<string, unknown>> }
-    return { panels: Object.keys(got.value.chatPanels ?? {}), closed: got.value.chatClosedPages ?? {} }
+    return { panels: Object.keys(got.value.chatPanels ?? {}), closed: Object.fromEntries(Object.entries((got.value.chatClosedPages ?? {}) as Record<string, { pages: string[] }>).map(([id, { pages }]) => [id, pages])) }
   }
   const close = () => idePane.getByRole('button', { name: /^close/i }).first().click()
   await openSession(page, stack)
