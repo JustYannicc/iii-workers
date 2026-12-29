@@ -5,32 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  box:
-    name: later fixes in ${{ matrix.part }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { part: the text engine, commit: ac3c19b315628c0cfc04f39099b9828d81f92bc0, base: 1b371f8353, tests: src/lib/composer-editor }
-          - { part: the editor, commit: 4aaf4df68f37924f5bf8a4294c4650c3eeb9b189, base: c00b1d66af, tests: src/lib/composer-editor src/components/chat/composer }
-          - { part: the message box, commit: 0d51782694ca8ff08d8498af06135ce625fb7e56, base: 86187336f4, tests: src/lib src/components/chat }
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git remote add o https://github.com/JustYannicc/workers.git && git fetch -q --filter=blob:none o ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -3
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Packages
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
-      - name: Tests, types, style
-        run: |
-          set +e; cd ade/web; F=$(git diff --name-only --diff-filter=d --relative ${{ matrix.base }} HEAD -- . | grep -E '\.tsx?$'); echo "$F"
-          npx vitest run ${{ matrix.tests }}; t=$?
-          npx tsc --noEmit -p tsconfig.app.json; y=$?
-          npx biome check --diagnostic-level=error $F; b=$?; npx eslint --quiet $F; e=$?
-          echo "tests $t types $y biome $b eslint $e"; [ $((t + y + b + e)) = 0 ]
   paste:
     name: a diff pasted into a used box, with the change and without
     runs-on: ubuntu-24.04
