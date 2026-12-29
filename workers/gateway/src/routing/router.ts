@@ -10,6 +10,7 @@ import { accountLimit } from "./account-limit.ts";
 import { compatibleBudget, completeMeter } from "./budgets.ts";
 import { fallbackProof } from "./claude-fallback.ts";
 import type { Persistence } from "./outage.ts";
+import { ownHolds } from "./own-holds.ts";
 import {
   authorized,
   catalog as visible,
@@ -39,6 +40,7 @@ import {
   RoutingError,
   anyProvider,
   blocks,
+  ownLimit,
   refusal,
   reselectable,
 } from "./types.ts";
@@ -240,6 +242,35 @@ export const routerWithStore = (
   });
   const inactive = new Set(options.inactiveAccounts);
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
+  const running = ownHolds();
+  // Models switched off, as of the last look under the lock.
+  let switchedOff: State["exclusions"] = [];
+  // Whether this caller already has all they may, without asking anybody. Only
+  // for a model they could use now: for any other the answer is that it is not
+  // available, and the ordinary way says so.
+  const atOwnLimit = (
+    { principal, model: name, provider, metered }: Request,
+    routes: readonly Route[] | undefined,
+    now: number
+  ) => {
+    if (!routes || running.count(principal.caller) < principal.maxConcurrent) {
+      return false;
+    }
+    const billing = metered === true ? undefined : "quota";
+    const model = resolve(routes, name, provider, billing);
+    return (
+      model !== undefined &&
+      authorized(
+        routes,
+        principal,
+        now,
+        switchedOff,
+        model,
+        name,
+        billing
+      ).some((route) => advertises(route, name))
+    );
+  };
   const inventory = validated(options.inventory);
   const validProvider = (
     routes: readonly Route[],
@@ -471,6 +502,11 @@ export const routerWithStore = (
         ready: () => checked && (!joinInventory || isReady?.() === true),
       };
       const turn = Effect.gen(function* admitTurn() {
+        // Only now, not at the door: an answer may have ended during the wait.
+        // The lock decides the same again for whoever gets past this.
+        if (atOwnLimit(request, prepared, yield* Clock.currentTimeMillis)) {
+          return yield* ownLimit();
+        }
         const principal = yield* authenticate(request.verify);
         const initial = request.principal;
         if (
@@ -484,6 +520,7 @@ export const routerWithStore = (
         const routes = prepared ?? (yield* inventory);
         const reserveTurn = (state: State, now: number) =>
           Effect.gen(function* reserveOnce() {
+            switchedOff = state.exclusions;
             if (!verified(principal, now)) {
               return yield* refusal("forbidden");
             }
@@ -563,7 +600,7 @@ export const routerWithStore = (
             yield* onDispatch(decision.ticket, principal);
             return [decision.state, decision.ticket] as const;
           });
-        return yield* db.update<Ticket>(
+        const chosen = yield* db.update<Ticket>(
           (state, now) => {
             const saved = savedChoice(state);
             return saved
@@ -579,6 +616,8 @@ export const routerWithStore = (
             },
           }
         );
+        running.add(chosen.id, principal.caller);
+        return chosen;
       });
       return queue(request.principal, turn, request.signal, prepare);
     });
@@ -591,6 +630,7 @@ export const routerWithStore = (
     retryAs?: Principal
   ) =>
     Effect.suspend(() => {
+      running.drop(ticket.id);
       let unsure: Settled | undefined;
       const settleTurn = (state: State, now: number) =>
         Effect.gen(function* settleOnce() {
