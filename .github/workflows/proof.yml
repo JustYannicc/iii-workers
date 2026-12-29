@@ -10,14 +10,22 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  rust:
-    name: ${{ matrix.of.name }}
+  kilo:
+    name: real Kilo ${{ matrix.version }}
     strategy:
       fail-fast: false
       matrix:
-        of:
-          - {name: models, dir: acp-client, commit: dfe76fbf309eef9f0e72a4ff427f19f35e67d175, only: ""}
-          - {name: offered, dir: acp-client, commit: 085d53f037fd8d2e0cb6fcb0f9aa3d4af7419773, only: ""}
+        version: ["7.8.32", "7.11.3"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --silent --no-audit --no-fund -g @kilocode/cli@${{ matrix.version }} && command -v kilo
+      - run: node kilo/try.mjs
+  rust:
+    name: acp-client
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -25,13 +33,11 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 143f24cae6a9920d3f8cb06058aea6c9c9a2a6d4 && git checkout -q FETCH_HEAD
           git log --oneline -1
-          curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- ${{ matrix.of.dir }}
-          [ ! -f ${{ matrix.of.dir }}/cursor/package.json ] || pnpm --dir ${{ matrix.of.dir }}/cursor build
-          ls -la acp-client/cursor/dist
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
       - name: Format, lint, test
-        working-directory: ${{ matrix.of.dir }}
+        working-directory: acp-client
         env:
           III_URL: ws://127.0.0.1:9
           III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -41,32 +47,4 @@ jobs:
           rustup component add clippy rustfmt
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo test --locked --all-features ${{ matrix.of.only }}
-
-  real:
-    name: iii's own check with real agents, ${{ matrix.of.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        of:
-          - {name: adapter, commit: 7d55970e2a38f5bb16daf56120ecace5306ada19}
-          - {name: offered, commit: 085d53f037fd8d2e0cb6fcb0f9aa3d4af7419773}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/setup-node@v4
-        with: { node-version: '22.23.4' }
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.of.commit }} && git checkout -q FETCH_HEAD
-      - name: The two steps as the workflow has them
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          python3 - <<'P' > steps.sh
-          import yaml
-          steps = yaml.safe_load(open(".github/workflows/acp-agents-e2e.yml"))["jobs"]["real"]["steps"]
-          print("set -euo pipefail")
-          for step in steps:
-              if "run" in step:
-                  print(step["run"].replace("$" + "{{ matrix.versions }}", "pinned"))
-          P
-          cat steps.sh; bash steps.sh
+          cargo test --locked --all-features
