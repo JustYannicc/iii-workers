@@ -1,4 +1,4 @@
-name: No chat hidden behind 1 more
+name: No chat hidden behind 1 more, and the order holds
 on:
   push:
     branches: ["proof/**"]
@@ -14,6 +14,10 @@ jobs:
           - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
           - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
           - { pr: list, at: 72cf75aeb37043040a679d88684ceafe9287570e, what: "style", run: "pnpm exec biome --version && pnpm exec biome check src/lib/conversation-groups.ts src/lib/conversation-groups.chat-projects.test.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx" }
+          - { pr: order, at: d3225421f7ab936e35eff16f963cf5c9ed6194a7, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: order, at: d3225421f7ab936e35eff16f963cf5c9ed6194a7, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: order, at: d3225421f7ab936e35eff16f963cf5c9ed6194a7, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: order, at: d3225421f7ab936e35eff16f963cf5c9ed6194a7, what: "style", run: "pnpm exec biome check src/components/sidebar/use-steady-order.ts src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.steady.test.tsx" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
