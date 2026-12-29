@@ -36,6 +36,15 @@ jobs:
           # As in iii's own job: without an engine its live tests skip.
           if [ "${{ matrix.crate }}" = approval-gate ]; then unset III_ENGINE_BIN; export PATH=$(printf %s "$PATH" | tr : "\n" | grep -v "$RUNNER_TEMP/engine" | paste -sd:); fi
           if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
+      - name: Keep the built check, for a try with a real model
+        if: matrix.pr == 'settle-eval' && matrix.crate == 'harness' && matrix.what == 'tests'
+        working-directory: harness
+        run: |
+          bin=$(cargo test --locked --all-features --test settle_prompt --no-run --message-format=json | python3 -c "import sys,json; print([m['executable'] for m in map(json.loads,filter(lambda l:l.startswith('{'),sys.stdin)) if m.get('executable') and m['target']['name']=='settle_prompt'][-1])")
+          strip -o "$RUNNER_TEMP/settle_prompt" "$bin"; ls -la "$RUNNER_TEMP/settle_prompt"
+      - uses: actions/upload-artifact@v4
+        if: matrix.pr == 'settle-eval' && matrix.crate == 'harness' && matrix.what == 'tests'
+        with: { name: settle_prompt, path: "${{ runner.temp }}/settle_prompt", retention-days: 2 }
   scripts:
     name: "settle-eval: the checks of the workflow files"
     runs-on: ubuntu-24.04
