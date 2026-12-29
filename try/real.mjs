@@ -98,7 +98,7 @@ await scene('no git repository, picked', { make: plain, on: false }, async (s) =
 for (const [name, to] of [['remote never answers', 'http://127.0.0.1:49504/notes.git'], ['remote is not there', 'http://127.0.0.1:9/notes.git']]) await scene(name, {}, async (s) => {
   git(s.r.path, 'remote', 'set-url', 'origin', to); const from = Date.now(); await s.send('Whatever is here'); await s.page.waitForTimeout(4000); if (s.sends.length === 0) await s.shot('waiting')
   await s.until(() => s.sends.length > 0, 120_000); s.note(`went out after ${Math.round((Date.now() - from) / 1000)} s`); const at = await inTree(s); await s.shot('sent'); if (!at) return
-  s.is('from what is here, and says so', git(at, 'log', '--format=%s', '-1').trim() === 'first' && /as it is here/.test(await s.words()), await s.words()); s.note((await s.words()).split('\n').find((l) => /as it is here/.test(l)))
+  s.is('from the commit that is here', git(at, 'log', '--format=%s', '-1').trim() === 'first', git(at, 'log', '--oneline')); s.is('and says so', /Fetching from origin failed, so this starts from origin\/main as it was last fetched/.test(await s.words()), await s.words())
 })
 await scene('it cannot be made', {}, async (s) => {
   chmodSync(s.r.home, 0o555); await s.send('Keep my words'); await s.until(async () => /could not start this chat/i.test(await s.words())); await s.shot('failed')
