@@ -36,6 +36,10 @@ jobs:
             commit: 0ea3539540f67f963f1b0fa0005a0491af12ffa4
             dir: .
             run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" iii-cloud && cd iii-cloud && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
+          - name: "page copy"
+            commit: f2f531d1019facf23135b2472b59f786eea34a3a
+            dir: .
+            run: "cd ade/web && pnpm exec tsc -b && pnpm exec biome check src/lib/saved-copy src/lib/console-ui-hooks-remember.test.tsx src/lib/ui-loader.tsx && pnpm exec vitest run"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
