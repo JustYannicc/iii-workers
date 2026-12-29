@@ -13,126 +13,14 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  rust:
-    name: ${{ matrix.folder }} · ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { folder: harness, name: unit tests, run: "cargo test --locked --all-features --no-fail-fast --lib --bins" }
-          - { folder: provider-claude-code, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { folder: acp-client, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      FOLDER: ${{ matrix.folder }}
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the pages of everything that is compiled
-        run: |
-          need="$FOLDER"; seen=
-          while set -- $need; [ $# -gt 0 ]; do
-            w=$1; shift; need="$*"
-            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
-            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
-          done
-          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
-          echo "compiled:$seen"; echo "pages: $pages"
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        shell: bash
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          set +e
-          ${{ matrix.run }}
-  page:
-    name: page · ${{ matrix.of }} · ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        of: [joined]
-        name: [types and lint, tests 1/2, tests 2/2]
-        include:
-          - { of: joined, commit: 92955905a339c8cbd5243447308695adc0b0621b }
-          - { name: types and lint, run: "pnpm typecheck; a=$?; pnpm typecheck:e2e; b=$?; pnpm lint:design; c=$?; echo types $a e2e $b design $c; exit $((a + b + c))" }
-          - { name: tests 1/2, run: "pnpm exec vitest run --shard=1/2" }
-          - { name: tests 2/2, run: "pnpm exec vitest run --shard=2/2" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      COMMIT: ${{ matrix.commit }}
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Install
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Run it
-        working-directory: ade/web
-        shell: bash
-        run: |
-          set +e
-          ${{ matrix.run }}
-  format:
-    name: page · format of the changed files
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 92955905a339c8cbd5243447308695adc0b0621b && git checkout -q FETCH_HEAD
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && pnpm exec biome check e2e/harness-stack.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts e2e/ui-send.spec.ts src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/SentFromMark.tsx src/components/chat/conversation-design.css src/hooks/use-chat-settings.ts src/hooks/use-conversations.ts src/lib/backend/harness-send.ts src/lib/backend/real.ts src/lib/sent-from.test.ts src/lib/sent-from.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/types.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/MessageDeviceRows.test.tsx src/pages/Configuration/tabs/MessageDeviceRows.tsx src/types/chat.ts 
-  build:
-    name: programs · ${{ matrix.part }}
-    strategy:
-      matrix:
-        include:
-          - { part: harness, workers: harness }
-          - { part: sessions, workers: session-manager context-manager iii-directory }
-          - { part: model, workers: llm-router provider-anthropic fp }
-          - { part: rest, workers: database state queue cron }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.workers }}
-      - name: Build
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          mkdir bin
-          for w in ${{ matrix.workers }}; do cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w" && cp "target/all/debug/$w" bin/ || exit 1; done
-          tar --zstd -cf bin.tar.zst bin
-      - uses: actions/upload-artifact@v4
-        with: { name: "bin-${{ matrix.part }}", path: bin.tar.zst, compression-level: 0, retention-days: 1 }
   record:
-    name: what the model is asked
-    needs: build
+    name: what the model is asked · engine ${{ matrix.engine }}
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [0.27.0, 0.28.2]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - name: Get the commit and the scripts
         run: |
@@ -142,13 +30,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - uses: actions/download-artifact@v4
-        with: { path: got }
+        with: { path: got, pattern: "bin-*", run-id: 52576620410, github-token: "${{ github.token }}" }
       - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        env: { GITHUB_TOKEN: "${{ github.token }}", III_RELEASE_TAG: "iii/v${{ matrix.engine }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+          $(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) --version | grep -F '${{ matrix.engine }}'
       - name: Send three messages
+        timeout-minutes: 6
         env:
           HARNESS_E2E_PORT: "29134"
           HARNESS_E2E_SCENARIO: recorded
@@ -166,8 +56,8 @@ jobs:
           node "$RUNNER_TEMP/record/model.mjs" & sleep 1
           bash harness/tests/e2e/run-ci.sh
       - name: What the workers said
-        if: failure()
-        run: tail -n 30 "$RUNNER_TEMP"/stack/logs/*.log
+        if: always()
+        run: tail -n 25 "$RUNNER_TEMP"/stack/logs/*.log; ls -la "$RUNNER_TEMP/bodies" || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: requests, path: requests, retention-days: 3, if-no-files-found: ignore }
+        with: { name: "requests-${{ matrix.engine }}", path: requests, retention-days: 3, if-no-files-found: ignore }
