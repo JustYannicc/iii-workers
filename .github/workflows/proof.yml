@@ -9,40 +9,43 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  scenario:
-    name: a skill and a server that are off, on the real engine (INT-092)
+  rust:
+    name: ${{ matrix.worker }} with the index that leaves out what it is told to, tests, Clippy and formatting
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1" }
+    strategy: { fail-fast: false, matrix: { worker: [iii-directory, harness] } }
+    env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bffb650ab2eb291df92b197ba308f39567f10580 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Get the engine
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 73407cd61b6669d00079febe827b9498f7702164 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- ${{ matrix.worker }}
+      - name: The engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin" && "$bin" --version
-          echo "III_BIN=$bin" >> "$GITHUB_ENV"
-      - run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- harness queue iii-directory session-manager context-manager cron state database
-      - run: |
-          rustup show active-toolchain || rustup toolchain install
-          (cd harness && cargo fmt --check)
-          cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration
-          cargo test --locked --manifest-path harness/Cargo.toml --lib tool_switches
-          cargo clippy --locked --manifest-path harness/Cargo.toml -p harness-integration --all-targets -- -D warnings
-          cargo clippy --locked --manifest-path harness/Cargo.toml --all-targets -- -D warnings
-      - run: make -C harness integration-build
-      - name: The scenarios, one by one
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: An engine beside the directory's tests
+        if: matrix.worker == 'iii-directory'
+        run: |
+          mkdir -p "$RUNNER_TEMP/run" && cd "$RUNNER_TEMP/run"
+          printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 49234 }\n' > config.yaml
+          nohup "$III_ENGINE_BIN" --no-update-check --config config.yaml > engine.log 2>&1 &
+          for i in $(seq 40); do (echo > /dev/tcp/127.0.0.1/49234) 2>/dev/null && break; sleep 0.5; done
+          (echo > /dev/tcp/127.0.0.1/49234) || { cat engine.log; exit 1; }
+          echo "III_ENGINE_WS_URL=ws://127.0.0.1:49234" >> "$GITHUB_ENV"
+      - working-directory: ${{ matrix.worker }}
         shell: bash {0}
         run: |
-          red=0
-          for id in INT-092 INT-050 INT-028; do
-            make -C harness integration-run INTEGRATION_SCENARIO=$id; r=$?; echo "$id: exit $r"; [ $r = 0 ] || red=1
-          done
-          exit $red
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: failure()
-        with: { name: evidence, path: target/integration/, retention-days: 3, if-no-files-found: ignore }
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          d=0
+          if [ "${{ matrix.worker }}" = iii-directory ]; then
+            grep -q 'engine not reachable' "$RUNNER_TEMP/tests.log" && { echo "the scenarios ran without an engine"; d=1; }
+            grep -q 'leaves out the skills it is told to' "$RUNNER_TEMP/tests.log" || { echo "the new scenario did not run"; d=1; }
+          fi
+          echo "formatting $a, tests $b, Clippy $c, scenarios $d"
+          exit $((a + b + c + d))
