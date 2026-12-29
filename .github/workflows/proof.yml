@@ -1,0 +1,34 @@
+name: Hide viewed files, and DNS names on the Tailscale page
+on:
+  push:
+    branches: ["proof/n36-rest"]
+permissions:
+  contents: read
+jobs:
+  viewed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 2e399961d58828b2e501917ab45289b69537fb61 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: types
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+        working-directory: ade/web
+      - name: lint
+        if: always()
+        run: pnpm exec biome check src/pages/Items/detail/files && pnpm lint:design
+        working-directory: ade/web
+      - name: tests
+        if: always()
+        run: pnpm exec vitest run src/pages/Items src/pages/Configuration
+        working-directory: ade/web
+  tailscale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 84ec81192218b681486ed7b1c5a43ef50e60e7b4 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir tailscale/ui build
+      - name: no name of a tailnet outside of a cover
+        run: |
+          ! grep -nE '>\{(status|peer)\.dns_name|magic_dns_suffix\}|\{route\.url\}<|label: .*peer\.dns_name\}' tailscale/ui/src/page/index.tsx
