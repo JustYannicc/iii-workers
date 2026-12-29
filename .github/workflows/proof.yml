@@ -25,7 +25,7 @@ jobs:
             run: cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
           - name: the six new tests fail on the code before
             run: |
-              git checkout -q HEAD~1 -- src/turns.rs src/turns/disk.rs
+              git checkout -q HEAD~2 -- src/turns.rs src/turns/disk.rs
               T="a_text_saved_right_after_the_turn_stays undoing_a_text_leaves_the_permission_alone a_link_comes_back_where_a_file_holds without_a_snapshot_a_deleted_link a_call_that_still_runs_counts an_undo_leaves_a_file_with_its_old_temporary"
               cargo test --locked --all-features --bin ide -- $T > /tmp/before.log 2>&1 && { echo "they pass on the code before"; exit 1; }
               grep -E "^test |test result|^error|panicked" /tmp/before.log
@@ -44,7 +44,7 @@ jobs:
         shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git dbacaba9e53c93ecfb34fdfd1c8eeb66bdb61b92 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git cd4d3ab6bbcbe2c55a3bc53acc8280c175031c70 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the worker's page
