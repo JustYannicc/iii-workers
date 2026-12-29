@@ -6,8 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  SHORTCUTS: 15dd84160e6957a39de5e0986298d038a8a7c693
-  LOCK: abec27850f48ef44a2eb4e869b14c59642e37165
+  SHORTCUTS: 00a54d50dbfea237baaebafbe91ddbb05ac1f20c
   III_TELEMETRY_ENABLED: "false"
 jobs:
   shortcuts:
@@ -39,8 +38,8 @@ jobs:
     steps:
       - *shortcuts
       - *node
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
-      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1 && cd ade && cargo build --locked
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade session-manager
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1 && (cd ade && cargo build --locked) && cd session-manager && cargo build --locked
       - name: An engine
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
@@ -51,32 +50,12 @@ jobs:
         run: mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
       - name: Open it
         run: |
-          export COLD_START_ADE_BIN="$(ls ade/target/debug/ade target/debug/ade 2>/dev/null | head -1)"; COLD_START_ADE_BIN="$PWD/$COLD_START_ADE_BIN"
+          bin() { ls "$PWD/$1/target/debug/$1" "$PWD/target/debug/$1" 2>/dev/null | head -1; }
+          export CONTEXT_ENGINE_BIN="$III_ENGINE_BIN" CONTEXT_SESSION_BIN="$(bin session-manager)" CONTEXT_CONSOLE_BIN="$(bin ade)"
+          echo "$CONTEXT_SESSION_BIN $CONTEXT_CONSOLE_BIN"
           mkdir -p "$RUNNER_TEMP/look" && export LOOK_OUT="$RUNNER_TEMP/look"
-          cp "$RUNNER_TEMP"/proof/try/zz-shortcuts.*.ts ade/web/e2e/stress/
-          cd ade/web && pnpm exec playwright test --config e2e/stress/zz-shortcuts.config.ts
+          cp "$RUNNER_TEMP"/proof/try/zz-shortcuts.spec.ts ade/web/e2e/
+          cd ade/web && pnpm exec playwright test zz-shortcuts --reporter=list
       - if: "!cancelled()"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: { name: look-shortcuts, path: "${{ runner.temp }}/look", retention-days: 5 }
-  lock:
-    name: Voice, the lock screen
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$LOCK" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - *node
-      - *install
-      - run: cd voice/ui && pnpm exec tsc --noEmit
-      - if: "!cancelled()"
-        run: cd voice/ui && pnpm test
-      - if: "!cancelled()"
-        run: sudo apt-get install -y -q ripgrep >/dev/null && bash scripts/check-terminology.sh
-      - if: "!cancelled()"
-        run: pnpm --dir ade/web exec playwright install --with-deps chromium
-      - if: "!cancelled()"
-        name: Get the scripts
-        run: mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
-      - if: "!cancelled()"
-        run: node "$RUNNER_TEMP/proof/try/lock.mjs"
-        env: { ROOT: "${{ github.workspace }}" }
