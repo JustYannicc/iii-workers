@@ -49,3 +49,43 @@ jobs:
           fi
           echo "formatting $a, tests $b, Clippy $c, scenarios $d"
           exit $((a + b + c + d))
+  browser:
+    name: only in this project, saved in a real console, with pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "b1247ea6984f6ac18f6955a0e46c349dee8d127f" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the engine
+        run: |
+          mkdir -p bin "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && cp "$(find "$PWD" -name iii -type f | head -1)" "$GITHUB_WORKSPACE/bin/iii" && chmod +x "$GITHUB_WORKSPACE/bin/iii"
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
+          for w in harness queue iii-directory session-manager context-manager cron state database; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          pnpm --dir ade/ui build
+      - name: Workers
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in harness queue iii-directory session-manager context-manager cron state database ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
+          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
+          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
+      - name: Click through it
+        working-directory: ade/web
+        run: |
+          ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm exec playwright test e2e/project-tool-switches.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pictures, path: target/console-e2e/playwright-output/, retention-days: 3, if-no-files-found: ignore }
