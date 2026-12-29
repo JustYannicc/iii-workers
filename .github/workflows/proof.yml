@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: address, commit: fe7a52d4be0f6e11ef6dbc3c1e01320c47fb22ee }
-          - { what: typing, commit: 1d5590b000d2765f3c6c030e76e6fef91fe415d7 }
-          - { what: overlay, commit: 1d44dea4df7bd821fc79d63c69ee2aa4250c3d52 }
+          - { what: address, commit: 645fb360186f5b9899d42076ff96c6b476426f53 }
+          - { what: typing, commit: b76febda1e11f48eccdc94c063e4b40b0282d38e }
+          - { what: overlay, commit: 94fa190f915ee55b9c0da71b2db4e4f5f6acb241 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -64,4 +64,4 @@ jobs:
       - name: Types and style of the console
         if: ${{ !cancelled() && matrix.what == 'overlay' }}
         working-directory: code/ade/web
-        run: npx tsc --noEmit -p . ; a=$?; npx biome check src/components/ExtOverlays.tsx src/components/ExtOverlays.test.tsx src/index.css; exit $((a + $?))
+        run: npx tsc --noEmit -p . ; a=$?; npx biome check src/components/ExtOverlays.tsx src/components/ExtOverlays.test.tsx src/components/chat/ChatPanel.tsx src/App.tsx src/lib/viewport-breakpoint-conformance.test.ts; exit $((a + $?))

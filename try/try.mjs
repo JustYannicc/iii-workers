@@ -34,6 +34,8 @@ async function open(opts) {
   await page.keyboard.type('x'); check('after it', await sent(), ['x'])
   for (const chord of ['Control+z', 'Control+Backspace', 'Control+a', 'Control+z', 'Control+Shift+z', 'Alt+Backspace']) await page.keyboard.press(chord)
   check('chords', await sent(), []); await page.keyboard.type('y'); check('typing after chords', await sent(), ['y'])
+  await page.evaluate(() => { window.chords = []; window.addEventListener('keydown', (e) => { if (e.ctrlKey || e.altKey) { window.chords.push(e.target.tagName + ' ' + e.code); if (e.code === 'KeyF') e.preventDefault(); window.taken = e.defaultPrevented } }) })
+  await page.keyboard.press('Control+f'); await page.keyboard.press('Alt+t'); check('shortcuts reach the console from the surface', await page.evaluate(() => window.chords.filter((c) => !/Control|Alt/.test(c))), ['DIV KeyF', 'DIV KeyT']); check('and type nothing', await sent(), [])
   await page.evaluate(() => { const d = new DataTransfer(); d.setData('text/plain', 'pa ste'); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })
   check('paste', await sent(), ['pa ste'])
   await page.mouse.click(300, 200); await sent(); await page.keyboard.type('k'); check('second click keeps typing', await sent(), ['k'])
@@ -54,7 +56,9 @@ async function open(opts) {
   for (const t of ['h', 'he', 'helo']) await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length })
   check('live word', await sent(), ['h', 'e', 'lo'])
   await cdp.send('Input.insertText', { text: 'hello' }); check('corrected', await sent(), ['<Backspace>', 'lo'])
+  await page.keyboard.press('Control+f'); await sent()
   await page.touchscreen.tap(200, 260); check('tap keeps it open', [await sent(), await focused()], [['click'], 'br-ui-vp-typing'])
   await page.tap('.br-ui-vp-keyboard'); check('button closes', [await focused(), await sent()], ['BODY', []])
+  await page.touchscreen.tap(200, 200); await page.mouse.click(200, 220); await sent(); check('touch, then mouse', await focused(), 'br-ui-vp-typing')
 }
 await browser.close(); console.log(bad ? `${bad} BAD` : 'all ok'); process.exit(bad ? 1 : 0)
