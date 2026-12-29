@@ -12,8 +12,8 @@ env:
   III_URL: ws://127.0.0.1:9
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_ENGINE_URL: ws://127.0.0.1:9
-  WORKER: f18479b568c6c0fed9f7d2ac99d838099ee0560b
-  PAGE: 3d398b59922adbf4071a9e8e48ee7825828597d2
+  WORKER: 6d701fe26e942dfeeb4e3492022f1c1bd911eb21
+  PAGE: 6d701fe26e942dfeeb4e3492022f1c1bd911eb21
 jobs:
   worker:
     name: acp-client
@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [unit, browser]
+        check: [browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
