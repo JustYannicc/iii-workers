@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/route-lock-rebase-2"]
+    branches: ["proof/route-lock-rebase-3"]
 permissions:
   contents: read
 jobs:
@@ -12,9 +12,12 @@ jobs:
       matrix:
         include:
           - name: "locked routes"
-            commit: 80cd8ad59cb004619219e61523827d39fa17a0fa
+            commit: 9fd825c764675edcda48232f58bded8c78cb7c21
             run: |
               set -e
+              # iii's own check of the version, against its main as it is now.
+              (cd .. && { python3 -c 'import yaml' || pip install --quiet --break-system-packages pyyaml; } && git fetch -q --depth 1 https://github.com/iii-hq/workers.git main:refs/remotes/origin/main &&
+                python3 .github/scripts/validate_worker.py --worker tailscale --base-ref origin/main --source-changed '["tailscale"]')
               cargo fmt --check
               III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast
               cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -22,12 +25,16 @@ jobs:
               cargo test --locked --all-features lock -- --nocapture > lock.txt 2>&1; tail -n 40 lock.txt
               if grep -n 'skipped:' lock.txt; then exit 1; fi
           - name: "port that is named, with main"
-            commit: 09308a9122985781304a2bc80574d71c781e7f1c
+            commit: ddedf31e88986c87259f21a5e32369db2fe9a0b2
             run: |
               set -e
+              # iii's own check of the version, against its main as it is now.
+              (cd .. && { python3 -c 'import yaml' || pip install --quiet --break-system-packages pyyaml; } && git fetch -q --depth 1 https://github.com/iii-hq/workers.git main:refs/remotes/origin/main &&
+                python3 .github/scripts/validate_worker.py --worker tailscale --base-ref origin/main --source-changed '["tailscale"]')
               cargo fmt --check
               III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast
               cargo clippy --locked --all-targets --all-features -- -D warnings
+              cd .. && pnpm --dir tailscale/ui test && pnpm --dir ade/ui test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -40,6 +47,10 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          package-manager-cache: false
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
