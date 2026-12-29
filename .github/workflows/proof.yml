@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness, an observer says how far it is", commit: bcf635db4fbc3b4e4a7398c24680fbdba4b2fc6e, dir: harness }
-          - { name: "state, an observer says how far it is", commit: bcf635db4fbc3b4e4a7398c24680fbdba4b2fc6e, dir: state }
+          - { name: "build harness of #3554", commit: 8bed9b688e80ec4400e12851f287d5ad0c46abb5, dir: harness }
+          - { name: "build iii-directory of #3554", commit: 8bed9b688e80ec4400e12851f287d5ad0c46abb5, dir: iii-directory }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -30,33 +30,17 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for ui in ui native-ui; do if [ -f ${{ matrix.dir }}/$ui/package.json ]; then pnpm --dir ${{ matrix.dir }}/$ui build; fi; done
-      - name: Get the engine the tests run on
-        run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
       - name: Rust
         run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - name: Format and Clippy
+      - name: Build it
         working-directory: ${{ matrix.dir }}
-        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: An engine and a Redis server for the state worker's tests
-        if: matrix.dir == 'state'
         run: |
-          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
-          printf 'namespace: default\nengine:\n  url: ws://127.0.0.1:29370\ncontainers: {}\n' > worker-compose.yaml
-          nohup "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > engine.log 2>&1 < /dev/null &
-          docker run -d --name redis -p 6379:6379 valkey/valkey:8.1.10-alpine
-          for _ in $(seq 60); do docker exec redis valkey-cli ping 2>/dev/null | grep -q PONG && [ -n "$(ss -ltnH 'sport = :29370')" ] && ready=1 && break; sleep 1; done
-          cat "$RUNNER_TEMP/stack/engine.log"; [ "${ready:-}" = 1 ]
-          { echo "III_ENGINE_WS_URL=ws://127.0.0.1:29370"; echo "III_REDIS_URL=redis://localhost:6379"; echo "III_REDIS_REQUIRE=1"; } >> "$GITHUB_ENV"
-      - name: Every test of the worker
-        working-directory: ${{ matrix.dir }}
-        shell: bash
-        run: |
-          set -o pipefail
-          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.txt"
-          grep -E '^test result' "$RUNNER_TEMP/tests.txt"
-          if grep -iE '^(skipping|skipped)[: ]' "$RUNNER_TEMP/tests.txt"; then echo "::error::a test skipped itself"; exit 1; fi
+          cargo build --release --locked --bin ${{ matrix.dir }}
+          mkdir -p "$RUNNER_TEMP/out" && cp target/release/${{ matrix.dir }} "$RUNNER_TEMP/out/" && cp -r prompts "$RUNNER_TEMP/out/prompts"
+          cd "$RUNNER_TEMP/out" && echo ${{ matrix.commit }} > COMMIT && sha256sum ${{ matrix.dir }} | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.dir }}-3554
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+          if-no-files-found: error
