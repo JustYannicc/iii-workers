@@ -1,0 +1,165 @@
+name: Pictures of a public commit
+on:
+  push:
+    branches: ["proof/n57-picker-pics"]
+permissions:
+  contents: read
+env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+jobs:
+  pictures:
+    name: the picker open, light and dark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cae6a95d76021c1fe28c559b3429fe2acc85d809 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs && for n in 1 2 3; do timeout 240 pnpm exec playwright install --with-deps chromium && break; done)
+      - name: Pictures
+        working-directory: ade/web
+        env: { PICKER_SHOTS: "${{ runner.temp }}/shots" }
+        run: |
+          mkdir -p "$PICKER_SHOTS"
+          cat > e2e/picker-pictures.spec.ts <<'SPEC'
+          /// <reference lib="dom" />
+
+          import { fileURLToPath, URL } from 'node:url'
+          import { expect, type Page, test } from '@playwright/test'
+          import tailwindcss from '@tailwindcss/vite'
+          import react from '@vitejs/plugin-react'
+          import { build, type Rollup } from 'vite'
+
+          // The picker taken over from T3 Code in a real browser, without an engine:
+          // only a browser lays it out, moves the focus and draws what is in sight.
+          const ADE = 'http://ade.test'
+          const web = (path: string) =>
+            fileURLToPath(new URL(`../${path}`, import.meta.url))
+
+          // One build for the file: the tests share a worker.
+          test.describe.configure({ mode: 'default' })
+          test.use({
+            channel: process.env.CONSOLE_E2E_BROWSER_CHANNEL,
+            video: 'off',
+            actionTimeout: 5_000,
+            deviceScaleFactor: 2,
+          })
+
+          const files = new Map<string, string | Uint8Array>()
+
+          test.beforeAll(async () => {
+            test.setTimeout(240_000)
+            const result = (await build({
+              configFile: false,
+              root: web('.'),
+              base: './',
+              publicDir: false,
+              logLevel: 'error',
+              plugins: [react(), tailwindcss()],
+              resolve: { alias: { '@': web('src') }, dedupe: ['react', 'react-dom'] },
+              build: {
+                write: false,
+                minify: false,
+                rollupOptions: { input: web('e2e/model-picker.fixture.tsx') },
+              },
+            })) as Rollup.RollupOutput
+            let head = ''
+            for (const file of result.output) {
+              files.set(
+                `/${file.fileName}`,
+                file.type === 'chunk' ? file.code : file.source,
+              )
+              if (file.type === 'chunk' && file.isEntry) {
+                head += `<script type="module" src="./${file.fileName}"></script>`
+              } else if (file.fileName.endsWith('.css')) {
+                head += `<link rel="stylesheet" href="./${file.fileName}">`
+              }
+            }
+            files.set(
+              '/',
+              `<!doctype html><html data-theme="dark"><head><meta name="viewport" content="width=device-width,initial-scale=1">${head}</head><body class="bg-bg text-ink font-sans"><div id="root"></div></body></html>`,
+            )
+          })
+
+          const TYPES: Record<string, string> = {
+            js: 'text/javascript',
+            css: 'text/css',
+            svg: 'image/svg+xml',
+          }
+
+          async function openPage(page: Page, query: string) {
+            page.on('pageerror', (error) => {
+              throw error
+            })
+            await page.emulateMedia({ reducedMotion: 'reduce' })
+            await page.route('**/*', async (route) => {
+              const url = new URL(route.request().url())
+              const body = url.origin === ADE ? files.get(url.pathname) : undefined
+              if (body === undefined) return route.fulfill({ status: 404 })
+              return route.fulfill({
+                contentType: TYPES[url.pathname.split('.').pop() ?? ''] ?? 'text/html',
+                body: typeof body === 'string' ? body : Buffer.from(body),
+              })
+            })
+            await page.goto(`${ADE}/${query}`)
+          }
+
+          const TRIGGER = '[data-model-picker-trigger]'
+          const BOX = '[data-slot="popover-content"]'
+          const SEARCH = 'Search models...'
+
+          async function openPicker(page: Page, query = '') {
+            await openPage(page, query)
+            await page.locator(TRIGGER).click()
+            await expect(page.getByPlaceholder(SEARCH)).toBeVisible()
+          }
+
+          async function boxOf(page: Page, selector = BOX) {
+            await page.evaluate(async () => {
+              await new Promise((done) => requestAnimationFrame(done))
+              await new Promise((done) => requestAnimationFrame(done))
+              await Promise.all(
+                document
+                  .getAnimations()
+                  .map((animation) => animation.finished.catch(() => undefined)),
+              )
+            })
+            const box = await page.locator(selector).boundingBox()
+            if (!box) throw new Error('the picker is not open')
+            return box
+          }
+          const tab = (page: Page, name: string) =>
+            page.locator(`[data-model-picker-sidebar] button[aria-label^="${name}"]`)
+          const option = (page: Page, slug: string) =>
+            page.locator(`[data-model-option="${slug}"]`)
+          const shot = (page: Page, name: string) =>
+            process.env.PICKER_SHOTS
+              ? page.screenshot({ path: `${process.env.PICKER_SHOTS}/${name}.png` })
+              : undefined
+
+          test.beforeEach(({ page }) =>
+            page.setViewportSize({ width: 760, height: 560 }),
+          )
+
+
+          for (const theme of ['light', 'dark']) {
+            test(`the picker open, ${theme}`, async ({ page }) => {
+              await openPage(page, '')
+              await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme)
+              await page.locator(TRIGGER).click()
+              await tab(page, 'Claude Code').click()
+              await option(page, 'claude::opus').click()
+              await page.waitForTimeout(400)
+              if (!(await page.getByPlaceholder(SEARCH).isVisible())) await page.locator(TRIGGER).click()
+              await page.getByText('High', { exact: true }).first().click()
+              await page.waitForTimeout(300)
+              if (!(await page.getByPlaceholder(SEARCH).isVisible())) await page.locator(TRIGGER).click()
+              await page.mouse.move(5, 5)
+              await boxOf(page)
+              await page.screenshot({ path: `${process.env.PICKER_SHOTS}/${theme}.png` })
+            })
+          }
+          SPEC
+          pnpm exec playwright test e2e/picker-pictures.spec.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/shots" }
