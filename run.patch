@@ -6640,7 +6640,7 @@ index 7df287dd28..0fc84602f0 100644
  description = "Cron scheduler worker for iii - hosts cron::on-tick, observed once per fire of a cron expression"
  license = "Apache-2.0"
 diff --git a/cron/README.md b/cron/README.md
-index 1f025162c0..c163454f43 100644
+index 1f025162c0..20bf3b7121 100644
 --- a/cron/README.md
 +++ b/cron/README.md
 @@ -193,11 +193,11 @@ iii call cron::schedules::create --json '{
@@ -6666,7 +6666,7 @@ index 1f025162c0..c163454f43 100644
    run `failed`, and says so. A run that makes up for a missed one waits a minute
    for it first.
  
-@@ -377,6 +377,25 @@ chat was made and its id, with a harness worker that records it. A message it
+@@ -377,6 +377,28 @@ chat was made and its id, with a harness worker that records it. A message it
  sends into a chat somebody chose names the schedule too, for a harness that keeps
  who sent a message; the chat stays as it is.
  
@@ -6683,9 +6683,12 @@ index 1f025162c0..c163454f43 100644
 +waiting reset. The schedule's `overlap` setting still applies. An open
 +question can prevent the reset, just as with `/clear`.
 +
++An older cron worker that does not know `fresh_session` marks the schedule
++`broken` and does not run it.
++
 +Cron checks the `harness::send` schema when saving and again before sending.
-+If support cannot be confirmed, no prompt is sent. Another harness must
-+advertise `capabilities.clear` in `harness::harnesses::list`. Otherwise
++If support cannot be confirmed, no prompt is sent. Cron checks the chat's
++current harness even after a move. Another harness must advertise `capabilities.clear` in `harness::harnesses::list`. Otherwise
 +choose `new_chat` to start fresh in separate chats or `same_chat` to
 +continue the conversation.
 +
@@ -6791,7 +6794,7 @@ index 3456df4b3a..16741713d1 100644
              json!({ "prompt": " /compact", "quiet": true, "model": "m" }),
          ] {
 diff --git a/cron/src/fire.rs b/cron/src/fire.rs
-index aa955119cd..32bd5b6ae8 100644
+index aa955119cd..348b8d8609 100644
 --- a/cron/src/fire.rs
 +++ b/cron/src/fire.rs
 @@ -12,6 +12,8 @@ use crate::definition::{AgentWork, Authority, Definition, EachRun, FunctionWork,
@@ -6825,7 +6828,7 @@ index aa955119cd..32bd5b6ae8 100644
 -                request.remove("model");
 +        let (sent, patience) = loop {
 +            if agent.each_run == EachRun::FreshSession {
-+                match tokio::time::timeout_at(time.up, fresh::check_send(bus)).await {
++                match tokio::time::timeout_at(time.up, fresh::check(bus, self.definition)).await {
 +                    Ok(Ok(())) => {}
 +                    Ok(Err(refusal)) => return Outcome::Failed(refusal.message),
 +                    Err(_) => return Outcome::Failed(no_answer(self.timeout())),
@@ -6857,7 +6860,52 @@ index aa955119cd..32bd5b6ae8 100644
          let sent = match sent {
              Ok(sent) => sent,
              Err(error) => {
-@@ -914,6 +923,7 @@ mod tests {
+@@ -438,6 +447,11 @@ impl Firing<'_> {
+         // The prompt waits behind another turn of its chat. An older harness
+         // does not say as what: it stays there.
+         let mut waiting = sent["entry_id"].as_str().filter(|_| sent["queued"] == true);
++        // A parked prompt that must start its own turn cannot succeed on
++        // the turn it waited behind, even if its transcript append landed.
++        let before = sent["turn_id"]
++            .as_str()
++            .filter(|_| waiting.is_some() && sent["merged"] != true);
+         let mut tries = TAKE_BACK_TRIES;
+         let mut first_look = FOLLOW_EVERY;
+         // What is left to say of a prompt nobody can place.
+@@ -457,6 +471,18 @@ impl Firing<'_> {
+                 Some(Outcome::Ok) if waiting.is_some() => {
+                     Some("its chat stopped after the turn before it".to_string())
+                 }
++                Some(Outcome::Ok)
++                    if before.is_some()
++                        && (seen["turn_id"].as_str().is_none()
++                            || seen["turn_id"].as_str() == before) =>
++                {
++                    let why = if agent.each_run == EachRun::FreshSession {
++                        "A fresh session may have started, but the prompt has no confirmed turn."
++                    } else {
++                        "The prompt is in the chat, but its turn could not be confirmed."
++                    };
++                    return Outcome::Failed(why.into());
++                }
+                 Some(Outcome::Ok)
+                     if agent.quiet
+                         && found_nothing(
+@@ -482,8 +508,11 @@ impl Firing<'_> {
+                     Some(false) => match arrived(bus, &session_id, entry_id).await {
+                         Some(false) => {
+                             return Outcome::Failed(
+-                                "the prompt was not started: it was taken out of its chat's queue"
+-                                    .to_string(),
++                                if agent.each_run == EachRun::FreshSession {
++                                    "The prompt was not delivered. A fresh session may already have started."
++                                } else {
++                                    "the prompt was not started: it was taken out of its chat's queue"
++                                }.to_string(),
+                             );
+                         }
+                         Some(true) => Some(false),
+@@ -914,6 +943,7 @@ mod tests {
      /// one over and over.
      struct Harness {
          sends: Result<Value, &'static str>,
@@ -6865,7 +6913,7 @@ index aa955119cd..32bd5b6ae8 100644
          statuses: Mutex<VecDeque<Value>>,
          calls: Mutex<Vec<Outgoing>>,
          /// The harness the chat was moved to: a send that names one is refused.
-@@ -953,6 +963,7 @@ mod tests {
+@@ -953,6 +983,7 @@ mod tests {
          fn with(statuses: &[Value]) -> Self {
              Self {
                  sends: Ok(json!({ "accepted": true })),
@@ -6873,17 +6921,23 @@ index aa955119cd..32bd5b6ae8 100644
                  statuses: Mutex::new(statuses.iter().cloned().collect()),
                  calls: Mutex::default(),
                  moved: false,
-@@ -1015,6 +1026,9 @@ mod tests {
+@@ -1015,6 +1046,15 @@ mod tests {
                      statuses.pop_front();
                  }
                  Ok(next)
++            } else if call.function_id == "session::get" {
++                Ok(if self.moved {
++                    json!({ "meta": { "session_id": call.payload["session_id"], "harness": "iii" } })
++                } else {
++                    Value::Null
++                })
 +            } else if call.function_id == FUNCTION_INFO_FN {
 +                assert_eq!(call.payload["function_id"], HARNESS_SEND_FN);
 +                Ok(self.send_info.clone())
              } else if call.function_id == HARNESSES_FN {
                  let mut absent = self.absent.lock().unwrap();
                  let there = *absent == 0;
-@@ -1551,6 +1565,64 @@ mod tests {
+@@ -1551,6 +1591,64 @@ mod tests {
          assert_eq!(outcome, Outcome::Failed("no credit".to_string()));
      }
  
@@ -6948,28 +7002,76 @@ index aa955119cd..32bd5b6ae8 100644
      #[tokio::test(start_paused = true)]
      async fn each_run_can_have_a_chat_of_its_own() {
          for mut schedule in [schedule(None, Some("ops")), in_claude_code(None)] {
+@@ -1936,6 +2034,25 @@ mod tests {
+         assert_eq!(harness.taken_back().len(), 1);
+     }
+ 
++    #[tokio::test(start_paused = true)]
++    async fn a_failed_queue_delete_that_rolled_back_the_turn_cannot_succeed() {
++        let previous = json!({ "turn_id": "previous", "status": "completed" });
++        for (turn, ok) in [("previous", false), ("next", true)] {
++            let last = json!({ "turn_id": turn, "status": "completed" });
++            let mut harness = Harness::queueing(Some(false), &[previous.clone(), last]);
++            harness.sends.as_mut().unwrap()["turn_id"] = json!("previous");
++            harness.send_info = json!({ "request_schema": { "properties": {
++                "options": { "properties": { "fresh_session": { "type": "boolean" } } }
++            } } });
++            let outcome = run(&harness, &fresh(schedule(None, None))).await;
++            if ok {
++                assert_eq!(outcome, Outcome::Ok);
++            } else {
++                assert!(matches!(outcome, Outcome::Failed(why) if why.contains("fresh session")));
++            }
++        }
++    }
++
+     /// Prevents: the result of the turn before it recorded for a prompt that
+     /// waited behind that turn.
+     #[tokio::test(start_paused = true)]
 diff --git a/cron/src/fire/fresh.rs b/cron/src/fire/fresh.rs
 new file mode 100644
-index 0000000000..383d623ae5
+index 0000000000..3bc05ac410
 --- /dev/null
 +++ b/cron/src/fire/fresh.rs
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,123 @@
 +//! Older harnesses ignore unknown send options. Check before saving and again
 +//! before sending: a different worker may answer by the time a schedule runs.
 +
 +use super::{FUNCTION_INFO_FN, HARNESS_SEND_FN, HARNESSES_FN, STATUS_TIMEOUT};
 +use crate::bus::{Bus, Outgoing};
-+use crate::definition::{EachRun, Refusal, Work, codes};
++use crate::definition::{Definition, EachRun, Refusal, Work, codes};
 +use serde_json::{Value, json};
 +
-+pub(crate) async fn check(bus: &dyn Bus, target: &Work) -> Result<(), Refusal> {
-+    let Work::Agent { agent } = target else {
++pub(crate) async fn check(bus: &dyn Bus, definition: &Definition) -> Result<(), Refusal> {
++    let Work::Agent { agent } = &definition.target else {
 +        return Ok(());
 +    };
 +    if agent.each_run != EachRun::FreshSession {
 +        return Ok(());
 +    }
-+    if let Some(harness) = agent.other_harness() {
++    let unknown = || Refusal {
++        code: codes::INVALID_TARGET,
++        message: "Could not check which harness runs this chat. Try again or choose new_chat."
++            .into(),
++    };
++    let id = super::chat_of(definition, None).ok_or_else(unknown)?;
++    let call = Outgoing::new("session::get", json!({ "session_id": id }), STATUS_TIMEOUT);
++    let chat = bus.call(call).await.map_err(|_| unknown())?;
++    let harness = if chat.is_null() {
++        agent.other_harness()
++    } else {
++        let meta = chat["meta"]
++            .as_object()
++            .filter(|m| m.get("session_id").and_then(Value::as_str) == Some(id.as_str()))
++            .ok_or_else(unknown)?;
++        match meta.get("harness") {
++            None | Some(Value::Null) => None,
++            Some(Value::String(name)) if name.is_empty() || name == "iii" => None,
++            Some(Value::String(name)) => Some(name.as_str()),
++            _ => return Err(unknown()),
++        }
++    };
++    if let Some(harness) = harness {
 +        let listed = bus
 +            .call(Outgoing::new(HARNESSES_FN, json!({}), STATUS_TIMEOUT))
 +            .await
@@ -6993,7 +7095,7 @@ index 0000000000..383d623ae5
 +    check_send(bus).await
 +}
 +
-+pub(super) async fn check_send(bus: &dyn Bus) -> Result<(), Refusal> {
++async fn check_send(bus: &dyn Bus) -> Result<(), Refusal> {
 +    let request = json!({ "function_id": HARNESS_SEND_FN });
 +    let info = bus
 +        .call(Outgoing::new(FUNCTION_INFO_FN, request, STATUS_TIMEOUT))
@@ -7056,7 +7158,7 @@ index 0000000000..383d623ae5
 +    }
 +}
 diff --git a/cron/src/keeper.rs b/cron/src/keeper.rs
-index 8152aecfe5..c31b90961d 100644
+index 8152aecfe5..5e64cde892 100644
 --- a/cron/src/keeper.rs
 +++ b/cron/src/keeper.rs
 @@ -1624,10 +1624,14 @@ impl Keeper {
@@ -7065,7 +7167,7 @@ index 8152aecfe5..c31b90961d 100644
          }
 +        // Ask before taking the lock. A repeated create still gets its
 +        // original answer if the harness has gone away since.
-+        let supported = crate::fire::fresh::check(self.bus.as_ref(), &draft.target).await;
++        let supported = crate::fire::fresh::check(self.bus.as_ref(), &draft).await;
          let _comes = self.membership.lock().await;
          if chosen && let Some(there) = self.asked_before(&draft)? {
              return Ok(there);
@@ -7079,13 +7181,13 @@ index 8152aecfe5..c31b90961d 100644
              let stored = if lost { Value::Null } else { stored };
              let next = change(&before, &entry.log())?;
 +            if next.target != before.target || (next.enabled && !before.enabled) {
-+                crate::fire::fresh::check(self.bus.as_ref(), &next.target).await?;
++                crate::fire::fresh::check(self.bus.as_ref(), &next).await?;
 +            }
              let value = serde_json::to_value(&next).unwrap_or(Value::Null);
              let written = self
                  .records
 diff --git a/cron/src/keeper/tests.rs b/cron/src/keeper/tests.rs
-index 55e568bd26..be51ba1407 100644
+index 55e568bd26..514e3330ae 100644
 --- a/cron/src/keeper/tests.rs
 +++ b/cron/src/keeper/tests.rs
 @@ -275,7 +275,7 @@ impl Bus for Wire {
@@ -7097,7 +7199,7 @@ index 55e568bd26..be51ba1407 100644
                  lock(&world.calls).push(call.clone());
                  let asked = call.payload["function_id"].as_str().unwrap_or_default();
                  let listed = !world.unlisted.load(Ordering::SeqCst);
-@@ -1905,3 +1905,60 @@ async fn a_target_change_racing_a_resume_never_mixes_them_up() {
+@@ -1905,3 +1905,81 @@ async fn a_target_change_racing_a_resume_never_mixes_them_up() {
  
  #[path = "tests/edges.rs"]
  mod edges;
@@ -7117,6 +7219,7 @@ index 55e568bd26..be51ba1407 100644
 +        let listed = json!({ "harnesses": [row] });
 +        world.serves("harness::harnesses::list", Duration::ZERO, Ok(listed));
 +    };
++    world.serves("session::get", Duration::ZERO, Ok(Value::Null));
 +    list(false);
 +    let refused = keeper
 +        .create(None, fresh.clone(), "Acme".into())
@@ -7150,6 +7253,26 @@ index 55e568bd26..be51ba1407 100644
 +        code(keeper.resume(&id, None).await),
 +        definition::codes::INVALID_TARGET
 +    );
++    // It moved to iii. The original harness can no longer decide for this chat.
++    let chat = format!("cron-{id}-claude-code");
++    let moved = |name: &str| {
++        world.serves(
++            "session::get",
++            Duration::ZERO,
++            Ok(json!({ "meta": { "session_id": chat, "harness": name } })),
++        )
++    };
++    moved("iii");
++    assert!(keeper.resume(&id, None).await.is_ok());
++    keeper.pause(&id).await.unwrap();
++    list(true);
++    moved("acp-codex");
++    assert_eq!(
++        code(keeper.resume(&id, None).await),
++        definition::codes::INVALID_TARGET
++    );
++    world.serves("session::get", Duration::ZERO, Ok(Value::Null));
++    list(false);
 +    let other = create(&keeper, wanted(HOURLY)).await;
 +    let update = keeper.update(&other, None, fresh).await;
 +    assert_eq!(code(update), definition::codes::INVALID_TARGET);
@@ -8365,7 +8488,7 @@ index 3e5f51dfa0..fac4f9c4c0 100644
    took only the session's running turn, and a card ends the turn it opens in, so
    an agent whose sub-agents asked for two permissions at once had the second one
 diff --git a/harness/README.md b/harness/README.md
-index 2737b7090c..4f5df56a6c 100644
+index 2737b7090c..683002f820 100644
 --- a/harness/README.md
 +++ b/harness/README.md
 @@ -440,6 +440,42 @@ child's does, or its depth is at `max_depth`) and on `/compact`; it applies to
@@ -8440,7 +8563,7 @@ index 2737b7090c..4f5df56a6c 100644
  the spec, [sections 6 to 9](../tech-specs/2026-12-chat-harnesses/README.md#part-2-running-a-turn-in-another-harness-harness-1150):
  [sending](../tech-specs/2026-12-chat-harnesses/README.md#6-sending-to-another-harness),
  [what the owning worker registers](../tech-specs/2026-12-chat-harnesses/README.md#7-what-the-owning-worker-registers),
-@@ -2868,6 +2915,49 @@ stays the one it started in. A spawn of this kind is refused,
+@@ -2868,6 +2915,51 @@ stays the one it started in. A spawn of this kind is refused,
    (a guest's code, a client) names `harness`; only an agent's turn vouches for
    the parent.
  
@@ -8456,12 +8579,14 @@ index 2737b7090c..4f5df56a6c 100644
 +Sub-agents and observers from before go on and report into the fresh session; a
 +notice below the line says so once, in the chat and to the agent.
 +
-+With `options.fresh_session: true`, `harness::send` starts the session and
++`options.fresh_session` is a schedule's option. With `true`, `harness::send` starts the session and
 +delivers the prompt in one call. The next ordinary reply continues that
-+session. A busy chat queues the prompt and the reset together under one
-+`entry_id`. Taking it back before it starts also cancels the reset. A refusal
-+leaves the prompt unsent. If the session starts and delivery then fails,
-+the error says a fresh session started. Use a written prompt without `/clear`, `/compact`
++session. Even an idle chat queues the prompt and the reset together under
++one `entry_id`. Taking it back before it starts also cancels the reset.
++Once the session starts, `queued[].alone.delivering` is true and the prompt
++can no longer be taken back. A restart finishes delivery without starting
++another session. A refusal leaves the prompt unsent. If the session starts
++and delivery then fails, the error says a fresh session started. Use a written prompt without `/clear`, `/compact`
 +or `continuation_entry_id`.
 +
 +In another harness (`capabilities.clear`) its worker first lets go of its agent
@@ -8490,7 +8615,7 @@ index 2737b7090c..4f5df56a6c 100644
  ### Switching a chat's harness
  
  `harness::switch { session_id, harness }` (internal) answers
-@@ -2889,13 +2979,16 @@ Under the lock, `switch_refused { reason, session_id, from, to }`:
+@@ -2889,13 +2981,16 @@ Under the lock, `switch_refused { reason, session_id, from, to }`:
  - `source_cannot_switch`: the chat's harness does not advertise
    `switch_from`.
  - `turn_running`: a turn is running.
@@ -8509,7 +8634,7 @@ index 2737b7090c..4f5df56a6c 100644
  - `release_failed`: the release call failed or timed out. The old agent
    may already have ended its agent session for the chat; the chat is still
    in the old harness, and the switch can be tried again.
-@@ -2933,8 +3026,8 @@ observes only `harness::on-timer` and its own post-turn validator.
+@@ -2933,8 +3028,8 @@ observes only `harness::on-timer` and its own post-turn validator.
  | `harness::on-turn-started` | none | `input.session_id`, `input.parent_session_id`, `input.parent.session_id` | `{ session_id, turn_id, timestamp, depth, entry_id?, message_preview?, parent?, parent_session_id?, account? }`: a turn began executing (first loop step); `entry_id` is the message it answers, on another harness's turn; `depth` is 0 at the top level. `account` is `{ id, source }` on a `claude-code` turn (see [Claude Code accounts](#claude-code-accounts)). |
  | `harness::on-turn-completed` | none | as `harness::on-turn-started` | `{ session_id, turn_id, status, terminal, open_asks, timestamp, result?, result_error?, reason?, parent?, parent_session_id?, context?, account? }`: a turn reached `completed` / `cancelled` / `failed`. `terminal` is `false` while the session is still observing — it owns an active observer that notifies it (a turn that spawned children owns a child report per child until it ends, unless it observed for itself in that turn; a claimed one counts until its delivery has seeded the turn its notification starts, and never for the turn that fired it, drained from that turn's queue or merged into it) — or when the turn's finalize drained a queued message and reseeds the session, so consumers finalize an exchange on `terminal: true`. `harness::status` reports the same as `observing: true` (and the deprecated mirror `expects_wake: true`). A turn that ended while observing and was then stopped completes twice: `terminal: false`, then `terminal: true` when its last observer is gone. A turn whose reseed fails also completes twice, the second time with the terminal decision its finalize deferred. A reseed continues the exchange in a new turn, so its terminal completion can carry another `turn_id` than the one `harness::send` returned: correlate on `session_id`. A finalize interrupted before its reseed (the process died), or whose reseed and settle both failed, is finished by a redelivery of the same step: the queue's, or the orphan redrive's, which re-delivers a finished turn that still promises a continuation, or still owes the completion a failed settle or stop left unsent, as it does a running one. |
  | `harness::child-report` | `{ session_id, name, report: "all" \| "failures" }` | `input.session_id`, `input.parent_session_id` | `{ session_id, parent_session_id, turn_id, ended_at }`: a spawned child's turn ended for good. It points at the ending and carries no reply. Internal and for the harness only: it backs the child reports below, and agents can neither call nor observe it. |
@@ -8647,7 +8772,7 @@ index 852b4924fd..b307eb6da7 100644
  async fn retry_refuses_a_turn_that_did_not_fail() {
      let fake = Fake::with_accounts(json!({})).await;
 diff --git a/harness/src/ask_store.rs b/harness/src/ask_store.rs
-index 374e6367a8..b156d3bbbc 100644
+index 374e6367a8..171daf000f 100644
 --- a/harness/src/ask_store.rs
 +++ b/harness/src/ask_store.rs
 @@ -349,14 +349,9 @@ pub(crate) async fn find(
@@ -8685,6 +8810,15 @@ index 374e6367a8..b156d3bbbc 100644
  async fn cas(deps: &Deps, before: Option<&Entry>, after: &Entry) -> Result<bool, HarnessError> {
      let expected = before
          .map(serde_json::to_value)
+@@ -945,7 +951,7 @@ async fn connected_worker(
+ /// there must be the caller's own connection (same id), and must register
+ /// `answer_fn`. A name alone is no proof: names are unique per namespace
+ /// only, and another namespace's worker may carry the same one.
+-async fn is_registrant(
++pub(crate) async fn is_registrant(
+     deps: &Deps,
+     caller: &RelayCaller,
+     answer_fn: &str,
 @@ -1310,12 +1316,18 @@ fn is_formatted_answer(entry: &Entry, text: &str) -> bool {
      !entry.questions.is_empty()
          && lines.len() == entry.questions.len()
@@ -9635,10 +9769,10 @@ index 2bd22ca411..ef95315a47 100644
      pub session_id: String,
 diff --git a/harness/src/fresh.rs b/harness/src/fresh.rs
 new file mode 100644
-index 0000000000..7f397f4020
+index 0000000000..049531eff6
 --- /dev/null
 +++ b/harness/src/fresh.rs
-@@ -0,0 +1,337 @@
+@@ -0,0 +1,311 @@
 +//! A fresh session in a chat that goes on: everything stays on screen, and
 +//! the agent starts with nothing that was said before.
 +//!
@@ -9730,44 +9864,18 @@ index 0000000000..7f397f4020
 +    }
 +}
 +
-+/// An idle chat's first message in a fresh session. Keep both guards until
-+/// the message is written. The caller holds the session lock.
-+pub(crate) async fn with_prompt<T>(
++/// A restart may have interrupted the write marking the prompt for delivery.
++pub(crate) async fn has_line(
 +    deps: &Deps,
-+    session_id: &str,
-+    target: Option<&ForeignTarget>,
-+    entry_id: &str,
-+    send: impl Future<Output = Result<T, HarnessError>>,
-+) -> Result<T, HarnessError> {
-+    let _clearing = deps.clearing.enter(session_id);
-+    if deps.arriving.contains(session_id) {
-+        return Err(refused(
-+            session_id,
-+            "turn_running",
-+            "A message is arriving. Try again.",
-+        ));
-+    }
-+    let _compacting = deps
-+        .compactions
-+        .begin(session_id, entry_id)
-+        .ok_or_else(|| {
-+            refused(
-+                session_id,
-+                "compacting",
-+                "Wait for compaction to finish, then try again.",
-+            )
-+        })?;
-+    // A switch could have won the lock since the send chose its route.
-+    let stored = deps.session().await.stored(session_id).await?;
-+    let expected = target.map_or(crate::functions::harnesses::III, |t| t.harness.as_str());
-+    crate::functions::harnesses::wanted_harness(Some(expected), Some(session_id), stored.as_ref())?;
-+    let cleared = begin(deps, session_id, target, entry_id, false).await?;
-+    match send.await {
-+        Err(error) if cleared => Err(HarnessError::State(format!(
-+            "A fresh session started, but the prompt's turn could not be confirmed: {error}"
-+        ))),
-+        result => result,
-+    }
++    row: &crate::state::QueuedMessage,
++) -> Result<bool, HarnessError> {
++    let id = line_id(&row.entry_id, false);
++    Ok(deps
++        .session()
++        .await
++        .entry(&row.session_id, &id)
++        .await?
++        .is_some())
 +}
 +
 +/// Starts a fresh session in the chat: draws the line for the send with
@@ -10323,7 +10431,7 @@ index 63aa1b2d01..2a31e199cb 100644
      state::enqueue_message(&deps.iii, &row, cfg.session_timeout_ms).await?;
      drop(topology);
 diff --git a/harness/src/functions/ext_turn.rs b/harness/src/functions/ext_turn.rs
-index 99e3b891d5..e7d5dbb0cb 100644
+index 99e3b891d5..2383a0e97d 100644
 --- a/harness/src/functions/ext_turn.rs
 +++ b/harness/src/functions/ext_turn.rs
 @@ -266,6 +266,10 @@ pub struct ExtTurnRecord {
@@ -10469,7 +10577,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
 -                queued_at: AgentMessage::now_ms(),
 +                hold_on_restart: options.hold_on_restart,
 +                held,
-+                queued_at: place.unwrap_or_else(AgentMessage::now_ms),
++                queued_at: place.unwrap_or_else(crate::state::queued_at),
              };
 -            crate::state::enqueue_message(&deps.iii, &row, cfg.session_timeout_ms).await?;
 +            let timeout = cfg.session_timeout_ms;
@@ -10505,43 +10613,58 @@ index 99e3b891d5..e7d5dbb0cb 100644
              // It began to wait while the row was written, as in an iii turn.
              if crate::side_chat::voice::refuse_waiting(deps, &session_id, row.voice.as_ref())
                  .is_err()
-@@ -917,9 +1008,10 @@ pub async fn send(
+@@ -917,18 +1008,38 @@ pub async fn send(
              (response, row.entry_id)
          }
          (None, _) => {
 -            let entry_id =
 -                keyed_entry.unwrap_or_else(|| format!("e_{}", uuid::Uuid::new_v4().simple()));
 -            let turn_id = start_turn_locked(
+-                deps,
+-                &target,
+-                &session_id,
+-                message,
+-                entry_id.clone(),
+-                opts,
+-                None,
+-            )
+-            .await?;
 +            let entry_id = keyed_entry
 +                .clone()
 +                .unwrap_or_else(|| format!("e_{}", uuid::Uuid::new_v4().simple()));
-+            let send = start_turn_locked(
-                 deps,
-                 &target,
-                 &session_id,
-@@ -927,8 +1019,19 @@ pub async fn send(
-                 entry_id.clone(),
-                 opts,
-                 None,
--            )
--            .await?;
-+            );
 +            let turn_id = if fresh {
-+                Box::pin(crate::fresh::with_prompt(
++                let row = crate::stands_alone::prompt::park(
 +                    deps,
 +                    &session_id,
-+                    Some(&target),
 +                    &entry_id,
-+                    send,
-+                ))
-+                .await?
++                    message,
++                    None,
++                    Some(opts),
++                )
++                .await?;
++                Box::pin(deliver_fresh(deps, &target, &row, true))
++                    .await?
++                    .ok_or_else(|| {
++                        HarnessError::State(
++                            "The schedule's prompt left the queue before it started.".into(),
++                        )
++                    })?
 +            } else {
-+                send.await?
++                start_turn_locked(
++                    deps,
++                    &target,
++                    &session_id,
++                    message,
++                    entry_id.clone(),
++                    opts,
++                    None,
++                )
++                .await?
 +            };
              (accepted(session_id.clone(), turn_id), entry_id)
          }
      };
-@@ -946,6 +1049,59 @@ pub async fn send(
+@@ -946,6 +1057,59 @@ pub async fn send(
      Ok(response)
  }
  
@@ -10601,7 +10724,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
  /// The longest `instructions` a turn carries: they are an argument of the
  /// agent's command line.
  const INSTRUCTIONS_MAX: usize = 32 * 1024;
-@@ -1036,6 +1192,14 @@ pub(crate) async fn inject(
+@@ -1036,6 +1200,14 @@ pub(crate) async fn inject(
      {
          return Ok(outcome(first.turn_id, false, true));
      }
@@ -10616,7 +10739,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      // Queued before the route is read: a worker that is briefly gone still
      // gets the message once its running turn ends.
      if let Some(live) = previous
-@@ -1057,6 +1221,12 @@ pub(crate) async fn inject(
+@@ -1057,6 +1229,12 @@ pub(crate) async fn inject(
          crate::state::delete_queued(&deps.iii, session_id, id, cfg.session_timeout_ms).await?;
      }
      let mut previous = previous;
@@ -10629,7 +10752,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      if let Some(live_turn_id) = wait_behind(deps, &target, session_id, &mut previous).await? {
          queue_notification(deps, session_id, message, entry_id, origin).await?;
          return Ok(outcome(live_turn_id, true, false));
-@@ -1144,6 +1314,7 @@ pub(crate) async fn delegate(
+@@ -1144,6 +1322,7 @@ pub(crate) async fn delegate(
      if let Some(live_turn_id) = wait_behind(deps, target, session_id, &mut last).await? {
          let timeout = deps.cfg().await.session_timeout_ms;
          let row = QueuedMessage {
@@ -10637,16 +10760,18 @@ index 99e3b891d5..e7d5dbb0cb 100644
              id: ids::new_queued_id(),
              session_id: session_id.to_string(),
              message: task,
-@@ -1154,6 +1325,8 @@ pub(crate) async fn delegate(
+@@ -1153,7 +1332,9 @@ pub(crate) async fn delegate(
+             written_at: None,
              turn_opts: Some(opts),
              voice: None,
-             queued_at: AgentMessage::now_ms(),
+-            queued_at: AgentMessage::now_ms(),
++            queued_at: crate::state::queued_at(),
 +            hold_on_restart: false,
 +            held: false,
          };
          crate::state::enqueue_message(&deps.iii, &row, timeout).await?;
          deps.events
-@@ -1190,6 +1363,7 @@ async fn queue_notification(
+@@ -1190,6 +1371,7 @@ async fn queue_notification(
          .map(str::to_string)
          .unwrap_or_else(|| ids::queued_entry_id(&id));
      let row = QueuedMessage {
@@ -10654,16 +10779,18 @@ index 99e3b891d5..e7d5dbb0cb 100644
          id,
          session_id: session_id.to_string(),
          message,
-@@ -1200,6 +1374,8 @@ async fn queue_notification(
+@@ -1199,7 +1381,9 @@ async fn queue_notification(
+         written_at: None,
          turn_opts: None,
          voice: None,
-         queued_at: AgentMessage::now_ms(),
+-        queued_at: AgentMessage::now_ms(),
++        queued_at: crate::state::queued_at(),
 +        hold_on_restart: false,
 +        held: false,
      };
      crate::state::enqueue_message(&deps.iii, &row, timeout).await?;
      deps.events
-@@ -1246,7 +1422,7 @@ async fn mark_launched(deps: &Deps, session_id: &str, entry_id: &str, turn_id: &
+@@ -1246,7 +1430,7 @@ async fn mark_launched(deps: &Deps, session_id: &str, entry_id: &str, turn_id: &
      let _ = crate::state::put_idem(&deps.iii, &key, &record, timeout).await;
  }
  
@@ -10672,7 +10799,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      SendResponse {
          session_id,
          turn_id,
-@@ -1257,13 +1433,15 @@ fn accepted(session_id: String, turn_id: String) -> SendResponse {
+@@ -1257,13 +1441,15 @@ fn accepted(session_id: String, turn_id: String) -> SendResponse {
          deduplicated: None,
          reasoning: None,
          compaction: None,
@@ -10690,7 +10817,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
  /// worker's `<namespace>::harness::steer` gets the message and the entry id
  /// it will have, as a turn gets them. `true` only when the worker took it:
  /// the message is then appended now, after the worker's answer, so a refused
-@@ -1283,7 +1461,7 @@ async fn steer_locked(
+@@ -1283,7 +1469,7 @@ async fn steer_locked(
      }
      let timeout = deps.cfg().await.session_timeout_ms;
      let waiting = crate::state::list_queued(&deps.iii, &record.session_id, timeout).await?;
@@ -10699,7 +10826,57 @@ index 99e3b891d5..e7d5dbb0cb 100644
          return Ok(false);
      }
      let function_id = format!("{}{STEER_SUFFIX}", record.namespace);
-@@ -1350,11 +1528,20 @@ pub(crate) async fn start_turn_locked(
+@@ -1327,6 +1513,49 @@ async fn steer_locked(
+     Ok(true)
+ }
+ 
++/// An idle schedule or a restart. The caller holds the session lock.
++pub(crate) async fn deliver_fresh(
++    deps: &Deps,
++    target: &ForeignTarget,
++    row: &QueuedMessage,
++    idle: bool,
++) -> Result<Option<String>, HarnessError> {
++    let Some((turn, failed)) = launch_fresh(deps, target, row, idle).await? else {
++        return Ok(None);
++    };
++    if let Some(end) = failed {
++        finalize_locked(deps, &row.session_id, &turn, end, false).await?;
++    }
++    Ok(Some(turn))
++}
++
++async fn launch_fresh(
++    deps: &Deps,
++    target: &ForeignTarget,
++    row: &QueuedMessage,
++    idle: bool,
++) -> Result<Option<(String, Option<TurnEnd>)>, HarnessError> {
++    let opts = row
++        .turn_opts
++        .clone()
++        .ok_or_else(|| HarnessError::State("Missing schedule options.".into()))?;
++    let Some(claim) = crate::stands_alone::prompt::claim(deps, Some(target), row, idle).await?
++    else {
++        return Ok(None);
++    };
++    launch(
++        deps,
++        target,
++        &row.session_id,
++        Some((&row.message, &row.entry_id)),
++        Some((row, claim.lock)),
++        opts,
++    )
++    .await
++    .map(Some)
++    .map_err(crate::stands_alone::prompt::failed)
++}
++
+ /// Append `message` and start a turn with it in `target`'s worker; the
+ /// caller holds the session lock. A turn the worker did not take is
+ /// finalized as failed, and its id is still returned.
+@@ -1350,11 +1579,20 @@ pub(crate) async fn start_turn_locked(
      )
      .await?;
      if let Some(end) = failed {
@@ -10721,7 +10898,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
  async fn append_user(
      deps: &Deps,
      session_id: &str,
-@@ -1377,18 +1564,15 @@ async fn append_user(
+@@ -1377,18 +1615,15 @@ async fn append_user(
  /// gets the turn's Claude Code account; the `claude-code` harness gets
  /// `skip_permissions {on, source}` (claude-code-skip-permissions §3). A turn
  /// the worker did not take, or that has no account it can run on, comes
@@ -10744,7 +10921,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      opts: TurnOpts,
  ) -> Result<(String, Option<TurnEnd>), HarnessError> {
      let turn_id = ids::new_turn_id();
-@@ -1455,6 +1639,7 @@ async fn launch(
+@@ -1455,6 +1690,7 @@ async fn launch(
          instructions: opts.instructions.clone(),
          limits: opts.limits.clone(),
          person: opts.person,
@@ -10752,7 +10929,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      };
      if refused.is_none() && !opts.already_runs {
          refused = unheld_end(deps, target, opts.limits.as_ref()).await;
-@@ -1463,14 +1648,40 @@ async fn launch(
+@@ -1463,14 +1699,40 @@ async fn launch(
          let timeout = deps.cfg().await.session_timeout_ms;
          crate::state::note_sends(&deps.iii, &[send], timeout).await;
      }
@@ -10796,7 +10973,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
          let deleted = match delete().await {
              Ok(()) => Ok(()),
              Err(error) => {
-@@ -1558,6 +1769,68 @@ async fn launch(
+@@ -1558,6 +1820,68 @@ async fn launch(
      Ok((turn_id, failed))
  }
  
@@ -10865,7 +11042,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
  /// An error, a timeout or an answer without `accepted: true` means the
  /// worker did not take the turn.
  async fn call_turn(deps: &Deps, function_id: &str, payload: Value) -> Result<(), String> {
-@@ -1605,6 +1878,21 @@ pub enum ReportStatus {
+@@ -1605,6 +1929,21 @@ pub enum ReportStatus {
      Failed,
  }
  
@@ -10887,7 +11064,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
  /// Why a turn failed, as the worker classified it.
  #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
  #[serde(rename_all = "snake_case")]
-@@ -1627,6 +1915,11 @@ pub struct TurnReportRequest {
+@@ -1627,6 +1966,11 @@ pub struct TurnReportRequest {
      /// For `completed`; absent means `completed`.
      #[serde(default)]
      pub status: Option<ReportStatus>,
@@ -10899,7 +11076,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      #[serde(default)]
      pub reason: Option<String>,
      #[serde(default)]
-@@ -1765,6 +2058,15 @@ pub async fn report(
+@@ -1765,6 +2109,15 @@ pub async fn report(
                      "the turn record of session {session_id} changed during its report"
                  )));
              }
@@ -10915,7 +11092,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
              // The worker wrote its own message for the end, so no notice here.
              let end = TurnEnd {
                  status,
-@@ -1778,7 +2080,7 @@ pub async fn report(
+@@ -1778,7 +2131,7 @@ pub async fn report(
                  detail: None,
                  undelivered: req.undelivered,
              };
@@ -10924,7 +11101,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
                  return Ok(TurnReportResponse::stale(None));
              }
          }
-@@ -1930,95 +2232,319 @@ pub async fn ask_open(
+@@ -1930,95 +2283,326 @@ pub async fn ask_open(
  
  /// End `turn_id` once, then start the next queued message, one per turn
  /// (none while a refused turn holds the queue, see [`holds_queue`]).
@@ -11112,6 +11289,15 @@ index 99e3b891d5..e7d5dbb0cb 100644
 -        )
 -        .await?;
 -        let opts = row.turn_opts.clone().unwrap_or_else(|| finished.opts());
+-        let (next, failed) = launch(
+-            deps,
+-            &target,
+-            session_id,
+-            Some((&row.message, &row.entry_id)),
+-            Some((&row.id, claim)),
+-            opts,
+-        )
+-        .await?;
 +    let mut started = false;
 +    let mut ended = last.turn_id.clone();
 +    while !queued.is_empty() {
@@ -11126,37 +11312,43 @@ index 99e3b891d5..e7d5dbb0cb 100644
 +        let stopped_at = deps
 +            .cancels
 +            .stopped_since(session_id, row.written_at.or(asked_at));
-+        if let Some(stopped_at) = stopped_at.filter(|_| !is_own_workers(&row)) {
++        if let Some(stopped_at) = stopped_at.filter(|_| !row.delivering() && !is_own_workers(&row))
++        {
 +            crate::held_queue::hold_all(deps, session_id, stopped_at).await?;
 +            queued = waiting(deps, session_id, timeout).await?;
 +            continue;
 +        }
-+        if row.alone.is_some() {
-+            if in_report {
-+                go_on_behind_report(deps, session_id, &ended);
-+                return Ok(true);
-+            }
-+            crate::stands_alone::begin(deps, Some(&target), &row).await?;
-+            // Without its mark, gone, or held with the rest.
-+            queued = waiting(deps, session_id, timeout).await?;
-+            continue;
++        if row.alone.is_some() && in_report {
++            go_on_behind_report(deps, session_id, &ended);
++            return Ok(true);
 +        }
-+        // Nobody edits, holds or removes it from here until its turn is there.
-+        let Some(claim) = crate::state::claim_queued(&deps.iii, &row, timeout).await? else {
-+            queued = waiting(deps, session_id, timeout).await?;
-+            continue;
++        let (next, failed) = if row.fresh_prompt() {
++            let Some(started) = Box::pin(launch_fresh(deps, &target, &row, false)).await? else {
++                queued = waiting(deps, session_id, timeout).await?;
++                continue;
++            };
++            started
++        } else {
++            if row.alone.is_some() {
++                crate::stands_alone::begin(deps, Some(&target), &row).await?;
++                queued = waiting(deps, session_id, timeout).await?;
++                continue;
++            }
++            let Some(claim) = crate::state::claim_queued(&deps.iii, &row, timeout).await? else {
++                queued = waiting(deps, session_id, timeout).await?;
++                continue;
++            };
++            let opts = row.turn_opts.clone().unwrap_or_else(|| last.opts());
++            launch(
++                deps,
++                &target,
++                session_id,
++                Some((&row.message, &row.entry_id)),
++                Some((&row, claim)),
++                opts,
++            )
++            .await?
 +        };
-+        let opts = row.turn_opts.clone().unwrap_or_else(|| last.opts());
-         let (next, failed) = launch(
-             deps,
-             &target,
-             session_id,
-             Some((&row.message, &row.entry_id)),
--            Some((&row.id, claim)),
-+            Some((&row, claim)),
-             opts,
-         )
-         .await?;
          if row.channel == Some(DeliveryChannel::Notification) {
              mark_launched(deps, session_id, &row.entry_id, &next).await;
          }
@@ -11286,7 +11478,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      done.status = end.status;
      done.ended_at = Some(AgentMessage::now_ms());
      done.reason = end.reason.clone();
-@@ -2080,16 +2606,19 @@ async fn settle(
+@@ -2080,16 +2664,19 @@ async fn settle(
          withdraw_worker_cards(deps, session_id, turn_id, withdraw_reason(&end)).await;
      }
      let timeout = deps.cfg().await.session_timeout_ms;
@@ -11310,7 +11502,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
              })
      };
      let open_asks = crate::ask_store::open_count(deps, session_id)
-@@ -2101,19 +2630,14 @@ async fn settle(
+@@ -2101,19 +2688,14 @@ async fn settle(
              // ended on a question.
              1
          });
@@ -11332,7 +11524,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
              None,
              end.result_error.as_deref(),
              end.reason.as_deref(),
-@@ -2128,7 +2652,7 @@ async fn settle(
+@@ -2128,7 +2710,7 @@ async fn settle(
      // A sub-agent's end for good notifies its parent (chat-harnesses H32); a
      // failure held for its retry notifies it when the retry ends.
      crate::child_report::on_foreign_completed(deps, &done, terminal);
@@ -11341,7 +11533,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
  }
  
  /// A turn that failed with a classified failure (an account it could not
-@@ -2201,6 +2725,15 @@ fn from_own_worker(target: &ForeignTarget) -> bool {
+@@ -2201,6 +2783,15 @@ fn from_own_worker(target: &ForeignTarget) -> bool {
          .is_some_and(|name| name == target.worker)
  }
  
@@ -11357,7 +11549,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
  /// The person's message a failed turn never handed over, with its entry id,
  /// while that entry is still in the transcript.
  async fn undelivered_message(
-@@ -2236,7 +2769,7 @@ async fn relaunch_locked(
+@@ -2236,7 +2827,7 @@ async fn relaunch_locked(
      };
      let (turn_id, refused) = launch(deps, target, session_id, message, None, opts).await?;
      if let Some(end) = refused {
@@ -11366,7 +11558,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      }
      Ok(turn_id)
  }
-@@ -2389,51 +2922,85 @@ async fn store_context(deps: &Deps, rec: &ExtTurnRecord) {
+@@ -2389,51 +2980,85 @@ async fn store_context(deps: &Deps, rec: &ExtTurnRecord) {
      }
  }
  
@@ -11477,7 +11669,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      answer(true)
  }
  
-@@ -2459,7 +3026,7 @@ fn arm_stop_deadline(deps: &Deps, record: &ExtTurnRecord, deadline_ms: i64) {
+@@ -2459,7 +3084,7 @@ fn arm_stop_deadline(deps: &Deps, record: &ExtTurnRecord, deadline_ms: i64) {
                  detail: None,
                  undelivered: false,
              };
@@ -11486,7 +11678,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
                  tracing::warn!(%session_id, %turn_id, %error, "could not end the stopped foreign turn");
              }
          },
-@@ -2563,7 +3130,7 @@ pub async fn liveness_pass(deps: &Deps, now_ms: i64, grace_ms: i64) -> LivenessP
+@@ -2563,7 +3188,7 @@ pub async fn liveness_pass(deps: &Deps, now_ms: i64, grace_ms: i64) -> LivenessP
                  detail: None,
                  undelivered: false,
              };
@@ -11495,7 +11687,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
                  Ok(true) => pass.finalized += 1,
                  Ok(false) => {}
                  Err(error) => {
-@@ -2626,6 +3193,28 @@ pub async fn run_liveness(deps: Arc<Deps>) {
+@@ -2626,6 +3251,28 @@ pub async fn run_liveness(deps: Arc<Deps>) {
      }
  }
  
@@ -11524,7 +11716,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
  /// Drop a deleted session's record, and tell a running turn's worker to
  /// cancel so the agent stops. A later report then answers stale. The caller
  /// holds the session lock.
-@@ -2777,6 +3366,7 @@ pub async fn retry(deps: &Deps, session_id: &str) -> Result<Option<String>, Harn
+@@ -2777,6 +3424,7 @@ pub async fn retry(deps: &Deps, session_id: &str) -> Result<Option<String>, Harn
          Some(record) if record.status == TurnStatus::Failed => record,
          _ => return Err(crate::accounts::nothing_to_retry(session_id)),
      };
@@ -11533,7 +11725,7 @@ index 99e3b891d5..e7d5dbb0cb 100644
      if failed.drop_if_refused && failed.undelivered_entry_id.is_some() {
          return Err(HarnessError::rejected(
 diff --git a/harness/src/functions/ext_turn_tests.rs b/harness/src/functions/ext_turn_tests.rs
-index 600f757d7b..f21c21156f 100644
+index 600f757d7b..a753733802 100644
 --- a/harness/src/functions/ext_turn_tests.rs
 +++ b/harness/src/functions/ext_turn_tests.rs
 @@ -33,8 +33,16 @@ pub(crate) struct Data {
@@ -11562,7 +11754,17 @@ index 600f757d7b..f21c21156f 100644
      /// Describe answers by namespace, in place of the built-in ones.
      pub(crate) describe: BTreeMap<String, Value>,
      /// What `*::harness::release` answers; unset, `{"status":"released"}`.
-@@ -136,11 +146,17 @@ impl Data {
+@@ -104,6 +114,9 @@ impl Data {
+         let key = p["key"].as_str().unwrap_or_default();
+         let session = p["session_id"].as_str().unwrap_or_default();
+         match function {
++            "engine::workers::info" if p["name"] == "cron" => Ok(json!({
++                "worker": { "id": "schedules" }, "functions": [{ "function_id": "cron::schedules::create" }]
++            })),
+             f if f
+                 .strip_suffix("::harness::describe")
+                 .is_some_and(|ns| self.describe.contains_key(ns)) =>
+@@ -136,11 +149,17 @@ impl Data {
              ),
              "acp-two::harness::turn" => Ok(json!({"accepted":true})),
              "acp-two::harness::cancel" => Ok(json!({"cancelling":true})),
@@ -11580,7 +11782,7 @@ index 600f757d7b..f21c21156f 100644
              "state::set" => {
                  self.state
                      .insert((scope.into(), key.into()), p["value"].clone());
-@@ -175,6 +191,13 @@ impl Data {
+@@ -175,6 +194,13 @@ impl Data {
              "harness::state::compare-and-set" if self.fail_record_swap && scope == SCOPE => {
                  Err("state unavailable".into())
              }
@@ -11594,7 +11796,7 @@ index 600f757d7b..f21c21156f 100644
              "harness::state::compare-and-set" => {
                  let old = self.get(scope, key);
                  let swapped = old == p["expected"];
-@@ -182,6 +205,10 @@ impl Data {
+@@ -182,6 +208,10 @@ impl Data {
                      self.state
                          .insert((scope.into(), key.into()), p["value"].clone());
                  }
@@ -11605,7 +11807,7 @@ index 600f757d7b..f21c21156f 100644
                  Ok(json!({"swapped":swapped,"current":old}))
              }
              "session::get" if self.fail_session_get => Err("store unavailable".into()),
-@@ -266,7 +293,12 @@ impl Data {
+@@ -266,7 +296,12 @@ impl Data {
                  .get(session)
                  .and_then(|entries| entries.iter().find(|e| e["entry_id"] == p["entry_id"]))
                  .map_or(json!({"entry": null}), |entry| json!({ "entry": entry }))),
@@ -11619,7 +11821,7 @@ index 600f757d7b..f21c21156f 100644
              "session::append" => {
                  let id = p["entry_id"].as_str().ok_or("entry id missing")?;
                  let entries = self.messages.entry(session.into()).or_default();
-@@ -290,6 +322,7 @@ impl Data {
+@@ -290,6 +325,7 @@ impl Data {
              "state::claim-namespace" => Ok(json!({"claimed":true})),
              crate::events::ON_ASK_SETTLED_FN
              | crate::events::ON_TURN_STARTED_FN
@@ -11627,7 +11829,7 @@ index 600f757d7b..f21c21156f 100644
              | crate::events::ON_TURN_COMPLETED_FN => Ok(json!({})),
              "tmux::accounts::list" if self.tmux.is_null() => Err("function_not_found".into()),
              "tmux::accounts::list" if self.tmux == "down" => Err("tmux timed out".into()),
-@@ -397,6 +430,7 @@ impl Stack {
+@@ -397,6 +433,7 @@ impl Stack {
                      // reach this mock.
                      let settled = request["id"] == crate::events::ON_ASK_SETTLED_FN
                          || request["id"] == crate::events::ON_TURN_STARTED_FN
@@ -11635,7 +11837,7 @@ index 600f757d7b..f21c21156f 100644
                          || request["id"] == crate::events::ON_TURN_COMPLETED_FN;
                      let gate = approval_gate
                          && request["id"] == crate::hooks::HookPoint::PreCall.function_id();
-@@ -972,6 +1006,7 @@ async fn a_require_existing_session_send_that_loses_the_race_starts_no_turn() {
+@@ -972,6 +1009,7 @@ async fn a_require_existing_session_send_that_loses_the_race_starts_no_turn() {
          account_family: None,
          retry: false,
          compact: false,
@@ -11643,7 +11845,7 @@ index 600f757d7b..f21c21156f 100644
          steer: false,
          said: false,
          effort: false,
-@@ -994,6 +1029,7 @@ async fn a_require_existing_session_send_that_loses_the_race_starts_no_turn() {
+@@ -994,6 +1032,7 @@ async fn a_require_existing_session_send_that_loses_the_race_starts_no_turn() {
              target.clone(),
              Some(read_before.clone()),
              true,
@@ -11651,7 +11853,7 @@ index 600f757d7b..f21c21156f 100644
          )
      };
  
-@@ -1056,6 +1092,7 @@ async fn a_send_to_a_session_whose_worker_is_gone_is_unavailable() {
+@@ -1056,6 +1095,7 @@ async fn a_send_to_a_session_whose_worker_is_gone_is_unavailable() {
          instructions: None,
          limits: None,
          person: false,
@@ -11659,7 +11861,7 @@ index 600f757d7b..f21c21156f 100644
      };
      assert!(
          swap_record(&stack.deps, None, Some(&finished))
-@@ -1122,12 +1159,12 @@ async fn a_finished_turn_starts_each_queued_message_until_one_runs() {
+@@ -1122,12 +1162,12 @@ async fn a_finished_turn_starts_each_queued_message_until_one_runs() {
      };
      let _guard = stack.deps.locks.guard("s1").await;
      assert!(
@@ -11674,7 +11876,7 @@ index 600f757d7b..f21c21156f 100644
              .await
              .unwrap(),
          "a turn ends once"
-@@ -1195,6 +1232,7 @@ fn the_foreign_context_meter_never_goes_below_zero() {
+@@ -1195,6 +1235,7 @@ fn the_foreign_context_meter_never_goes_below_zero() {
          instructions: None,
          limits: None,
          person: false,
@@ -11682,7 +11884,7 @@ index 600f757d7b..f21c21156f 100644
      };
      let snapshot = foreign_snapshot(&record).unwrap();
      assert_eq!(
-@@ -1533,6 +1571,15 @@ pub(crate) fn stop_req(turn_id: Option<&str>) -> StopRequest {
+@@ -1533,6 +1574,15 @@ pub(crate) fn stop_req(turn_id: Option<&str>) -> StopRequest {
      }
  }
  
@@ -11698,7 +11900,7 @@ index 600f757d7b..f21c21156f 100644
  fn stopped_notices(stack: &Stack, turn: &str) -> usize {
      let id = format!("e_{turn}_stopped");
      stack
-@@ -2025,6 +2072,7 @@ fn running(turn_id: &str) -> ExtTurnRecord {
+@@ -2025,6 +2075,7 @@ fn running(turn_id: &str) -> ExtTurnRecord {
          instructions: None,
          limits: None,
          person: false,
@@ -11706,7 +11908,7 @@ index 600f757d7b..f21c21156f 100644
      }
  }
  
-@@ -4190,6 +4238,45 @@ async fn a_foreign_retry_needs_a_failed_last_turn() {
+@@ -4190,6 +4241,45 @@ async fn a_foreign_retry_needs_a_failed_last_turn() {
      assert_eq!(stack.calls("cc-fake::harness::turn").len(), 1);
  }
  
@@ -11752,7 +11954,7 @@ index 600f757d7b..f21c21156f 100644
  async fn send_text(stack: &Stack, text: &str) -> SendResponse {
      handle(
          &stack.deps,
-@@ -4568,7 +4655,7 @@ async fn a_message_about_to_start_is_not_taken_back() {
+@@ -4568,7 +4658,7 @@ async fn a_message_about_to_start_is_not_taken_back() {
      // The end of the turn stops here before it writes the message down.
      let topology = stack.deps.topology.clone().lock_owned().await;
      let take = async {
@@ -11761,7 +11963,7 @@ index 600f757d7b..f21c21156f 100644
              tokio::time::sleep(Duration::from_millis(5)).await;
          }
          tokio::time::sleep(Duration::from_millis(100)).await;
-@@ -4584,7 +4671,7 @@ async fn a_message_about_to_start_is_not_taken_back() {
+@@ -4584,7 +4674,7 @@ async fn a_message_about_to_start_is_not_taken_back() {
          removed
      };
  
@@ -11770,7 +11972,12 @@ index 600f757d7b..f21c21156f 100644
      let (ended, removed) = tokio::join!(end_first, take);
  
      assert!(ended.unwrap() && !removed);
-@@ -4614,7 +4701,7 @@ async fn a_message_that_cannot_leave_the_queue_starts_no_turn() {
+@@ -4610,15 +4700,22 @@ async fn a_message_about_to_start_is_not_taken_back() {
+ async fn a_message_that_cannot_leave_the_queue_starts_no_turn() {
+     let stack = claude_harness(json!({}), tmux_accounts()).await;
+     let first = send_text(&stack, "first").await;
+-    send_text(&stack, "second").await;
++    let sent = send_for_now(&stack, "second").await;
      let waiting = queued_entries(&stack).await;
      stack.data.lock().unwrap().fail_queue_delete = true;
  
@@ -11779,7 +11986,18 @@ index 600f757d7b..f21c21156f 100644
  
      assert!(ended.is_err());
      let record = stack.record("s1").await;
-@@ -4681,7 +4768,7 @@ async fn a_turns_end_leaves_a_message_that_is_being_taken_back() {
+     assert_eq!(record.turn_id, first.turn_id);
++    assert_eq!(record.turn_id, sent.turn_id);
++    assert!(
++        in_transcript(&stack.deps, "s1", sent.entry_id.as_deref().unwrap())
++            .await
++            .unwrap()
++    );
++    assert!(!take_back(&stack, sent.entry_id).await);
+     assert_eq!(record.status, TurnStatus::Cancelled);
+     assert_eq!(queued_entries(&stack).await, waiting);
+     assert_eq!(stack.calls("cc-fake::harness::turn").len(), 1);
+@@ -4681,7 +4778,7 @@ async fn a_turns_end_leaves_a_message_that_is_being_taken_back() {
          drop(claim);
      };
  
@@ -11788,7 +12006,7 @@ index 600f757d7b..f21c21156f 100644
      let (ended, ()) = tokio::join!(end_first, take);
  
      assert!(ended.unwrap());
-@@ -5390,6 +5477,8 @@ async fn metrics_of_a_foreign_session_with_an_active_observer_are_not_complete()
+@@ -5390,6 +5487,8 @@ async fn metrics_of_a_foreign_session_with_an_active_observer_are_not_complete()
  
  #[path = "ext_turn_aloud_tests.rs"]
  mod aloud;
@@ -11858,10 +12076,10 @@ index f4c0220734..62f8d089f8 100644
                  effort: false,
 diff --git a/harness/src/functions/held_queue_ext_tests.rs b/harness/src/functions/held_queue_ext_tests.rs
 new file mode 100644
-index 0000000000..8a5b89e538
+index 0000000000..d4d9477864
 --- /dev/null
 +++ b/harness/src/functions/held_queue_ext_tests.rs
-@@ -0,0 +1,1111 @@
+@@ -0,0 +1,1152 @@
 +//! Messages held over a restart ([`crate::held_queue`]) in a session another
 +//! harness runs, which takes one message per turn.
 +use super::*;
@@ -12899,7 +13117,9 @@ index 0000000000..8a5b89e538
 +#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 +async fn a_fresh_prompt_waits_for_release_and_the_person_continues_it() {
 +    let stack = clearable().await;
-+    let sent = Box::pin(handle(&stack.deps, run_prompt())).await.unwrap();
++    let sent = Box::pin(crate::functions::send::scheduled(&stack.deps, run_prompt()))
++        .await
++        .unwrap();
 +    assert_eq!(sent.queued, Some(true));
 +    let id = sent.entry_id.unwrap();
 +    write(&stack, "What changed?", "reply").await;
@@ -12923,7 +13143,7 @@ index 0000000000..8a5b89e538
 +async fn a_fresh_prompt_requires_clear_even_for_the_first_turn() {
 +    let stack = Stack::new().await.with_fake_worker().await;
 +    foreign_session(&stack);
-+    let error = Box::pin(handle(&stack.deps, run_prompt()))
++    let error = Box::pin(crate::functions::send::scheduled(&stack.deps, run_prompt()))
 +        .await
 +        .unwrap_err();
 +    assert_eq!(error.rejected_code().as_deref(), Some("clear_refused"));
@@ -12932,13 +13152,15 @@ index 0000000000..8a5b89e538
 +}
 +
 +#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-+async fn an_idle_fresh_prompt_reports_a_failure_after_release() {
++async fn a_restart_delivers_the_foreign_prompt_without_a_second_release() {
 +    let stack = clearable().await;
 +    end(&stack).await;
 +    let mut req = run_prompt();
 +    req.idempotency_key = Some("run".into());
 +    stack.data.lock().unwrap().fail_append_of = Some("e_idem_run");
-+    let error = Box::pin(handle(&stack.deps, req)).await.unwrap_err();
++    let error = Box::pin(crate::functions::send::scheduled(&stack.deps, req))
++        .await
++        .unwrap_err();
 +    assert!(
 +        error.to_string().contains("A fresh session started"),
 +        "{error}"
@@ -12951,6 +13173,17 @@ index 0000000000..8a5b89e538
 +            .iter()
 +            .any(|row| row["entry_id"] == "e_idem_run_fresh")
 +    );
++    assert!(!take_back(&stack, Some("e_idem_run".into())).await);
++    stack.data.lock().unwrap().fail_append_of = None;
++    crate::stands_alone::prompt::recover(&stack.deps)
++        .await
++        .unwrap();
++    crate::stands_alone::prompt::recover(&stack.deps)
++        .await
++        .unwrap();
++    assert_eq!(given(&stack), ["e_idem_k0", "e_idem_run"]);
++    assert_eq!(stack.calls("acp-fake::harness::release").len(), 1);
++    assert!(queued_entries(&stack).await.is_empty());
 +}
 +
 +#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -12965,13 +13198,39 @@ index 0000000000..8a5b89e538
 +        data.release = json!({ "status": "busy", "reason": "background" });
 +    }
 +    write(&stack, "running", "k0").await;
-+    let sent = Box::pin(handle(&stack.deps, run_prompt())).await.unwrap();
++    let sent = Box::pin(crate::functions::send::scheduled(&stack.deps, run_prompt()))
++        .await
++        .unwrap();
 +    assert!(stack.calls("acp-fake::harness::steer").is_empty());
 +    end(&stack).await;
 +    until(&stack, async |stack| held(stack).await == 1).await;
 +    assert!(take_back(&stack, sent.entry_id).await);
 +    assert_eq!(given(&stack), ["e_idem_k0"]);
 +    assert_eq!(held(&stack).await, 0);
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn a_prompt_cannot_be_taken_back_as_release_finishes() {
++    let stack = clearable().await;
++    let sent = Box::pin(crate::functions::send::scheduled(&stack.deps, run_prompt()))
++        .await
++        .unwrap();
++    stack.data.lock().unwrap().release = json!({ "status": "busy", "reason": "turn" });
++    end(&stack).await;
++    until(&stack, async |stack| {
++        !stack.calls("acp-fake::harness::release").is_empty()
++    })
++    .await;
++    let mut taking = std::pin::pin!(take_back(&stack, sent.entry_id.clone()));
++    assert!(
++        tokio::time::timeout(Duration::from_millis(50), &mut taking)
++            .await
++            .is_err()
++    );
++    stack.data.lock().unwrap().release = Value::Null;
++    assert!(!taking.await);
++    until(&stack, async |stack| given(stack).len() == 2).await;
++    assert_eq!(given(&stack)[1], sent.entry_id.unwrap());
 +}
 diff --git a/harness/src/functions/held_queue_tests.rs b/harness/src/functions/held_queue_tests.rs
 new file mode 100644
@@ -13927,7 +14186,7 @@ index d7864c7909..5c654ea6bb 100644
          }
          Ok(None) => agent_ended.then_some(None),
 diff --git a/harness/src/functions/mod.rs b/harness/src/functions/mod.rs
-index 6d087cd246..d47911e082 100644
+index 6d087cd246..cfe342f73d 100644
 --- a/harness/src/functions/mod.rs
 +++ b/harness/src/functions/mod.rs
 @@ -29,6 +29,7 @@ pub mod session_tree;
@@ -13943,8 +14202,8 @@ index 6d087cd246..d47911e082 100644
  pub const SEND_ID: &str = "harness::send";
  pub const SEND_DESC: &str = "Entry point: ensure the session, persist the incoming message, and kick off a turn; returns \
 -     fast (or merges into a running turn).";
-+     fast (or merges into a running turn). With options.fresh_session the prompt waits for its \
-+     turn and starts a fresh session like /clear. History stays visible. Replies continue that session.";
++     fast (or merges into a running turn). With options.fresh_session (a schedule's option) the text prompt waits for its \
++     turn and starts a fresh session. A restart finishes delivery. History stays visible. Replies continue that session.";
  
  pub const COMPACT_ID: &str = "harness::compact";
  pub const COMPACT_DESC: &str = "Compact a session's conversation now and wait for the outcome: summarise its older \
@@ -14075,7 +14334,7 @@ index 0f50fdc6e7..b5239b9b3a 100644
              // A claim that cannot even be attempted is an infrastructure
              // failure (store down, `state::compare-and-set` missing from the
 diff --git a/harness/src/functions/send.rs b/harness/src/functions/send.rs
-index e5ec6f50aa..74d060d400 100644
+index e5ec6f50aa..9f48e5ec5c 100644
 --- a/harness/src/functions/send.rs
 +++ b/harness/src/functions/send.rs
 @@ -4,6 +4,7 @@
@@ -14098,8 +14357,8 @@ index e5ec6f50aa..74d060d400 100644
      /// delivery uses this so an answer cannot resurrect a deleted session.
      #[serde(default, skip_serializing_if = "std::ops::Not::not")]
      pub require_existing_session: bool,
-+    /// Start a fresh session as with `/clear`, with this prompt as its first
-+    /// message. While busy, the prompt waits its turn in the queue.
++    /// A schedule's option. Start a fresh session with this text prompt
++    /// when its turn comes.
 +    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
 +    pub fresh_session: bool,
      /// The message is for now or not at all. In another harness, a turn
@@ -14145,32 +14404,88 @@ index e5ec6f50aa..74d060d400 100644
      (!text.is_empty()).then_some(text)
  }
  
-@@ -551,7 +569,7 @@ pub(crate) async fn handle_from_invoke(
- 
- async fn handle_with_delivery_lock(
-     deps: &Deps,
--    req: SendRequest,
-+    mut req: SendRequest,
-     caller_holds_target_session_lock: bool,
+@@ -556,6 +574,77 @@ async fn handle_with_delivery_lock(
      channel: DeliveryChannel,
      allow_reserved_idempotency_key: bool,
-@@ -567,6 +585,24 @@ async fn handle_with_delivery_lock(
+     written_at: Option<i64>,
++) -> Result<SendResponse, HarnessError> {
++    if req.options.as_ref().is_some_and(|o| o.fresh_session) {
++        let caller = crate::ask_store::RelayCaller::current();
++        schedule_option(deps, &req, &caller, channel).await?;
++    }
++    Box::pin(handle_checked(
++        deps,
++        req,
++        caller_holds_target_session_lock,
++        channel,
++        allow_reserved_idempotency_key,
++        written_at,
++    ))
++    .await
++}
++
++async fn schedule_option(
++    deps: &Deps,
++    req: &SendRequest,
++    caller: &crate::ask_store::RelayCaller,
++    channel: DeliveryChannel,
++) -> Result<(), HarnessError> {
++    if channel != DeliveryChannel::Direct
++        || !crate::ask_store::is_registrant(deps, caller, "cron::schedules::create").await?
++    {
++        return Err(HarnessError::InvalidRequest(
++            "options.fresh_session is a schedule's option.".into(),
++        ));
++    }
++    if message_text(&req.message).is_empty()
++        || spoken(req)
++        || is_clear(req)
++        || command_of(req).is_some()
++        || req
++            .options
++            .as_ref()
++            .is_some_and(|o| o.continuation_entry_id.is_some())
++    {
++        return Err(HarnessError::InvalidRequest(
++            "options.fresh_session needs a written prompt with text.".into(),
++        ));
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++pub(crate) async fn scheduled(deps: &Deps, req: SendRequest) -> Result<SendResponse, HarnessError> {
++    let caller = crate::ask_store::RelayCaller {
++        worker_id: Some("schedules".into()),
++        worker_name: Some("cron".into()),
++        activation: false,
++    };
++    schedule_option(deps, &req, &caller, DeliveryChannel::Direct).await?;
++    Box::pin(handle_checked(
++        deps,
++        req,
++        false,
++        DeliveryChannel::Direct,
++        false,
++        None,
++    ))
++    .await
++}
++
++async fn handle_checked(
++    deps: &Deps,
++    mut req: SendRequest,
++    caller_holds_target_session_lock: bool,
++    channel: DeliveryChannel,
++    allow_reserved_idempotency_key: bool,
++    written_at: Option<i64>,
+ ) -> Result<SendResponse, HarnessError> {
+     if !allow_reserved_idempotency_key
+         && req
+@@ -567,6 +656,11 @@ async fn handle_with_delivery_lock(
              "ask: and ask-expiry: idempotency keys are reserved for harness ask delivery".into(),
          ));
      }
-+    if req.options.as_ref().is_some_and(|o| o.fresh_session)
-+        && (spoken(&req)
-+            || is_clear(&req)
-+            || command_of(&req).is_some()
-+            || req
-+                .options
-+                .as_ref()
-+                .is_some_and(|o| o.continuation_entry_id.is_some()))
-+    {
-+        return Err(HarnessError::InvalidRequest(
-+            "options.fresh_session needs a prompt without voice, /clear, /compact or continuation_entry_id".into(),
-+        ));
-+    }
 +    // Written, not spoken, by a person.
 +    let writes = written_at.is_some() && !spoken(&req);
 +    if let Some(options) = req.options.as_mut() {
@@ -14179,7 +14494,7 @@ index e5ec6f50aa..74d060d400 100644
      if asks_the_person(&req) && made_by_an_agent(channel) {
          return Err(HarnessError::rejected(
              "limits_not_yours",
-@@ -593,6 +629,18 @@ async fn handle_with_delivery_lock(
+@@ -593,6 +687,18 @@ async fn handle_with_delivery_lock(
                  serde_json::json!({ "harness": target.harness }),
              ));
          }
@@ -14198,7 +14513,7 @@ index e5ec6f50aa..74d060d400 100644
          if !target.compact && compact_command(&req.message).is_some() {
              return Err(HarnessError::rejected(
                  "unsupported_by_harness",
-@@ -600,11 +648,41 @@ async fn handle_with_delivery_lock(
+@@ -600,11 +706,41 @@ async fn handle_with_delivery_lock(
                  serde_json::json!({ "harness": target.harness, "what": "compact" }),
              ));
          }
@@ -14241,7 +14556,7 @@ index e5ec6f50aa..74d060d400 100644
      }
      if let Some(command) = command_of(&req) {
          return start_compaction(deps, req, command).await;
-@@ -627,6 +705,7 @@ async fn handle_with_delivery_lock(
+@@ -627,6 +763,7 @@ async fn handle_with_delivery_lock(
          deduplicated: out.deduplicated.then_some(true),
          reasoning: out.reasoning,
          compaction: None,
@@ -14249,7 +14564,7 @@ index e5ec6f50aa..74d060d400 100644
      })
  }
  
-@@ -688,6 +767,267 @@ fn command_of(req: &SendRequest) -> Option<crate::compaction::Command> {
+@@ -688,6 +825,267 @@ fn command_of(req: &SendRequest) -> Option<crate::compaction::Command> {
      compact_command(&req.message).filter(|_| !spoken(req))
  }
  
@@ -14474,7 +14789,7 @@ index e5ec6f50aa..74d060d400 100644
 +        hold_on_restart: options.is_some_and(|options| options.hold_on_restart),
 +        held: arrives_held,
 +        alone: Some(crate::stands_alone::Alone::CLEAR),
-+        queued_at: AgentMessage::now_ms(),
++        queued_at: crate::state::queued_at(),
 +    };
 +    {
 +        let _topology = deps.topology.lock().await;
@@ -14517,7 +14832,7 @@ index e5ec6f50aa..74d060d400 100644
  /// `/compact` is a command, not a prompt: the model never sees it (it used to
  /// answer it with a made-up "summary" and compact nothing). Starts the
  /// compaction in the background and returns at once, like any send.
-@@ -718,6 +1058,7 @@ async fn start_compaction(
+@@ -718,6 +1116,7 @@ async fn start_compaction(
              deduplicated: Some(true),
              reasoning: None,
              compaction: None,
@@ -14525,7 +14840,7 @@ index e5ec6f50aa..74d060d400 100644
          });
      }
      let (model, provider) = resolve_model_route(
-@@ -755,7 +1096,7 @@ async fn start_compaction(
+@@ -755,7 +1154,7 @@ async fn start_compaction(
                  .unwrap_or(&compaction_id)
                  .to_string()
          });
@@ -14534,7 +14849,7 @@ index e5ec6f50aa..74d060d400 100644
          return Ok(SendResponse {
              session_id,
              turn_id,
-@@ -766,6 +1107,7 @@ async fn start_compaction(
+@@ -766,6 +1165,7 @@ async fn start_compaction(
              deduplicated: Some(true),
              reasoning: None,
              compaction: None,
@@ -14542,7 +14857,7 @@ index e5ec6f50aa..74d060d400 100644
          });
      }
      let request = crate::compaction::Request {
-@@ -807,7 +1149,7 @@ async fn start_compaction(
+@@ -807,7 +1207,7 @@ async fn start_compaction(
                  drop(running);
                  return Err(error);
              }
@@ -14551,7 +14866,7 @@ index e5ec6f50aa..74d060d400 100644
              tokio::spawn(async move {
                  // The account is resolved in the background: tmux may take a while.
                  let request = request.on_conversation_account(&background).await;
-@@ -815,7 +1157,7 @@ async fn start_compaction(
+@@ -815,7 +1215,7 @@ async fn start_compaction(
              });
          }
          None => {
@@ -14560,7 +14875,7 @@ index e5ec6f50aa..74d060d400 100644
              let request = crate::compaction::Request {
                  entry_id: Some(entry_id.clone()),
                  ..request
-@@ -838,12 +1180,13 @@ async fn start_compaction(
+@@ -838,12 +1238,13 @@ async fn start_compaction(
              compaction_id,
              entry_id,
          }),
@@ -14576,7 +14891,7 @@ index e5ec6f50aa..74d060d400 100644
      deps: &Deps,
      req: &SendRequest,
      session_id: &str,
-@@ -862,7 +1205,7 @@ async fn remember_compact_send(
+@@ -862,12 +1263,16 @@ async fn remember_compact_send(
      };
      let timeout = deps.cfg().await.session_timeout_ms;
      if let Err(error) = crate::state::put_idem(&deps.iii, key, &record, timeout).await {
@@ -14585,7 +14900,16 @@ index e5ec6f50aa..74d060d400 100644
      }
  }
  
-@@ -1027,10 +1370,11 @@ async fn start_with_delivery_lock(
+ /// Ensure the session, persist the message, and seed/merge the turn.
+ pub async fn start(deps: &Deps, req: SendRequest) -> Result<StartOutcome, HarnessError> {
++    if req.options.as_ref().is_some_and(|o| o.fresh_session) {
++        let caller = crate::ask_store::RelayCaller::current();
++        schedule_option(deps, &req, &caller, DeliveryChannel::Direct).await?;
++    }
+     start_with_delivery_lock(deps, req, false, DeliveryChannel::Direct, None)
+         .await
+         .map(|(outcome, _)| outcome)
+@@ -1027,10 +1432,11 @@ async fn start_with_delivery_lock(
                  cap_side_chat_functions(&mut narrowed, &cfg.side_chat_functions);
                  narrowed
              };
@@ -14598,7 +14922,7 @@ index e5ec6f50aa..74d060d400 100644
                  narrow,
              ))
              .await?;
-@@ -1092,20 +1436,23 @@ async fn start_with_delivery_lock(
+@@ -1092,20 +1498,23 @@ async fn start_with_delivery_lock(
          check_folder(&hold, &options)?;
      }
      // A policy that asks holds from the message that brings it on, also for
@@ -14627,7 +14951,7 @@ index e5ec6f50aa..74d060d400 100644
                  next.functions
              },
          ))
-@@ -1375,11 +1722,12 @@ async fn start_with_delivery_lock(
+@@ -1375,11 +1784,12 @@ async fn start_with_delivery_lock(
      // appending mid-transcript.
      let (outcome, entry) = tag_failed_send_with_session(
          &session_id,
@@ -14641,7 +14965,7 @@ index e5ec6f50aa..74d060d400 100644
              Delivery {
                  channel,
                  continuation_entry_id: req
-@@ -1397,6 +1745,10 @@ async fn start_with_delivery_lock(
+@@ -1397,6 +1807,10 @@ async fn start_with_delivery_lock(
                      .is_some_and(|options| options.skills.is_some()),
                  written_at,
                  keyed: req.idempotency_key.is_some(),
@@ -14652,7 +14976,7 @@ index e5ec6f50aa..74d060d400 100644
                  inherits_prompt,
                  budget_ledger: req
                      .options
-@@ -1404,6 +1756,10 @@ async fn start_with_delivery_lock(
+@@ -1404,6 +1818,10 @@ async fn start_with_delivery_lock(
                      .and_then(|options| options.budget_ledger.as_ref())
                      .map(|ledger| ledger.id.as_str()),
                  voice: voice.as_ref(),
@@ -14663,7 +14987,7 @@ index e5ec6f50aa..74d060d400 100644
              },
          )
          .await,
-@@ -1525,6 +1881,8 @@ pub async fn inject(
+@@ -1525,6 +1943,8 @@ pub async fn inject(
              inherits_prompt: true,
              budget_ledger: None,
              voice: None,
@@ -14672,7 +14996,19 @@ index e5ec6f50aa..74d060d400 100644
          },
      )
      .await
-@@ -1675,10 +2033,15 @@ async fn take_out(
+@@ -1637,7 +2057,10 @@ async fn claim_parked(
+         // Edited or moved since it was listed, or gone: look again.
+     };
+     let session = deps.session().await;
+-    if session.entry(session_id, entry_id).await?.is_some() {
++    if row.delivering()
++        || (row.fresh_prompt() && crate::fresh::has_line(deps, &row).await?)
++        || session.entry(session_id, entry_id).await?.is_some()
++    {
+         return Ok(None);
+     }
+     Ok(Some((row, guard)))
+@@ -1675,10 +2098,15 @@ async fn take_out(
      claimed: Option<(crate::state::QueuedMessage, crate::locks::LockGuard)>,
      timeout_ms: u64,
  ) -> Result<UnqueueResponse, HarnessError> {
@@ -14689,7 +15025,7 @@ index e5ec6f50aa..74d060d400 100644
      Ok(UnqueueResponse { removed: true })
  }
  
-@@ -1714,6 +2077,19 @@ pub async fn edit_queued(
+@@ -1714,13 +2142,35 @@ pub async fn edit_queued(
              "/compact cannot replace a queued message; send it on its own".into(),
          ));
      }
@@ -14709,20 +15045,33 @@ index e5ec6f50aa..74d060d400 100644
      let timeout = deps.cfg().await.session_timeout_ms;
      let Some((mut row, guard)) =
          claim_parked(deps, &req.session_id, &req.entry_id, timeout).await?
-@@ -1721,6 +2097,12 @@ pub async fn edit_queued(
+     else {
          return Ok(EditQueuedResponse { updated: false });
      };
++    if row.fresh_prompt() {
++        return Ok(EditQueuedResponse { updated: false });
++    }
      let original = std::mem::replace(&mut row.message, normalize_message(req.message)?);
 +    // It becomes the command at its place, or stops being one.
 +    if clears.is_some() {
 +        row.alone = Some(crate::stands_alone::Alone::CLEAR);
-+    } else if row.alone.is_some_and(|alone| alone.command) {
++    } else if row.alone.as_ref().is_some_and(|alone| alone.command) {
 +        row.alone = None;
 +    }
      crate::state::enqueue_message(&deps.iii, &row, timeout).await?;
      crate::hooks::recall::edit_direct(
          deps,
-@@ -1855,7 +2237,8 @@ pub async fn move_queued(
+@@ -1805,6 +2255,9 @@ pub async fn move_queued(
+     let cfg = deps.cfg().await;
+     let timeout = cfg.session_timeout_ms;
+     let rows = crate::state::list_queued(&deps.iii, &req.session_id, timeout).await?;
++    if rows.iter().any(crate::state::QueuedMessage::delivering) {
++        return Ok(MoveQueuedResponse { moved: false });
++    }
+     let before: std::collections::HashMap<String, crate::state::QueuedMessage> =
+         rows.iter().map(|r| (r.id.clone(), r.clone())).collect();
+     let Some(next) = reorder_queued(rows, &req.entry_id, req.before_entry_id.as_deref()) else {
+@@ -1855,7 +2308,8 @@ pub async fn move_queued(
  /// The queue path: while a turn step is `Running` a stream may be in flight,
  /// so the message parks as a durable `harness_queue` row the loop drains after
  /// the stream ends (harness.md § Concurrency & steering). Returns `None` when
@@ -14732,7 +15081,7 @@ index e5ec6f50aa..74d060d400 100644
  ///
  /// After the (lock-free, blind-key) enqueue the turn record is re-read: a
  /// still-live turn drains the row at its next step. A turn that went terminal
-@@ -1869,6 +2252,7 @@ async fn try_enqueue(
+@@ -1869,6 +2323,7 @@ async fn try_enqueue(
      session_id: &str,
      options: &TurnOptions,
      d: &Delivery<'_>,
@@ -14740,7 +15089,7 @@ index e5ec6f50aa..74d060d400 100644
  ) -> Result<Option<(StartOutcome, String)>, HarnessError> {
      let Some(existing) =
          crate::state::get_turn(&deps.iii, session_id, cfg.session_timeout_ms).await?
-@@ -1876,8 +2260,37 @@ async fn try_enqueue(
+@@ -1876,8 +2331,37 @@ async fn try_enqueue(
          return Ok(None);
      };
      check_hold(&existing, options)?;
@@ -14779,7 +15128,7 @@ index e5ec6f50aa..74d060d400 100644
      {
          return Ok(None);
      }
-@@ -1901,7 +2314,11 @@ async fn try_enqueue(
+@@ -1901,7 +2385,11 @@ async fn try_enqueue(
          ..*d
      };
      record_recall_delivery(deps, session_id, &d).await?;
@@ -14791,18 +15140,18 @@ index e5ec6f50aa..74d060d400 100644
          id,
          session_id: session_id.to_string(),
          message: d.message.clone(),
-@@ -1911,7 +2328,9 @@ async fn try_enqueue(
+@@ -1911,7 +2399,9 @@ async fn try_enqueue(
          written_at: None,
          turn_opts: None,
          voice: d.voice.cloned(),
 -        queued_at: AgentMessage::now_ms(),
 +        hold_on_restart: d.hold_on_restart,
 +        held: arrives_held,
-+        queued_at: place.unwrap_or_else(AgentMessage::now_ms),
++        queued_at: place.unwrap_or_else(crate::state::queued_at),
      };
      let topology = deps.topology.lock().await;
      super::delete_session_tree::ensure_live(deps, session_id).await?;
-@@ -1922,13 +2341,50 @@ async fn try_enqueue(
+@@ -1922,13 +2412,50 @@ async fn try_enqueue(
      }
      let after_stop = |at| deps.cancels.later_than(at, existing.stopped_at);
      row.written_at = d.written_at.map(after_stop);
@@ -14854,7 +15203,7 @@ index e5ec6f50aa..74d060d400 100644
      // It began to wait while the row was written: whoever announced it may
      // have looked at the queue before.
      if crate::side_chat::voice::refuse_waiting(deps, session_id, d.voice).is_err() {
-@@ -1953,15 +2409,27 @@ async fn try_enqueue(
+@@ -1953,15 +2480,27 @@ async fn try_enqueue(
          deduplicated: false,
          reasoning: None,
      };
@@ -14882,7 +15231,7 @@ index e5ec6f50aa..74d060d400 100644
                      return Err(refused);
                  }
                  // It has read the message already, in the folder it is held to.
-@@ -2148,6 +2616,8 @@ pub(crate) struct Delivery<'a> {
+@@ -2148,6 +2687,8 @@ pub(crate) struct Delivery<'a> {
      pub written_at: Option<i64>,
      /// The send had an idempotency key: the turn that takes it in keeps it.
      pub keyed: bool,
@@ -14891,7 +15240,7 @@ index e5ec6f50aa..74d060d400 100644
      /// The options carry the prior turn's prompt identity (the send named no
      /// prompt field): a seed re-takes it from the record it seeds over.
      pub inherits_prompt: bool,
-@@ -2156,9 +2626,31 @@ pub(crate) struct Delivery<'a> {
+@@ -2156,9 +2697,31 @@ pub(crate) struct Delivery<'a> {
      pub budget_ledger: Option<&'a str>,
      /// The person said it aloud, in a side chat.
      pub voice: Option<&'a crate::side_chat::voice::SpokenMessage>,
@@ -14923,7 +15272,7 @@ index e5ec6f50aa..74d060d400 100644
      /// What the turn that takes this send in keeps of it, `None` without a key.
      fn idem_record(&self, session_id: &str, turn_id: &str) -> Option<IdemRecord> {
          let entry_id = self.entry_id.filter(|_| self.keyed)?;
-@@ -2231,6 +2723,17 @@ pub(crate) async fn deliver(
+@@ -2231,6 +2794,17 @@ pub(crate) async fn deliver(
      session_id: &str,
      options: TurnOptions,
      d: Delivery<'_>,
@@ -14941,7 +15290,7 @@ index e5ec6f50aa..74d060d400 100644
  ) -> Result<(StartOutcome, String), HarnessError> {
      super::delete_session_tree::ensure_live(deps, session_id).await?;
      if d.skills_explicit {
-@@ -2239,7 +2742,9 @@ pub(crate) async fn deliver(
+@@ -2239,7 +2813,9 @@ pub(crate) async fn deliver(
              .is_some_and(|record| !record.status.is_terminal());
          validate_active_skill_request(active, true)?;
      }
@@ -14952,7 +15301,7 @@ index e5ec6f50aa..74d060d400 100644
          return Ok((outcome, row_entry));
      }
      // Only the queue path mints e_q_ IDs. A direct append uses the session
-@@ -2254,60 +2759,197 @@ pub(crate) async fn deliver(
+@@ -2254,60 +2830,210 @@ pub(crate) async fn deliver(
          ..d
      };
      record_recall_delivery(deps, session_id, &d).await?;
@@ -15030,6 +15379,7 @@ index e5ec6f50aa..74d060d400 100644
 -        // Boxed, as the others: a turn's records are large, and every send
 -        // carries this future.
 -        Box::pin(seed_or_merge(deps, cfg, session_id, options, &d, false))
+-    })
 +    delivered
 +}
 +
@@ -15051,8 +15401,22 @@ index e5ec6f50aa..74d060d400 100644
 +    if let Some(queued) = try_enqueue(deps, cfg, session_id, &options, &d, true).await? {
 +        return Ok(queued);
 +    }
-+    let send = append_and_seed(deps, cfg, session_id, options, &d, None);
-+    crate::fresh::with_prompt(deps, session_id, None, entry_id, send).await
++    let row = crate::stands_alone::prompt::park(
++        deps,
++        session_id,
++        entry_id,
++        d.message.clone(),
++        Some(options),
++        None,
++    )
+     .await?;
+-    Ok((outcome, appended))
++    let started = crate::stands_alone::prompt::deliver_iii(deps, &row, true)
++        .await?
++        .ok_or_else(|| {
++            HarnessError::State("The schedule's prompt left the queue before it started.".into())
++        })?;
++    Ok((started, entry_id.to_string()))
 +}
 +
 +/// The person's message in a chat whose queue is held and has one that stands alone
@@ -15085,7 +15449,7 @@ index e5ec6f50aa..74d060d400 100644
 +            hold_on_restart: d.hold_on_restart,
 +            held: false,
 +            alone: None,
-+            queued_at: AgentMessage::now_ms(),
++            queued_at: crate::state::queued_at(),
 +        };
 +        let timeout = cfg.session_timeout_ms;
 +        if let Err(error) = crate::state::enqueue_message(&deps.iii, &row, timeout).await {
@@ -15192,13 +15556,11 @@ index e5ec6f50aa..74d060d400 100644
 +            })
 +            .await?;
 +        Ok((outcome, appended))
-     })
--    .await?;
--    Ok((outcome, appended))
++    })
  }
  
  pub(crate) fn normalize_message(input: MessageInput) -> Result<AgentMessage, HarnessError> {
-@@ -2692,28 +3334,31 @@ fn send_functions<'a>(
+@@ -2692,28 +3418,31 @@ fn send_functions<'a>(
          })
  }
  
@@ -15241,7 +15603,24 @@ index e5ec6f50aa..74d060d400 100644
  }
  
  /// A later send that keeps the frozen identity (names no prompt field) stays
-@@ -3470,6 +4115,7 @@ pub(crate) async fn seed_new(
+@@ -3358,6 +4087,8 @@ pub(crate) struct Opening {
+     /// The send that opens it, for [`TurnRecord::sends`]: the turn has its id
+     /// only once it is seeded.
+     pub send: Option<IdemRecord>,
++    /// Keep the queue claim until this turn owns the prompt.
++    pub prompt: Option<(String, crate::locks::LockGuard)>,
+ }
+ 
+ impl Opening {
+@@ -3367,6 +4098,7 @@ impl Opening {
+             written_at: d.written_at,
+             // Whoever takes a queued message off the queue notes its key.
+             send: d.idem_record(session_id, "").filter(|_| !queued),
++            prompt: None,
+         }
+     }
+ }
+@@ -3470,6 +4202,7 @@ pub(crate) async fn seed_new(
          reseed_queue_id: prior
              .filter(|r| r.continues)
              .and_then(|r| r.reseed_queue_id.clone()),
@@ -15249,7 +15628,25 @@ index e5ec6f50aa..74d060d400 100644
          fired_observers: Vec::new(),
          watermark_entry_id: None,
          stream_request_id: None,
-@@ -3629,6 +4275,7 @@ mod tests {
+@@ -3519,6 +4252,17 @@ pub(crate) async fn seed_new(
+         Box::pin(crate::state::note_sends(&deps.iii, prior.taken(), timeout)).await;
+     }
+     crate::state::put_turn(&deps.iii, &record, cfg.session_timeout_ms).await?;
++    if let Some((id, claim)) = opening.prompt {
++        // The turn has it. An interrupted deletion is recognised by its send.
++        let delete =
++            || crate::state::delete_queued(&deps.iii, session_id, &id, cfg.session_timeout_ms);
++        if delete().await.is_err()
++            && let Err(error) = delete().await
++        {
++            tracing::warn!(session_id, %error, "could not remove a started schedule prompt");
++        }
++        drop(claim);
++    }
+     // One that comes just now reads the record after it noted itself, so it
+     // finds this turn or is found here.
+     if let Some(asked_at) = stopped_since() {
+@@ -3629,6 +4373,7 @@ mod tests {
              serde_json::json!({"session_id": "s", "message": "Builds: Isolate"}),
              serde_json::json!({"message": "Builds: Isolate", "idempotency_key": "msg-1"}),
              serde_json::json!({"session_id": "s", "message": "/compact", "idempotency_key": "msg-1"}),
@@ -15257,7 +15654,7 @@ index e5ec6f50aa..74d060d400 100644
              serde_json::json!({"session_id": "s", "message": "Builds: Isolate",
                  "idempotency_key": "msg-1", "options": {"voice": {}}}),
              serde_json::json!({"session_id": "s", "message": "   ", "idempotency_key": "msg-1"}),
-@@ -4404,6 +5051,7 @@ mod tests {
+@@ -4404,6 +5149,7 @@ mod tests {
          // Removal must match on entry_id and resolve to the row id to delete.
          fn row(id: &str, entry: &str) -> crate::state::QueuedMessage {
              crate::state::QueuedMessage {
@@ -15265,7 +15662,7 @@ index e5ec6f50aa..74d060d400 100644
                  id: id.into(),
                  session_id: "s_1".into(),
                  message: AgentMessage::user_text("hi"),
-@@ -4414,6 +5062,8 @@ mod tests {
+@@ -4414,6 +5160,8 @@ mod tests {
                  turn_opts: None,
                  voice: None,
                  queued_at: 0,
@@ -15274,7 +15671,7 @@ index e5ec6f50aa..74d060d400 100644
              }
          }
          let rows = [row("q_aaa", "e_idem_msg-1"), row("q_bbb", "e_idem_msg-2")];
-@@ -4426,6 +5076,7 @@ mod tests {
+@@ -4426,6 +5174,7 @@ mod tests {
      fn move_queued_reorders_by_handing_out_the_existing_stamps() {
          fn row(entry: &str, at: i64) -> crate::state::QueuedMessage {
              crate::state::QueuedMessage {
@@ -15282,7 +15679,7 @@ index e5ec6f50aa..74d060d400 100644
                  id: format!("q_{entry}"),
                  session_id: "s_1".into(),
                  message: AgentMessage::user_text(entry),
-@@ -4436,6 +5087,8 @@ mod tests {
+@@ -4436,6 +5185,8 @@ mod tests {
                  turn_opts: None,
                  voice: None,
                  queued_at: at,
@@ -15291,7 +15688,7 @@ index e5ec6f50aa..74d060d400 100644
              }
          }
          let order = |rows: &[crate::state::QueuedMessage]| {
-@@ -4469,6 +5122,7 @@ mod tests {
+@@ -4469,6 +5220,7 @@ mod tests {
          // is `(queued_at, id)`) and replaces only the message — so re-writing
          // the same `session_id:id` state key leaves it where it was in order.
          let mut row = crate::state::QueuedMessage {
@@ -15299,7 +15696,7 @@ index e5ec6f50aa..74d060d400 100644
              id: "q_x".into(),
              session_id: "s_1".into(),
              message: AgentMessage::user_text("old text"),
-@@ -4479,6 +5133,8 @@ mod tests {
+@@ -4479,6 +5231,8 @@ mod tests {
              turn_opts: None,
              voice: None,
              queued_at: 4242,
@@ -15308,7 +15705,7 @@ index e5ec6f50aa..74d060d400 100644
          };
          let before = (
              row.id.clone(),
-@@ -4594,6 +5250,7 @@ mod tests {
+@@ -4594,6 +5348,7 @@ mod tests {
              continues: false,
              owes_completion: false,
              reseed_queue_id: None,
@@ -15317,7 +15714,7 @@ index e5ec6f50aa..74d060d400 100644
              watermark_entry_id: None,
              stream_request_id: None,
 diff --git a/harness/src/functions/send_delivery_tests.rs b/harness/src/functions/send_delivery_tests.rs
-index dbcea6c94d..06f38a57b1 100644
+index dbcea6c94d..271acc6a74 100644
 --- a/harness/src/functions/send_delivery_tests.rs
 +++ b/harness/src/functions/send_delivery_tests.rs
 @@ -7,6 +7,10 @@ use std::sync::{Arc, Mutex};
@@ -15344,7 +15741,17 @@ index dbcea6c94d..06f38a57b1 100644
      /// The conversation each fork was copied from.
      forked_from: BTreeMap<String, String>,
      delete_on_append: bool,
-@@ -152,6 +160,9 @@ impl Data {
+@@ -100,6 +108,9 @@ impl Data {
+             return Err("turn read unavailable".into());
+         }
+         match function {
++            "engine::workers::info" if p["name"] == "cron" => Ok(json!({
++                "worker": { "id": "schedules" }, "functions": [{ "function_id": "cron::schedules::create" }]
++            })),
+             "state::get" | "harness::state::get"
+                 if scope == crate::state::TURN_SCOPE && self.fail_turn_gets.contains(key) =>
+             {
+@@ -152,6 +163,9 @@ impl Data {
                  self.fail_lists -= 1;
                  Err("binding list unavailable".into())
              }
@@ -15354,7 +15761,7 @@ index dbcea6c94d..06f38a57b1 100644
              "state::list" | "harness::state::list" => Ok(json!(
                  self.state
                      .iter()
-@@ -234,10 +245,13 @@ impl Data {
+@@ -234,10 +248,13 @@ impl Data {
                      return Err("session append unavailable".into());
                  }
                  let id = p["entry_id"].as_str().ok_or("entry id missing")?;
@@ -15369,7 +15776,7 @@ index dbcea6c94d..06f38a57b1 100644
                  }
                  Ok(json!({"entry_id":id}))
              }
-@@ -1224,6 +1238,8 @@ async fn a_send_after_a_turn_extended_itself_keeps_the_extension() {
+@@ -1224,6 +1241,8 @@ async fn a_send_after_a_turn_extended_itself_keeps_the_extension() {
              inherits_prompt,
              budget_ledger: None,
              voice: None,
@@ -15378,7 +15785,7 @@ index dbcea6c94d..06f38a57b1 100644
          };
          seed_or_merge(&stack.deps, &cfg, "ext", stale.clone(), &d, false)
              .await
-@@ -1265,6 +1281,8 @@ async fn a_send_after_a_turn_extended_itself_keeps_the_extension() {
+@@ -1265,6 +1284,8 @@ async fn a_send_after_a_turn_extended_itself_keeps_the_extension() {
          inherits_prompt: true,
          budget_ledger: None,
          voice: None,
@@ -15387,7 +15794,7 @@ index dbcea6c94d..06f38a57b1 100644
      };
      seed_or_merge(&stack.deps, &cfg, "ext", other.clone(), &d, false)
          .await
-@@ -3369,6 +3387,8 @@ async fn deliver_on_ledger(
+@@ -3369,6 +3390,8 @@ async fn deliver_on_ledger(
              inherits_prompt: false,
              budget_ledger: Some(id),
              voice: None,
@@ -15396,7 +15803,7 @@ index dbcea6c94d..06f38a57b1 100644
          },
      )
      .await
-@@ -4941,7 +4961,7 @@ mod after_a_stop {
+@@ -4941,7 +4964,7 @@ mod after_a_stop {
      }
  
      /// The turn waits for a function of another worker.
@@ -15405,7 +15812,7 @@ index dbcea6c94d..06f38a57b1 100644
          let mut record = turn(stack).await;
          record.status = TurnStatus::AwaitingFunctions;
          let call = json!({"state": "pending", "function_id": "test::slow"});
-@@ -5794,6 +5814,8 @@ mod sent_again_after_a_crash {
+@@ -5794,6 +5817,8 @@ mod sent_again_after_a_crash {
                  inherits_prompt: true,
                  budget_ledger: None,
                  voice: None,
@@ -15416,10 +15823,10 @@ index dbcea6c94d..06f38a57b1 100644
                  .await
 diff --git a/harness/src/functions/stands_alone_tests.rs b/harness/src/functions/stands_alone_tests.rs
 new file mode 100644
-index 0000000000..83d743fa7d
+index 0000000000..61327c3ad5
 --- /dev/null
 +++ b/harness/src/functions/stands_alone_tests.rs
-@@ -0,0 +1,621 @@
+@@ -0,0 +1,684 @@
 +//! `/clear` in the queue of iii's own loop ([`crate::stands_alone`]).
 +use super::after_a_stop::{self, step, turn};
 +use super::*;
@@ -15650,7 +16057,7 @@ index 0000000000..83d743fa7d
 +        let req = json!({ "session_id": "s", "entry_id": "e_idem_a", "message": message });
 +        let req = serde_json::from_value(req).unwrap();
 +        assert!(edit_queued(&stack.deps, req).await.unwrap().updated);
-+        rows(&stack).await[0].alone
++        rows(&stack).await[0].alone.clone()
 +    };
 +
 +    let clear = Some(crate::stands_alone::Alone::CLEAR);
@@ -15938,7 +16345,7 @@ index 0000000000..83d743fa7d
 +#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 +async fn a_fresh_prompt_waits_and_a_reply_continues_its_session() {
 +    let stack = waiting(&[("before", "a")]).await;
-+    let sent = Box::pin(handle_call(&stack.deps, run_prompt()))
++    let sent = Box::pin(crate::functions::send::scheduled(&stack.deps, run_prompt()))
 +        .await
 +        .unwrap();
 +    assert_eq!(sent.queued, Some(true));
@@ -15952,6 +16359,8 @@ index 0000000000..83d743fa7d
 +    end_turn(&stack.deps, "s").await;
 +    assert_eq!(transcript(&stack), ["old", "a"]);
 +    end_turn(&stack.deps, "s").await;
++    // The new turn reads the ordinary message behind its prompt.
++    assert_eq!(stack.drain("s").await, 1);
 +    let line = format!("{id}_fresh");
 +    assert_eq!(transcript(&stack), ["old", "a", &line, &id, "b"]);
 +    assert!(queue(&stack).await.is_empty());
@@ -15971,7 +16380,7 @@ index 0000000000..83d743fa7d
 +#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 +async fn taking_back_a_fresh_prompt_leaves_the_conversation_alone() {
 +    let stack = waiting(&[]).await;
-+    let sent = Box::pin(handle_call(&stack.deps, run_prompt()))
++    let sent = Box::pin(crate::functions::send::scheduled(&stack.deps, run_prompt()))
 +        .await
 +        .unwrap();
 +    let req = UnqueueRequest {
@@ -15988,7 +16397,7 @@ index 0000000000..83d743fa7d
 +async fn an_idle_chat_starts_fresh_only_for_the_run() {
 +    let stack = waiting(&[]).await;
 +    end_turn(&stack.deps, "s").await;
-+    let sent = Box::pin(handle_call(&stack.deps, run_prompt()))
++    let sent = Box::pin(crate::functions::send::scheduled(&stack.deps, run_prompt()))
 +        .await
 +        .unwrap();
 +    assert!(sent.queued.is_none() && sent.merged.is_none());
@@ -16001,7 +16410,7 @@ index 0000000000..83d743fa7d
 +    assert_eq!(said[3], "reply");
 +
 +    end_turn(&stack.deps, "s").await;
-+    let next = Box::pin(handle_call(&stack.deps, run_prompt()))
++    let next = Box::pin(crate::functions::send::scheduled(&stack.deps, run_prompt()))
 +        .await
 +        .unwrap();
 +    assert_ne!(sent.turn_id, next.turn_id);
@@ -16019,10 +16428,23 @@ index 0000000000..83d743fa7d
 +#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 +async fn a_fresh_prompt_cannot_turn_into_a_command() {
 +    let stack = waiting(&[]).await;
-+    for command in ["/clear", "/compact this"] {
++    let refused = Box::pin(handle_call(&stack.deps, run_prompt()))
++        .await
++        .unwrap_err();
++    assert!(refused.to_string().contains("a schedule's option"));
++    let mut note = run_prompt();
++    note.message = serde_json::from_value(json!({"role":"custom", "custom_type":"notice",
++        "timestamp":1, "content":[{"type":"text","text":"hi"}]}))
++    .unwrap();
++    assert!(scheduled(&stack.deps, note).await.is_err());
++    for command in ["", "   ", "/clear", "/compact this"] {
 +        let mut req = run_prompt();
 +        req.message = MessageInput::Text(command.into());
-+        assert!(Box::pin(handle_call(&stack.deps, req)).await.is_err());
++        assert!(
++            Box::pin(crate::functions::send::scheduled(&stack.deps, req))
++                .await
++                .is_err()
++        );
 +    }
 +    assert_eq!(transcript(&stack), ["old"]);
 +    assert!(queue(&stack).await.is_empty());
@@ -16034,12 +16456,60 @@ index 0000000000..83d743fa7d
 +    end_turn(&stack.deps, "s").await;
 +    let _guard = stack.deps.locks.guard("s").await;
 +    stack.data.lock().unwrap().harness = json!("acp-fake");
-+    let send = std::future::ready(Ok(()));
-+    let result: Result<(), _> =
-+        crate::fresh::with_prompt(&stack.deps, "s", None, "run", send).await;
-+    let error = result.unwrap_err();
++    let row = crate::stands_alone::prompt::park(
++        &stack.deps,
++        "s",
++        "run",
++        AgentMessage::user_text("Check"),
++        Some(turn(&stack).await.options),
++        None,
++    )
++    .await
++    .unwrap();
++    let error = crate::stands_alone::prompt::claim(&stack.deps, None, &row, true)
++        .await
++        .err()
++        .unwrap();
 +    assert_eq!(error.rejected_code().as_deref(), Some("harness_mismatch"));
 +    assert_eq!(transcript(&stack), ["old"]);
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn a_restart_delivers_the_iii_prompt_without_a_second_reset() {
++    let stack = waiting(&[]).await;
++    end_turn(&stack.deps, "s").await;
++    let mut req = run_prompt();
++    req.idempotency_key = Some("run".into());
++    stack.data.lock().unwrap().fail_append_of = Some("e_idem_run");
++    let error = Box::pin(scheduled(&stack.deps, req)).await.unwrap_err();
++    assert!(
++        error.to_string().contains("A fresh session started"),
++        "{error}"
++    );
++    let row = rows(&stack).await.remove(0);
++    assert!(row.delivering());
++    assert!(row.alone.as_ref().unwrap().options.is_some());
++    assert!(
++        serde_json::to_value(&row).unwrap()["alone"]
++            .get("options")
++            .is_none()
++    );
++    let take = UnqueueRequest {
++        session_id: "s".into(),
++        entry_id: row.entry_id,
++    };
++    assert!(!unqueue(&stack.deps, take).await.unwrap().removed);
++    stack.data.lock().unwrap().fail_append_of = None;
++    crate::stands_alone::prompt::recover(&stack.deps)
++        .await
++        .unwrap();
++    assert_eq!(transcript(&stack), ["old", "run_fresh", "run"]);
++    assert_eq!(turn(&stack).await.status, TurnStatus::Running);
++    assert!(rows(&stack).await.is_empty());
++    crate::stands_alone::prompt::recover(&stack.deps)
++        .await
++        .unwrap();
++    assert_eq!(after_a_stop::started(&stack).len(), 1);
 +}
 diff --git a/harness/src/functions/stop.rs b/harness/src/functions/stop.rs
 index 006c2f80a5..41c6ff1f89 100644
@@ -16604,10 +17074,10 @@ index 8672d5b296..b9fb64ff47 100644
      let t = text(
 diff --git a/harness/src/held_queue.rs b/harness/src/held_queue.rs
 new file mode 100644
-index 0000000000..1c8a07b4a2
+index 0000000000..5b3ec4909f
 --- /dev/null
 +++ b/harness/src/held_queue.rs
-@@ -0,0 +1,819 @@
+@@ -0,0 +1,822 @@
 +//! Held messages: what a person queued and nobody reads until they say so.
 +//!
 +//! A message queued behind a running turn was written for that moment. When
@@ -16807,7 +17277,7 @@ index 0000000000..1c8a07b4a2
 +    let mut rows = list_queued(&deps.iii, session_id, timeout).await?;
 +    // One clock for all of them, or the first one read would move it for the next.
 +    let now = deps.cancels.tick(None);
-+    rows.retain(|row| which(row, now) && !row.held);
++    rows.retain(|row| which(row, now) && !row.held && !row.delivering());
 +    Ok(rows)
 +}
 +
@@ -16828,6 +17298,9 @@ index 0000000000..1c8a07b4a2
 +    let timeout = deps.cfg().await.session_timeout_ms;
 +    let mut held = Vec::new();
 +    for row in rows {
++        if row.delivering() {
++            continue;
++        }
 +        // Held by a boot that failed after it, or by the last run: told again.
 +        if row.held {
 +            held.push(row);
@@ -17525,7 +17998,7 @@ index 109c0e79ab..451c02a522 100644
          )
          .await
 diff --git a/harness/src/main.rs b/harness/src/main.rs
-index 468664f5bf..af85278493 100644
+index 468664f5bf..0669397a69 100644
 --- a/harness/src/main.rs
 +++ b/harness/src/main.rs
 @@ -11,7 +11,8 @@
@@ -17549,9 +18022,16 @@ index 468664f5bf..af85278493 100644
      functions::register_all(&iii, &deps);
      // iii's model list is llm-router's: announce its changes as
      // `harness::harnesses::on-models-changed`.
-@@ -212,6 +217,7 @@ async fn main() -> Result<()> {
+@@ -211,7 +216,14 @@ async fn main() -> Result<()> {
+     harness::needs_you::rebuild_asks_at_boot(&deps)
          .await
          .context("rebuilding the Needs-you index's cards")?;
++    {
++        let deps = deps.clone();
++        tokio::spawn(async move {
++            harness::stands_alone::prompt::recover_at_boot(&deps).await;
++        });
++    }
      deps.events.emit_ready().await;
 +    harness::held_queue::announce(&deps, &held).await;
      tracing::info!(
@@ -17682,10 +18162,10 @@ index 723f575f53..fd875a8bed 100644
      if !metadata.is_object() {
 diff --git a/harness/src/stands_alone.rs b/harness/src/stands_alone.rs
 new file mode 100644
-index 0000000000..c2cb622601
+index 0000000000..6f97fadd64
 --- /dev/null
 +++ b/harness/src/stands_alone.rs
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,269 @@
 +//! Queued messages that stand alone: `/clear`, or a message that wants a fresh session.
 +//!
 +//! A queued message normally joins the running turn, or the turn that follows it, with
@@ -17706,9 +18186,11 @@ index 0000000000..c2cb622601
 +use crate::deps::Deps;
 +use crate::error::HarnessError;
 +use crate::functions::harnesses::ForeignTarget;
-+use crate::state::{QueuedMessage, claim_queued, delete_queued, enqueue_message, list_queued};
++use crate::state::{QueuedMessage, claim_queued, delete_queued, list_queued};
 +
-+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
++pub mod prompt;
++
++#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 +pub struct Alone {
 +    /// The agent starts a fresh session before it reads the message.
 +    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -17716,6 +18198,12 @@ index 0000000000..c2cb622601
 +    /// Only the command (`/clear`): no turn follows from it.
 +    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
 +    pub command: bool,
++    /// The session has started. Only delivery remains.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub delivering: bool,
++    #[serde(default, skip_serializing)]
++    #[schemars(skip)]
++    pub(crate) options: Option<Box<crate::types::turn::TurnOptions>>,
 +}
 +
 +impl Alone {
@@ -17723,12 +18211,16 @@ index 0000000000..c2cb622601
 +    pub const PROMPT: Alone = Alone {
 +        fresh_session: true,
 +        command: false,
++        delivering: false,
++        options: None,
 +    };
 +
 +    /// A bare `/clear`.
 +    pub const CLEAR: Alone = Alone {
 +        fresh_session: true,
 +        command: true,
++        delivering: false,
++        options: None,
 +    };
 +}
 +
@@ -17834,8 +18326,7 @@ index 0000000000..c2cb622601
 +    }
 +}
 +
-+/// Starts the fresh session `row` asks for and takes the mark, or the whole command, off
-+/// the queue: what is left is an ordinary message. `target` as in [`crate::fresh::begin`],
++/// Runs the command and removes it from the queue. `target` as in [`crate::fresh::begin`],
 +/// and the caller holds the session's lock. `false`: refused, said in the chat, and held.
 +/// Safe to run again for the same row.
 +pub(crate) async fn begin(
@@ -17845,7 +18336,7 @@ index 0000000000..c2cb622601
 +) -> Result<bool, HarnessError> {
 +    let session_id = row.session_id.as_str();
 +    let timeout = deps.cfg().await.session_timeout_ms;
-+    let alone = row.alone.unwrap_or_default();
++    let alone = row.alone.as_ref().expect("a command");
 +    // Until it is done: an edit or a removal meanwhile would be told that it worked.
 +    let Some(claimed) = claim_queued(&deps.iii, row, timeout).await? else {
 +        // Taken back, edited or moved: the caller reads the queue again.
@@ -17861,15 +18352,7 @@ index 0000000000..c2cb622601
 +        crate::fresh::say_refused(deps, session_id, &row.entry_id, attempt, &error).await?;
 +        return Ok(false);
 +    }
-+    if alone.command {
-+        delete_queued(&deps.iii, session_id, &row.id, timeout).await?;
-+    } else {
-+        let left = QueuedMessage {
-+            alone: None,
-+            ..row.clone()
-+        };
-+        enqueue_message(&deps.iii, &left, timeout).await?;
-+    }
++    delete_queued(&deps.iii, session_id, &row.id, timeout).await?;
 +    drop(claimed);
 +    crate::held_queue::announce(deps, std::slice::from_ref(row)).await;
 +    Ok(true)
@@ -17952,8 +18435,267 @@ index 0000000000..c2cb622601
 +        assert_eq!(ids(readable(queue)), ["a"]);
 +    }
 +}
+diff --git a/harness/src/stands_alone/prompt.rs b/harness/src/stands_alone/prompt.rs
+new file mode 100644
+index 0000000000..eb18ba3250
+--- /dev/null
++++ b/harness/src/stands_alone/prompt.rs
+@@ -0,0 +1,253 @@
++//! A schedule's prompt stays in the queue until its turn is on record.
++
++use crate::deps::Deps;
++use crate::error::HarnessError;
++use crate::functions::harnesses::{self, ForeignTarget, Route};
++use crate::functions::send::{self, DeliveryChannel, Opening, StartOutcome, TurnLineage};
++use crate::state::{self, QueuedMessage};
++use crate::types::message::AgentMessage;
++use crate::types::turn::{IdemRecord, TurnOptions, TurnStatus};
++
++/// The idle path also writes the row first, including what a first turn
++/// cannot inherit from a previous one.
++pub(crate) async fn park(
++    deps: &Deps,
++    session_id: &str,
++    entry_id: &str,
++    message: AgentMessage,
++    options: Option<TurnOptions>,
++    turn_opts: Option<crate::functions::ext_turn::TurnOpts>,
++) -> Result<QueuedMessage, HarnessError> {
++    let row = QueuedMessage {
++        id: entry_id.into(),
++        session_id: session_id.into(),
++        entry_id: entry_id.into(),
++        message,
++        alone: Some(super::Alone {
++            options: options.map(Box::new),
++            ..super::Alone::PROMPT
++        }),
++        turn_opts,
++        channel: Some(DeliveryChannel::Direct),
++        origin: None,
++        written_at: None,
++        voice: None,
++        hold_on_restart: false,
++        held: false,
++        queued_at: state::queued_at(),
++    };
++    let timeout = deps.cfg().await.session_timeout_ms;
++    let _topology = deps.topology.lock().await;
++    crate::functions::delete_session_tree::ensure_live(deps, session_id).await?;
++    state::enqueue_message(&deps.iii, &row, timeout).await?;
++    Ok(row)
++}
++
++pub(crate) struct Claim {
++    pub lock: crate::locks::LockGuard,
++    _clearing: crate::inflight::InflightGuard,
++    _compacting: crate::compaction::Running,
++}
++
++pub(crate) fn failed(error: HarnessError) -> HarnessError {
++    HarnessError::State(format!(
++        "A fresh session started, but the prompt's turn could not be confirmed: {error}"
++    ))
++}
++
++/// Keep the same claim through the reset, its durable mark and delivery.
++/// An idle send still has someone waiting for its answer.
++pub(crate) async fn claim(
++    deps: &Deps,
++    target: Option<&ForeignTarget>,
++    row: &QueuedMessage,
++    idle: bool,
++) -> Result<Option<Claim>, HarnessError> {
++    let timeout = deps.cfg().await.session_timeout_ms;
++    let Some(lock) = state::claim_queued(&deps.iii, row, timeout).await? else {
++        return Ok(None);
++    };
++    let id = &row.session_id;
++    let clearing = deps.clearing.enter(id);
++    let start = async {
++        if deps.arriving.contains(id) {
++            return Err(crate::fresh::refused(
++                id,
++                "turn_running",
++                "A message is arriving. Try again.",
++            ));
++        }
++        let compacting = deps.compactions.begin(id, &row.entry_id).ok_or_else(|| {
++            crate::fresh::refused(
++                id,
++                "compacting",
++                "Wait for compaction to finish, then try again.",
++            )
++        })?;
++        let stored =
++            deps.session().await.stored(id).await?.ok_or_else(|| {
++                HarnessError::InvalidRequest("The schedule's chat is gone.".into())
++            })?;
++        let expected = target.map_or(harnesses::III, |t| t.harness.as_str());
++        harnesses::wanted_harness(Some(expected), Some(id), Some(&stored))?;
++        if !row.delivering() {
++            crate::fresh::begin(deps, id, target, &row.entry_id, false).await?;
++        }
++        Ok::<_, HarnessError>(compacting)
++    }
++    .await;
++    let compacting = match start {
++        Ok(compacting) => compacting,
++        Err(error) if row.delivering() => return Err(failed(error)),
++        Err(error) => {
++            if crate::fresh::has_line(deps, row).await? {
++                return Err(failed(error));
++            }
++            if idle {
++                state::delete_queued(&deps.iii, id, &row.id, timeout).await?;
++                return Err(error);
++            }
++            drop(lock);
++            crate::held_queue::hold_from(deps, row).await?;
++            let attempt = row.written_at.unwrap_or(row.queued_at);
++            crate::fresh::say_refused(deps, id, &row.entry_id, attempt, &error).await?;
++            return Ok(None);
++        }
++    };
++    if !row.delivering() {
++        let mut next = row.clone();
++        next.alone.as_mut().expect("a fresh prompt").delivering = true;
++        state::enqueue_message(&deps.iii, &next, timeout)
++            .await
++            .map_err(failed)?;
++    }
++    Ok(Some(Claim {
++        lock,
++        _clearing: clearing,
++        _compacting: compacting,
++    }))
++}
++
++/// The session lock is held. After a restart the append uses the same id.
++pub(crate) async fn deliver_iii(
++    deps: &Deps,
++    row: &QueuedMessage,
++    idle: bool,
++) -> Result<Option<StartOutcome>, HarnessError> {
++    let cfg = deps.cfg().await;
++    let id = &row.session_id;
++    let Some(claim) = claim(deps, None, row, idle).await? else {
++        return Ok(None);
++    };
++    let send = async {
++        let prior = state::get_turn(&deps.iii, id, cfg.session_timeout_ms).await?;
++        let options = row
++            .alone
++            .as_ref()
++            .and_then(|a| a.options.as_deref())
++            .or_else(|| prior.as_ref().map(|turn| &turn.options))
++            .ok_or_else(|| {
++                HarnessError::State("Missing options for the schedule's turn.".into())
++            })?;
++        {
++            let _topology = deps.topology.lock().await;
++            crate::functions::delete_session_tree::ensure_live(deps, id).await?;
++            deps.session()
++                .await
++                .append(id, &row.message, Some(row.entry_id.as_str()), None, None)
++                .await?;
++        }
++        let opening = Opening {
++            preview: send::message_preview(&row.message),
++            written_at: row.written_at,
++            send: Some(IdemRecord::of(id, "", &row.entry_id, &row.message, false)),
++            prompt: Some((row.id.clone(), claim.lock)),
++        };
++        Box::pin(send::seed_new(
++            deps,
++            &cfg,
++            id,
++            options.clone(),
++            prior.as_ref(),
++            opening,
++            &TurnLineage::default(),
++        ))
++        .await
++    };
++    send.await.map(Some).map_err(failed)
++}
++
++/// Finish a reset interrupted before its prompt got a turn. A session with
++/// a running turn already has a reader for its queue.
++pub(crate) async fn recover(deps: &Deps) -> Result<(), HarnessError> {
++    let timeout = deps.cfg().await.session_timeout_ms;
++    let mut failure = None;
++    for row in state::list_all_queued(&deps.iii, timeout).await? {
++        if row.fresh_prompt()
++            && !row.held
++            && let Err(error) = recover_one(deps, &row, timeout).await
++        {
++            // One missing worker must not strand another chat.
++            failure = Some(error);
++        }
++    }
++    failure.map_or(Ok(()), Err)
++}
++
++async fn recover_one(deps: &Deps, row: &QueuedMessage, timeout: u64) -> Result<(), HarnessError> {
++    if !row.delivering() && !crate::fresh::has_line(deps, row).await? {
++        return Ok(());
++    }
++    let id = &row.session_id;
++    let _guard = deps.locks.guard(id).await;
++    let rows = state::list_queued(&deps.iii, id, timeout).await?;
++    if super::due(rows).first() != Some(row) {
++        return Ok(());
++    }
++    let (route, stored) = harnesses::resolve_route(deps, None, Some(id)).await?;
++    if stored.is_none() {
++        return Ok(());
++    }
++    match route {
++        Route::Iii if row.turn_opts.is_none() => {
++            let last = state::get_turn_unhydrated(&deps.iii, id, timeout).await?;
++            if let Some(last) = last {
++                if last.sends.iter().any(|s| s.entry_id == row.entry_id) {
++                    state::swap_queued(&deps.iii, row, None, timeout).await?;
++                    return Ok(());
++                }
++                if !last.status.is_terminal() {
++                    return Ok(());
++                }
++            }
++            Box::pin(deliver_iii(deps, row, false)).await?;
++        }
++        Route::Foreign(target) if row.turn_opts.is_some() => {
++            let last = crate::functions::ext_turn::get_record(deps, id).await?;
++            if let Some(last) = last
++                && (last.status == TurnStatus::Running
++                    || crate::functions::ext_turn::holds_queue(&last))
++                && last.user_entry_id.as_deref() != Some(row.entry_id.as_str())
++            {
++                return Ok(());
++            }
++            crate::functions::ext_turn::deliver_fresh(deps, &target, row, false).await?;
++        }
++        _ => {
++            return Err(HarnessError::State(
++                "The schedule's chat changed harnesses.".into(),
++            ));
++        }
++    }
++    Ok(())
++}
++
++/// A foreign worker can come back after the harness.
++pub async fn recover_at_boot(deps: &Deps) {
++    let mut delay = std::time::Duration::from_secs(1);
++    while let Err(error) = recover(deps).await {
++        tracing::warn!(%error, "could not finish delivering a schedule prompt");
++        tokio::time::sleep(delay).await;
++        delay = (delay * 2).min(std::time::Duration::from_secs(30));
++    }
++}
 diff --git a/harness/src/state.rs b/harness/src/state.rs
-index 2de2a1db8f..0d22d6974e 100644
+index 2de2a1db8f..58e3ec3493 100644
 --- a/harness/src/state.rs
 +++ b/harness/src/state.rs
 @@ -1117,7 +1117,7 @@ fn parse_names(v: &Value, field: &str) -> Vec<String> {
@@ -17975,7 +18717,7 @@ index 2de2a1db8f..0d22d6974e 100644
      /// Unlike `queued_at` it stays when the queue is reordered, and it tells a
      /// message that came with or after a stop from one that waited before it.
      #[serde(default, skip_serializing_if = "Option::is_none")]
-@@ -1147,6 +1148,18 @@ pub struct QueuedMessage {
+@@ -1147,9 +1148,56 @@ pub struct QueuedMessage {
      /// The person said it aloud, in a side chat: what its send said of it.
      #[serde(default, skip_serializing_if = "Option::is_none")]
      pub voice: Option<crate::side_chat::voice::SpokenMessage>,
@@ -17994,7 +18736,55 @@ index 2de2a1db8f..0d22d6974e 100644
      pub queued_at: i64,
  }
  
-@@ -1171,10 +1184,17 @@ pub async fn list_queued(
++impl QueuedMessage {
++    pub(crate) fn fresh_prompt(&self) -> bool {
++        self.alone
++            .as_ref()
++            .is_some_and(|a| a.fresh_session && !a.command)
++    }
++
++    pub(crate) fn delivering(&self) -> bool {
++        self.alone.as_ref().is_some_and(|a| a.delivering)
++    }
++
++    // The first turn needs its options even after a restart. Status omits them.
++    fn stored(&self) -> Result<Value, serde_json::Error> {
++        let mut value = serde_json::to_value(self)?;
++        if let Some(options) = self.alone.as_ref().and_then(|a| a.options.as_ref()) {
++            value["alone"]["options"] = serde_json::to_value(options)?;
++        }
++        Ok(value)
++    }
++}
++
++/// Keep a prompt and the message right behind it in order even on one clock tick.
++pub(crate) fn queued_at() -> i64 {
++    use std::sync::atomic::{AtomicI64, Ordering};
++    static LAST: AtomicI64 = AtomicI64::new(0);
++    let now = AgentMessage::now_ms();
++    let next = |last: i64| now.max(last.saturating_add(1));
++    let last = LAST
++        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
++            Some(next(last))
++        })
++        .unwrap();
++    next(last)
++}
++
+ /// Enqueue a message under a fresh unique key — a blind write, safe without
+ /// the session lock.
+ pub async fn enqueue_message(
+@@ -1158,7 +1206,8 @@ pub async fn enqueue_message(
+     timeout_ms: u64,
+ ) -> Result<(), HarnessError> {
+     let key = queue_key(&row.session_id, &row.id);
+-    let value = serde_json::to_value(row)
++    let value = row
++        .stored()
+         .map_err(|e| HarnessError::State(format!("queued message serialize: {e}")))?;
+     state_set(iii, QUEUE_SCOPE, &key, value, timeout_ms).await
+ }
+@@ -1171,16 +1220,25 @@ pub async fn list_queued(
      session_id: &str,
      timeout_ms: u64,
  ) -> Result<Vec<QueuedMessage>, HarnessError> {
@@ -18016,7 +18806,16 @@ index 2de2a1db8f..0d22d6974e 100644
      sort_queued(&mut rows);
      Ok(rows)
  }
-@@ -1192,6 +1212,17 @@ pub async fn delete_queued(
+ 
+ fn sort_queued(rows: &mut [QueuedMessage]) {
+-    rows.sort_by(|a, b| (a.queued_at, &a.id).cmp(&(b.queued_at, &b.id)));
++    rows.sort_by(|a, b| {
++        (!a.delivering(), a.queued_at, &a.id).cmp(&(!b.delivering(), b.queued_at, &b.id))
++    });
+ }
+ 
+ pub async fn delete_queued(
+@@ -1192,6 +1250,17 @@ pub async fn delete_queued(
      state_delete(iii, QUEUE_SCOPE, &queue_key(session_id, id), timeout_ms).await
  }
  
@@ -18034,7 +18833,20 @@ index 2de2a1db8f..0d22d6974e 100644
  /// Swap a queued row for `next` (`None` takes it out) only while it is
  /// still `current`: a drain delivering it and the console pulling it back
  /// for an edit should not both win, so an edited message is not also sent in
-@@ -1246,6 +1277,17 @@ pub(crate) async fn claim_queued(
+@@ -1236,9 +1305,10 @@ pub(crate) async fn claim_queued(
+     let canonical = |value: &Value| {
+         serde_json::from_value::<QueuedMessage>(value.clone())
+             .ok()
+-            .and_then(|row| serde_json::to_value(row).ok())
++            .and_then(|row| row.stored().ok())
+     };
+-    let wanted = serde_json::to_value(current)
++    let wanted = current
++        .stored()
+         .map_err(|e| HarnessError::State(format!("queued message serialize: {e}")))?;
+     if canonical(&stored) != Some(wanted) {
+         return Ok(None);
+@@ -1246,6 +1316,17 @@ pub(crate) async fn claim_queued(
      Ok(Some(guard))
  }
  
@@ -18052,7 +18864,21 @@ index 2de2a1db8f..0d22d6974e 100644
  fn queue_key(session_id: &str, id: &str) -> String {
      format!("{session_id}:{id}")
  }
-@@ -1860,6 +1902,7 @@ mod tests {
+@@ -1856,10 +1937,21 @@ mod tests {
+         assert_eq!(reads, 0, "a rejection reads nothing back");
+     }
+ 
++    #[test]
++    fn queued_messages_do_not_tie_on_the_same_clock_tick() {
++        let mut previous = queued_at();
++        for _ in 0..10 {
++            let next = queued_at();
++            assert!(next > previous);
++            previous = next;
++        }
++    }
++
+     #[test]
      fn queued_messages_sort_by_arrival_then_id() {
          fn row(id: &str, at: i64) -> QueuedMessage {
              QueuedMessage {
@@ -18060,7 +18886,7 @@ index 2de2a1db8f..0d22d6974e 100644
                  id: id.into(),
                  session_id: "s_1".into(),
                  message: AgentMessage::user_text("hi"),
-@@ -1870,6 +1913,8 @@ mod tests {
+@@ -1870,6 +1962,8 @@ mod tests {
                  turn_opts: None,
                  voice: None,
                  queued_at: at,
@@ -18497,10 +19323,10 @@ index 45c4df2783..b74837bdd5 100644
  
 diff --git a/harness/src/turn_loop/alone.rs b/harness/src/turn_loop/alone.rs
 new file mode 100644
-index 0000000000..db8c09c447
+index 0000000000..4ea393793d
 --- /dev/null
 +++ b/harness/src/turn_loop/alone.rs
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,125 @@
 +//! The end of a turn when the next message in the queue stands alone
 +//! ([`crate::stands_alone`]). The turn is stored with [`TurnRecord::queue_next`], so the
 +//! queue goes on after a crash as well.
@@ -18547,6 +19373,24 @@ index 0000000000..db8c09c447
 +                crate::state::put_turn(&deps.iii, record, timeout).await?;
 +                continue;
 +            };
++            if row.fresh_prompt() {
++                // A crash or a failed deletion can leave the started prompt here.
++                if record
++                    .sends
++                    .iter()
++                    .any(|send| send.entry_id == row.entry_id)
++                {
++                    crate::state::swap_queued(&deps.iii, &row, None, timeout).await?;
++                    continue;
++                }
++                if Box::pin(crate::stands_alone::prompt::deliver_iii(deps, &row, false))
++                    .await?
++                    .is_some()
++                {
++                    return Ok(());
++                }
++                continue;
++            }
 +            if row.alone.is_some() {
 +                let done = crate::stands_alone::begin(deps, None, &row).await?;
 +                // The fresh session changed the stored turn.
@@ -19450,7 +20294,7 @@ index 8fc8447036..3cd45c050f 100644
              "default": false,
              "description": "The `/compact` command. iii compacts its own transcript; another harness that names it gets `/compact` as its turn's message and its agent compacts. Without it, `harness::send` refuses `/compact`.",
 diff --git a/harness/tests/golden/schemas/harness.send.json b/harness/tests/golden/schemas/harness.send.json
-index 9b1df205e0..b2bf6a65a0 100644
+index 9b1df205e0..6b11985d1c 100644
 --- a/harness/tests/golden/schemas/harness.send.json
 +++ b/harness/tests/golden/schemas/harness.send.json
 @@ -213,6 +213,10 @@
@@ -19458,7 +20302,7 @@ index 9b1df205e0..b2bf6a65a0 100644
              ]
            },
 +          "fresh_session": {
-+            "description": "Start a fresh session as with `/clear`, with this prompt as its first message. While busy, the prompt waits its turn in the queue.",
++            "description": "A schedule's option. Start a fresh session with this text prompt when its turn comes.",
 +            "type": "boolean"
 +          },
            "functions": {
@@ -19490,10 +20334,10 @@ index 9b1df205e0..b2bf6a65a0 100644
          "anyOf": [
            {
 diff --git a/harness/tests/golden/schemas/harness.status.json b/harness/tests/golden/schemas/harness.status.json
-index 8306bdfa5c..0c1f4e6356 100644
+index 8306bdfa5c..d045693685 100644
 --- a/harness/tests/golden/schemas/harness.status.json
 +++ b/harness/tests/golden/schemas/harness.status.json
-@@ -150,6 +150,19 @@
+@@ -150,6 +150,23 @@
          ],
          "description": "The canonical transcript message union. Untagged: the single-variant role tags disambiguate deserialization (assistant/function_result/custom are tried before user so their required fields gate the match)."
        },
@@ -19501,6 +20345,10 @@ index 8306bdfa5c..0c1f4e6356 100644
 +        "properties": {
 +          "command": {
 +            "description": "Only the command (`/clear`): no turn follows from it.",
++            "type": "boolean"
++          },
++          "delivering": {
++            "description": "The session has started. Only delivery remains.",
 +            "type": "boolean"
 +          },
 +          "fresh_session": {
@@ -19513,7 +20361,7 @@ index 8306bdfa5c..0c1f4e6356 100644
        "AssistantMessage": {
          "properties": {
            "content": {
-@@ -913,6 +926,17 @@
+@@ -913,6 +930,17 @@
        "QueuedMessage": {
          "description": "One message parked while a step was streaming, waiting for the loop's drain to append it to the transcript (harness.md § Concurrency & steering).",
          "properties": {
@@ -19531,7 +20379,7 @@ index 8306bdfa5c..0c1f4e6356 100644
            "channel": {
              "anyOf": [
                {
-@@ -928,6 +952,14 @@
+@@ -928,6 +956,14 @@
              "description": "Deterministic transcript entry id the drain appends under, so a redelivered drain is a no-op.",
              "type": "string"
            },
@@ -19546,7 +20394,7 @@ index 8306bdfa5c..0c1f4e6356 100644
            "id": {
              "type": "string"
            },
-@@ -965,7 +997,7 @@
+@@ -965,7 +1001,7 @@
              "description": "The person said it aloud, in a side chat: what its send said of it."
            },
            "written_at": {
@@ -19618,38 +20466,38 @@ index b325a953d2..8480cd98e4 100644
          "type": "string"
        },
 diff --git a/harness/tests/integration/README.md b/harness/tests/integration/README.md
-index 6d854df086..9430784aeb 100644
+index 6d854df086..c841923400 100644
 --- a/harness/tests/integration/README.md
 +++ b/harness/tests/integration/README.md
-@@ -68,6 +68,7 @@ No provider key or network access is required.
- | INT-058 | `todo-after-compaction` | direct | after a `compaction` record with a `null` boundary summarised the todo call away, the next step gets the stored open list once as a user-role notice after the new message (one `model_notice` with `kind: "todo"`); the following turn still holds that notice and is not told again |
- | INT-059 | `todo-deny-removes-tool` | direct | a send that denies `harness::todo` is not offered it, its policy line ends "Deny-listed on top: harness::todo.", and a forged call is refused with `details.error: "policy_denied"` and stores no list |
- | INT-060 | `schedule-in-other-harness` | direct | a schedule with `target.agent.harness` runs an agent of a stand-in harness through the real cron and harness: its run is `ok` and its chat `cron-<id>-<harness>` holds the prompt and the reply; after `harness::switch` moved the chat, the next run is refused with `harness_mismatch` and goes on in the harness it moved to; a turn that fails there fails its run with its reason; a prompt still queued behind a held turn at the run's `timeout_ms` is taken back, the run says it was not started, and it never reaches the stand-in, also after the held turn ended |
-+| INT-061 | `held-queue-after-restart` | direct | a person's message with `options.hold_on_restart` waits behind a function call when the harness gets SIGKILL; the turn the new process goes on with ends without it, `harness::status` lists it as `held`, and only `harness::resume_queued` puts it in the chat and starts the turn that answers it |
- | INT-079 | `attachment-names` | direct | a message's file tokens reach the router as the files' names, and each picture right behind its own note, whatever order the blocks came in; a later mention keeps the token beside the name, and every request extends the one before it; after a compaction the kept turn is sent as it was, and the files only the summary has keep their names |
+@@ -72,6 +72,7 @@ No provider key or network access is required.
  | INT-080 | `compaction-keeps-question` | direct | a forced compaction keeps the last question although the harness logged a notice right after it: only the turn before is summarised, and the next request has the question, the notice and the answer as they were sent |
  | INT-082 | `quiet-schedule` | direct | a scheduled run of a stand-in harness that answers "Nothing to report." is quiet, but not while a sub-agent of its chat still works or when one ended during the run; a finding is never quiet, and a run whose time is up while its agent asks a person says that this is what it waited for |
+ | INT-088 | `quiet-schedule-own-agent` | direct | the same schedule in iii's own agent, with the scripted router: "Nothing to report." beside `harness::set-description` is quiet, a finding is not, a run that asks the person with `harness::ask` fails at its `timeout_ms` and says that this is what it waited for, and the question it left open keeps no later run waiting |
++| INT-103 | `held-queue-after-restart` | direct | a person's message with `options.hold_on_restart` waits behind a function call when the harness gets SIGKILL; the turn the new process goes on with ends without it, `harness::status` lists it as `held`, and only `harness::resume_queued` puts it in the chat and starts the turn that answers it |
+ | UI-001 | `console-streamed-text` | playground | a message sent by the Console streams to durable completion |
+ | UI-002 | `multi-turn-traces` | playground | a native function turn and a Console turn expose distinct traces and function-call events |
+ | UI-003 | `console-anthropic-messages-error` | playground | an Anthropic Messages permanent provider failure is shown and the chat recovers |
 @@ -203,7 +204,7 @@ The fixture tests pin:
  
  - the streamed frame sequence and terminal response agreement;
  - function-call and function-result history for INT-002;
 -- fault timing, held-response wiring, and restart deadlines for INT-010 and INT-043;
-+- fault timing, held-response wiring, and restart deadlines for INT-010, INT-043 and INT-061;
++- fault timing, held-response wiring, and restart deadlines for INT-010, INT-043 and INT-103;
  - the Console-specific system-prompt and `agent_call` tool matchers;
  - serialization round trips and the authoritative `harness::send` schema.
  
 diff --git a/harness/tests/integration/src/fixtures/tests.rs b/harness/tests/integration/src/fixtures/tests.rs
-index 9cb407a7ff..61bfafe893 100644
+index 9cb407a7ff..451ecb07c3 100644
 --- a/harness/tests/integration/src/fixtures/tests.rs
 +++ b/harness/tests/integration/src/fixtures/tests.rs
-@@ -66,6 +66,7 @@ fn all_selection_returns_the_checked_in_fixtures() {
-             "INT-058",
-             "INT-059",
-             "INT-060",
-+            "INT-061",
-             "INT-079",
+@@ -70,6 +70,7 @@ fn all_selection_returns_the_checked_in_fixtures() {
              "INT-080",
              "INT-082",
+             "INT-088",
++            "INT-103",
+             "UI-001",
+             "UI-002",
+             "UI-003",
 @@ -86,7 +87,7 @@ fn all_selection_returns_the_checked_in_fixtures() {
              .iter()
              .filter(|fixture| fixture.driver == crate::scenarios::ScenarioDriver::Direct)
@@ -19716,11 +20564,11 @@ index 46a0e0b258..0d99ab41bc 100644
          }
 diff --git a/harness/tests/integration/src/scenarios/held_queue_after_restart.rs b/harness/tests/integration/src/scenarios/held_queue_after_restart.rs
 new file mode 100644
-index 0000000000..84be2996da
+index 0000000000..cb0ba75c16
 --- /dev/null
 +++ b/harness/tests/integration/src/scenarios/held_queue_after_restart.rs
 @@ -0,0 +1,174 @@
-+//! INT-061: a message that waits behind a turn when the harness dies is held
++//! INT-103: a message that waits behind a turn when the harness dies is held
 +//! by the next harness process. The turn goes on and ends without it, and only
 +//! `harness::resume_queued` sends it.
 +
@@ -19734,7 +20582,7 @@ index 0000000000..84be2996da
 +use crate::fixtures::ScenarioFixture;
 +
 +pub(super) fn scenario() -> ScenarioFixture {
-+    const ID: &str = "INT-061";
++    const ID: &str = "INT-103";
 +    const MESSAGE: &str = "Call the recorder once.";
 +    // Too short to name the chat's language: a send that does waits for the
 +    // step that is running, which is what serves it here.
