@@ -24,10 +24,10 @@ iii call obsidian::search query="weekly review" limit=5
 #   "size": 2048, "unchecked": false, "lines": [ { "line": 1, "text": "# Weekly review" } ] } ], "total": 1 }
 
 iii call obsidian::daily::append text="Called the plumber"
-# { "path": "Agents/2026-12-08.md", "created": true, "size": 19, "commit": "6f1c…" }
+# { "path": "2026-12-08.md", "created": true, "size": 19, "commit": "6f1c…" }
 
-iii call obsidian::history path="Agents/2026-12-08" limit=1
-# { "entries": [ { "commit": "6f1c…", "author": "Agent", "message": "obsidian::daily::append Agents/2026-12-08.md", … } ] }
+iii call obsidian::history path="2026-12-08" limit=1
+# { "entries": [ { "commit": "6f1c…", "author": "Agent", "message": "obsidian::daily::append 2026-12-08.md", … } ] }
 ```
 
 ## Configuration
@@ -38,7 +38,7 @@ Entry `default-obsidian` in the default Compose namespace (`obsidian` when start
 | --- | --- | --- |
 | `folder` | empty | Absolute path of the vault folder on the machine the worker runs on. Until it is set every function fails with `FolderNotSet` |
 | `agentName` | `Agent` | The name an agent's changes carry in history |
-| `agentsFolder` | `Agents` | The folder agents make their own notes in; see [The agents' folder](#the-agents-folder). Empty: agents make notes anywhere, and none is marked. With another name, the notes in the old folder are no longer marked |
+| `agentsFolder` | empty | Empty: agents make notes anywhere, and none is marked. With a name, such as `Agents`: the folder agents make their own notes in; see [The agents' folder](#the-agents-folder). With another name later, the notes in the old folder are no longer marked |
 | `maxFileBytes` | `52428800` | The largest file a device may push, in bytes; a larger one is refused and stays on the device. The plugin itself sends none above 8 MiB, so a higher value changes nothing for it |
 | `excluded` | `[]` | Folders left out of list, search, graph, tags and the notes scanned for backlinks, such as `Templates` |
 | `binDays` | `30` | How long a note the person deleted on a device can still come back before it is erased; a smaller number erases what is older within the hour. See [Deleting for good](#deleting-for-good) |
@@ -99,7 +99,7 @@ Each write returns `{ "path", "created", "size", "commit" }` (the resolution `{ 
 
 ### The agents' folder
 
-What an agent writes sounds as sure as what a person knows, so the two stay apart. The worker's writes are the agents' door, and these rules hold for every caller of them:
+Unless `agentsFolder` is set, agents make and change notes wherever they belong, and the history says who made each version. For someone who wants what agents write kept apart, since it sounds as sure as what a person knows, the setting names a folder for it. The worker's writes are the agents' door, and with a folder set these rules hold for every caller of them:
 
 - **`create` and `daily::append` make notes only in the folder.** `create` elsewhere is refused with `AgentsFolder` (`reason: "new"`); a day an agent logs is the agents' own note for that day, and the person's daily note stays as it is.
 - **`move` never crosses the folder's edge,** in either direction (`"out"`, `"in"`). Only the person takes a note out, in Obsidian or on the disk, and that is how they say it is theirs now.

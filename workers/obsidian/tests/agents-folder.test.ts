@@ -223,9 +223,9 @@ test("a person takes a note out in Obsidian or on the disk, and then it is their
   assert.equal(notes.length, 3);
 });
 
-test("the folder is one folder's name, Agents unless set, and empty for none", async () => {
+test("the folder is one folder's name, and none unless set", async () => {
   const decode = Schema.decodeUnknownSync(settings.schema);
-  assert.equal(decode({}).agentsFolder, "Agents");
+  assert.equal(decode({}).agentsFolder, "");
   for (const name of ["a/b", "..", ".hidden", "a\\b", " Agents"]) {
     assert.throws(() => decode({ agentsFolder: name }), name);
   }
