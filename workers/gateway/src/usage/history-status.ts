@@ -48,7 +48,9 @@ export const readStatus = (
   const rows = rowsByMonth.reduce((total, month) => total + month.rows, 0);
   const firstAt = timestamp(bounds.first);
   const lastAt = timestamp(bounds.last);
-  const end = timestamp(progress?.covered_to) ?? undefined;
+  const isUnfinished = isEnded && (progress?.covered_to ?? null) === null;
+  const end =
+    timestamp(progress?.covered_to ?? checkpointOf(progress)?.to) ?? undefined;
   return {
     configured: true,
     timezone: timeZone,
@@ -56,7 +58,10 @@ export const readStatus = (
     lastAt,
     lastImportAt: timestamp(progress?.synced),
     lastError: progress?.error ?? null,
-    ...present({ endedAt: isEnded ? end : undefined }),
+    ...present({
+      endedAt: isEnded ? end : undefined,
+      unfinished: isUnfinished && end !== undefined ? true : undefined,
+    }),
     rowsByMonth,
     rows,
     importedRows: rows,

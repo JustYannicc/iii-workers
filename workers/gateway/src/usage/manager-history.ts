@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { createSecureContext } from "node:tls";
 
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
-import { Effect, Redacted, Schema, Stream } from "effect";
+import { Data, Effect, Redacted, Schedule, Schema, Stream } from "effect";
+import type * as Duration from "effect/Duration";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
@@ -29,7 +30,21 @@ export interface ManagerRequestBudget {
   pagesRead: number;
 }
 
+/** Asking again when Manager Plus is away: how often, how far apart, and what is said each time. */
+export interface Patience {
+  readonly every: Duration.Input;
+  readonly say: (why: string) => Effect.Effect<void>;
+  readonly times: number;
+}
+
+/** No answer, or one that says "not now": the only failures asking again can mend. */
+class ManagerAway extends Data.TaggedError("ManagerAway")<{
+  readonly message: string;
+}> {}
+const MAY_PASS = new Set([408, 429]);
+
 export interface ManagerRequestPolicy {
+  readonly patience?: Patience | undefined;
   readonly ca: string | undefined;
   readonly maxPageBytes: number;
   readonly budget: ManagerRequestBudget;
@@ -190,6 +205,25 @@ const jsonWithinLimit = (
     return { json: object, bytes };
   });
 
+const askAgain =
+  (patience: Patience | undefined) =>
+  <A, R>(self: Effect.Effect<A, HistoryReadFailure | ManagerAway, R>) =>
+    (patience === undefined
+      ? self
+      : self.pipe(
+          Effect.tapError((failure) =>
+            failure._tag === "ManagerAway"
+              ? patience.say(failure.message)
+              : Effect.void
+          ),
+          Effect.retry({
+            schedule: Schedule.spaced(patience.every),
+            times: patience.times,
+            while: (failure) => failure._tag === "ManagerAway",
+          })
+        )
+    ).pipe(Effect.mapError(({ message }) => historyFailure(message)));
+
 const analytics = <A>(
   base: string,
   key: Redacted.Redacted,
@@ -213,36 +247,44 @@ const analytics = <A>(
     Effect.andThen(
       managerHttp(
         HttpClient.execute(request).pipe(
-          Effect.flatMap((response) => {
-            if (response.status === 401 || response.status === 403) {
-              return Effect.succeed(null);
-            }
-            if (response.status < 200 || response.status >= 300) {
-              return Effect.fail(
-                historyFailure(
-                  `CPA Manager Plus returned HTTP ${response.status}.`
-                )
+          Effect.flatMap((response) =>
+            Effect.gen(function* readAnswer() {
+              const { status } = response;
+              if (status === 401 || status === 403) {
+                return null;
+              }
+              if (status < 200 || status >= 300) {
+                const message = `CPA Manager Plus returned HTTP ${status}.`;
+                return yield* status >= 500 || MAY_PASS.has(status)
+                  ? new ManagerAway({ message })
+                  : historyFailure(message);
+              }
+              const { bytes, json } = yield* jsonWithinLimit(
+                response,
+                policy.maxPageBytes
               );
-            }
-            return jsonWithinLimit(response, policy.maxPageBytes).pipe(
-              Effect.flatMap(({ json, bytes }) => decode(json, bytes))
-            );
-          }),
+              return yield* decode(json, bytes);
+            })
+          ),
           Effect.catchTag("HttpClientError", () =>
             Effect.fail(
-              historyFailure("The gateway could not reach CPA Manager Plus.")
+              new ManagerAway({
+                message: "The gateway could not reach CPA Manager Plus.",
+              })
             )
           ),
           Effect.timeoutOrElse({
             duration: `${policy.timeout} seconds`,
             orElse: () =>
               Effect.fail(
-                historyFailure("CPA Manager Plus did not answer in time.")
+                new ManagerAway({
+                  message: "CPA Manager Plus did not answer in time.",
+                })
               ),
           })
         ),
         policy.ca
-      )
+      ).pipe(askAgain(policy.patience))
     )
   );
 };

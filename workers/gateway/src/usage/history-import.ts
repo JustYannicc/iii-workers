@@ -6,8 +6,7 @@ import type { ImportCheckpoint } from "./history-db.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import { digest } from "./history-ids.ts";
 import { DAY_MS } from "./history-queries.ts";
-import type { HistoryQuotaSummary } from "./history-quota.ts";
-import { pruneHistoryToSize } from "./history-quota.ts";
+import type { MakeRoom } from "./history-quota.ts";
 import { reconcileHistory } from "./history-reconcile.ts";
 import type { HistoryStoreExecute } from "./history-store.ts";
 import {
@@ -18,7 +17,7 @@ import {
   managerBase,
   readManagerPage,
 } from "./manager-history.ts";
-import type { ManagerRequestPolicy } from "./manager-history.ts";
+import type { ManagerRequestPolicy, Patience } from "./manager-history.ts";
 
 const SQLITE_PAGE_HEADROOM = 1024 * 1024;
 
@@ -32,7 +31,7 @@ const walkPages = (
   idKey: HistoryKey,
   pagePauseMs: number,
   maxFileBytes: number,
-  quota: HistoryQuotaSummary
+  makeRoom: MakeRoom
 ) =>
   Effect.gen(function* walkSlices() {
     let { position } = run;
@@ -84,7 +83,7 @@ const walkPages = (
         0,
         maxFileBytes - page.bytes - SQLITE_PAGE_HEADROOM
       );
-      yield* pruneHistoryToSize(store, targetBytes, maxFileBytes, quota);
+      yield* makeRoom(targetBytes, maxFileBytes);
       rows += yield* store(
         "savePage",
         source,
@@ -93,7 +92,7 @@ const walkPages = (
         next,
         finishedAt
       );
-      yield* pruneHistoryToSize(store, maxFileBytes, maxFileBytes, quota);
+      yield* makeRoom(maxFileBytes, maxFileBytes);
       if (next === null) {
         return rows;
       }
@@ -149,7 +148,9 @@ export const importFromManager = <R>(input: {
   readonly maxPageBytes: number;
   readonly maxPagesPerSync: number;
   readonly maxFileBytes: number;
-  readonly quota: HistoryQuotaSummary;
+  readonly makeRoom: MakeRoom;
+  /** What a request does when Manager Plus is away; without it the import fails at once. */
+  readonly patience?: Patience | undefined;
   readonly timeout: number;
   readonly now: number;
   readonly timeZone: string;
@@ -171,7 +172,7 @@ export const importFromManager = <R>(input: {
       maxPageBytes,
       maxPagesPerSync,
       maxFileBytes,
-      quota,
+      makeRoom,
     } = input;
     const progress = yield* store("progressOf", source);
     yield* store("markAttempt", source, now);
@@ -180,6 +181,7 @@ export const importFromManager = <R>(input: {
         ca: yield* loadHistoryCa(),
         maxPageBytes,
         budget: managerRequestBudget(maxPagesPerSync),
+        patience: input.patience,
         timeout,
       };
       const key = yield* adminKey.read;
@@ -210,7 +212,7 @@ export const importFromManager = <R>(input: {
         idKey,
         pagePauseMs,
         maxFileBytes,
-        quota
+        makeRoom
       );
       if (pageRows === null) {
         refusedKeys.set(source, fingerprint);
@@ -232,7 +234,7 @@ export const importFromManager = <R>(input: {
           idKey,
           pagePauseMs,
           maxFileBytes,
-          quota
+          makeRoom
         );
         if (caughtUp === null) {
           refusedKeys.set(source, fingerprint);
@@ -260,7 +262,7 @@ export const importFromManager = <R>(input: {
           cutoff,
           pagePauseMs,
           maxFileBytes,
-          quota,
+          makeRoom,
         });
         if (historical === null) {
           refusedKeys.set(source, fingerprint);

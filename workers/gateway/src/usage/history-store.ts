@@ -12,11 +12,14 @@ import type { MessagePort } from "node:worker_threads";
 
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 
-import { HistoryFile } from "../environment.ts";
+import { HistoryBusyTimeout, HistoryFile } from "../environment.ts";
 import { HistoryReadFailure } from "../history-contract.ts";
 import {
+  adoptZone,
   beginRun,
   claimPriceRefresh,
+  clearError,
+  fileBytes,
   markAttempt,
   markError,
   openHistory,
@@ -68,11 +71,14 @@ const read =
     db.read((reader) => command(reader, ...args));
 
 const commands = {
+  adoptZone: write(adoptZone),
   beginRun: write(beginRun),
   claimPriceRefresh: write(claimPriceRefresh),
   claimSweep: write(claimSweep),
+  clearError: write(clearError),
   completeSweep: write(completeSweep),
   countEvents: write(countEvents),
+  fileBytes: (db: Database, _args: []) => fileBytes(db.path),
   historySources: write(historySources),
   markAttempt: write(markAttempt),
   markError: write(markError),
@@ -134,12 +140,12 @@ type Reply<A> =
 
 const storeError = "The gateway could not read or write its history file.";
 const decodeThreadData = Schema.decodeUnknownSync(
-  Schema.Struct({ path: Schema.String })
+  Schema.Struct({ busyMs: Schema.Int, path: Schema.String })
 );
 
 /** One connection owns writes. A read can open an existing file without initializing it. */
 const runStoreThread = (parent: MessagePort, Database: typeof DatabaseSync) => {
-  const { path } = decodeThreadData(workerData);
+  const { busyMs, path } = decodeThreadData(workerData);
   let writer: DatabaseSync | undefined;
   let writerKey: string | undefined;
   const database: Database = {
@@ -149,10 +155,12 @@ const runStoreThread = (parent: MessagePort, Database: typeof DatabaseSync) => {
         return writer;
       }
       writer?.close();
+      writer = undefined;
       const opened = openHistory(
         Database,
         path,
-        Redacted.make(Buffer.from(key, "hex"))
+        Redacted.make(Buffer.from(key, "hex")),
+        busyMs
       );
       writer = opened;
       writerKey = key;
@@ -208,12 +216,13 @@ export class HistoryStore extends Context.Service<
   static readonly layer = Layer.effect(HistoryStore)(
     Effect.gen(function* historyStore() {
       const path = yield* HistoryFile;
+      const busyMs = yield* HistoryBusyTimeout;
       let worker: Worker | undefined;
       const pending = new Set<() => void>();
 
       const start = () => {
         const thread = new Worker(new URL(import.meta.url), {
-          workerData: { path },
+          workerData: { busyMs, path },
           env: {},
           execArgv: [],
         });

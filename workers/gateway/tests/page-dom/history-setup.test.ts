@@ -140,6 +140,7 @@ test("a history that is no longer fetched is read up to its end, and the page sa
     )?.length,
     1
   );
+  assert.doesNotMatch(text, /last \d+ days|This week|Next week/u);
   assert.ok(asked.length > 0);
   assert.ok(
     asked.every((input) => JSON.stringify(input).includes(`"to":"${endedAt}"`))

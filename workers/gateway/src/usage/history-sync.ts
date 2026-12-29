@@ -160,7 +160,7 @@ const fromSecret = (ref: string) => ({
  * One sync of one source: the file's upkeep (old rows, a new time zone, its size, the prices) and, with
  * an admin key, what Manager Plus has that the file has not.
  */
-export const syncSource = <R>(input: {
+const syncSource = <R>(input: {
   readonly name: string;
   readonly url: string;
   readonly source: string;
@@ -223,7 +223,9 @@ export const syncSource = <R>(input: {
       // A source that never synced has no row yet to keep the failure in.
       yield* store("markAttempt", source, now);
     }
-    yield* fit(reserveBytes);
+    yield* fit(
+      adminKey === undefined ? config.historyMaxFileBytes : reserveBytes
+    );
     const [imported] = yield* Effect.all(
       [
         adminKey === undefined
@@ -238,7 +240,8 @@ export const syncSource = <R>(input: {
               maxPageBytes: config.historyMaxPageBytes,
               maxPagesPerSync: config.historyMaxPagesPerSync,
               maxFileBytes: config.historyMaxFileBytes,
-              quota,
+              makeRoom: (targetBytes, maxBytes) =>
+                pruneHistoryToSize(store, targetBytes, maxBytes, quota),
               timeout: config.requestSeconds,
               now,
               cutoff,
@@ -257,6 +260,9 @@ export const syncSource = <R>(input: {
     }
     yield* fit(config.historyMaxFileBytes);
     yield* sayHistoryQuotaPrune(quota);
+    if (adminKey === undefined) {
+      yield* store("clearError", source);
+    }
     const rowsAdded = imported.success;
     log.set({ history: { rowsAdded } });
     return { rowsAdded };
