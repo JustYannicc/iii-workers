@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: d7961e024f4e1476ff5837cf07deb5671d95d08b
+  COMMIT: c19aa4a01fe1175d01f1b1d884c626ba1e9808a1
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
