@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 638f29fdbd9a9cc95a8fc94cb3ccaee6b9f1c2e1
+  COMMIT: ff9ae1630a8a396b5f487c65ae2f3aceaf5611a3
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -16,14 +16,22 @@ jobs:
       fail-fast: false
       matrix:
         workers:
+          - approval-gate
           - harness
+          - ade
+          - ide
           - acp-client
+          - provider-claude-code
+          - browser
           - tailscale
-          - context-manager
-          - github
+          - code-runner storage
+          - context-manager system
+          - fp voice
+          - github web
+          - iii-directory workers-dev
+          - kanban
           - mcp-client
-          - system
-          - workers-dev
+          - slack
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
