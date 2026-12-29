@@ -9,6 +9,7 @@ import { Data, Redacted, Schema } from "effect";
 import type { Route } from "pool-routing";
 
 import { accountsOutHeader, rememberAccountsOut } from "./accounts-out.ts";
+import { answersHeader, rememberAnswers } from "./answers.ts";
 import { leftOutHeader, rememberLeftOut } from "./left-out.ts";
 import { rememberTroubles, renewalsHeader } from "./renewal-trouble.ts";
 import { readRoutes, strictRoutes } from "./route-list.ts";
@@ -264,6 +265,7 @@ export const proxyClient = (
                 leftOutHeader,
                 accountsOutHeader,
                 usagePagesHeader,
+                answersHeader,
               ]
             : []),
         ]) {
@@ -480,6 +482,11 @@ export const proxyClient = (
       rememberUsagePages(
         list.routes,
         response.headers.get(usagePagesHeader),
+        expected ?? []
+      );
+      rememberAnswers(
+        list.routes,
+        response.headers.get(answersHeader),
         expected ?? []
       );
       return list.routes;

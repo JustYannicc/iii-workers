@@ -536,6 +536,19 @@ class OutsideReader(ReaderCase):
             report["usagePages"] = []
             self.pass_time(600)
             self.expect("page_back")
+            # ChatGPT's are in a list of their own.
+            row = {"position": 2, "provider": "codex", "word": "proven"}
+            report["answers"] = [{**row, "since": self.now - 7 * 3_600_000, "answered": True}]
+            self.pass_time(120)
+            self.expect("page")
+            # Nobody can say it now, though the writer has the list. That is no good news.
+            report["answers"] = None
+            (self.task / "pools-health/operator.json.answers").write_text("{}")
+            self.pass_time(1800)
+            self.expect()
+            report["answers"] = [row]
+            self.pass_time(600)
+            self.expect("page_back")
             self.end(clean=True)
 
     def test_a_silent_usage_page_answers_again_only_once_every_page_has_answered(self):
@@ -1033,7 +1046,7 @@ class Guide(unittest.TestCase):
         # The reader does not know the provider. A Claude account that waits for its usage page is only in the second.
         self.assertEqual(rules.SENTENCES["unhealthy"], (
             "Watch reports that the pool needs attention. See \"accountsOut\" in the operator report first, "
-            "for Claude \"usagePages\" too, then capacity and quota readings."))
+            "\"usagePages\" and \"answers\" too, then capacity and quota readings."))
 
     def test_every_sentence_and_the_restart_steps_are_documented(self):
         guide = (release.HERE / "outside-reader.md").read_text()

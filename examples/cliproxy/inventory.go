@@ -250,16 +250,27 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 	if e := a.quota.evidence(); e != nil {
 		return a.observeClaude(ctx, e, version, c, held, order)
 	}
+	e := a.quota.codex()
 	last, paused, ended := a.beginLook(version)
 	if paused {
 		last.notRotated = held
+		last, _ = e.stand(last, momentOf(time.Now()), false)
 		return last
 	}
+	identity := ""
+	if !a.Shared {
+		identity = c.Subject
+	}
+	asked := momentOf(time.Now())
+	generation := e.asks(identity, asked)
 	r, said := a.askUsage(ctx, version, c, held, order)
 	if said.status != 0 && said.status != http.StatusOK || said.retryAfter != "" {
 		a.deferObservation(said.retryAfter, said.status)
 	}
-	ended(ctx, r, said)
+	if ended(ctx, r, said) {
+		e.looked(r, said, generation, asked.run, time.Now(), a.nextLook())
+	}
+	r, _ = e.stand(r, momentOf(time.Now()), false)
 	return r
 }
 
@@ -273,6 +284,8 @@ type usageAnswer struct {
 	ends bool
 	// What Claude's page says about use beyond the plan.
 	extra extraWord
+	// What ChatGPT's page says beside the limits.
+	page codexPage
 }
 
 func (a *slot) askUsage(ctx context.Context, version string, c credential, held bool, order uint64) (reading, usageAnswer) {
@@ -329,11 +342,17 @@ func (a *slot) askUsage(ctx context.Context, version string, c credential, held 
 		if a.Provider == "codex" {
 			u := usageWindows{slot: a, now: now}
 			u.listed, _ = listing(a.Provider, data)
+			if page := readCodexPage(data); page.credits == extraPossible {
+				said.page = page
+			}
 			said.ends = !u.codex(data) || u.blocked.all || slices.ContainsFunc(u.result, window.empty)
 		}
 		return r, said
 	}
 	said.unread = false
+	if a.Provider == "codex" {
+		said.page = readCodexPage(data)
+	}
 	windows, blocked := a.windowsSince(data, now, order)
 	r.blocked = blocked
 	if blocked.flags&paidUsage != 0 {
