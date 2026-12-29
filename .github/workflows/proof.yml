@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/pages-4"]
+    branches: ["proof/pages-5"]
 permissions:
   contents: read
 jobs:
@@ -12,26 +12,10 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - name: "page copy"
-            commit: 5c7638e18a8851a6bef57500722aeddf8b9d70f0
-            dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec biome check src/lib/saved-copy src/lib/console-ui-hooks-remember.test.tsx src/lib/ui-loader.tsx && pnpm exec vitest run"
           - name: "cloud rust"
-            commit: 227f63a65dc8aeb1e3160cf53fe04a57f758d3d6
+            commit: 7000cfef7cf1f76eca81d605c6d9a2dc6459733f
             dir: .
             run: "rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true && curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/pages.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash \"$RUNNER_TEMP/pages.sh\" iii-cloud && cd iii-cloud && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features"
-          - name: "again first"
-            commit: e3e6f8ad25962560dbf528f67387243f2a656373
-            dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run"
-          - name: "again second"
-            commit: 6c130c81d9092372c9c6865cd15964fd476c0fbb
-            dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run"
-          - name: "again without a connection"
-            commit: 7ffcd1a5cc78e76596586742fcaa7156a10adc2c
-            dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec vitest run"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
