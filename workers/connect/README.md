@@ -900,7 +900,7 @@ From there the key is handled like a pasted one: checked with the service, kept 
 
 Some keys are not for connect to use but for a function of another worker, which takes one by reference. `connect::vault-keys::copy-for { name, worker }` puts a copy of the item's key into iii's secrets worker and answers that reference. The copy alone reaches nobody: what a function does with it is that function's to ask the person about.
 
-- **What it needs:** `copy_keys` turned on in the `onepassword` worker's settings, beside `offer_keys`, and a GitHub worker with `github::actions-secret::set`, which asks the person before it stores the key. Without either no copy is made and no key's value is read; without that function the vault is not even asked for names. An `onepassword` worker from before that setting counts as off.
+- **What it needs:** `copy_keys` turned on in the `onepassword` worker's settings, beside `offer_keys`, and a GitHub worker with `github::actions-secret::set`, which asks the person before it stores the key. Without either no copy is made, and neither a key's value nor a name is read from the vault. The settings are asked first, so while one is off that is the reason given, whatever else is missing. An `onepassword` worker from before `copy_keys` counts as off, though it reads the names to answer.
 - **Which key:** any key in that vault, whatever its item names. Unlike `use`, nothing compares the item with where the key is to go.
 - **Only where agents can't read the store's metadata.** iii's secrets worker shows a few characters of a longer value, up to six at the start and four at the end, to whoever may call `secrets::get` or `secrets::list`. agent-guard denies agents both; without it, leave `copy_keys` off.
 

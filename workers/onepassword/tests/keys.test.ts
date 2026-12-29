@@ -341,6 +341,7 @@ test("the list says that copying is on only while it is, and by itself without a
   assert.deepEqual(alone.asked, []);
   const off = await run(bare);
   assert.deepEqual(off.answer, { keys: [] });
+  assert.deepEqual(off.asked, []);
   const none = await run(bare, { copies: true, offered: false });
   assert.equal(codeOf(none.answer), "KEYS_NOT_OFFERED");
 });

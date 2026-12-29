@@ -395,6 +395,28 @@ test("turned off between the look and the key being read, no copy is made", asyn
   assert.deepEqual(made.records("connect.vault-copies"), []);
 });
 
+test.each([
+  ["copying", { copies: false }],
+  ["finding their keys", { offered: false }],
+] as const)(
+  "with %s off, that is why a copy is refused, whatever else is missing, and no name is read from the vault",
+  async (_, off) => {
+    const { made, run, vault } = world([{ title: "npm", value: KEY }]);
+    Object.assign(vault, off);
+    for (const functions of [[], [TAKES_ONE]]) {
+      vault.functions = functions;
+      for (const name of ["npm", "no such key", "schlüssel"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other.
+        const said = failureOf(await run(copy(name)));
+        assert.match(said, /not_set_up.*vault-keys\.copies-off/u, name);
+      }
+    }
+    assert.deepEqual([vault.listed, vault.released], [0, 0]);
+    assert.deepEqual(copiesIn(made.secrets), []);
+    assert.deepEqual(made.records("connect.vault-copies"), []);
+  }
+);
+
 test("without the function a copy is for, nothing is read from the vault", async () => {
   const { made, run, vault } = world([{ title: "npm", value: KEY }]);
   vault.functions = ["github::repo::list"];
