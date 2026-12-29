@@ -32,20 +32,23 @@ try {
     await paste(b); await until('the first picture', async () => flat(await box.innerText()) !== one); await page.waitForTimeout(1200)
     await page.keyboard.press('ControlOrMeta+Home'); await page.keyboard.type('Make '); const two = flat(await box.innerText())
     await paste(a); await until('the second picture', async () => flat(await box.innerText()) !== two); await page.waitForTimeout(1200)
-    await page.keyboard.type(' look like '); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type('. Which of the two do you change, and which one is the example?')
+    await page.keyboard.type(' look like '); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.press('Backspace'); await page.keyboard.type('. Which of the two do you change, and which one is the example?')
     await page.waitForTimeout(2500); await page.screenshot({ path: `${OUT}/${key}-1-before-sending.png` })
     const typed = flat(await box.innerText())
     await page.getByRole('button', { name: /^(send|queue) message$/i }).last().click()
     const bubble = page.locator('[data-message-role="user"]').last(); await bubble.waitFor()
     const asked = await until('the request', () => requests().slice(before).find((r) => JSON.stringify(r.messages).includes('"image"') && JSON.stringify(r.messages).includes('the example')))
-    await page.waitForTimeout(3500); await page.screenshot({ path: `${OUT}/${key}-2-sent.png` }); const sent = flat(await bubble.innerText())
-    await page.reload(); await page.locator('[data-message-role="user"]').last().waitFor(); await page.waitForTimeout(3000); await page.screenshot({ path: `${OUT}/${key}-3-after-a-reload.png` })
-    const again = flat(await page.locator('[data-message-role="user"]').last().innerText())
+    await page.waitForTimeout(3500); await page.mouse.move(700, 560); await page.waitForTimeout(400); await page.screenshot({ path: `${OUT}/${key}-2-sent.png` }); await page.screenshot({ path: `${OUT}/${key}-crop.png`, clip: { x: 372, y: 92, width: 900, height: 330 } }); const sent = flat(await bubble.innerText())
     writeFileSync(`${OUT}/${key}-request.json`, JSON.stringify(asked))
     const agent = asked.messages.filter((m) => m.role === 'user').at(-1).content.map((c) => (c.type === 'text' ? c.text : `(${c.type} ${c.source?.data?.length ?? ''})`))
     const session = await page.evaluate(() => localStorage['iii-chat-active'])
     let stored; try { const m = call('session::messages', { session_id: session }); stored = (m.messages ?? m.items ?? m.entries).map((e) => e.message ?? e).filter((x) => x.role === 'user').at(-1).content.map((c) => (c.type === 'text' ? c.text : `(${c.type} ${c.name ?? ''} ${c.attachment_id ?? ''})`)) } catch (e) { stored = String(e.message).slice(0, 200) }
-    told[key] = { in_the_box: typed, sent, after_a_reload: again, stored, agent }
+    const keep = (after) => { told[key] = { in_the_box: typed, sent, after_a_reload: after, stored, agent }; writeFileSync(`${OUT}/told.json`, JSON.stringify(told, null, 2)) }
+    keep(); await page.reload(); await box.waitFor(); await page.waitForTimeout(1500)
+    if (!(await page.locator('[data-message-role="user"]').count())) await page.getByRole('button', { name: /^open I have seen both/i }).first().click({ timeout: 8000 }).catch(() => page.getByText('I have seen both', { exact: true }).first().click())
+    await page.locator('[data-message-role="user"]').last().waitFor(); await page.waitForTimeout(3000); await page.screenshot({ path: `${OUT}/${key}-3-after-a-reload.png` })
+    const again = flat(await page.locator('[data-message-role="user"]').last().innerText())
+    keep(again)
     console.log(key, JSON.stringify(told[key], null, 2))
   }
 } catch (e) { failed = 1; console.log('STOPPED', String(e.message).slice(0, 500)); await page.screenshot({ path: `${OUT}/stopped-here.png` }).catch(() => {}) }

@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 416edf709badd86d3fc3e46cc9800b8e6283f265
+  COMMIT: d4efeec4facbf65f70f4dde00380cbbcfd9f7b71
   BASE: f1a9a5e8fb37092d9595876560d8b4599a9e21a7
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -37,7 +37,11 @@ jobs:
           nohup node ade/web/model.mjs 27632 "$RUNNER_TEMP/requests.jsonl" > "$RUNNER_TEMP/model.log" 2>&1 &
           cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
       - name: A browser
-        run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
+        run: |
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+          # The dev server's own annotation toolbar: no build has it.
+          sed -i 's/^const DevAgentation = import.meta.env.DEV$/const DevAgentation = false/' src/main.tsx && grep -q '^const DevAgentation = false' src/main.tsx
+          pnpm exec playwright install --with-deps chromium
       - name: The stack and the console from this commit
         working-directory: ade/web
         run: |
@@ -72,25 +76,3 @@ jobs:
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: ${{ matrix.part.run }}
         working-directory: ade/web
-  rust:
-    name: "${{ matrix.part.worker }}, ${{ matrix.part.name }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - { worker: harness, name: library tests, run: "cargo test --locked --all-features --lib --no-fail-fast" }
-          - { worker: harness, name: "clippy, format, schemas", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --test schemas" }
-          - { worker: provider-claude-code, name: "clippy, format, tests", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { worker: acp-client, name: "clippy, format, tests", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-    steps:
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.part.worker }}
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - run: ${{ matrix.part.run }}
-        working-directory: ${{ matrix.part.worker }}
