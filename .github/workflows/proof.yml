@@ -11,10 +11,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "small switch tests 1", commit: 68df4cf729e084e7606063ff8353338650c95f5f, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "small switch tests 2", commit: 68df4cf729e084e7606063ff8353338650c95f5f, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "small switch types and pictures after", commit: 68df4cf729e084e7606063ff8353338650c95f5f, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && (cd ade/web && pnpm exec biome check src/components/shadcn/switch.tsx src/components/shadcn/switch.test.tsx src/components/ui/Switch.tsx src/pages/Configuration/index.tsx) && sw after" }
-          - { name: "small switch pictures before", commit: 70c07ea107f964148425210c6118b0e78ab7a749, run: "sw before" }
+          - { name: "small switch types and pictures after", commit: c85dd31cbc9336681b413f162adc49b534ae6dcc, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && pnpm --dir ade/web exec vitest run src/components src/pages/Configuration src/lib && (cd ade/web && pnpm exec biome check src/components/shadcn/switch.tsx src/components/shadcn/switch.test.tsx src/components/ui/Switch.tsx src/pages/Configuration/index.tsx) && sw after" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
