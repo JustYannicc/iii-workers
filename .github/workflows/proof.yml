@@ -11,8 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "The user's own words", commit: b62a70d5f59f3c80613cb9d561520f0d2595848e, dir: harness, what: tests }
-          - { name: "The user's own words, Clippy and format", commit: b62a70d5f59f3c80613cb9d561520f0d2595848e, dir: harness, what: lint }
+          - { name: "Collecting", commit: 448699285157f187ad31a478c7a30629b10b192c, dir: harness, what: tests }
+          - { name: "Asks before each call", commit: 80fcd4dbea01f78ff6ab4aa26030dced48d4ee13, dir: harness, what: tests }
+          - { name: "Asks before each call, Clippy and format", commit: 80fcd4dbea01f78ff6ab4aa26030dced48d4ee13, dir: harness, what: lint }
+          - { name: "A session's end", commit: 81d0904afc4951a67157511831385a7a51c5716f, dir: harness, what: tests }
+          - { name: "A session's end, Clippy and format", commit: 81d0904afc4951a67157511831385a7a51c5716f, dir: harness, what: lint }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
