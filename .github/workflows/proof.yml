@@ -1,0 +1,30 @@
+name: Proof of a public commit of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  prove:
+    name: "console, the review's points"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9e994de3eb519a3d03114b12348b2e3b51c88346 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Style, types and tests
+        working-directory: ade/web
+        shell: bash {0}
+        run: |
+          pnpm exec biome check src/lib/backend/approval-gate-watch.test.ts src/lib/backend/approval-gate-watch.ts src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/GateListRows.test.tsx src/pages/Configuration/tabs/GateListRows.tsx ; a=$?
+          pnpm typecheck; b=$?
+          pnpm exec vitest run; c=$?
+          echo "style $a, types $b, tests $c"; exit $((a + b + c))
