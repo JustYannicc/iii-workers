@@ -13,13 +13,13 @@ jobs:
       matrix:
         include:
           - name: "console on the real stack"
-            commit: fadf8c489b2dff0ad98b0396241e357870b2e0ab
+            commit: d4f00da3543c7ef342d84dda19c534fabdf25ff0
             dir: .
             run: "unset SKIP_UI_BUILD; .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database ide harness harness-integration ade && B=\"$PWD/target/stack\" && cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm typecheck:e2e && export III_BIN=\"$III_ENGINE_BIN\" HARNESS_INTEGRATION_BIN=\"$B/harness-integration\" HARNESS_BIN=\"$B/harness\" CONSOLE_BIN=\"$B/ade\" QUEUE_BIN=\"$B/queue\" III_DIRECTORY_BIN=\"$B/iii-directory\" SESSION_MANAGER_BIN=\"$B/session-manager\" CONTEXT_MANAGER_BIN=\"$B/context-manager\" CRON_BIN=\"$B/cron\" STATE_BIN=\"$B/state\" DATABASE_BIN=\"$B/database\" IDE_BIN=\"$B/ide\" CONSOLE_E2E_ARTIFACTS_DIR=\"$B/../console-e2e\" && pnpm test:e2e e2e/connection-break.spec.ts --repeat-each 3"
           - name: "types, style and every test of the page"
-            commit: fadf8c489b2dff0ad98b0396241e357870b2e0ab
+            commit: d4f00da3543c7ef342d84dda19c534fabdf25ff0
             dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/draft-after-break.ts src/lib/draft-after-break.test.ts src/lib/draft-replaced.ts src/lib/reload-hold.ts src/hooks/use-conversations.ts src/hooks/use-conversations.draft-break.test.tsx src/hooks/use-draft-after-break.ts src/components/EngineDisconnectOverlay.tsx src/lib/chat-went-on.ts src/lib/chat-went-on.test.ts src/lib/queued-messages.ts src/lib/engine-return.ts src/lib/engine-return.test.ts src/components/EngineDisconnectOverlay.test.tsx src/lib/iii-client.ts src/components/chat/Composer.tsx src/components/chat/ChatView.tsx e2e/connection-break.spec.ts && pnpm exec vitest run"
+            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/draft-after-break.ts src/lib/draft-after-break.test.ts src/lib/draft-replaced.ts src/lib/reload-hold.ts src/hooks/use-conversations.ts src/hooks/use-conversations.draft-break.test.tsx src/hooks/use-draft-after-break.ts src/components/EngineDisconnectOverlay.tsx src/lib/chat-went-on.ts src/lib/chat-went-on.test.ts src/lib/queued-messages.ts src/lib/engine-return.ts src/lib/engine-return.test.ts src/components/EngineDisconnectOverlay.test.tsx src/lib/iii-client.ts src/lib/iii-client.test.ts src/components/chat/Composer.tsx src/components/chat/ChatView.tsx e2e/connection-break.spec.ts && pnpm exec vitest run"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
