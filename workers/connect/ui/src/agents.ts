@@ -58,7 +58,7 @@ export const agentRevoked = (label: string, revoked: boolean): string =>
 
 /** Above the keys connect made itself, for iii's own chats. */
 export const OWN_CHATS =
-  "Made by iii itself for its own chats. You never need to copy one.";
+  "Made by iii itself for its own chats. There is nothing for you to do here.";
 
 /** What the page says once a new key was asked for one of iii's own chats. */
 export const ownKeyMade = (label: string, made: boolean): string =>
