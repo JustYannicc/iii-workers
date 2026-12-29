@@ -1,0 +1,44 @@
+name: The calm message box
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: a432d736ae257ec84f39e242111b52d540e35324
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: page tests 1, run: "pnpm exec vitest run --shard=1/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-1.json" }
+          - { name: page tests 2, run: "pnpm exec vitest run --shard=2/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-2.json" }
+          - { name: page tests 3, run: "pnpm exec vitest run --shard=3/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-3.json" }
+          - { name: page tests 4, run: "pnpm exec vitest run --shard=4/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-4.json" }
+          - { name: page tests 5, run: "pnpm exec vitest run --shard=5/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-5.json" }
+          - { name: types, run: "node_modules/.bin/tsc -b --noEmit" }
+          - { name: the page itself, run: "node_modules/.bin/vite build && mkdir -p $RUNNER_TEMP/page && cp -r dist/. $RUNNER_TEMP/page/" }
+          - { name: phone and widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-phone composer-width composer-taps --browser=chromium" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Browser
+        if: matrix.browser
+        working-directory: ade/web
+        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Run it
+        working-directory: ${{ matrix.folder || 'ade/web' }}
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "part-${{ strategy.job-index }}", path: "${{ runner.temp }}/tests-*.json\ntarget/console-e2e\n${{ runner.temp }}/page", retention-days: 3, if-no-files-found: ignore }
