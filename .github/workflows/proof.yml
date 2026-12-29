@@ -15,7 +15,7 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { pr: 'a blank terminal', commit: 95c8eb111e7e975064826cd3556546a9ae7e43fb, folder: provider-claude-code, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: 'a blank terminal', commit: 4f99dbb3cef43e1ce1014877dd1c7391709eb6c0, folder: provider-claude-code, what: test, run: 'cargo test --locked --all-features --no-fail-fast && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
