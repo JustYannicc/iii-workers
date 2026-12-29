@@ -1,21 +1,24 @@
-# #3333: a secret behind the real secrets worker, with the steps iii's CI gets for it, and the repository's own tests.
-name: onepassword behind the real secrets worker
+# #3333 and #3346 with iii's main merged in: their own tests with the real workers next to them, what reads the permissions, and the repository's tests.
+name: onepassword and reader with iii's main
 on:
   push:
-    branches: ["proof/own-workers-onepassword-2"]
+    branches: ["proof/own-workers-main-1"]
 permissions:
   contents: read
 env:
   III_RELEASE_TAG: 'iii/v0.27.0'
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  worker:
+  onepassword:
     name: "3333 onepassword: the worker on a real engine"
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c88fb81f82ed678a49b5578d6f7e3896df53e485 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e97c1c5bda9d7b7e97030a580074814fe4644063 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -52,14 +55,78 @@ jobs:
       - name: Types and bundle
         working-directory: onepassword
         run: npm run typecheck && npm run build:bundle
+  reader:
+    name: "3346 reader: its tests, end to end too"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4b13aef12dfbc3bccbe8ab20a18eaa286ef52477 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+      - name: Build the pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" web pdf document reader
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.27.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Tests, clippy, format
+        working-directory: reader
+        env:
+          III_E2E_REQUIRE: "1"
+        run: |
+          for w in web pdf document; do cargo build --locked --manifest-path "../$w/Cargo.toml" --bin "$w" --target-dir "$RUNNER_TEMP/workers"; done
+          export III_WORKERS_BIN="$RUNNER_TEMP/workers/debug"
+          cargo test --locked --no-fail-fast
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo fmt -- --check
+  policy:
+    name: "${{ matrix.who }}: everything that reads iii-permissions.yaml"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { who: "3333 onepassword", at: e97c1c5bda9d7b7e97030a580074814fe4644063 }
+          - { who: "3346 reader", at: 4b13aef12dfbc3bccbe8ab20a18eaa286ef52477 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+      - name: The policy
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+          bash "$RUNNER_TEMP/policy.sh"
   repository:
-    name: "3333 onepassword: the repository's tests"
+    name: "${{ matrix.who }}: the repository's tests"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { who: "3333 onepassword", at: e97c1c5bda9d7b7e97030a580074814fe4644063 }
+          - { who: "3346 reader", at: 4b13aef12dfbc3bccbe8ab20a18eaa286ef52477 }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c88fb81f82ed678a49b5578d6f7e3896df53e485 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
