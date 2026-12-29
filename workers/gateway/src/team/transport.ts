@@ -11,7 +11,7 @@ import type { WebSocket } from "ws";
 
 import { inferenceKey } from "../inference-key.ts";
 import { DOOR_LIMITS, refuseSocket } from "../model-routes.ts";
-import { refusedBefore, tooMany } from "../queue-share.ts";
+import { ownLimitHeader, refusedBefore, tooMany } from "../queue-share.ts";
 import type { QueueShare, Visit } from "../queue-share.ts";
 import { isWebSocketHandshake } from "../relay-upgrade.ts";
 import { takeIn } from "../take-in.ts";
@@ -193,6 +193,10 @@ const reject = (
     failure.retryAfterSeconds !== undefined
   ) {
     res.setHeader("retry-after", failure.retryAfterSeconds);
+    // Only this one is about the person. Many of them make the Gateway wait.
+    if (failure.code === tooMany.code) {
+      res.setHeader(ownLimitHeader, 1);
+    }
   }
   res.writeHead(failure.status, {
     connection: "close",

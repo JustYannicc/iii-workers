@@ -149,13 +149,13 @@ export class RoutingError extends Schema.TaggedError<RoutingError>()(
     ),
   }
 ) {}
-/** An answer of the caller's own has to end first, so asking again at once is
- * no use. */
+/** The place is free the moment one of the caller's own answers ends. A longer
+ * wait would leave it empty. */
 export const ownLimit = () =>
   new RoutingError({
     reason: "capacity",
     ownLimit: true,
-    retryAfterSeconds: 5,
+    retryAfterSeconds: 1,
   });
 export const refusal = (
   reason: RoutingError["reason"],

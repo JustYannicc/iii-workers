@@ -11,6 +11,8 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 
+import { keyHolds } from "./key-holds.ts";
+
 /** How many requests wait for an account at most, all people together. */
 export const queuePlaces = 128;
 
@@ -25,6 +27,9 @@ export const tooMany = {
 /** How many requests with this key the Gateway refused since the last one it let
  * through. It drops every header of this kind that a caller sends. */
 export const refusedHeader = "x-pool-refused";
+/** On the writer's refusal: the key's owner asked for too much. A full pool
+ * never says this. The Gateway does not pass it on. */
+export const ownLimitHeader = "x-pool-own-limit";
 const most = 100_000;
 export const refusedBefore = ({ headers }: IncomingMessage) => {
   const count = Number(headers[refusedHeader] ?? 0);
@@ -55,6 +60,10 @@ export interface Visit {
     readonly caller: string;
     readonly credential: string;
   }) => void;
+  /** The writer refused this one because its owner asked for too much. */
+  readonly refusedThere: () => void;
+  /** It was let through. */
+  readonly served: () => void;
   /** Takes a place in the queue, or false if this person has too many. */
   readonly wait: () => boolean;
   /** Its turn is over, or it never comes. Only the first call counts. */
@@ -75,6 +84,7 @@ export const queueShare = (
   const secret = randomBytes(32);
   const keys = new Map<string, Key>();
   const persons = new Map<string, Person>();
+  const holds = keyHolds();
   const shared = places - Math.floor(places / 8);
   let queued = 0;
   const tooManyOf = (own: number) =>
@@ -87,13 +97,17 @@ export const queueShare = (
         refused: 0,
         person: { open: 0, queued: 0 },
       };
+      if (holds.refuses(id, key.open)) {
+        onRefusal?.(key.credential);
+        return;
+      }
       if (tooManyOf(key.person.open)) {
         key.refused += 1;
         onRefusal?.(key.credential);
         return;
       }
       keys.set(id, key);
-      const { refused } = key;
+      const refused = key.refused + holds.taken(id);
       key.refused = 0;
       key.open += 1;
       key.person.open += 1;
@@ -101,6 +115,12 @@ export const queueShare = (
       let left = false;
       return {
         refused,
+        refusedThere: () => {
+          holds.refused(id);
+        },
+        served: () => {
+          holds.served(id);
+        },
         known: ({ caller, credential }) => {
           if (key.credential !== undefined || left) {
             return;
