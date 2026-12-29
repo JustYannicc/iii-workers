@@ -54,5 +54,5 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" tmux
-      - run: cargo test --locked --lib ui::
+      - run: "cargo test --locked --lib ui::"
         working-directory: tmux
