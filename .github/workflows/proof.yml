@@ -1,61 +1,48 @@
-name: Schedules that start an agent, the whole worker
+name: "Every scenario, with the schedules page after the check"
 on:
   push:
-    branches: ["proof/schedules-39"]
+    branches: ["proof/schedules-48"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
 jobs:
-  rust:
-    name: ${{ matrix.worker }}
-    strategy:
-      fail-fast: false
-      matrix: { worker: [cron, harness] }
+  scenario:
+    name: integration suite with a real engine
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
+    env:
+      COMMIT: 40e885982c9ca73bc6d0ad89ac325aa110f90b3d
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
-      - &code
-        name: The base and the patch
+      - name: Get the commit
         run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 933d5fbe5aea92bebba08ddf1acf31ea0b933b7d && git checkout -q FETCH_HEAD
-          git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat
-      - &node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+          git apply --index "$RUNNER_TEMP/run.patch"
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
-      - name: An engine for the harness's tests
-        if: matrix.worker == 'harness'
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
+          bash "$RUNNER_TEMP/pages.sh" queue iii-directory session-manager context-manager cron state database harness
+      - name: Engine
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - name: Format, Clippy and tests
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && if [ ${{ matrix.worker }} = harness ]; then unset III_ENGINE_WS_URL III_URL; cargo test --locked --all-features; else cargo test --locked --all-features --lib --bins $([ -f tests/schemas.rs ] && echo --test schemas); fi
-  console:
-    name: console
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - *code
-      - *node
-      - name: Packages
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" cron
-      - name: Types, style of the changed files, tests
-        run: |
-          R=$PWD; BIOME=$R/ade/web/node_modules/.bin/biome; bad=0
-          for P in cron/ui cron/native-ui; do
-            F=$(git diff --cached --name-only --diff-filter=d -- "$P" | grep -E '\.(ts|tsx|css|mjs)$' | grep -v '\.d\.' | sed "s#^$P/##" || true)
-            cd "$R/$P"
-            [ -z "$F" ] || $BIOME check $F || { echo "::error::biome $P"; bad=1; }
-            $R/ade/web/node_modules/.bin/tsc $([ -f tsconfig.app.json ] && echo -b || echo -p .) --noEmit || { echo "::error::types $P"; bad=1; }
-            node node_modules/vitest/vitest.mjs run || { echo "::error::tests $P"; bad=1; }
-          done
-          exit $bad
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Build the stack
+        if: ${{ !cancelled() }}
+        run: make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
+      - name: Every direct scenario
+        if: ${{ !cancelled() }}
+        run: make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_JOBS=2
+      - name: What a failed run saw
+        if: failure()
+        run: for f in target/integration/*/execution.json; do echo "== $f"; jq -c '[.. | objects | select(.outcome? == "match_failed") | .field_results[]? | select(.passed == false) | {field, detail}]' "$f" | cut -c1-3000; done; for f in target/integration/*/result.json; do cut -c1-3000 "$f"; done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with: { name: evidence, path: target/integration, retention-days: 3 }
