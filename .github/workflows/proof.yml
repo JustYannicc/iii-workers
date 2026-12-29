@@ -18,6 +18,7 @@ jobs:
         include:
           - { name: "types, style and page tests of 3217 and 3550", at: 3f7c2bb1775972a15a0426aa3b8f5ff68c53785a, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx e2e/stress/chat-traffic.spec.ts && pnpm exec vitest run)" }
           - { name: "types, style and page tests of 3435", at: 736a7eacfae12189e3a56cdb7e1fda384bb169cc, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/saved-copy src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chats.ts src/hooks/use-saved-chats.test.tsx && pnpm exec vitest run)" }
+          - { name: "2912 after its test was put right", at: 0d9a5679f6093b40378e5bf24ac30e04efa92eaf, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec biome check src/hooks/use-conversations.changes.test.tsx && pnpm exec vitest run src/hooks src/lib/draft-after-break.test.ts src/lib/engine-return.readers.test.tsx)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
