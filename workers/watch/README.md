@@ -362,12 +362,12 @@ For a run that other weeks follow, Watch estimates no use after its last reading
 
 ### A lost minute
 
-One or two captures can fail while the pool goes on, for example because the database was away for a moment. That costs neither the exact count nor the gauge if the readings around the gap account for it. Watch then fills the missing minutes for the plan with the last balances, and what the balances lost counts in the first minute after the gap. The stored minutes do not change.
+A capture or two can fail while the pool goes on, for example because the database was away for a moment. The exact count and the gauge stay if the readings around the gap account for it. Watch then fills the missing minutes for the plan with the last balances, and what the balances lost counts in the first minute after the gap. The stored minutes do not change. So heavy use of one account in the gap counts at once, which can raise the count or lower the gauge a little.
 
 This needs a gap of less than four minutes between two readings that both have every Claude or Codex account of the provider. On each account
 
 - the plan is the same, no balance rose without its date passing, and the dates fit
-- no limit ended more than a minute after the last reading, unless it was empty. It could have been used until then, and no reading shows that. A limit that ended sooner would not have been read again without the gap either
+- no limit ended after the next capture was due, unless it was empty. It could have been used until then, and no reading shows that. A limit that ended sooner would not have been read again without the gap either
 - no limit lost more than the reserve leaves on an account
 
 Otherwise the week stays incomplete, as after a stop. So it does if the gap lies over the end of a calendar week, or if a quarter hour has no sealed record. A stop of the pool always leaves such a quarter, so **a stop still costs the exact count for four to five weeks**, however short it is.

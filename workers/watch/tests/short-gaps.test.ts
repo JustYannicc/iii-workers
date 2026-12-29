@@ -21,6 +21,7 @@ import { bookedPool, capturedPool } from "./booked-pools.ts";
 import type { BookedPool } from "./booked-pools.ts";
 import { minute, route, sample, start } from "./claude-data.ts";
 import type { Route } from "./claude-data.ts";
+import { codex as codexRoute } from "./codex-pools.ts";
 import { evidenceFor } from "./session-pools.ts";
 
 const asRecorded = Schema.decodeUnknownSync(RecordedMinute);
@@ -52,18 +53,6 @@ interface Stop {
 const during = ({ from, minutes }: Stop, at: number) =>
   at > from && at < from + minutes * minute;
 
-/** The pool stands still for these minutes, and every one of them is read. */
-const still = (pool: BookedPool, stop: Stop): BookedPool => ({
-  ...pool,
-  load: (at) => {
-    if (at >= stop.from - minute && at < stop.from + stop.minutes * minute) {
-      return 0;
-    }
-    const own = ((at - start) / hour) % 24;
-    return own >= 8 && own < 18 ? pool.busy : pool.busy / 20;
-  },
-});
-
 const evidenceOf = (pool: BookedPool, history = bookedPool(pool)) =>
   evidenceFor(
     history,
@@ -93,6 +82,10 @@ const read = (input: Evidence) => {
     dial,
     now: stages[0]?.providers[0],
     twice: stages[1]?.providers[0],
+    used: request.providers[0]?.periods.flatMap(({ burn, peaks }) => [
+      burn,
+      ...peaks.map((peak) => peak.demand),
+    ]),
   };
 };
 
@@ -104,6 +97,16 @@ const same = (lost: Evidence, twin: Evidence) => {
   assert.ok("sparePercent" in own.dial && "sparePercent" in whole.dial);
   assert.equal(own.dial.upperBound, undefined);
   assert.equal(own.dial.sparePercent, whole.dial.sparePercent);
+  // Every week and every five hours, never less than without the gap. What the
+  // plan estimates at an end can be a little more.
+  assert.equal(own.used?.length, whole.used?.length);
+  for (const [i, used] of (own.used ?? []).entries()) {
+    const twinUsed = whole.used?.[i] ?? Infinity;
+    assert.ok(
+      used >= twinUsed && used <= twinUsed + 100,
+      `${used} ${twinUsed}`
+    );
+  }
 };
 
 // The plan corrects bookings first, so a balance they lowered is no rise.
@@ -191,6 +194,8 @@ interface Two {
   /** When the week of the account ends. */
   readonly weekEnd?: number;
   readonly change?: (r: Route, i: number) => Route;
+  /** How late the last capture before the gap ran. */
+  readonly late?: number;
 }
 const count = 80;
 const two = ({
@@ -198,12 +203,13 @@ const two = ({
   before = [3000, 600],
   change = (r) => r,
   end = 200,
+  late = 0,
   missing = 2,
   weekEnd = 9000,
 }: Two) => {
   const cache: LayoutCache = new Map();
   const rows = Array.from({ length: count }, (_, i) => {
-    const at = start + i * minute;
+    const at = start + i * minute + 1000 + (i === 30 ? late : 0);
     const [spent, weekly] = i <= 30 ? before : after;
     const own = route(at, [0, 0], "a");
     // The use before the gap comes little by little.
@@ -240,6 +246,13 @@ test("a period that ended before the next capture is over in the gap", () => {
   // Nobody would have read it again, with or without the gap.
   const rows = two({ after: [500, 700], end: 31 });
   assert.deepEqual(leftOf(fill(rows)), [10_000, 10_000]);
+});
+
+test("after a late capture the next one is due sooner than in a minute", () => {
+  // It ends 46 seconds after the last reading, but the next one was due after 35.
+  const end = 31.2;
+  assert.equal(filledIn(two({ end, late: 25_000 })).length, 0);
+  assert.equal(filledIn(two({ end: 31, late: 25_000 })).length, 2);
 });
 
 test("a period that ended later can hide use, even if the week stood still", () => {
@@ -280,6 +293,12 @@ const unproven = {
         ? { ...r, connected: false, healthy: false, windows: [] }
         : r,
   },
+  "an account that somebody holds back after it": {
+    change: (r, i) =>
+      i > 30 && r.account === "b"
+        ? { ...r, hold: { kind: "admin_disconnected" } }
+        : r,
+  },
   "another date": {
     change: (r, i) =>
       i > 30 && r.account === "a"
@@ -312,6 +331,14 @@ test("the minute after a gap that lacks an account belongs to it", () => {
   const own = fill(rows);
   assert.equal(own.filter(isFilled).length, 2);
   assert.equal(own.length, count);
+});
+
+test("an account that waits after a refusal was read all the same", () => {
+  const rows = two({
+    change: (r, i) =>
+      i > 28 && r.account === "b" ? { ...r, healthy: false } : r,
+  });
+  assert.equal(filledIn(rows).length, 2);
 });
 
 test("a gap over the end of a week keeps the bound", () => {
@@ -375,47 +402,85 @@ test("beside a longer gap a filled one asks for no more than the whole pool", ()
   }
 });
 
-test("another provider keeps its gap, and its figures stay the same", () => {
-  const stop = { from: noon, minutes: 3 };
-  const claude = bookedPool(still(pools.Claude, stop));
-  const codex = bookedPool(still(pools["Codex with a week alone"], stop));
+const codexPool = pools["Codex with a week alone"];
+// Two of the four Codex accounts are gone from noon on.
+const beside = (both: boolean, minutes: number) => {
+  const stop = { from: noon, minutes };
   const cache: LayoutCache = new Map();
-  // Two of the three Codex accounts are gone after the gap.
-  const mixed = claude.map((row, i) => {
+  const claude = bookedPool(pools.Claude);
+  const codex = bookedPool(codexPool).map((row, i) => {
     const { routes } = asRecorded({
       at: row.at,
       routes: [
-        ...row.routes,
-        ...(codex[i]?.routes ?? []).filter(
-          (_, a) => a < (row.at > noon ? 2 : 4)
-        ),
+        ...(both ? (claude[i]?.routes ?? []) : []),
+        ...row.routes.filter((_, a) => a < (row.at > noon ? 2 : 4)),
       ],
     });
     return sample(row.at, routes, cache);
   });
-  const ask = (history: readonly Reading[]) => {
-    const input = lose(evidenceOf(pools.Claude, history), stop);
-    const own = {
+  const input = lose(evidenceOf(codexPool, codex), stop);
+  const { request } = prepareCapacity(
+    {
       ...input,
       policy: {
         ...input.policy,
         prices: [
           ...input.policy.prices,
-          ...evidenceOf(pools["Codex with a week alone"], codex).policy.prices,
+          ...evidenceOf(pools.Claude, claude).policy.prices,
         ],
       },
-    };
-    const { request, verify } = prepareCapacity(own, [], false, true);
-    return new Map(
-      projectCapacity(request, verify, "exhausted").stages[0]?.providers.map(
-        (row) => [row.provider, row]
-      )
-    );
-  };
-  const [both, alone] = [ask(mixed), ask(claude)];
-  assert.notEqual(alone.get("claude")?.required ?? null, null);
-  assert.equal(both.get("claude")?.required, alone.get("claude")?.required);
-  assert.equal(both.get("codex")?.required, null);
+    },
+    [],
+    false,
+    true
+  );
+  const rowOf = (name: string) =>
+    JSON.stringify(request.providers.find((own) => own.provider === name));
+  return { claude: rowOf("claude"), codex: rowOf("codex"), input };
+};
+// Two readings exactly two minutes apart are a special case.
+test.each([2, 3])(
+  "another provider gets exactly what it got before, beside a gap of %i minutes",
+  (minutes) => {
+    const [both, alone] = [beside(true, minutes), beside(false, minutes)];
+    assert.ok(filledIn(both.input.history).length > 0);
+    assert.equal(filledIn(both.input.history, "codex").length, 0);
+    assert.equal(both.codex, alone.codex);
+  }
+);
+
+test("two providers with a gap each are filled by themselves", () => {
+  const cache: LayoutCache = new Map();
+  const [claude, codex] = [bookedPool(pools.Claude), bookedPool(codexPool)];
+  const rows = claude.map((row, i) => {
+    // Codex lacks an account in the minute after the lost one.
+    const later = row.at > noon + minute && row.at <= noon + 2 * minute;
+    const { routes } = asRecorded({
+      at: row.at,
+      routes: [
+        ...row.routes,
+        ...(codex[i]?.routes ?? []).map((r, a) =>
+          later && a === 0
+            ? { ...r, healthy: false, unavailable: true, windows: [] }
+            : r
+        ),
+      ],
+    });
+    return sample(row.at, routes, cache);
+  });
+  const lost = rows.filter(
+    (row) => !during({ from: noon, minutes: 2 }, row.at)
+  );
+  const own = fillShortGaps(settleBalances(planReadings(lost).rows).rows, {
+    counted: new Set(["claude", "codex"]),
+    reserve: 0.2,
+    weeks: [{ from: start + week, to: start + 2 * week }],
+  }).filter(isFilled);
+  assert.equal(own.length, 2);
+  for (const { routes } of own) {
+    assert.equal(routes.length, 8);
+    assert.ok(routes.every((r) => r.windows.length > 0));
+  }
 });
 
 test("a filled minute confirms no booking for what the week alone needs", () => {
@@ -435,6 +500,32 @@ test("a filled minute confirms no booking for what the week alone needs", () => 
   assert.ok(least <= all);
 });
 
+test("a filled gap keeps an account known whose answers lie further apart", () => {
+  const cache: LayoutCache = new Map();
+  const rows = Array.from({ length: 60 }, (_, i) => {
+    const when = start + i * minute + 1000;
+    const used = i <= 30 ? 100 * Math.min(10, i) : 2000;
+    // The last answer before the gap was 71 seconds old.
+    const seen = i === 30 ? when - 71_000 : when;
+    const own = codexRoute(when, "a", [0, used], [start + five, start + week]);
+    return sample(
+      when,
+      [
+        {
+          ...own,
+          windows: own.windows.map((w) => ({ ...w, observedAt: seen })),
+        },
+      ],
+      cache
+    );
+  }).filter((_, i) => i <= 30 || i > 32);
+  const own = fill(rows, "codex");
+  assert.equal(own.filter(isFilled).length, 2);
+  const [least] = weekAlone(own, [{ from: start, to: start + week }]);
+  // Everything but the first four minutes and one point for rounding.
+  assert.equal(least, 2000 - 400 - 100);
+});
+
 const warns = (input: Evidence) => {
   const { request, verify } = prepareCapacity(input, [], false);
   return growthBreach(request, "claude", verify)?.breach === true;
@@ -442,7 +533,7 @@ const warns = (input: Evidence) => {
 test("a lost minute sends no warning that the pool without it would not send", () => {
   const stop = { from: noon, minutes: 3 };
   const told = [0.2, 0.5, 0.8].map((busy) => {
-    const twin = evidenceOf(still({ ...pools.Claude, busy }, stop));
+    const twin = evidenceOf({ ...pools.Claude, busy });
     return [warns(lose(twin, stop)), warns(twin)];
   });
   assert.ok(told.every(([own, whole]) => own === false || whole === true));

@@ -1959,10 +1959,6 @@ const aggregate = (
   const debitCutoff =
     input.coincident === true ? ranges.current.from : Infinity;
   const measure = demand ? weeklyMetrics : () => ({ burn: 0, peaks: [] });
-  // Whoever doesn't count each limit gets its gaps as they are.
-  const stored = asStored(readings);
-  const rowsOf = (provider: string) =>
-    deferredBy(input).has(provider) ? readings : stored;
   const periodRows: HistoricalPeriod[] = ranges.completed.map((range) => {
     const days = weightedTotal();
     const enrollment = enrollmentExposure(
@@ -1985,7 +1981,8 @@ const aggregate = (
     const providerRows: Record<string, ProviderPeriod> = {};
     let allProvidersCovered = true;
     for (const provider of providers) {
-      const own = rowsOf(provider);
+      // Whoever has a gap that the plan didn't fill gets it as it is.
+      const own = asStored(readings, provider);
       const providerReadings = own.filter(
         (reading) =>
           reading.at >= range.from &&

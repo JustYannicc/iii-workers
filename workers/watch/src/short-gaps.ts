@@ -10,8 +10,8 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS, LONGEST_CARRIED_MS } from "./readings.ts";
 import type { Reading, WindowReading } from "./readings.ts";
 import { unreadAccounts } from "./unread-accounts.ts";
 
-// One or two lost captures, or a database that was away for a moment. A pool that
-// stopped comes back later than that.
+// Lost captures, or a database that was away for a moment. Carried any longer, a
+// balance is too old for the plan.
 const longestGap = LONGEST_CARRIED_MS;
 // How old a carried balance looks. The plan estimates the end of a period from
 // there, as it does from a real answer.
@@ -58,6 +58,8 @@ const holesIn = (rows: readonly Reading[]) =>
     return row.unavailable === true ? [{ from: i, to: i }] : [];
   });
 
+// The whole readings around each hole. An account can be away for weeks, so a gap
+// that is too long already isn't followed any further.
 const edgesOf = (
   rows: readonly Reading[],
   provider: string,
@@ -66,13 +68,17 @@ const edgesOf = (
   const edges = new Map<number, Edges>();
   for (const hole of holes) {
     let { from, to } = hole;
-    while (from >= 0 && !isWhole(rows[from], provider)) {
+    const short = () =>
+      (rows[to]?.at ?? Infinity) - (rows[from]?.at ?? -Infinity) < longestGap;
+    while (short() && !isWhole(rows[from], provider)) {
       from -= 1;
     }
-    while (to < rows.length && !isWhole(rows[to], provider)) {
+    while (short() && !isWhole(rows[to], provider)) {
       to += 1;
     }
-    edges.set(from, { from, to });
+    if (short()) {
+      edges.set(from, { from, to });
+    }
   }
   return [...edges.values()];
 };
@@ -87,7 +93,6 @@ const prove = (
   if (
     !before ||
     !after ||
-    after.at - before.at >= longestGap ||
     !weeks.some((week) => before.at >= week.from && after.at < week.to)
   ) {
     return;
@@ -105,11 +110,7 @@ const carriedTo = (
 ): WindowReading =>
   at >= end
     ? { ...w, observedAt: end, remaining: whole, reserved: 0, resetAt: null }
-    : {
-        ...w,
-        observedAt: Math.max(w.observedAt, at - carriedAge),
-        reserved: 0,
-      };
+    : { ...w, observedAt: Math.max(w.observedAt, at - carriedAge) };
 
 const carriedAt = (at: number, { before, ends, provider }: Proof) =>
   routesOf(before, provider).map((route) =>
@@ -117,7 +118,6 @@ const carriedAt = (at: number, { before, ends, provider }: Proof) =>
       {
         ...route,
         observedAt: at,
-        streams: 0,
         windows: route.windows.map((w) => carriedTo(at, w, ends.get(w.bucket))),
       },
       replayPosition(route) ?? 0
@@ -165,14 +165,13 @@ export const fillShortGaps = (
     const own = proofs.filter(
       ({ after, before }) => at > before.at && at < after.at
     );
+    const providers = new Set(own.map(({ provider }) => provider));
     // What another provider said in this minute stays, if anything.
-    const others =
-      row?.routes.filter((r) => own.every((p) => p.provider !== r.provider)) ??
-      [];
+    const others = row?.routes.filter((r) => !providers.has(r.provider)) ?? [];
     return filledMinute(
       at,
       [...own.flatMap((proof) => carriedAt(at, proof)), ...others],
-      row,
+      { providers, stored: row },
       cache
     );
   });

@@ -43,11 +43,15 @@ const follow = (
     : undefined;
 };
 
-// The next capture would have come a minute after the last one. A limit that ended
-// before that would not have been read again, gap or not. One that ended later can
-// have been used after its last reading, and nobody saw it.
+// Captures are due at second one of every minute, also after one that ran late.
+const nextDue = (at: number) =>
+  Math.floor((at - 1000) / minute) * minute + minute + 1000;
+
+// A limit that ended before the next capture was due would not have been read
+// again, gap or not. One that ended later can have been used after its last
+// reading, and nobody saw it.
 const lostNothing = (end: number, last: WindowReading, readAt: number) =>
-  end - readAt <= minute || last.remaining === 0;
+  end <= nextDue(readAt) || last.remaining === 0;
 
 const samePlans = (
   before: readonly RouteReading[],
@@ -55,9 +59,7 @@ const samePlans = (
 ) => {
   const keys = new Set(before.map(routeKey));
   return (
-    keys.size === before.length &&
-    before.length === after.length &&
-    after.every((r) => keys.has(routeKey(r)))
+    before.length === after.length && after.every((r) => keys.has(routeKey(r)))
   );
 };
 

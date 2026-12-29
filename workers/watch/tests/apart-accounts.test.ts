@@ -74,6 +74,22 @@ test("a seat without a week leaves the count of the others as it is", () => {
   assert.equal(now?.paid, 3);
 });
 
+test("a lost minute beside a seat changes nothing, whichever place the seat has", () => {
+  for (const name of ["account-0", seat]) {
+    const rows = changed(name, weekless);
+    const named = name === seat ? "account-0" : seat;
+    const [whole] = claudeIn(planned(rows, { named }));
+    const [lost] = claudeIn(
+      planned(
+        rows.filter((_, i) => i !== 15_000),
+        { named }
+      )
+    );
+    assert.equal(whole?.quality, "ready");
+    assert.deepEqual(lost, whole);
+  }
+});
+
 test("beside such a seat, more people get the reason instead of a count", () => {
   const { stages } = planned(withSeat);
   const later = stages[1]?.providers[0];

@@ -1,5 +1,6 @@
 import { keepApart, seatShare } from "./apart-accounts.ts";
 import {
+  asStored,
   includesProvider,
   patternOf,
   withoutAccounts,
@@ -250,7 +251,7 @@ export const prepareCapacity = (
       };
     }
     const provider = { ...current, periods: prior.periods };
-    const replaySamples = view.closed.filter(
+    const replaySamples = asStored(view.closed, name).filter(
       (row) => row.at >= start && row.at < to
     );
     const template = referenceFor(latest, name, equivalent(name, latest));
