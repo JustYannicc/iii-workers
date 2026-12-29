@@ -1,7 +1,6 @@
 // What of the folder is in the vault: every regular file as it is on disk, but for hidden files and
 // what an ignore rule keeps out. The history holds the files' own bytes, whatever Git's attributes
 // say (KEPT_AS_THEY_ARE).
-import { readFile, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
@@ -11,6 +10,7 @@ import { at } from "./in-the-way.ts";
 import { FOLDER, MAIN } from "./repository.ts";
 import { belowUnreadRules } from "./rules.ts";
 import { warnOnce } from "./warned.ts";
+import { ownText, replaceFile } from "./whole-file.ts";
 
 /** `git add --ignore-errors` answers 1 when it left out files it could not read. */
 const UNREADABLE = [1] as const;
@@ -213,6 +213,31 @@ const nothingLeaves = (dir: string, had: ReadonlyMap<string, string>) =>
     });
   });
 
+/** What an entry of another repository inside the folder begins with in the index. */
+const REPOSITORY = "160000 ";
+
+/**
+ * Takes the entries of repositories inside the folder out of the index: such a repository stays in
+ * the folder and is never looked into. Read as bytes, since a name need not be UTF-8.
+ */
+const leaveRepositoriesOut = (dir: string) =>
+  Effect.gen(function* leaveRepositoriesOutEffect() {
+    const { stdout } = yield* git(dir, ["ls-files", "-s", "-z"]);
+    const inside = stdout
+      .toString("latin1")
+      .split("\0")
+      .flatMap((entry) =>
+        entry.startsWith(REPOSITORY)
+          ? [`${entry.slice(entry.indexOf("\t") + 1)}\0`]
+          : []
+      );
+    if (inside.length > 0) {
+      yield* git(dir, ["update-index", "--force-remove", "-z", "--stdin"], {
+        input: Buffer.from(inside.join(""), "latin1"),
+      });
+    }
+  });
+
 /**
  * The folder's tree as it is now: every regular file, hidden and ignored ones excluded, no
  * symlinks. A file that cannot be read stays as the history has it, and nothing leaves while a file
@@ -220,6 +245,7 @@ const nothingLeaves = (dir: string, had: ReadonlyMap<string, string>) =>
  */
 export const folderTree = (dir: string) =>
   Effect.gen(function* folderTreeEffect() {
+    yield* leaveRepositoriesOut(dir);
     yield* seeEveryFile(dir);
     const had = new Map([
       ...(yield* takenHalfway(dir)),
@@ -264,8 +290,8 @@ const attributesOf = (dir: string) =>
 const linesOf = (dir: string) =>
   Effect.promise(async () => {
     try {
-      const text = await readFile(attributesOf(dir), "utf-8");
-      return text.trimEnd().split("\n");
+      const text = await ownText(attributesOf(dir));
+      return text === "" ? [] : text.trimEnd().split("\n");
     } catch {
       return [];
     }
@@ -289,12 +315,19 @@ export const keepsBytes = (dir: string) =>
 export const keepBytes = (dir: string) =>
   Effect.gen(function* keepBytesEffect() {
     const lines = yield* linesOf(dir);
-    yield* Effect.promise(async () => {
-      await writeFile(
-        attributesOf(dir),
-        `${[...lines, KEPT_AS_THEY_ARE].join("\n")}\n`
-      );
-    });
+    yield* replaceFile(
+      attributesOf(dir),
+      `${[...lines, KEPT_AS_THEY_ARE].join("\n")}\n`
+    );
     yield* forgetTheFiles(dir);
     yield* git(dir, ["config", WHOLE, "true"]);
+  });
+
+/** The same while the worker runs: `.git/info/attributes` may say something else by now. */
+export const stillKeepBytes = (dir: string) =>
+  Effect.gen(function* stillKeepBytesEffect() {
+    const lines = yield* linesOf(dir);
+    if (lines.at(-1) !== KEPT_AS_THEY_ARE) {
+      yield* keepBytes(dir);
+    }
   });

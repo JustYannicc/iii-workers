@@ -1,15 +1,19 @@
 // The `git` binary, as Effects. The vault's repository is plain Git on disk, so every step is a
 // git command; nothing here knows about notes. Its stderr can name paths, so it stays off wide
 // events: a failure carries the command's verb and exit code only.
-import { execFile } from "node:child_process";
+import nodePath from "node:path";
 
 import { Effect, Schema } from "effect";
 
 import { FolderUnavailable } from "./contract/failures.ts";
+import { startGit } from "./git-process.ts";
+import { foreignSetting } from "./own-settings.ts";
 
 export class GitFailed extends Schema.TaggedError<GitFailed>()("GitFailed", {
   command: Schema.String,
   exit: Schema.Int,
+  /** A setting in the vault's `.git` that is not the worker's own: the command did not run. */
+  setting: Schema.optionalKey(Schema.String),
 }) {
   override get message() {
     return `git ${this.command} failed (exit ${this.exit})`;
@@ -17,8 +21,12 @@ export class GitFailed extends Schema.TaggedError<GitFailed>()("GitFailed", {
 }
 
 /** A Git failure as the caller sees it. */
-export const gitUnavailable = (failure: GitFailed) =>
-  new FolderUnavailable({ code: `git-${failure.command}-${failure.exit}` });
+export const gitUnavailable = ({ command, exit, setting }: GitFailed) =>
+  new FolderUnavailable(
+    setting === undefined
+      ? { code: `git-${command}-${exit}` }
+      : { code: "git-settings", setting }
+  );
 
 export interface GitOptions {
   /** Bytes for stdin. */
@@ -34,55 +42,54 @@ export interface GitResult {
   readonly exit: number;
 }
 
-// Git must not ask, page, sign, or read the user's or system's configuration: the repository's
-// behaviour is the worker's alone.
-const ENV = {
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_TERMINAL_PROMPT: "0",
-  GIT_PAGER: "cat",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_LITERAL_PATHSPECS: "1",
-  LC_ALL: "C",
-};
+/** Said to every command, whatever the repository's own `config` says. */
+const ALWAYS = [
+  "core.fsmonitor=false",
+  "core.hooksPath=/dev/null",
+  "core.attributesFile=/dev/null",
+  "commit.gpgSign=false",
+].flatMap((setting) => ["-c", setting]);
 
-/** The process's exit code: 0 when it succeeded, -1 when it did not run. */
-const exitOf = (problem: { readonly code?: unknown } | null) => {
-  if (problem === null) {
-    return 0;
-  }
-  return typeof problem.code === "number" ? problem.code : -1;
-};
+/** The commands that compare: texts as they are, and never into a repository inside the folder. */
+const COMPARES: ReadonlySet<string> = new Set([
+  "diff",
+  "diff-files",
+  "diff-tree",
+  "log",
+]);
 
-/** Runs `git -C <dir> <args>`, failing with GitFailed on an exit code not accepted. */
+const AS_THEY_ARE = [
+  "--no-ext-diff",
+  "--no-textconv",
+  "--ignore-submodules=all",
+];
+
+/** Runs `git <args>` in the vault, failing with GitFailed on an exit code not accepted. */
 export const git = (
   dir: string,
   args: readonly string[],
   options: GitOptions = {}
 ): Effect.Effect<GitResult, GitFailed> =>
-  Effect.callback<GitResult, GitFailed>((resume) => {
-    const child = execFile(
-      "git",
-      ["-C", dir, ...args],
-      {
-        encoding: "buffer",
-        env: { ...process.env, ...ENV, ...options.env },
-        maxBuffer: 512 * 1024 * 1024,
-      },
-      (problem, stdout) => {
-        const exit = exitOf(problem);
-        if (exit === 0 || options.accept?.includes(exit) === true) {
-          resume(Effect.succeed({ exit, stdout }));
-        } else {
-          resume(Effect.fail(new GitFailed({ command: args[0] ?? "", exit })));
-        }
-      }
-    );
-    if (options.input !== undefined) {
-      child.stdin?.end(options.input);
+  Effect.gen(function* gitEffect() {
+    const [command = "", ...rest] = args;
+    const setting = yield* foreignSetting(dir, command === "init");
+    if (setting !== undefined) {
+      return yield* new GitFailed({ command, exit: -1, setting });
     }
-    return Effect.sync(() => {
-      child.kill();
-    });
+    const result = yield* startGit(
+      dir,
+      nodePath.join(dir, ".git"),
+      [
+        ...ALWAYS,
+        command,
+        ...(COMPARES.has(command) ? AS_THEY_ARE : []),
+        ...rest,
+      ],
+      options
+    );
+    return result.exit === 0 || options.accept?.includes(result.exit) === true
+      ? result
+      : yield* new GitFailed({ command, exit: result.exit });
   });
 
 /** stdout as text without the final newline. */

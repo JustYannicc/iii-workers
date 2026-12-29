@@ -601,7 +601,6 @@
     "workers/migros/stand-in/shop.ts": 3,
     "workers/migros/stand-in/world.ts": 3,
     "workers/migros/tests/checkout.test.ts": 1,
-    "workers/obsidian/src/git.ts": 1,
     "workers/obsidian/src/vault.ts": 2,
     "workers/obsidian/tests/obsidian.test.ts": 2,
     "workers/reader/src/extract.ts": 1,
