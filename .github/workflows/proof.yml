@@ -8,44 +8,35 @@ env:
   REPOSITORY: JustYannicc/workers
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  suite:
+  harness:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { commit: 9caf1414782a4ebee759acbedfb240c3cb8630d5, scenarios: "INT-046 INT-067 INT-071", more: "" }
-          - { commit: 196d8d0271d5d2cfc7cb5506d610543ce8a1a337, scenarios: "INT-046 INT-070", more: "acp-client" }
+        run:
+          - cargo test --locked --all-features --no-fail-fast
+          - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
+          - cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration && make integration-validate
     env:
-      COMMIT: ${{ matrix.commit }}
+      COMMIT: 6012d59cf75ec8cb30b7df3e2b5d2d1890c507d3
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Clippy, unit tests and validation of the suite
-        env:
-          SKIP_UI_BUILD: "1"
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_TEST_DEBUG: "0"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's page
         run: |
-          mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Run it
+        run: |
           rustup show active-toolchain || rustup toolchain install
-          cd harness
-          cargo fmt -p harness-integration --check
-          cargo clippy --locked -p harness-integration --all-targets -- -D warnings
-          cargo test --locked -p harness-integration
-          make integration-validate
-      - name: Tests of the CI scripts
-        run: pip install -q --break-system-packages pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_harness_stack_bundle.py .github/scripts/tests/test_discover_changed_workers.py
+          cd harness && ${{ matrix.run }}
   scenario:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { commit: 9caf1414782a4ebee759acbedfb240c3cb8630d5, scenarios: "INT-046 INT-067 INT-071", more: "" }
-          - { commit: 196d8d0271d5d2cfc7cb5506d610543ce8a1a337, scenarios: "INT-046 INT-070", more: "acp-client" }
     env:
-      COMMIT: ${{ matrix.commit }}
+      COMMIT: 6012d59cf75ec8cb30b7df3e2b5d2d1890c507d3
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -67,10 +58,10 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1
           rustup show active-toolchain || rustup toolchain install
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database ${{ matrix.more }} harness harness-integration
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database harness harness-integration
       - name: Run the scenarios
         run: |
-          for scenario in ${{ matrix.scenarios }}; do
+          for scenario in INT-046; do
             make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/bin" INTEGRATION_SCENARIO=$scenario || failed=1
           done
           exit ${failed:-0}
