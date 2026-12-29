@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/reload-look-1"]
+    branches: ["proof/chat-traffic-4"]
 permissions:
   contents: read
 env:
@@ -16,7 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "only a look: the page after a reload", cold: true, at: 4aa862950212d4014bc0b8c6f8121fd552161c36, folder: ade, run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic || true)" }
+          - { name: "an open chat keeps its limits, six times", cold: true, at: f8a0128f15a0f11a806fe9ee7ea5f198194428c1, folder: ade, run: "(cd web && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/chat-traffic.spec.ts && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 6)" }
+          - { name: "everything the cold start step runs", cold: true, at: f8a0128f15a0f11a806fe9ee7ea5f198194428c1, folder: ade, run: "(cd web && pnpm test:cold-start)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
