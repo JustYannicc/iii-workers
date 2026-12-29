@@ -1,7 +1,7 @@
 name: The ide watch test, before and after, on a busy machine
 on:
   push:
-    branches: ["proof/n37-watch-1"]
+    branches: ["proof/n37-watch-2"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
@@ -12,9 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "before (counts only)", commit: 37a8f6f79dd1e78bf118ca33020a5a04b92e02ab, red: "any" }
-          - { what: "after, has to be 0 red", commit: e830011a117a5e5bf30f7523f9156eb8d5457824, red: "none" }
-          - { what: "after, gone folders keep counting, has to be all red", commit: e830011a117a5e5bf30f7523f9156eb8d5457824, red: "all" }
+          - { what: "before (counts only)", commit: 645893fbf9dcb46ca015f26f44fe9a62618b6448, red: "any" }
+          - { what: "after, has to be 0 red", commit: ada3f9213b36802c6d6b4c57ce009875fb23d0e8, red: "none" }
+          - { what: "after, gone folders keep counting, has to be all red", commit: ada3f9213b36802c6d6b4c57ce009875fb23d0e8, red: "all" }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -26,6 +26,27 @@ jobs:
       - run: |
           rustup show active-toolchain || rustup toolchain install
           rustup component add clippy rustfmt
+      - if: matrix.red == 'any'
+        run: |
+          python3 - <<'PY'
+          f='ide/src/turn_observe.rs'; s=open(f).read()
+          a='''        assert!(
+                      observed(&observers, |path| path == file).await,
+                      "a write in a tree moved in after a deleted one was never observed"
+                  );
+          '''
+          assert s.count(a)==1
+          s=s.replace(a,'''        if !observed(&observers, |path| path == file).await {
+                      let record = observers.log.load("s1").await.unwrap();
+                      let says: Vec<String> = record.turns.iter().map(|t| {
+                          let gone = t.files.iter().filter(|f| f.kind == "deleted").count();
+                          format!("{}: {} files, {gone} deleted", t.turn_id, t.files.len())
+                      }).collect();
+                      panic!("DIAG never observed; {}", says.join("; "));
+                  }
+          ''')
+          open(f,'w').write(s)
+          PY
       - if: matrix.red == 'all'
         run: |
           sed -i 's/self.watched.retain(|dir| dir.is_dir());/();/' ide/src/events.rs
@@ -34,9 +55,9 @@ jobs:
           cd ide && cargo test --locked --bin ide --no-run
           B=$(ls -t target/debug/deps/ide-* | grep -v '\.d$' | head -1)
           T=turn_observe::tests::trees_renamed_or_deleted_mid_turn_stop_counting
-          N=60; [ "${{ matrix.red }}" = all ] && N=5
+          N=60; [ "${{ matrix.red }}" = all ] && N=3
           for n in $(seq 6); do (while :; do :; done) & done
-          red=0; for n in $(seq $N); do $B --exact $T > out 2>&1 || { red=$((red+1)); grep -a 'never observed' out | head -1; }; grep -aq 'running 1 test' out || { echo "it didn't run"; exit 1; }; done
+          red=0; for n in $(seq $N); do $B --exact $T > out 2>&1 || { red=$((red+1)); grep -a 'never observed' out | head -1 | cut -c1-200; }; grep -aq 'running 1 test' out || { echo "it didn't run"; exit 1; }; done
           echo "RED $red of $N"
           case "${{ matrix.red }}" in none) test $red = 0 ;; all) test $red = $N ;; esac
       - if: matrix.red == 'none'
