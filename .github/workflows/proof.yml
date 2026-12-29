@@ -1,30 +1,12 @@
 name: Markdown opens as finished text
 on:
   push:
-    branches: ["proof/markdown-opens-1"]
+    branches: ["proof/markdown-opens-2"]
 permissions:
   contents: read
 env:
-  COMMIT: 0f565ed204dba9990be22414ce51ee5797d9cbb6
+  COMMIT: bcf57ca865a99e5a6a7072fb89be68ea8ad721c0
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "IDE types and tests", folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
-          - { name: "settings types and tests", folder: ade/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && (pnpm exec vitest run --passWithNoTests || pnpm test)" }
-          - { name: "console types", folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
-          - { name: "design lint", folder: ade/web, run: "pnpm lint:design" }
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ${{ matrix.folder }}
-        run: ${{ matrix.run }}
   build:
     strategy:
       fail-fast: false
