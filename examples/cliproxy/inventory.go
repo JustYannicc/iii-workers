@@ -96,6 +96,8 @@ type window struct {
 	Shared     bool   `json:"shared"`
 }
 
+func (w window) empty() bool { return w.Remaining <= 0 }
+
 // ResetAt uses zero internally for a provider window with no published reset.
 // Keep that distinction visible to callers without putting a synthetic time
 // on the wire.
@@ -207,10 +209,25 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 	a.gate.fallbackStale = len(a.gate.reads) != 0
 	order := a.beginLocked()
 	a.gate.mu.Unlock()
-	a.reading = a.observeActive(ctx, version, c, held, order)
+	asking := ctx
+	if a.quota.evidence() == nil {
+		// The look goes on without its caller, for whoever comes next.
+		asking = context.WithoutCancel(ctx)
+	}
+	next := a.observeActive(asking, version, c, held, order)
+	if a.outlasts(a.reading, next) {
+		a.reading.notRotated = held
+		return a.reading
+	}
+	if next.paused && a.reading.Healthy {
+		// The reading that outlasted the last look is over. A capture has not
+		// heard of that look yet.
+		next.paused = false
+	}
+	a.reading = next
 	// A detached rotation can finish after its caller left. An aborted
 	// follow-up is no evidence against the rotation's provider answer.
-	if ctx.Err() == nil || a.reading.Healthy || !a.reading.Connected {
+	if asking.Err() == nil || a.reading.Healthy || !a.reading.Connected {
 		a.rememberDuring(a.reading, nil, order)
 	}
 	return a.reading
@@ -221,7 +238,7 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 // Scheduled observations call observe and can only veto.
 func (a *slot) observeActive(ctx context.Context, version string, c credential, held bool, order observationOrder) reading {
 	r := a.observe(ctx, version, c, held, order.active)
-	if a.quota != nil {
+	if a.quota != nil && !r.paused {
 		a.quota.publish(order.active, r)
 	}
 	return r
@@ -233,13 +250,16 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 	if e := a.quota.evidence(); e != nil {
 		return a.observeClaude(ctx, e, version, c, held, order)
 	}
-	if a.usagePaused() {
-		return reading{version: version, Connected: true, paused: true, notRotated: held, Windows: []window{}}
+	last, paused, ended := a.beginLook(version)
+	if paused {
+		last.notRotated = held
+		return last
 	}
 	r, said := a.askUsage(ctx, version, c, held, order)
 	if said.status != 0 && said.status != http.StatusOK || said.retryAfter != "" {
 		a.deferObservation(said.retryAfter, said.status)
 	}
+	ended(ctx, r, said)
 	return r
 }
 
@@ -249,6 +269,8 @@ type usageAnswer struct {
 	status     int
 	retryAfter string
 	unread     bool
+	// ChatGPT's page gave an old answer, but one that closes the account.
+	ends bool
 	// What Claude's page says about use beyond the plan.
 	extra extraWord
 }
@@ -304,6 +326,11 @@ func (a *slot) askUsage(ctx context.Context, version string, c credential, held 
 	}
 	// Then it says nothing yet, but that extra usage is on counts all the same.
 	if old && said.extra != extraPossible {
+		if a.Provider == "codex" {
+			u := usageWindows{slot: a, now: now}
+			u.listed, _ = listing(a.Provider, data)
+			said.ends = !u.codex(data) || u.blocked.all || slices.ContainsFunc(u.result, window.empty)
+		}
 		return r, said
 	}
 	said.unread = false

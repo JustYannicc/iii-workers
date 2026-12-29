@@ -308,6 +308,7 @@ func TestARequestThatNeverLeftKeepsTheSignIn(t *testing.T) {
 				// The route is back: the account serves, and renews later.
 				b.at.Store(cut(""))
 				a.reading.ObservedAt = 0
+				a.forgetFailedLooks() // the pause after the failed look is over
 				writes := f.store.writesNow()
 				if !a.probe(t.Context()).usable() || f.store.writesNow() != writes {
 					t.Fatal("the account does not serve, or renewed without waiting")

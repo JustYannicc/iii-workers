@@ -290,6 +290,7 @@ func TestStaleQuotaOutranksNotRotated(t *testing.T) {
 	}
 	failing.Store(false)
 	a.reading.ObservedAt = 0
+	a.forgetFailedLooks() // the pause after the failed read is over
 	if got := statusOfOne(t, f); got != "not_rotated" {
 		t.Fatal("a refused drain with a fresh quota reported", got)
 	}
