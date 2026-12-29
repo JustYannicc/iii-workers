@@ -1,5 +1,5 @@
 // Who can use the parts of a project, changed once GitLab has them as the person read them.
-import { given } from "connect/service";
+import { given, wasNotSent } from "connect/service";
 import { Effect, Schema } from "effect";
 import * as Predicate from "effect/Predicate";
 import { implement } from "iii-effect";
@@ -121,16 +121,16 @@ export const changeFeaturesLive = implement(
         Object.fromEntries<boolean | string>(changes.flatMap(sentFor))
       );
       const level = changes.find((one) => isLevelLost(first.has, one));
-      // The first one went through, so a refusal of the second leaves what that has.
+      // The first one went through, so a refusal of the second leaves what that has, and so does a second
+      // one that certainly was not sent: that nothing was sent would be true of it alone.
       const { has, isAnswered } =
         level === undefined || !first.isAnswered
           ? first
           : yield* send({ [fieldOf(level.feature)]: level.to }).pipe(
-              Effect.catchTag("ServiceRefused", (refused) =>
-                // Sent on to elsewhere, nobody can tell whether it was made: the failure says so.
-                refused.status < 400
-                  ? Effect.fail(refused)
-                  : Effect.succeed(first)
+              Effect.catchIf(
+                (failure) =>
+                  failure._tag === "ServiceRefused" || wasNotSent(failure),
+                () => Effect.succeed(first)
               )
             );
       const levels = (of: typeof Levels.Type) =>
