@@ -9,7 +9,12 @@ import { test, vi } from "vitest";
 
 import { accountsList } from "../../src/contracts.ts";
 import { poolMode } from "../../src/pool-contracts.ts";
-import { resetsList, resetsUsed, resetUse } from "../../src/resets-contract.ts";
+import {
+  resetsAllow,
+  resetsList,
+  resetsUsed,
+  resetUse,
+} from "../../src/resets-contract.ts";
 import type { ResetResult } from "../../src/resets-contract.ts";
 import { fixtureResets } from "../../ui/fixtures/resets.ts";
 import type { ResetScene } from "../../ui/fixtures/resets.ts";
@@ -17,6 +22,7 @@ import { SAMPLE_NOW, sampleList } from "../../ui/fixtures/sample.ts";
 import { renderModels } from "./models.ts";
 
 const decodeList = Schema.decodeUnknownSync(resetsList.input);
+const decodeAllow = Schema.decodeUnknownSync(resetsAllow.input);
 const decodeUse = Schema.decodeUnknownSync(resetUse.input);
 
 const click = async (button: HTMLButtonElement | undefined) => {
@@ -45,6 +51,7 @@ const show = async (
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(SAMPLE_NOW);
   const resets = fixtureResets(scene);
+  let allowed = false;
   const rows = given.rows ?? sampleList;
   const host = fakeConsole(async (id, payload) => {
     switch (id) {
@@ -62,7 +69,11 @@ const show = async (
         return resets.list((given.now ?? rows).accounts, index);
       }
       case resetsUsed.id: {
-        return { instance: "main", uses: given.used ?? [] };
+        return { instance: "main", on: allowed, uses: given.used ?? [] };
+      }
+      case resetsAllow.id: {
+        allowed = decodeAllow(payload).on;
+        return { on: allowed };
       }
       case resetUse.id: {
         const input = decodeUse(payload);
@@ -465,4 +476,28 @@ test("what the gateway used by itself stands above the accounts, with how it wen
     lines[1] ?? "",
     /for claude-spare, and Claude did not confirm it\. If it was used, 0 left\.$/u
   );
+});
+
+test("the switch for using saved resets by itself asks before it goes on, and not before it goes off", async () => {
+  const { container, count, dialog } = await show("available");
+  const press = async (label: string) => {
+    await click(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === label
+      )
+    );
+  };
+  assert.match(container.textContent ?? "", /when everything is used up: off/u);
+  await press("Switch on");
+  assert.match(dialog()?.textContent ?? "", /cannot be taken back/u);
+  await press("Cancel");
+  assert.equal(count(resetsAllow.id), 0);
+  await press("Switch on");
+  await press("Switch it on");
+  assert.equal(count(resetsAllow.id), 1);
+  assert.match(container.textContent ?? "", /when everything is used up: on/u);
+  await press("Switch off");
+  assert.equal(dialog(), null);
+  assert.equal(count(resetsAllow.id), 2);
+  assert.match(container.textContent ?? "", /when everything is used up: off/u);
 });

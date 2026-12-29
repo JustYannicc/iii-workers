@@ -75,6 +75,7 @@ export {
 } from "./accounts-contract.ts";
 export {
   ResetRefused,
+  resetsAllow,
   resetsList,
   resetsUsed,
   resetUse,

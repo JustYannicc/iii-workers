@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Clock, Context, Effect, Semaphore } from "effect";
-import { failureKind, implement } from "iii-effect";
+import { EvlogLogger, failureKind, implement } from "iii-effect";
 import {
   deviceTakesNotices,
   noticeToDevice,
@@ -19,10 +19,11 @@ import type { ResetFile } from "./resets-ask.ts";
 import { claude } from "./resets-claude.ts";
 import {
   ResetRefused,
+  resetsAllow,
   resetsUsed,
   resetUseWhenEmpty,
 } from "./resets-contract.ts";
-import { resetDays } from "./resets-days.ts";
+import { changeNote, readNote } from "./resets-note.ts";
 import { heldUntil, HOLD_MS, pressesOf } from "./resets-record.ts";
 import { DAY_MS, resetToUse } from "./resets-rule.ts";
 import type { Asked } from "./resets-rule.ts";
@@ -176,14 +177,14 @@ const useOne = (
       told: false,
     };
     // Written before anything is sent, first where only this gateway writes, then where another one sees it.
-    const dayFile = yield* resetDays;
-    const days = yield* dayFile.read.pipe(Effect.mapError(refused));
-    if (at - (days[account] ?? -Infinity) < DAY_MS) {
+    const isFree = yield* changeNote((note) =>
+      note.allowed && at - (note.days[account] ?? -Infinity) >= DAY_MS
+        ? { ...note, days: { ...note.days, [account]: at } }
+        : undefined
+    ).pipe(Effect.mapError(refused));
+    if (!isFree) {
       return yield* refused("busy");
     }
-    yield* dayFile
-      .write({ ...days, [account]: at })
-      .pipe(Effect.mapError(refused));
     const isMine = yield* changeUses(connection, (uses) =>
       uses.some((other) => other.account === account && isToday(other, at))
         ? undefined
@@ -266,6 +267,17 @@ const tell = (connection: Connection) =>
     )
   );
 
+/** The page's switch: `callers: "app"` lets only a page of the console through, where a person presses it. */
+export const resetsAllowLive = implement(resetsAllow, ({ on }) =>
+  Effect.gen(function* allow() {
+    yield* changeNote((note) => ({ ...note, allowed: on })).pipe(
+      Effect.mapError(refused)
+    );
+    (yield* EvlogLogger).set({ gateway: { resetWhenEmpty: { allowed: on } } });
+    return { on };
+  })
+);
+
 export const resetsUsedLive = implement(resetsUsed, ({ instance: name }) =>
   Effect.gen(function* listUses() {
     const { connection } = yield* open(name);
@@ -273,6 +285,7 @@ export const resetsUsedLive = implement(resetsUsed, ({ instance: name }) =>
       (yield* usesOf(connection).pipe(Effect.mapError(refused))) ?? [];
     return {
       instance: connection.instance.name,
+      on: (yield* readNote.pipe(Effect.mapError(refused))).allowed,
       uses: uses.toReversed().map((use) => sentOf(connection, use)),
     };
   })
@@ -288,6 +301,10 @@ export const resetUseWhenEmptyLive = implement(
         log.set({ gateway: { resetWhenEmpty: { nothing } } });
         return { instance, nothing };
       };
+      const { allowed, days } = yield* readNote.pipe(Effect.mapError(refused));
+      if (!allowed) {
+        return say("switched_off" as const);
+      }
       const now = yield* Clock.currentTimeMillis;
       const looked = yield* ResetLooks;
       const uses =
@@ -301,9 +318,6 @@ export const resetUseWhenEmptyLive = implement(
           }),
         };
       }
-      const days = yield* (yield* resetDays).read.pipe(
-        Effect.mapError(refused)
-      );
       const { entries } = yield* readAccounts(connection, false);
       const out = new Set(
         entries.flatMap((entry) =>
@@ -349,6 +363,10 @@ export const resetUseWhenEmptyLive = implement(
       const { account, grant } = chosen;
       if (!("ready" in account)) {
         return say("no_reset" as const);
+      }
+      // Switched off while the accounts were read.
+      if (!(yield* readNote.pipe(Effect.mapError(refused))).allowed) {
+        return say("switched_off" as const);
       }
       const used = yield* useOne(connection, account, grant);
       yield* tell(connection);

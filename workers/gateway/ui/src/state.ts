@@ -39,7 +39,12 @@ import {
   usageSeries,
 } from "../../src/history-contract.ts";
 import type { UsageAccountSeries } from "../../src/history-contract.ts";
-import { resetsList, resetsUsed, resetUse } from "../../src/resets-contract.ts";
+import {
+  resetsAllow,
+  resetsList,
+  resetsUsed,
+  resetUse,
+} from "../../src/resets-contract.ts";
 import type { AccountResets } from "../../src/resets-contract.ts";
 import { accountsAway, balanceAway, noAnswer } from "./old-figures.ts";
 import { accountPages, addAccountPage } from "./pool/account-pages.ts";
@@ -356,6 +361,8 @@ export const accountWrite = Atom.family((index: string) => {
  * Has a lab's shares used by the proxy, or no longer. The gateway changes nothing when others are in
  * use than the person saw. Busy until what is in use has been read again, however it went.
  */
+const sendAllow = action(resetsAllow, writeOptions);
+
 export const applyShares = Atom.family((provider: SharedLab) => {
   const send = action(balanceApply, writeOptions);
   return Atom.fn<{
@@ -376,6 +383,17 @@ export const applyShares = Atom.family((provider: SharedLab) => {
     })
   );
 });
+
+/** The switch that lets the gateway use saved resets by itself. */
+export const allowResets = Atom.fn<boolean>()((on, get) =>
+  Effect.gen(function* allow() {
+    // A call made while the tab is away would go out once it is back, long after the yes.
+    yield* requireConnected;
+    const answered = yield* Effect.exit(get.setResult(sendAllow, { on }));
+    get.refresh(resetsByGateway);
+    return yield* answered;
+  })
+);
 
 /** One account's resets and limits, asked of the vendor now: what the question before a use says. */
 export const checkResets = Atom.family((index: string) => {
