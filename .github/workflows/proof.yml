@@ -8,7 +8,7 @@ env:
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  COMMIT: dbdc6ca529e8087371a3256228fc510a11f3d764
+  COMMIT: cd39044a05cf276cdb52aea429f791e7bfd767c5
 jobs:
   linux:
     name: All tests and Clippy on Linux
@@ -29,3 +29,31 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
+  mac:
+    name: A real Codex and the changed tests on macOS
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install Codex and its adapter
+        run: |
+          for v in 0.156.0 0.180.0; do npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$v" "@openai/codex@$v"; done
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/adapter" @agentclientprotocol/codex-acp@2.13.0
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/probe.mjs" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/linked-probe.mjs"
+      - name: A sandboxed command through a link and in the folder itself
+        run: |
+          f=0; for v in 0.156.0 0.180.0; do
+            codex="$RUNNER_TEMP/codex/$v/node_modules/.bin/codex"; "$codex" --version
+            node "$RUNNER_TEMP/probe.mjs" "$codex" || f=1
+            node "$RUNNER_TEMP/probe.mjs" "$codex" "$RUNNER_TEMP/adapter/node_modules/@agentclientprotocol/codex-acp/dist/index.js" || f=1
+          done; exit $f
+      - name: The changed tests
+        if: always()
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          cargo test --locked --all-features --test recheck --test follow_up
