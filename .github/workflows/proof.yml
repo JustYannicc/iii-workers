@@ -11,9 +11,15 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - commit: b7d0e5871ccf8ace200c7a26195ff1c5faeee902
+          - commit: b9439bc108dcfa4b3e1744af5a5a14d22cb89887
             run: >-
-              cd ide && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+              cd provider-claude-code && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - commit: b9439bc108dcfa4b3e1744af5a5a14d22cb89887
+            run: >-
+              cd home && cargo test --locked every_function_of_the_repository && cd ../harness && cargo check --locked --workspace --all-targets
+          - commit: b9439bc108dcfa4b3e1744af5a5a14d22cb89887
+            run: >-
+              cd ade/web && export III_ENGINE_URL=ws://127.0.0.1:9 III_CONSOLE_URL=http://127.0.0.1:9 && pnpm run typecheck && pnpm exec vitest run src/components/chat src/lib
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
