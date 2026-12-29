@@ -1,51 +1,38 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/ask-what-changed-1"]
+    branches: ["proof/weak-signal-1"]
 permissions:
   contents: read
-env:
-  III_TELEMETRY_ENABLED: "false"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
-  SKIP_UI_BUILD: "1"
 jobs:
-  green:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "2912 after its test was put right", at: c43be5385fd4e1ddd140db5be4baa5f3be9e8b28, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec biome check src/hooks/use-conversations.ts src/hooks/use-conversations.changes.test.tsx && pnpm exec vitest run src/hooks src/lib/draft-after-break.test.ts src/lib/engine-return.readers.test.tsx)" }
+  sdk:
+    name: "the browser SDK's tests, types and a real engine"
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 40
+    env: { III_TELEMETRY_ENABLED: "false" }
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 4e49917a6be6268b4f99ff1facfabaa87999cad3 && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Build the worker's pages, if it has any
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
-      - name: Get the engine some tests start
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...'
+      - name: Get the engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: The ADE and a browser
-        if: matrix.cold
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin"
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Types and unit tests
+        working-directory: sdk/packages/node/iii-browser
+        run: pnpm exec tsc --noEmit && pnpm exec vitest run
+      - name: On a real engine
+        env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
         run: |
-          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
-          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
-          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
-          cargo build --locked --manifest-path ../session-manager/Cargo.toml
-          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
-      - name: Run it
-        working-directory: ${{ matrix.folder }}
-        run: |
-          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          cp "$III_BIN" ./iii && chmod +x ./iii
+          bash scripts/start-iii.sh --config sdk/fixtures/config-test.yaml --port 49199
+          cd sdk/packages/node/iii-browser && pnpm exec vitest run --config vitest.integration.config.ts tests/integration/dead-connection.test.ts
