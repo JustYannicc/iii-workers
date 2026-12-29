@@ -1,0 +1,691 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index b45f4c8d7b..a9af58a99a 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -22,6 +22,10 @@
+ 
+ ### Added
+ 
++- **A chat prints as a chat.** The browser's Print puts every loaded message on paper, and nothing of
++  the console around it: light also from the dark theme, with long code wrapped and wide tables in
++  full. It is the chat you used last; a page beside it prints as before. If older messages aren't
++  loaded, the first line says so.
+ - **A chat in Claude Code, Codex or another agent takes the name its agent gives it.** The first
+   words stay as its title only until then (`title_by: "client"`).
+ - **A chat that only reads says so.** An investigation of Sentinel's is held to the functions it
+diff --git a/ade/web/e2e/stress/README.md b/ade/web/e2e/stress/README.md
+index ab53a9f7b0..76fdcf46fd 100644
+--- a/ade/web/e2e/stress/README.md
++++ b/ade/web/e2e/stress/README.md
+@@ -42,6 +42,7 @@ It proves in a real layout what jsdom cannot: the mounted rows stay bounded whil
+ a session grows, and scrolling, history landing and jumps keep the reader's
+ place. The same page with `?sidebar=300` does the same for `ConversationSidebar`.
+ It asserts behaviour, not timings, so it has no budgets.
++`transcript-print.spec.ts` does it for a print, which draws every loaded row.
+ 
+ ## Cold start
+ 
+diff --git a/ade/web/e2e/stress/playwright.config.ts b/ade/web/e2e/stress/playwright.config.ts
+index 19dae21b24..c22fec60f6 100644
+--- a/ade/web/e2e/stress/playwright.config.ts
++++ b/ade/web/e2e/stress/playwright.config.ts
+@@ -9,7 +9,11 @@ import { defineConfig } from '@playwright/test'
+  */
+ export default defineConfig({
+   testDir: '.',
+-  testMatch: ['traces-stress.spec.ts', 'transcript-window.spec.ts'],
++  testMatch: [
++    'traces-stress.spec.ts',
++    'transcript-window.spec.ts',
++    'transcript-print.spec.ts',
++  ],
+   fullyParallel: false,
+   workers: 1,
+   retries: 0,
+diff --git a/ade/web/e2e/stress/transcript-print.spec.ts b/ade/web/e2e/stress/transcript-print.spec.ts
+new file mode 100644
+index 0000000000..145bea1438
+--- /dev/null
++++ b/ade/web/e2e/stress/transcript-print.spec.ts
+@@ -0,0 +1,102 @@
++import { expect, type Page, test } from '@playwright/test'
++
++/** A print draws every loaded row; a list on the screen only those in view. */
++
++const LIST = '[data-message-list]'
++
++const open = async (page: Page, query: string) => {
++  await page.goto(`/transcript-stress.html?${query}`)
++  await expect(page.locator(LIST)).toHaveCount(1)
++  await expect(page.locator('[data-transcript-opening]')).toHaveCount(0)
++}
++
++/** What is drawn when the browser takes its picture. */
++const print = (page: Page) =>
++  page.evaluate(() => {
++    window.dispatchEvent(new Event('beforeprint'))
++    const list = document.querySelector('[data-print-list]')
++    const drawn = {
++      first: list?.querySelector('[data-message-row="user-0"]') != null,
++      last: list?.querySelector('[data-message-row="reply-199"]') != null,
++      spacers: list?.querySelectorAll('[data-transcript-spacer]').length,
++      older: list?.textContent?.includes('older messages weren\u2019t loaded'),
++    }
++    window.dispatchEvent(new Event('afterprint'))
++    return drawn
++  })
++
++/** The row at the top of the view, and where it stands. */
++const place = (page: Page) =>
++  page.evaluate((selector) => {
++    const list = document.querySelector<HTMLElement>(selector)
++    const top = list?.getBoundingClientRect().top ?? 0
++    const row = Array.from(
++      list?.querySelectorAll<HTMLElement>(
++        '.chat-message-stack > [data-message-row]',
++      ) ?? [],
++    ).find((one) => one.getBoundingClientRect().bottom > top)
++    return {
++      row: row?.dataset.messageRow,
++      top: Math.round((row?.getBoundingClientRect().top ?? 0) - top),
++    }
++  }, LIST)
++
++/** The place, once it is the same twice in a row. */
++const atRest = async (page: Page) => {
++  let last = await place(page)
++  await expect(async () => {
++    const before = last
++    last = await place(page)
++    expect(last).toEqual(before)
++  }).toPass({ intervals: [200] })
++  return last
++}
++
++test('a print draws the whole chat, and the reader stays', async ({ page }) => {
++  await open(page, 'turns=200')
++  await page.evaluate((selector) => {
++    const list = document.querySelector<HTMLElement>(selector)
++    list?.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true }))
++    if (list) list.scrollTop = 20_000
++  }, LIST)
++  const before = await atRest(page)
++  expect(await print(page)).toEqual({
++    first: true,
++    last: true,
++    spacers: 0,
++    older: false,
++  })
++  const after = await atRest(page)
++  expect(after.row).toBe(before.row)
++  expect(Math.abs(after.top - before.top)).toBeLessThan(3)
++  expect(
++    await page.locator('.chat-message-stack > [data-message-row]').count(),
++  ).toBeLessThan(60)
++})
++
++test('only the chat is on the paper, and all of its lines', async ({
++  page,
++}) => {
++  await open(page, 'turns=20')
++  await page.emulateMedia({ media: 'print' })
++  const paper = await page.evaluate(() => {
++    const beside = document.body.appendChild(document.createElement('aside'))
++    beside.textContent = 'A sidebar'
++    window.dispatchEvent(new Event('beforeprint'))
++    const list = document.querySelector<HTMLElement>('[data-print-list]')
++    const seen = {
++      beside: beside.checkVisibility(),
++      list: list?.checkVisibility(),
++      // Nothing scrolls on paper.
++      cut: list ? list.scrollHeight - list.clientHeight : null,
++    }
++    window.dispatchEvent(new Event('afterprint'))
++    return { ...seen, after: beside.checkVisibility() }
++  })
++  expect(paper).toEqual({ beside: false, list: true, cut: 0, after: true })
++})
++
++test('a print says that older messages are missing', async ({ page }) => {
++  await open(page, 'turns=20&more=1')
++  expect(await print(page)).toMatchObject({ first: true, older: true })
++})
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index a7509dc065..98436525d1 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -131,7 +131,9 @@ import {
+   windowedRowIndexes,
+ } from './transcript-window'
+ import type { TurnVisualPhase } from './turn-visual-state'
++import { usePrintChat } from './use-print-chat'
+ import './chat-motion.css'
++import './print.css'
+ import './tool-group.css'
+ 
+ interface MessageListProps {
+@@ -774,7 +776,10 @@ export function MessageList({
+     [pinRow],
+   )
+   const selectedRows = useSelectedRowKeys(contentRef)
++  const printing = usePrintChat(containerRef, flatRows.length > 0)
+   const pinnedRowIndexes = useMemo(() => {
++    // Paper has no view to draw around.
++    if (printing) return new Set(flatRows.keys())
+     const pinned = new Set<number>()
+     flatRows.forEach((flat, index) => {
+       if (isLiveRow(flat)) pinned.add(index)
+@@ -807,6 +812,7 @@ export function MessageList({
+     }
+     return pinned
+   }, [
++    printing,
+     flatRows,
+     focusMessageId,
+     rowIndexById,
+@@ -1918,6 +1924,12 @@ export function MessageList({
+           className="chat-message-stack mx-auto flex max-w-180 flex-col gap-y-6 @2xl:gap-y-8"
+         >
+           {header}
++          {printing && history?.hasMore ? (
++            <p className="hidden pb-4 font-sans text-xs text-ink-faint print:block">
++              This chat begins earlier. Its older messages weren’t loaded and
++              aren’t printed.
++            </p>
++          ) : null}
+           {history && messages.length > 0 ? (
+             <HistoryEdgeRow
+               ref={topSentinelRef}
+diff --git a/ade/web/src/components/chat/print.css b/ade/web/src/components/chat/print.css
+new file mode 100644
+index 0000000000..c3886daca8
+--- /dev/null
++++ b/ade/web/src/components/chat/print.css
+@@ -0,0 +1,99 @@
++/* A chat on paper: `use-print-chat.ts` marks the way from the page down to its
++   list, and only that is shown. Everything on the way is an ordinary block, so
++   the chat runs over as many pages as it needs. */
++@media print {
++  [data-print-way] > :not([data-print-way], [data-print-list]) {
++    display: none !important;
++  }
++
++  [data-print-way],
++  [data-print-list] {
++    display: block !important;
++    position: static !important;
++    width: auto !important;
++    min-width: 0 !important;
++    max-width: none !important;
++    height: auto !important;
++    max-height: none !important;
++    margin: 0 !important;
++    padding: 0 !important;
++    overflow: visible !important;
++    border: 0 !important;
++    background: none !important;
++    box-shadow: none !important;
++    transform: none !important;
++  }
++
++  [data-print-list] {
++    print-color-adjust: exact;
++    /* A chat that has just been opened fades in. */
++    opacity: 1 !important;
++  }
++
++  [data-print-list] .chat-message-stack {
++    max-width: none;
++    min-height: 0 !important;
++  }
++
++  /* What is there to be pressed. A call's header is a button too, and a link
++     to a file: they say something, and stay. */
++  [data-print-list]
++    :is(
++      .chat-user-copy,
++      .chat-reply-footer,
++      .chat-code-block__copy,
++      [data-transcript-spacer],
++      [data-history-edge],
++      .chat-waiting-slot,
++      [data-approval-actions],
++      [data-mermaid-diagram] button,
++      button[aria-label^="Show picture"]
++    ) {
++    display: none !important;
++  }
++
++  /* What scrolls on the screen would be cut off. */
++  [data-print-list] :is(pre, .overflow-auto, .overflow-y-auto) {
++    max-height: none !important;
++    overflow: visible !important;
++  }
++
++  /* An opened thought keeps the height it had at the screen's width. */
++  [data-print-list] .chat-thought__viewport[data-expanded="true"] {
++    max-height: none !important;
++  }
++
++  [data-print-list] :is(pre, pre *) {
++    overflow: visible !important;
++    white-space: pre-wrap !important;
++    overflow-wrap: anywhere;
++  }
++
++  [data-print-list] [data-slot="table-container"] {
++    overflow: visible !important;
++  }
++
++  [data-print-list] [data-slot="table-frame"] {
++    display: block;
++  }
++
++  [data-print-list] [data-slot="table"] {
++    width: 100%;
++  }
++
++  [data-print-list] [data-slot="table"] :is(th, td) > span {
++    width: auto;
++    max-width: none;
++    /* Between words. A table that is still too wide makes the browser print
++       everything a little smaller, which reads better than broken words. */
++    overflow-wrap: break-word;
++  }
++
++  [data-print-list] :is(h1, h2, h3, h4) {
++    break-after: avoid;
++  }
++
++  [data-print-list] :is(img, svg, tr) {
++    break-inside: avoid;
++  }
++}
+diff --git a/ade/web/src/components/chat/use-print-chat.test.tsx b/ade/web/src/components/chat/use-print-chat.test.tsx
+new file mode 100644
+index 0000000000..36c743a060
+--- /dev/null
++++ b/ade/web/src/components/chat/use-print-chat.test.tsx
+@@ -0,0 +1,251 @@
++// @vitest-environment jsdom
++import { act, useRef } from 'react'
++import { createRoot } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it } from 'vitest'
++import { applyThemePreference } from '@/hooks/use-theme'
++import { usePrintChat } from './use-print-chat'
++
++;(
++  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
++).IS_REACT_ACT_ENVIRONMENT = true
++
++function Chat({ id, rows = true }: { id: string; rows?: boolean }) {
++  const ref = useRef<HTMLDivElement>(null)
++  const printing = usePrintChat(ref, rows)
++  return (
++    <section data-chat-session-id={id}>
++      {rows ? (
++        <div ref={ref} data-message-list="">
++          {printing ? 'every row' : 'some rows'}
++        </div>
++      ) : null}
++      <textarea />
++    </section>
++  )
++}
++
++let host: HTMLElement
++let root: ReturnType<typeof createRoot>
++const show = (page: React.ReactNode) => act(async () => root.render(page))
++const find = (selector: string) => host.querySelector<HTMLElement>(selector)
++const use = (selector: string) =>
++  act(() => {
++    find(selector)?.dispatchEvent(new Event('pointerdown', { bubbles: true }))
++  })
++const fire = (type: string) => act(() => window.dispatchEvent(new Event(type)))
++/** The chats that are printed, by what they draw. */
++const printed = () => {
++  fire('beforeprint')
++  const ids = Array.from(
++    host.querySelectorAll<HTMLElement>('[data-chat-session-id]'),
++  )
++    .filter((chat) => chat.textContent === 'every row')
++    .map((chat) => chat.dataset.chatSessionId)
++  expect(host.querySelectorAll('[data-print-list]')).toHaveLength(ids.length)
++  fire('afterprint')
++  expect(host.textContent).not.toContain('every row')
++  return ids
++}
++
++beforeEach(async () => {
++  // jsdom has no layout: seen is what isn't in a tab behind another one.
++  Element.prototype.checkVisibility = function () {
++    return this.closest('.invisible') === null
++  }
++  applyThemePreference('dark')
++  host = document.body.appendChild(document.createElement('main'))
++  root = createRoot(host)
++})
++afterEach(() => {
++  act(() => root.unmount())
++  host.remove()
++  localStorage.clear()
++  Reflect.deleteProperty(Element.prototype, 'checkVisibility')
++})
++
++const TWO = (
++  <>
++    <div data-workspace-pane-id="1">
++      <Chat id="a" />
++    </div>
++    <div data-workspace-pane-id="2">
++      <Chat id="b" />
++    </div>
++  </>
++)
++
++it('draws every row before the browser takes its picture', async () => {
++  await show(<Chat id="a" />)
++  // The browser prints when the last listener has returned.
++  let then: string | undefined
++  window.addEventListener(
++    'beforeprint',
++    () => {
++      then = find('[data-message-list]')?.textContent ?? undefined
++    },
++    { once: true },
++  )
++  window.dispatchEvent(new Event('beforeprint'))
++  expect(then).toBe('every row')
++  fire('afterprint')
++})
++
++it('prints the chat used last', async () => {
++  await show(TWO)
++  use('[data-chat-session-id="b"] textarea')
++  expect(printed()).toEqual(['b'])
++  use('[data-workspace-pane-id="1"]')
++  expect(printed()).toEqual(['a'])
++})
++
++it('knows the chat somebody wrote in before it had a message', async () => {
++  const page = (rows: boolean) => (
++    <>
++      <Chat id="a" />
++      <Chat id="b" rows={rows} />
++    </>
++  )
++  await show(page(false))
++  use('[data-chat-session-id="a"] textarea')
++  act(() => find('[data-chat-session-id="b"] textarea')?.focus())
++  await show(page(true))
++  expect(printed()).toEqual(['b'])
++})
++
++it('stays with the chat used last when something in no pane is clicked', async () => {
++  const page = (approve: boolean) => (
++    <>
++      <nav>A sidebar</nav>
++      <Chat id="a" />
++      <Chat id="b" />
++      {approve ? <button type="button">Copy</button> : null}
++    </>
++  )
++  await show(page(true))
++  use('[data-chat-session-id="b"] textarea')
++  use('nav')
++  expect(printed()).toEqual(['b'])
++  use('button')
++  await show(page(false))
++  expect(printed()).toEqual(['b'])
++})
++
++it('prints a side chat that is in a dialog, as on a phone', async () => {
++  await show(
++    <>
++      <Chat id="a" />
++      <div role="dialog">
++        <Chat id="side" />
++      </div>
++    </>,
++  )
++  // Only opened, nothing in it touched yet.
++  use('[data-chat-session-id="a"] textarea')
++  expect(printed()).toEqual(['side'])
++})
++
++it('leaves a page beside the chat, or over it, to the browser', async () => {
++  await show(
++    <>
++      <div data-workspace-pane-id="1">
++        <Chat id="a" />
++      </div>
++      <div data-workspace-pane-id="2" id="traces" />
++    </>,
++  )
++  use('#traces')
++  expect(printed()).toEqual([])
++  await show(
++    <>
++      <div data-workspace-pane-id="1">
++        <Chat id="a" />
++      </div>
++      <div role="dialog" />
++    </>,
++  )
++  use('[data-chat-session-id="a"] textarea')
++  expect(printed()).toEqual([])
++})
++
++it.each([
++  ['a popover', { 'data-slot': 'popover-content' }],
++  ["a worker's popover", { popover: 'auto' as const }],
++  ['the card of the tour', { 'aria-modal': false }],
++])('is not held up by %s', async (_, floats) => {
++  await show(
++    <>
++      <Chat id="a" />
++      <div role="dialog" {...floats} />
++    </>,
++  )
++  expect(printed()).toEqual(['a'])
++})
++
++it('prints the side chat whose header was used last', async () => {
++  await show(
++    <div data-workspace-pane-id="1">
++      <Chat id="a" />
++      <aside>
++        <header>
++          <div data-side-chat-header="">
++            <button type="button">Back</button>
++          </div>
++        </header>
++        <div data-side-chat-view="side">
++          <Chat id="side" />
++        </div>
++      </aside>
++    </div>,
++  )
++  use('[data-side-chat-header] button')
++  expect(printed()).toEqual(['side'])
++  use('[data-chat-session-id="a"] textarea')
++  expect(printed()).toEqual(['a'])
++})
++
++it('never prints a chat in a tab behind another one', async () => {
++  const page = (front: 'a' | 'b') => (
++    <div data-workspace-pane-id="1">
++      {(['a', 'b'] as const).map((id) => (
++        <div key={id} className={id === front ? '' : 'invisible'}>
++          <Chat id={id} />
++        </div>
++      ))}
++    </div>
++  )
++  await show(page('a'))
++  use('[data-chat-session-id="a"] textarea')
++  await show(page('b'))
++  expect(printed()).toEqual(['b'])
++  await show(
++    <div data-workspace-pane-id="1">
++      <div className="invisible">
++        <Chat id="a" />
++      </div>
++      <div id="traces" />
++    </div>,
++  )
++  use('#traces')
++  expect(printed()).toEqual([])
++})
++
++it('is light on paper, and leaves the page as it was', async () => {
++  await show(<Chat id="a" />)
++  const before = document.documentElement.outerHTML
++  fire('beforeprint')
++  const { dataset, style } = document.documentElement
++  expect([dataset.theme, style.colorScheme]).toEqual(['light', 'light'])
++  expect(host.dataset.printWay).toBe('')
++  fire('afterprint')
++  expect(document.documentElement.outerHTML).toBe(before)
++})
++
++it('lets go of a chat that is emptied while it prints', async () => {
++  await show(<Chat id="a" />)
++  fire('beforeprint')
++  await show(<Chat id="a" rows={false} />)
++  expect(document.documentElement.dataset.theme).toBe('dark')
++  await show(<Chat id="a" />)
++  fire('afterprint')
++  expect(find('[data-message-list]')?.textContent).toBe('some rows')
++})
+diff --git a/ade/web/src/components/chat/use-print-chat.ts b/ade/web/src/components/chat/use-print-chat.ts
+new file mode 100644
+index 0000000000..ae2e9b31d1
+--- /dev/null
++++ b/ade/web/src/components/chat/use-print-chat.ts
+@@ -0,0 +1,125 @@
++import { type RefObject, useEffect, useState } from 'react'
++import { flushSync } from 'react-dom'
++import {
++  applyDocumentTheme,
++  readThemePreference,
++  resolveTheme,
++} from '@/hooks/use-theme'
++
++/** The chat somebody clicked or wrote in last, and its pane; for a page beside
++ *  a chat the pane alone. */
++interface Place {
++  chat: Element | null
++  pane: Element | null
++}
++
++const placeOf = (target: EventTarget | null): Place => {
++  const element = target instanceof Element ? target : null
++  // A side chat's header stands in the panel's own, above the chat.
++  const beside = element?.closest('[data-side-chat-header]')?.closest('aside')
++  return {
++    chat:
++      beside?.querySelector('[data-side-chat-view]') ??
++      element?.closest('[data-chat-session-id], [data-side-chat-view]') ??
++      null,
++    pane: element?.closest('[data-workspace-pane-id]') ?? null,
++  }
++}
++
++let lastUsed: Place | null = null
++/** What is in no pane, the sidebar or a toolbar over the page, is used on the
++ *  way: the chat before it stays the one. */
++const use = (event: Event) => {
++  const place = placeOf(event.target)
++  if (place.chat || place.pane) lastUsed = place
++}
++
++/** Not in a tab behind another one: that has its size, and isn't seen. */
++const isSeen = (element: Element) =>
++  element.checkVisibility?.({ checkVisibilityCSS: true }) !== false
++
++const seenIn = (place: ParentNode, selector: string) =>
++  Array.from(place.querySelectorAll(selector)).filter(isSeen)
++
++/**
++ * The chat a print is for: the one used last. Null when that was a page beside
++ * the chat, or when a dialog is open over it: the browser prints as it does.
++ */
++function listToPrint(): Element | null {
++  // On a phone a side chat is in a dialog itself. What only floats beside the
++  // chat covers nothing: a popover, the card of the tour.
++  const dialog = seenIn(
++    document,
++    ':is([role="dialog"], [role="alertdialog"]):not([data-slot="popover-content"], [data-quick-edit], [popover], [aria-modal="false"])',
++  ).at(-1)
++  if (dialog) return seenIn(dialog, '[data-message-list]')[0] ?? null
++  const { chat, pane } = lastUsed ?? placeOf(document.activeElement)
++  const place =
++    [chat, pane].find((one) => one?.isConnected && isSeen(one)) ?? document
++  return seenIn(place, '[data-message-list]')[0] ?? null
++}
++
++/** Marks the way from the page down to `list`: print.css shows only that. */
++function markWay(list: HTMLElement): () => void {
++  const way: HTMLElement[] = []
++  for (
++    let element = list.parentElement;
++    element;
++    element = element.parentElement
++  ) {
++    way.push(element)
++    element.dataset.printWay = ''
++  }
++  list.dataset.printList = ''
++  // Paper is light.
++  applyDocumentTheme('light')
++  return () => {
++    for (const element of way) delete element.dataset.printWay
++    delete list.dataset.printList
++    // Read anew: the system can have changed over while the window was open.
++    applyDocumentTheme(resolveTheme(readThemePreference()))
++  }
++}
++
++/**
++ * True while this chat is being printed: the list then draws every loaded row
++ * and not only those near the view. The browser takes its picture of the page
++ * as soon as `beforeprint` returns, so they are drawn before it does.
++ */
++export function usePrintChat(
++  containerRef: RefObject<HTMLElement | null>,
++  /** False while the empty chat shows: there is no list then. */
++  mounted: boolean,
++): boolean {
++  const [printing, setPrinting] = useState(false)
++  useEffect(() => {
++    const options = { capture: true, passive: true }
++    // One function for every chat: the page keeps it once.
++    window.addEventListener('focusin', use, options)
++    window.addEventListener('pointerdown', use, options)
++  }, [])
++  useEffect(() => {
++    const list = containerRef.current
++    if (!mounted || !list) return
++    let unmark: (() => void) | null = null
++    const before = () => {
++      if (unmark || listToPrint() !== list) return
++      flushSync(() => setPrinting(true))
++      unmark = markWay(list)
++    }
++    const after = () => {
++      if (!unmark) return
++      unmark()
++      unmark = null
++      setPrinting(false)
++    }
++    window.addEventListener('beforeprint', before)
++    window.addEventListener('afterprint', after)
++    return () => {
++      window.removeEventListener('beforeprint', before)
++      window.removeEventListener('afterprint', after)
++      after()
++    }
++  }, [containerRef, mounted])
++  return printing
++}
