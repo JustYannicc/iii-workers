@@ -5,8 +5,9 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer } from "iii-effect";
+import { call, CallFailed, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
@@ -17,6 +18,7 @@ import { findLogins, releaseLogin } from "../src/contracts.ts";
 import { TAG } from "../src/item.ts";
 import { findLoginsLive, releaseLoginLive } from "../src/logins.ts";
 import { settings } from "../src/settings.ts";
+import { handingLayer, mayGo } from "../src/told.ts";
 import { infoOver, WORKERS_INFO } from "./support/engine-workers.ts";
 
 const VAULT = "loginsvaultaaaaaaaaaaaaaaa";
@@ -147,12 +149,35 @@ const run = async <A, E>(
   effect: Effect.Effect<A, E, IIIWorker>,
   options: {
     readonly items?: readonly Stored[];
+    /** What notify does with a notice; without it nothing may ask it. */
+    readonly notify?: "never answers" | "refuses" | "sends";
+    readonly tell?: string;
     readonly token?: Readonly<Record<string, string>>;
     readonly vault?: string;
   } = {}
 ) => {
   const server = await connect(options.items ?? stored);
   const events: WideEvent[] = [];
+  /** What notify was asked, each payload as it was written. */
+  const notices: { readonly functionId: string; readonly said: string }[] = [];
+  const notified = (functionId: string, said: string) => {
+    notices.push({ functionId, said });
+    if (functionId === "notify::withdraw") {
+      return Effect.succeed({ status: "withdrawn" });
+    }
+    if (options.notify === "sends") {
+      return Effect.succeed({ chat: "device", message: "m1" });
+    }
+    return options.notify === "refuses"
+      ? Effect.fail(
+          new CallFailed({
+            code: "NOWHERE",
+            functionId,
+            message: "nothing was delivered",
+          })
+        )
+      : Effect.never;
+  };
   const layer = serve(findLoginsLive, releaseLoginLive).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -163,13 +188,20 @@ const run = async <A, E>(
           vault: "",
         }),
         loginsLayer(manifest.version),
-        callersLayer
+        callersLayer,
+        handingLayer
       )
     ),
     Layer.provideMerge(
       testLayer({
-        intercept: ({ functionId, payload }, proceed) =>
-          functionId === WORKERS_INFO ? infoOver(WORKERS, payload) : proceed,
+        intercept: ({ functionId, payload }, proceed) => {
+          if (functionId.startsWith("notify::")) {
+            return notified(functionId, JSON.stringify(payload));
+          }
+          return functionId === WORKERS_INFO
+            ? infoOver(WORKERS, payload)
+            : proceed;
+        },
         name: manifest.name,
         onEvent: (event) => {
           events.push(event);
@@ -181,6 +213,7 @@ const run = async <A, E>(
         ConfigProvider.fromEnv({
           env: {
             OP_CONNECT_HOST: server.host,
+            ...(options.tell !== undefined && { OP_LOGINS_TELL: options.tell }),
             ...(options.token ?? { OP_LOGINS_TOKEN: TOKEN }),
           },
         })
@@ -188,7 +221,12 @@ const run = async <A, E>(
     )
   );
   const answer = await Effect.runPromise(effect.pipe(Effect.provide(layer)));
-  return { answer, asked: server.asked, line: JSON.stringify(events) };
+  return {
+    answer,
+    asked: server.asked,
+    line: JSON.stringify(events),
+    notices,
+  };
 };
 
 const find = (origin: string, caller = BROWSER) =>
@@ -328,4 +366,174 @@ test("with no logins vault, or a token that may not be used, it says so in this 
     token: { OP_CONNECT_TOKEN: TOKEN },
   });
   assert.match(JSON.stringify(shared.answer), /Elsewhere/u);
+});
+
+const TELL = { notify: "sends", tell: "yes" } as const;
+
+test.each([["password"], ["code"], ["username", "password"]] as const)(
+  "%s %s goes only once the person was told, with the site and the title and nothing else",
+  async (...parts) => {
+    const { answer, line, notices } = await run(release("sam", parts), TELL);
+    assert.equal("error" in answer, false);
+    assert.equal(notices.length, 1);
+    const said = notices[0]?.said ?? "";
+    assert.match(said, /"title":"iii is signing in at shop\.example\.com"/u);
+    // People write accounts into a title: only the details, which no device gets, hold it.
+    assert.match(said, /"details":"The login: \u201CShop\u201D"/u);
+    assert.equal(said.split("\u201CShop\u201D").length, 2);
+    for (const text of ["sam", PASSWORD, SEED, TOKEN, VAULT, "://"]) {
+      assert.equal(said.includes(text), false, text);
+    }
+    assert.equal(line.includes("shop.example.com"), false);
+  }
+);
+
+test("a list, a username alone and a refused login are not told of", async () => {
+  const listed = await run(find(SHOP), TELL);
+  const name = await run(release("sam", ["username"]), TELL);
+  const none = await run(release("else", ["password"]), TELL);
+  assert.deepEqual(
+    [listed, name, none].flatMap((ran) => ran.notices),
+    []
+  );
+});
+
+const many = [0, 1, 2, 3, 4, 5, 6].map((number) => ({
+  ...sam,
+  id: `many${number}`,
+  title: `Many ${number}`,
+}));
+const all = (ids: readonly number[]) =>
+  Effect.all(ids.map((id) => release(`many${id}`, ["password"])));
+
+test("after five different logins within an hour the next is held back, and that is told of once", async () => {
+  const { answer, notices } = await run(all([0, 1, 2, 3, 4, 4, 0, 5, 6, 1]), {
+    items: many,
+    ...TELL,
+  });
+  assert.deepEqual(
+    answer.map((one) => ("error" in one ? one.error.code : "given")),
+    [
+      ...Array.from({ length: 7 }, () => "given"),
+      "LOGINS_HELD_BACK",
+      "LOGINS_HELD_BACK",
+      "given",
+    ]
+  );
+  const held = notices.filter(({ said }) => said.includes("held back a login"));
+  assert.equal(held.length, 1);
+  assert.match(
+    held[0]?.said ?? "",
+    /"details":"The login: \u201CMany 5\u201D"/u
+  );
+  assert.equal(notices.length, 9);
+});
+
+test("they are held back where nobody is told, too", async () => {
+  const { answer, notices } = await run(all([0, 1, 2, 3, 4, 5]), {
+    items: many,
+  });
+  assert.equal(codeOf(answer.at(-1) ?? {}), "LOGINS_HELD_BACK");
+  assert.deepEqual(notices, []);
+});
+
+test("an hour later the next one goes", async () => {
+  const page = new URL(SHOP);
+  const goes = (id: string) =>
+    mayGo(id, "Shop", page).pipe(
+      Effect.as("given"),
+      Effect.catchTag("Refused", ({ problem }) => Effect.succeed(problem))
+    );
+  const { answer } = await run(
+    Effect.gen(function* laterOn() {
+      const first = yield* Effect.all(["a", "b", "c", "d", "e"].map(goes));
+      const held = yield* goes("f");
+      yield* TestClock.adjust("59 minutes");
+      const still = yield* goes("f");
+      yield* TestClock.adjust("1 minute");
+      return [...first, held, still, yield* goes("f")];
+    }).pipe(Effect.provide([handingLayer, TestClock.layer()]))
+  );
+  assert.deepEqual(answer, [
+    ...Array.from({ length: 5 }, () => "given"),
+    "logins_held_back",
+    "logins_held_back",
+    "given",
+  ]);
+});
+
+test("one that was not used for want of a notice does not count", async () => {
+  const { answer } = await run(all([0, 1, 2, 3, 4, 5]), {
+    items: many,
+    notify: "refuses",
+    tell: "yes",
+  });
+  assert.deepEqual(
+    answer.map(codeOf),
+    Array.from({ length: 6 }, () => "LOGIN_NOT_TOLD")
+  );
+});
+
+test("each release is told of by itself", async () => {
+  const twice = Effect.andThen(
+    release("sam", ["password"]),
+    release("sam", ["password"])
+  );
+  const { notices } = await run(twice, TELL);
+  const ids = notices.map(
+    ({ said }) => /"deliveryId":"(?<id>[^"]+)"/u.exec(said)?.groups?.id
+  );
+  assert.equal(new Set(ids).size, 2);
+});
+
+test.each(["refuses", "never answers"] as const)(
+  "when notify %s, the login is not used and the notice is taken back",
+  async (notify) => {
+    const { answer, line, notices } = await run(release("sam", ["password"]), {
+      notify,
+      tell: "yes",
+    });
+    assert.equal(codeOf(answer), "LOGIN_NOT_TOLD");
+    assert.equal(JSON.stringify(answer).includes(PASSWORD), false);
+    assert.equal(line.includes(PASSWORD), false);
+    assert.deepEqual(
+      notices.map(({ functionId }) => functionId),
+      ["notify::send", "notify::withdraw"]
+    );
+  }
+);
+
+test.each([undefined, "", "no", " No "])(
+  "with OP_LOGINS_TELL %s nobody is told",
+  async (tell) => {
+    const { answer, notices } = await run(release("sam", ["password"]), {
+      ...(tell !== undefined && { tell }),
+    });
+    assert.deepEqual(answer, { password: PASSWORD });
+    assert.deepEqual(notices, []);
+  }
+);
+
+test("a slip in OP_LOGINS_TELL tells", async () => {
+  const { answer } = await run(release("sam", ["password"]), {
+    notify: "refuses",
+    tell: "ys",
+  });
+  assert.equal(codeOf(answer), "LOGIN_NOT_TOLD");
+});
+
+test("a login saved with or without www. is offered and released on the other", async () => {
+  const plain = { ...sam, id: "plain", urls: at("https://example.com/login") };
+  const items = [plain];
+  const www = "https://www.example.com";
+  const found = await run(find(www), { items });
+  assert.match(JSON.stringify(found.answer), /"id":"plain"/u);
+  const given = await run(release("plain", ["password"], www), {
+    items,
+    ...TELL,
+  });
+  assert.deepEqual(given.answer, { password: PASSWORD });
+  assert.match(given.notices[0]?.said ?? "", /signing in at example\.com"/u);
+  const other = await run(find("https://login.example.com"), { items });
+  assert.deepEqual(other.answer, { logins: [] });
 });

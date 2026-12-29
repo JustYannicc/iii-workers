@@ -16,6 +16,7 @@ import { Refused, refusedBy, saidOf } from "./refusals.ts";
 import { settings } from "./settings.ts";
 import { pageAt } from "./sites.ts";
 import { OnePassword } from "./store.ts";
+import { mayGo } from "./told.ts";
 
 /** The only worker these functions answer, in this worker's namespace. */
 export const BROWSER_WORKER = "browser";
@@ -81,7 +82,7 @@ const opened = (vaultId: string, id: string, page: URL) =>
     if (!fits(item, page)) {
       return yield* new Refused({ problem: "login_not_for_page" });
     }
-    return loginOf(item);
+    return { login: loginOf(item), title: item.title };
   });
 
 export const findLoginsLive = implement(findLogins, (input) =>
@@ -96,7 +97,7 @@ export const findLoginsLive = implement(findLogins, (input) =>
         fitting.slice(0, MOST_OFFERED),
         ({ id, title }) =>
           opened(vaultId, id, page).pipe(
-            Effect.map((login) => ({ id, login, title })),
+            Effect.map(({ login }) => ({ id, login, title })),
             // Gone or changed since it was listed: it is not offered, and the others are.
             Effect.catchIf(
               ({ problem }) => problem === "login_not_for_page",
@@ -118,11 +119,15 @@ export const findLoginsLive = implement(findLogins, (input) =>
 export const releaseLoginLive = implement(releaseLogin, (input) =>
   answer("release", input.origin, (page, vaultId) =>
     Effect.gen(function* release() {
-      const login = yield* opened(vaultId, input.id, page);
+      const { login, title } = yield* opened(vaultId, input.id, page);
       const now = yield* Clock.currentTimeMillis;
       const released = releasedOf(login, input.parts, now);
       if (released === undefined) {
         return yield* new Refused({ problem: "login_part_missing" });
+      }
+      // A username alone is in the list already.
+      if (released.password !== undefined || released.code !== undefined) {
+        yield* mayGo(input.id, title, page);
       }
       const log = yield* EvlogLogger;
       log.set({ logins: { released: input.parts.length } });

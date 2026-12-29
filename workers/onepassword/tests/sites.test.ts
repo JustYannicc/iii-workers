@@ -117,3 +117,24 @@ test("only a bare origin over https, or http on this machine, is a page a login 
     assert.equal(pageAt(origin), undefined, origin);
   }
 });
+
+test("where the setting is not known, a leading www. makes no other site, and nothing else widens it", () => {
+  for (const [url, origin, is] of [
+    ["https://example.com", "https://www.example.com", true],
+    ["https://www.example.com", "https://example.com", true],
+    ["https://www.shop.example.com", "https://shop.example.com", true],
+    ["https://example.com:8443", "https://www.example.com:8443", true],
+    ["https://example.com", "https://www.example.com:8443", false],
+    ["https://example.com", "https://login.example.com", false],
+    ["https://example.com", "https://www.www.example.com", false],
+    ["https://example.com", "https://www-example.com", false],
+    // Whoever takes the name www at a shared domain has a page of their own there.
+    ["https://github.io", "https://www.github.io", false],
+    ["https://www.github.io", "https://github.io", false],
+    ["https://co.uk", "https://www.co.uk", false],
+  ] as const) {
+    assert.equal(offered(url, origin, "unsaid"), is, `${url} on ${origin}`);
+    // 1Password's own word for that very host stands.
+    assert.equal(offered(url, origin, "exact"), false, `${url} on ${origin}`);
+  }
+});

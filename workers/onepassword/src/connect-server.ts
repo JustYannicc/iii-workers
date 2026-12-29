@@ -144,7 +144,7 @@ const loginOverview = (item: ListedItem) => ({
   tags: item.tags ?? [],
   title: item.title ?? "",
   websites: (item.urls ?? []).flatMap(({ href }) =>
-    href === undefined ? [] : [{ reach: "exact" as const, url: href }]
+    href === undefined ? [] : [{ reach: "unsaid" as const, url: href }]
   ),
 });
 
