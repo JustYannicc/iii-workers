@@ -1,6 +1,12 @@
 import { Clock, Effect, Option, Result } from "effect";
 import { call, EvlogLogger, neverLanded, raise } from "iii-effect";
 import { withLock } from "iii-effect-adapters/lock";
+import {
+  CHAT_NEEDS_YOU,
+  chatAddress,
+  STILL_WAITS,
+  WAITS,
+} from "notify/chat-words";
 import { delivery, notify } from "notify/contracts";
 import {
   inboxDeliveryIds,
@@ -12,6 +18,8 @@ import { raised, settled } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { remember } from "./decide/links.ts";
 import { heldId, linkTo, OpenPage } from "./decide/place.ts";
+import { OpensWith } from "./opens.ts";
+import { isPatienceOver } from "./patience.ts";
 import { settings } from "./settings.ts";
 import { stillHeld } from "./stock-lookup.ts";
 import { mark, receipt } from "./store.ts";
@@ -33,8 +41,42 @@ export const NEEDS_YOU: Notice = {
   body: "Open Inbox in the console to review what is waiting.",
   title: "Your Inbox needs you",
 };
-export const noticeOf = (item: Item) =>
+/** What waits in a chat, or without one, for a message that opens it in the console. */
+const inConsole = (
+  origin: string,
+  chat: string | undefined,
+  isRepeat: boolean
+): Notice => ({
+  body: isRepeat ? STILL_WAITS : WAITS,
+  link: chatAddress(origin, chat),
+  title: chat === undefined ? NEEDS_YOU.title : CHAT_NEEDS_YOU,
+});
+
+/** The message for something that is answered in the console; undefined where none opens that. */
+export const chatNotice = (chat: string | undefined, isRepeat = false) =>
+  Effect.gen(function* writeChatNotice() {
+    const { console: origin } = yield* OpensWith;
+    return origin === undefined ? undefined : inConsole(origin, chat, isRepeat);
+  });
+
+/** Whether an item is a held call, readable or not. */
+const isHeldCall = ({ functionCallId, kind }: Item) =>
+  kind === "approval" || (kind === "external" && functionCallId !== undefined);
+
+/** The message for an item that waits, in the conversation `chat` when it has one. */
+export const noticeOf = (item: Item, chat?: string) =>
   Effect.gen(function* writeNotice() {
+    const { heldCalls } = yield* OpensWith;
+    if (!isHeldCall(item) || (heldCalls === "chat" && chat !== undefined)) {
+      const inChat = yield* chatNotice(chat);
+      if (inChat !== undefined) {
+        return inChat;
+      }
+    }
+    if (isHeldCall(item) && heldCalls === "chat") {
+      // One that no chat of iii's asked for: nothing the console opens would lead to it.
+      return WITHOUT_LINK;
+    }
     const open = yield* OpenPage;
     const { functionCallId, kind, sessionId } = item;
     if (kind === "external" && functionCallId !== undefined) {
@@ -75,11 +117,11 @@ const NOTHING_SENT = new Set(["DeliveryPending", "NowhereToTell", "TooFast"]);
  * Hands one notice to notify, under an id that stays the same however often this is repeated. A
  * link notify does not pass on would be refused every time, so the person is told without it.
  */
-export const send = (notice: Notice, key: string) => {
+export const send = (notice: Notice, key: string, unlinked = NEEDS_YOU) => {
   const [deliveryId, withoutLink] = inboxDeliveryIds(key);
   return call(notify, { ...notice, deliveryId }).pipe(
     Effect.catchTag("NotificationLinkRefused", () =>
-      call(notify, { ...WITHOUT_LINK, deliveryId: withoutLink })
+      call(notify, { ...unlinked, deliveryId: withoutLink })
     )
   );
 };
@@ -106,7 +148,13 @@ const tell = (
     if (!(yield* mark(attempt, previous))) {
       return;
     }
-    const result = yield* send(notice, key).pipe(Effect.result);
+    const isReminder = key.startsWith(inboxReminderKey(""));
+    const unlinked = isReminder ? REMINDER : WITHOUT_LINK;
+    const result = yield* send(
+      notice,
+      key,
+      held === undefined ? NEEDS_YOU : unlinked
+    ).pipe(Effect.result);
     if (Result.isSuccess(result)) {
       yield* mark({ ...attempt, status: "sent" }, attempt);
       return;
@@ -116,7 +164,7 @@ const tell = (
     const retry =
       isSurelyNotSent(result.failure) ||
       (result.failure._tag === "OutboxUnavailable" &&
-        (held === undefined || notice === REMINDER));
+        (held === undefined || isReminder));
     if (retry) {
       // It names its call, so that the next try is known as one, wherever the call is read then.
       yield* mark(
@@ -201,6 +249,22 @@ const wasToldReadable = (item: Item) =>
     : Effect.succeed(false);
 
 /**
+ * What was told of a held call while the gate could not be read about it, where that message says and opens
+ * all that the one for the readable call would.
+ */
+const toldUnread = (item: Item) =>
+  Effect.gen(function* findUnread() {
+    const { heldCalls } = yield* OpensWith;
+    if (item.kind !== "approval" || heldCalls !== "chat") {
+      return;
+    }
+    const told = yield* receipt(noticeKey({ ...item, kind: "external" }));
+    return told?.status === "sent" || told?.status === "unknown"
+      ? told
+      : undefined;
+  });
+
+/**
  * Whether the first message may never have reached the person: Inbox could not confirm it, or
  * notify says that a restart after it was accepted may have lost it.
  */
@@ -228,7 +292,11 @@ const maybeMissed = ({ key, status }: Receipt) =>
  * are read again right before. If any of it cannot be read, or the stored settings have not been
  * yet, the next sweep tries.
  */
-const remind = (item: Item, firstKey: string, seen: Seen) =>
+const remind = (
+  item: Item,
+  { chat, firstKey }: { readonly chat?: string; readonly firstKey: string },
+  seen: Seen
+) =>
   Effect.gen(function* remindOnce() {
     const key = inboxReminderKey(firstKey);
     const previous = seen.get(key);
@@ -252,7 +320,12 @@ const remind = (item: Item, firstKey: string, seen: Seen) =>
     ) {
       return;
     }
-    yield* tell(REMINDER, { held, key }, previous);
+    const { heldCalls } = yield* OpensWith;
+    const inChat =
+      heldCalls === "chat" && chat !== undefined
+        ? yield* chatNotice(chat, true)
+        : undefined;
+    yield* tell(inChat ?? REMINDER, { held, key }, previous);
   });
 
 /**
@@ -280,7 +353,13 @@ export const orLater = <A, E, R>(told: Effect.Effect<A, E, R>) =>
   );
 
 /** `key` is what the item goes by when it was told of before under another id. */
-export const deliver = (item: Item, seen: Seen, key = noticeKey(item)) =>
+export const deliver = (
+  item: Item,
+  seen: Seen,
+  key = noticeKey(item),
+  /** The conversation it waits in, for the console. */
+  chat?: string
+) =>
   Effect.gen(function* deliverItem() {
     if (item.kind === "question") {
       yield* emit(item, raised, seen);
@@ -290,17 +369,31 @@ export const deliver = (item: Item, seen: Seen, key = noticeKey(item)) =>
       }
     }
     if (item.status === "open" && (yield* isTold(item))) {
-      const previous = seen.get(key);
       if (yield* wasToldReadable(item)) {
         return;
       }
+      const unread = yield* toldUnread(item);
+      const firstKey = unread?.key ?? key;
+      const previous = unread ?? seen.get(key);
       if (
         item.kind === "approval" &&
         (previous?.status === "unknown" || previous?.status === "sent")
       ) {
-        yield* remind(item, key, seen);
+        yield* remind(
+          item,
+          { firstKey, ...(chat !== undefined && { chat }) },
+          seen
+        );
         return;
       }
-      yield* tell(yield* noticeOf(item), { held: heldOf(item), key }, previous);
+      // One that was refused has waited already.
+      if (previous === undefined && !(yield* isPatienceOver(item))) {
+        return;
+      }
+      yield* tell(
+        yield* noticeOf(item, chat),
+        { held: heldOf(item), key },
+        previous
+      );
     }
   }).pipe(orLater);

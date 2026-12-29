@@ -11,6 +11,14 @@ export const settings = defineSettings({
       description:
         "Send a message when an agent or an automation asks a question, while requests for approval always send one.",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+    // Under a minute: notify's own notice about a chat gives Inbox that long before it rings itself.
+    waitSeconds: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 45 }))
+      .annotate({
+        title: "Wait before a message (seconds)",
+        description:
+          "How long something must have waited for you before a message about it is sent, since you may be looking at it in iii already.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
     reminderMinutes: Schema.Int.check(
       Schema.isBetween({ minimum: 2, maximum: 30 })
     )

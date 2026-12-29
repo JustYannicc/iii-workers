@@ -8,6 +8,7 @@ import { configuredChatNotice } from "./chat-notice.ts";
 import { decisionListener } from "./decide/listener.ts";
 import { OpenPage, pagePlace } from "./decide/place.ts";
 import { inbox } from "./functions.ts";
+import { configuredOpens } from "./opens.ts";
 import { runPasskeyCommand } from "./passkey-command.ts";
 import { settings } from "./settings.ts";
 import { checkNamespace } from "./store.ts";
@@ -52,6 +53,7 @@ if (process.argv[2] === "passkey") {
     installed.pipe(
       Layer.provide(configuredAccess),
       Layer.provide(configuredChatNotice),
+      Layer.provide(configuredOpens),
       Layer.provide(settings.layer),
       Layer.provide(worker)
     )
