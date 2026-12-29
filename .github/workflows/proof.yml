@@ -14,16 +14,18 @@ jobs:
         include:
           - { name: chip tests, commit: 426457dc49d9fd34ab8bedae3436db35dfaba2b8, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
           - { name: chip clippy, commit: 426457dc49d9fd34ab8bedae3436db35dfaba2b8, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: schedules tests, commit: 374023da036e67f72bcdd7cba90d7a3ad4f08937, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: schedules clippy, commit: 374023da036e67f72bcdd7cba90d7a3ad4f08937, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: schedules tests, commit: 347313a79fca9a6ba423822259327ea7f686ffcd, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: schedules clippy, commit: 347313a79fca9a6ba423822259327ea7f686ffcd, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: background tests, commit: 64a68f72b3263839d5b2c5934902c69b9a290f92, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
           - { name: background clippy, commit: 64a68f72b3263839d5b2c5934902c69b9a290f92, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: cached tests, commit: d16672143779bd9d3cfabb005fa478c00c110b61, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
           - { name: cached clippy, commit: d16672143779bd9d3cfabb005fa478c00c110b61, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: before-expiry tests, commit: cf38de046a61550e3cf0378773995bff529a56f2, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
           - { name: before-expiry clippy, commit: cf38de046a61550e3cf0378773995bff529a56f2, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: late tests, commit: 5c161f915abaf67c70f2eda3b4bbc848b6d456d4, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: late clippy, commit: 5c161f915abaf67c70f2eda3b4bbc848b6d456d4, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: late tests, commit: dd9a986ec3e6692acda61f49cde9669c81af4952, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: late clippy, commit: dd9a986ec3e6692acda61f49cde9669c81af4952, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: schedules cron tests, folder: cron, also: state, commit: 347313a79fca9a6ba423822259327ea7f686ffcd, run: "cargo build --locked --manifest-path ../state/Cargo.toml && export III_STATE_BIN=$PWD/../state/target/debug/state && cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 cargo test --locked --all-features --test e2e_saved" }
+          - { name: schedules cron clippy, folder: cron, commit: 347313a79fca9a6ba423822259327ea7f686ffcd, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -32,7 +34,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder || 'harness' }} ${{ matrix.also }}
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -40,7 +42,7 @@ jobs:
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
           bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - working-directory: harness
+      - working-directory: ${{ matrix.folder || 'harness' }}
         run: (rustup show active-toolchain || rustup toolchain install) && ${{ matrix.run }}
   page:
     strategy:
@@ -54,7 +56,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5c161f915abaf67c70f2eda3b4bbc848b6d456d4 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git dd9a986ec3e6692acda61f49cde9669c81af4952 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
