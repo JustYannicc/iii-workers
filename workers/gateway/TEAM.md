@@ -287,6 +287,8 @@ Unknown top-level fields are omitted for compatibility. See the [field policy](s
 
 The Gateway applies this rule before it connects to the writer, since every connection costs both a check of who is there. It counts by key: it keeps a keyed digest while requests with that key are on their way, and nothing else. A place there is free again once the writer has decided on the request, which it says with `102 Processing`. Content that takes longer than a second to arrive holds no place meanwhile. The writer applies the rule again and counts all keys of one person together. The Gateway tells it with a key's next request how many it refused, in a header that it drops when a caller sends it.
 
+Whoever has as many requests running as Access's `maxConcurrent` allows gets the same answer once their turn comes. The writer knows that by itself, without Access or the database, and only for a model this person can use. Not at the door: one of their answers may end while the request waits.
+
 Such a refusal is no usage. It is in no report, no error rate and no alarm, only in `pools.ownRefusals` of the private `pools::status` wide event, which counts since the writer started and names nobody. Which keys it was is in `ownRefusals` of the [private writer report](../../examples/pool-runtime/managed/supervisor.md) on the host. A key that never comes back leaves its last refusals by the Gateway uncounted. Each made-up key has a share of its own, so this rule does not stop somebody who sends a different one each time: Access refuses those. It does not limit connections either: the Gateway takes 512 at once, and whoever keeps them all busy, for example with 600 uploads that arrive slowly, keeps others out until those end.
 
 ### Which refusals count as blocked demand
@@ -296,8 +298,8 @@ Ledger counts only the final attempt of a request. If another account serves it,
 | How the request ends | Recorded outcome | Blocked demand |
 | --- | --- | --- |
 | No verified attribution or no committed admission or refusal | No turn | No |
-| One person has too many requests waiting | No turn, only [counted](#team-request-fields) | No |
-| Gateway queue full or timed out, or caller concurrency limit reached | Failed, zero usage | No |
+| One person has too many requests waiting, or as many running as `maxConcurrent` allows | No turn, only [counted](#team-request-fields) | No |
+| Gateway queue full or timed out | Failed, zero usage | No |
 | Before sending, a pause, stop, cancellation, failed verification, model change, stale inventory or failed hold check prevents dispatch | Failed, zero usage | No |
 | Account quota, provider cooldown or full account stream slots prevent dispatch | Denied, zero usage | Yes |
 | Sidecar confirms a quota refusal before sending | Denied, zero usage | Yes |
