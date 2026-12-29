@@ -1,65 +1,25 @@
-# #3333: a secret behind the real secrets worker, with the steps iii's CI gets for it, and the repository's own tests.
-name: onepassword behind the real secrets worker
+# #3333 and #3346: a change to a worker that an end-to-end test starts runs that test. The repository's own tests.
+name: Which tests a change runs
 on:
   push:
-    branches: ["proof/own-workers-onepassword-2"]
+    branches: ["proof/own-workers-table-1"]
 permissions:
   contents: read
-env:
-  III_RELEASE_TAG: 'iii/v0.27.0'
 jobs:
-  worker:
-    name: "3333 onepassword: the worker on a real engine"
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c88fb81f82ed678a49b5578d6f7e3896df53e485 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Install dependencies
-        working-directory: onepassword
-        run: npm install
-      - run: npx --yes @biomejs/biome@2.4.10 ci onepassword
-      # onepassword: its end-to-end test keeps a secret behind the real secrets
-      # worker, on an engine it starts itself. Without both it is skipped.
-      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
-        with:
-          toolchain: 1.97.1
-      - name: Install pinned iii engine and build secrets (onepassword)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
-          sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          engine_bin=$(command -v iii)
-          [[ -x "$engine_bin" ]] || { echo "::error::iii engine is not executable"; exit 3; }
-          iii --version
-          cargo build --locked --manifest-path secrets/Cargo.toml --bin secrets
-          {
-            echo "III_ENGINE_BIN=$engine_bin"
-            echo "III_SECRETS_BIN=$GITHUB_WORKSPACE/secrets/target/debug/secrets"
-            echo "III_E2E_REQUIRE=1"
-          } >> "$GITHUB_ENV"
-
-      - name: Run tests
-        working-directory: onepassword
-        run: npm test
-      - name: Types and bundle
-        working-directory: onepassword
-        run: npm run typecheck && npm run build:bundle
   repository:
-    name: "3333 onepassword: the repository's tests"
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "3333 onepassword: the repository's tests", at: 888a2c5c4efdd89835c902ddfe663c2b9361ae70 }
+          - { name: "3346 reader: the repository's tests", at: f10f7cd8c548605459fd244fc9461c89c106a56f }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c88fb81f82ed678a49b5578d6f7e3896df53e485 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
