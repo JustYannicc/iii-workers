@@ -14,11 +14,12 @@ jobs:
         run:
           - cargo fmt --check && cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
+          - pnpm --dir ui test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 1290df0fff07bd38e4cda827811f35660e0fc7fd
+      COMMIT: 875362fba7e361f1cafc478d67e96f7968ae8e8c
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
