@@ -1,0 +1,38 @@
+# Each open pull request of ours that changes iii-permissions.yaml or fp/src/pipe.rs, merged with iii's main in memory:
+# does fp's own test still hold? iii's CI asks that for every change of the policy, many proof runs didn't.
+name: The policy and fp, for every open pull request that changes one of them
+on:
+  push:
+    branches: ["proof/policy-**"]
+permissions:
+  contents: read
+jobs:
+  fp:
+    name: fp's policy tests on every merged tree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - name: Get the list, iii's main and the pull requests
+        run: |
+          git init -q list && git -C list fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git -C list show FETCH_HEAD:prs.txt > prs.txt
+          for try in 1 2 3; do git clone -q --filter=blob:none https://github.com/iii-hq/workers.git w && break; rm -rf w; sleep 20; done
+          cd w && for n in $(cat ../prs.txt); do echo "+refs/pull/$n/head:refs/p/$n"; done | xargs -n 60 git fetch -q origin && git log --oneline -1
+      - name: Every merged tree once
+        run: |
+          cd w; bad=0; declare -A said
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update >/dev/null 2>&1 || true
+          try() { cargo test --locked --manifest-path fp/Cargo.toml -- policy > "$RUNNER_TEMP/said" 2>&1; }
+          try && echo "main itself: good" || { tail -30 "$RUNNER_TEMP/said"; exit 1; }
+          for n in $(cat ../prs.txt); do
+            t=$(git merge-tree --write-tree --no-messages origin/main refs/p/$n 2>/dev/null | head -1)
+            y=$(git show "$t:iii-permissions.yaml" 2>/dev/null) || { echo "SKIP #$n: no merged policy"; continue; }
+            if grep -q '^<<<<<<< ' <<< "$y$(git show "$t:fp/src/pipe.rs")"; then echo "SKIP #$n: the merge clashes"; continue; fi
+            k=$(git rev-parse "$t:iii-permissions.yaml" "$t:fp/src/pipe.rs" | tr '\n' ' ')
+            if [ -z "${said[$k]:-}" ]; then
+              git show "$t:iii-permissions.yaml" > iii-permissions.yaml; git show "$t:fp/src/pipe.rs" > fp/src/pipe.rs; touch iii-permissions.yaml fp/src/pipe.rs
+              if try; then said[$k]=good; else said[$k]="RED $(grep -hoE 'fp accepts them: .*|not denied.*|panicked at [^,]*|error(\[|:).*' "$RUNNER_TEMP/said" | head -3 | tr '\n' ' ' | cut -c1-400)"; fi
+            fi
+            echo "#$n ${said[$k]}"; [ "${said[$k]}" = good ] || bad=1
+          done
+          git checkout -q . ; exit $bad
