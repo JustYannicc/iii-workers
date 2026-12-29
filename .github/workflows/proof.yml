@@ -1,0 +1,43 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/apps-windows"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 9d41eb8e522420aec01ddb44bd3e341fd6a3911c
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
+defaults:
+  run:
+    shell: bash
+jobs:
+  mcp-client:
+    name: mcp-client ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: "all tests on Linux", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { os: ubuntu-24.04, name: "clippy on Linux", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { os: windows-2025, name: "unit tests on Windows", run: "cargo test --locked --all-features --lib --no-fail-fast && cargo test --locked --all-features --lib -- the_found_file_runs a_program_is_the_file_a_start_finds | grep 'test result: ok. 2 passed'" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git config --global core.autocrlf false
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the worker's page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" mcp-client
+      - name: Run it
+        working-directory: mcp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
