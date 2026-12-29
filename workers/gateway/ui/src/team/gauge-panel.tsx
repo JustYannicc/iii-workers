@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { missingMinutes } from "health-contract/forecast-view";
+import { missingMinutes, severalRequests } from "health-contract/forecast-view";
 import { GaugeReason } from "health-contract/gauges";
 import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 
@@ -16,6 +16,7 @@ import {
   keptApart,
   learningMessage,
   missed,
+  severalEnds,
 } from "./forecast-words.ts";
 import { gaugeSnapshot, expires } from "./gauge-state.ts";
 import { gauges, gaugeRetryText } from "./panels-state.ts";
@@ -24,7 +25,13 @@ import type { PageGauge as Row, PageGauges } from "./panels-state.ts";
 const knownReason = Schema.is(GaugeReason);
 type Estimate = Extract<Row, { sparePercent: number }>;
 /** The status line of a dial without figures. */
-const withheld = ({ accounts }: Extract<Row, { state: "unavailable" }>) => {
+const withheld = ({
+  accounts,
+  reason,
+}: Extract<Row, { state: "unavailable" }>) => {
+  if (reason === severalRequests) {
+    return "Projection unavailable";
+  }
   if (accounts?.disconnected === undefined) {
     return "Reading unavailable";
   }
@@ -46,6 +53,9 @@ const missing = (row: Exclude<Row, Estimate>) => {
     }
     case "unavailable": {
       const reason = knownReason(row.reason) ? row.reason : undefined;
+      if (reason === severalRequests) {
+        return `${reason}. ${severalEnds}`;
+      }
       if (!row.accounts || row.observedAt === null) {
         return reason ?? "Projection unavailable";
       }

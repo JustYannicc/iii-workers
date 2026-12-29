@@ -19,6 +19,7 @@ import {
   missingNow,
   notVerified,
   quotaReasons,
+  severalRequests,
 } from "health-contract/forecast-view";
 import type { Forecast } from "health-contract/forecast-view";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
@@ -141,18 +142,29 @@ const figuresOf = (
   };
 };
 
+// What a page got before it knew the reason, and the least beside it.
+const withoutLateUse = (given: Plan): Plan => {
+  if (given.reason !== severalRequests) {
+    return given;
+  }
+  const { exactNotComputed: _exact, minimumAccounts: _least, ...plan } = given;
+  return { ...plan, reason: notVerified };
+};
+
 export const published = (
   projection: Projection,
   minima = false,
   apart = false,
   large = false,
-  gaps = false
+  gaps = false,
+  several = false
 ) =>
   Effect.gen(function* publish() {
     const stages: Forecast["stages"][number][] = [];
     for (const stage of projection.stages) {
       const providers: Forecast["stages"][number]["providers"][number][] = [];
-      for (const plan of stage.providers) {
+      for (const given of stage.providers) {
+        const plan = several ? given : withoutLateUse(given);
         if (plan.reason !== null && !isReason(plan.reason)) {
           return yield* new UnknownReason();
         }
@@ -218,7 +230,8 @@ export const forecastLive = <R = never, Size = never>(
     minima = false,
     apart = false,
     large = false,
-    gaps = false
+    gaps = false,
+    several = false
   ) =>
     Effect.gen(function* readOnce() {
       if (read === undefined) {
@@ -252,7 +265,9 @@ export const forecastLive = <R = never, Size = never>(
             ...(size && { admittedThrough: tier?.windows ?? null }),
           })
         ).pipe(
-          Effect.flatMap((row) => published(row, minima, apart, large, gaps)),
+          Effect.flatMap((row) =>
+            published(row, minima, apart, large, gaps, several)
+          ),
           Effect.mapError(unavailable)
         ),
         new ForecastBusy({
@@ -273,6 +288,7 @@ export const forecastLive = <R = never, Size = never>(
       apart,
       gaps,
       largeRequests: large,
+      severalRequests: several,
       teamSizes,
       singleAddition,
       minimumAccounts,
@@ -290,7 +306,8 @@ export const forecastLive = <R = never, Size = never>(
           minimumAccounts,
           apart,
           large,
-          gaps
+          gaps,
+          several
         ).pipe(
           Effect.timeoutOrElse({
             duration: deadline,

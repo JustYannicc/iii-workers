@@ -344,6 +344,7 @@ The internal, read-only `watch::forecast` answers the gateway only, the same way
 - **Answer:** `maxAdded` gives the exact placement limit. The rest is the planner's projection from `readProject`. The first stage is current enrolment and each later stage adds the next size. Per provider it gives `paid`, `healthy`, `quality` (`learning`, `ready` or `review`), the planner's fixed `reason`, `required`, `additional` and `monthlyUsd`. Per stage it gives the headcount and costs.
 - **Held back:** the figures derived from measured usage (`baseline`, `demand`, `weeklyGap`, `peakGap`, `bindingAt`) are null. Next to the usage report's totals, an exact figure can let a reader work out what one or two people used. The one switch is `EXACT_FIGURES` in `src/capacity-forecast.ts`. It holds back the figures, not everything they shape: `required` at sizes the caller chooses steps where demand crosses an account, so an administrator asking many sizes can narrow the demand per person.
 - **Withheld evidence:** stale, incomplete or missing evidence reads as the planner's own `learning` state with its reason.
+- **Use no account has room for:** a Claude pool can get a reason instead of a count, see [several requests in one reading](#several-requests-in-one-reading).
 - **Failures:** a failed read, an unexpected answer or a read past 20 seconds is `ForecastUnavailable` with fixed text. One read runs at a time: another request meanwhile gets `ForecastBusy`. Without `POOL_WATCH_CONFIG_FILE` every request is `ForecastUnavailable`.
 - **Wide event:** only `forecast`, set to `ok`, `refused`, `busy` or `unavailable`. Never the sizes asked, the answer or a failure's words.
 
@@ -406,7 +407,7 @@ Both reads give the number as `apart`, to a caller that sends `apart: true`. Any
 
 ### Weekly minimum
 
-The administrator page also sends `minimumAccounts: true`. Watch returns `maxWithMinimum: 1000` for a single addition or the initial read. Above the exact limit, Watch checks the same inventory and history but skips placement for both current and proposed enrolment. Within the limit it can show a minimum alongside a review when the search actually ran out of attempts at 256 extra accounts. A blocked trial or a later stage inheriting an exhausted budget is insufficient. Older clients receive the previous fields and refusals.
+The administrator page also sends `minimumAccounts: true`. Watch returns `maxWithMinimum: 1000` for a single addition or the initial read. Above the exact limit, Watch checks the same inventory and history but skips placement for both current and proposed enrolment. Within the limit it can show a minimum alongside a review when the search actually ran out of attempts at 256 extra accounts. A blocked trial or a later stage inheriting an exhausted budget is insufficient, except for [several requests in one reading](#several-requests-in-one-reading). Older clients receive the previous fields and refusals.
 
 With `exactNotComputed: true`, the provider has no required count, additional count or price. An optional `minimumAccounts` is a lower bound on total accounts, assuming the current accounts stay and additions copy the verified reference subscription. The stage has no cost. Never buy from this figure alone. Routing, bursts, reservations and other limits can require more accounts or prevent placement altogether.
 
@@ -622,6 +623,18 @@ For today's team it was never too low by more than one, and too high by two to f
 **The gauge** was right to two points in 444 of 494 pools. With three or four accounts be more careful with it: once it showed 14% free although a request found no account.
 
 In half of these pools the figures came from Claude's answers and twice an hour from its usage page, in the other half from the page every minute. Accounts waited after refusals, and all had one plan size. Another 24 pools drawn the same way got no number. With two plan sizes the numbers can be far worse. `watch::forecast` gives the count itself, without "about".
+
+#### Several requests in one reading
+
+Claude's use can show only with a later answer. If an account serves two large requests and then rests, one reading shows both. When that is more five-hour use than the reserve leaves on an account, over 80% with a reserve of 20%, Watch can't place it. One request of that size fits on no account that has the limit, however many there are. Two of half the size do. The readings hold no request's size, and how many ran at once says little: in made-up pools at least two requests were seen in 86 falls of 40% or more, and in 72 of those a single one made almost all of it. So Watch doesn't guess.
+
+- **Forecast:** no count, no cost and the reason: **One reading shows more five-hour use than the reserve leaves on an account, and can't tell one large request from several**. Beside it stands what the week alone needs, as a [minimum](#weekly-minimum) without growth. That holds either way. `watch::forecast` answers with one account while the accounts you have cover the week. The page shows no number then, because it would read as if one were enough. It says that they cover what the week needs, and that this says nothing about the five hours. Only a least above the accounts you pay for is shown, as **≥**.
+- **Dial:** none, with the same reason.
+- **Warnings: none to buy accounts.** Watch sends no reserve warning for such a pool, even if the last two weeks missed the reserve or the week alone needs more accounts than there are. There is no cost either, so `annualLimit` never warns. An open warning of either kind stays open. If minutes of those weeks are missing too, the plan is one [after a stop](#after-a-stop), with its reason and its warnings. The warnings that an account or the pool runs low now go on, as do those about readings and failed requests.
+- **What to look at instead:** the minimum, if the page shows one, and what is left on each account. If the five hours of most accounts often run low at the same time, more accounts help.
+- **How long:** as long as the week of the reading is one of the last four complete ones. So the count and the dial are back four to five weeks after the last such reading. With large requests the next one can come before that.
+
+A reader gets the reason only with `severalRequests: true`, in `watch::forecast` and `watch::gauges`, and the minimum only if it also sends `minimumAccounts: true`. Any other gets what it got before: no count, the general reason, and a dial without one. The general reason stays for everybody if the reading shows too much for a week's limit as well.
 
 ## PostgreSQL check
 

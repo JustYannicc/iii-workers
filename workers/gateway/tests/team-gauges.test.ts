@@ -297,6 +297,24 @@ const beforeGaps = defineFunction({
   internal: true,
   readOnly: true,
 });
+const optionsBeforeSeveral = Schema.Struct({
+  gaps: option,
+  ...optionsBeforeGaps.fields,
+});
+// Watch before it could say that a reading no account has room for can be several requests.
+const beforeSeveral = defineFunction({
+  id: gauges.id,
+  description: gauges.description,
+  input: Schema.StructWithRest(optionsBeforeSeveral, [
+    Schema.Record(Schema.String, Schema.Unknown),
+  ])
+    .check(...dashboardInputChecks(Object.keys(optionsBeforeSeveral.fields)))
+    .pipe(Schema.decodeTo(optionsBeforeSeveral)),
+  output: gauges.output,
+  error: gauges.error,
+  internal: true,
+  readOnly: true,
+});
 const previous = defineFunction({
   id: gauges.id,
   description: gauges.description,
@@ -402,6 +420,46 @@ for (const mode of ["legacy", "redacted"]) {
           serve(
             teamGaugesLive,
             implement(beforeGaps, (received) =>
+              Effect.sync(() => {
+                asked.push(received);
+                return view;
+              })
+            )
+          ).pipe(
+            Layer.provide(configured),
+            Layer.provideMerge(
+              testLayer({
+                name: "gateway",
+                caller: { worker: "browser:console-1" },
+              })
+            )
+          )
+        )
+      )
+    );
+    assert.deepEqual(result, view);
+    assert.deepEqual(asked, [input]);
+  });
+
+  test(`a ${mode} Watch that does not know several requests in one reading keeps every older option`, async () => {
+    vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", mode);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const input = {
+      accounts: true,
+      apart: true,
+      gaps: true,
+      largeRequests: true,
+      live: true,
+    } as const;
+    const asked: unknown[] = [];
+    const result = await Effect.runPromise(
+      call(teamGauges, { ...input, severalRequests: true }).pipe(
+        Effect.provide(
+          serve(
+            teamGaugesLive,
+            implement(beforeSeveral, (received) =>
               Effect.sync(() => {
                 asked.push(received);
                 return view;

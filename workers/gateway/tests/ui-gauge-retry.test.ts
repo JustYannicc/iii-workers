@@ -185,6 +185,7 @@ test("an older gateway can reject the new fields and still show an ordinary esti
         gaps: true,
         largeRequests: true,
         live: true,
+        severalRequests: true,
         speed: true,
         subscriptions: true,
       },
