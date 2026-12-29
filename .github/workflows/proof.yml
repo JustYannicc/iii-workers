@@ -6,60 +6,60 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: e5a1e238b0bed0284016913654150f4cac847ca4
   III_TELEMETRY_ENABLED: "false"
-  STORYBOOK_DISABLE_TELEMETRY: "1"
 jobs:
-  web:
-    name: "console ${{ matrix.what }}"
+  rust:
+    name: "${{ matrix.pr }} ${{ matrix.folder }} ${{ matrix.what }}"
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix:
         include:
-          - { what: tests 3 of 3, run: 'pnpm exec vitest run --shard=3/3' }
-          - { what: pictures, run: 'bash ../../../shot/shot.sh' }
+          - pr: 'budget'
+            commit: eb29d134dec6f9abe570c4f74aa35fb4289108e3
+            folder: harness
+            what: 'test'
+            run: |
+              cargo test --locked --all-features --no-fail-fast
+          - pr: 'budget'
+            commit: eb29d134dec6f9abe570c4f74aa35fb4289108e3
+            folder: harness
+            what: 'lint'
+            run: |
+              cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - pr: 'budget'
+            commit: eb29d134dec6f9abe570c4f74aa35fb4289108e3
+            folder: harness
+            what: 'without the charge the test is red'
+            run: |
+              sed -i 's/done.budget.as_ref().filter(|_| !end.undelivered)/done.budget.as_ref().filter(|_| false)/' src/functions/ext_turn.rs && ! git diff --quiet && { cargo test --locked --all-features --lib what_a_sub_agent_used_comes_off_its_parents_budget 2>&1 | tee /tmp/undo.txt || true; } && grep -q "0 passed; 1 failed" /tmp/undo.txt
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ matrix.commit }}
+      SKIP_UI_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          mkdir repo shot && cd repo && git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Install packages
-        working-directory: repo
+      - name: Install packages, and build the pages the crate embeds
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs
-      - name: Write the camera
-        if: matrix.what == 'pictures'
+          for p in harness/ui harness/native-ui ${{ matrix.folder }}/ui ${{ matrix.folder }}/native-ui; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done
+      - name: Install the engine, as the project's own checks do
+        if: matrix.what == 'test'
+        env:
+          III_RELEASE_TAG: iii/v0.28.1
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          cat > shot/shot.mjs <<'J'
-          import { createRequire } from 'node:module'
-          const { chromium } = createRequire(process.cwd() + '/package.json')('@playwright/test')
-          const [story, name, port, out] = process.argv.slice(2)
-          const b = await chromium.launch()
-          for (const [theme, width] of [['dark', 760], ['light', 760], ['dark', 390]]) {
-            const p = await b.newPage({ viewport: { width, height: 560 }, deviceScaleFactor: 2, colorScheme: theme })
-            await p.goto(`http://127.0.0.1:${port}/iframe.html?id=${story}&viewMode=story&globals=theme:${theme}`, { waitUntil: 'load', timeout: 90000 })
-            await p.waitForSelector('[data-message-role^="sent-by"]', { timeout: 60000 })
-            await p.evaluate(t => { document.documentElement.dataset.theme = t; document.documentElement.classList.toggle('dark', t === 'dark') }, theme)
-            await p.waitForTimeout(900)
-            await p.screenshot({ path: `${out}/${name}-${theme}-${width}.png` })
-          }
-          await b.close()
-          J
-          cat > shot/shot.sh <<'S'
-          set -eu
-          pnpm exec playwright install --with-deps chromium
-          pnpm exec storybook dev -p 16036 --host 127.0.0.1 --ci --no-open > ../../../shot/sb.log 2>&1 &
-          for i in $(seq 120); do curl -fs -o /dev/null http://127.0.0.1:16036/iframe.html && break; sleep 1; done
-          node ../../../shot/shot.mjs chat-messages-no-person-sent--each-kind rows 16036 ../../../shot || { tail -20 ../../../shot/sb.log; exit 1; }
-          S
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
       - name: Run it
-        working-directory: repo/ade/web
-        run: ${{ matrix.run }}
-      - uses: actions/upload-artifact@v4
-        if: matrix.what == 'pictures'
-        with: { name: pictures, path: shot/*.png, retention-days: 5 }
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
