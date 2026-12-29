@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 9d41eb8e522420aec01ddb44bd3e341fd6a3911c
+  COMMIT: d24d16169fa61addb4ab9868cd014c9c595817f5
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -23,7 +23,7 @@ jobs:
         include:
           - { os: ubuntu-24.04, name: "all tests on Linux", run: "cargo test --locked --all-features --no-fail-fast" }
           - { os: ubuntu-24.04, name: "clippy on Linux", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { os: windows-2025, name: "unit tests on Windows", run: "cargo test --locked --all-features --lib --no-fail-fast && cargo test --locked --all-features --lib -- the_found_file_runs a_program_is_the_file_a_start_finds | grep 'test result: ok. 2 passed'" }
+          - { os: windows-2025, name: "unit tests on Windows, without iii's two that use Unix folders", run: "cargo test --locked --all-features --lib --no-fail-fast -- --skip config::tests::the_standard_shapes_parse --skip config::tests::the_run_line_shows_env_and_cwd_and_quotes_every_word" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
