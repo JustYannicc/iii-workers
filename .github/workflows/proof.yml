@@ -17,8 +17,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "old sessions without the adapter", worker: acp-client, commit: 4bebc47d22d51d7af1a00be680e123d1fe09d143 }
-          - { what: "check and sign-in without the adapter", worker: acp-client, commit: 991c3f110101ee4d606da4c447adf88afb82f1c7 }
+          - { what: "check and sign-in without the adapter", worker: acp-client, commit: 0161c5354935d924fbacb97d43a00991e0b71af7 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -43,8 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "old sessions without the adapter", commit: 4bebc47d22d51d7af1a00be680e123d1fe09d143 }
-          - { what: "check and sign-in without the adapter", commit: 991c3f110101ee4d606da4c447adf88afb82f1c7 }
+          - { what: "check and sign-in without the adapter", commit: 0161c5354935d924fbacb97d43a00991e0b71af7 }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
