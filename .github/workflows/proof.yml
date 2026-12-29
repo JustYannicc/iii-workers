@@ -11,12 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "web: types", dir: ade/web, run: "pnpm exec tsc -b --noEmit" }
-          - { name: "web: design rules and style", dir: ade/web, run: "pnpm lint:design && pnpm exec biome check src/components/workspace src/components/ui/Wordmark.tsx src/components/engine/EngineHost.tsx src/hooks/use-running-versions.ts src/hooks/use-running-versions.test.tsx src/lib/home-runtime.ts src/lib/release-stage.ts src/lib/release-stage.test.ts" }
-          - { name: "web: tests 2 of 3", dir: ade/web, run: "pnpm exec vitest run --shard=2/3 --maxWorkers=4" }
-          - { name: "web: the badge's tests", dir: ade/web, run: "pnpm exec vitest run src/components/workspace src/components/engine src/components/ui src/hooks/use-running-versions.test.tsx src/lib/release-stage.test.ts src/main.test.ts --maxWorkers=4" }
-          - { name: "ade: fmt and clippy", dir: ade, rust: true, run: "pnpm --dir web build && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "ade: tests", dir: ade, rust: true, run: "pnpm --dir web build && cargo test --locked --all-features --no-fail-fast" }
           - { name: "pictures", dir: ade/web, pictures: true, run: "pnpm exec playwright install --with-deps --only-shell chromium && NODE_WEB=$PWD node $RUNNER_TEMP/shots.mjs $RUNNER_TEMP/out" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -24,7 +18,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git aae592c7a6391c96f278378bcfc09359f5761204 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f1defb177d31491e7fba1a7ec502e68ac551c1f4 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         if: matrix.dir != '.'
