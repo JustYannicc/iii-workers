@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/break-bots-1"]
+    branches: ["proof/pages-1"]
 permissions:
   contents: read
 jobs:
@@ -9,41 +9,61 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 10
       matrix:
         include:
-          - name: "page of the first"
-            commit: 9599208b448be0449e2255b77444fd600a709c2a
+          - name: "page state"
+            commit: 821f42ddface26c9987509bc2ff3ab94d8243ba4
             dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/hooks/use-chat-settings.skip.test.tsx src/hooks/use-chat-settings.ts src/hooks/use-conversations.draft-break.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-after-break.ts src/lib/backend/approval-events-live.ts src/lib/backend/harness-send.ts src/lib/backend/real-stream-after-a-break.test.ts src/lib/backend/real-watch-approvals.test.ts src/lib/backend/real.ts src/lib/harnesses.test.ts src/lib/harnesses.ts src/lib/panel-context.ts src/lib/ui-loader.test.tsx src/lib/ui-loader.tsx src/pages/Workers/follow-operation.test.ts src/pages/Workers/follow-operation.ts && pnpm exec vitest run"
-          - name: "cloud page"
-            commit: 9599208b448be0449e2255b77444fd600a709c2a
+            run: "sizes() { for f in state/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir state/ui exec tsc --noEmit || { echo \"RED types state\"; code=1; }; npx --yes @biomejs/biome@2.4.10 check state/ui/page.tsx state/ui/src/lib/events.ts state/ui/src/page/NewEntryDialog.tsx state/ui/src/page/ValueEditor.tsx state/ui/src/page/browser.tsx state/ui/src/page/index.tsx state/ui/tests/resume.test.tsx || { echo \"RED style state\"; code=1; }; pnpm --dir state/ui exec vitest run --passWithNoTests || { echo \"RED tests state\"; code=1; }; pnpm --dir state/ui build && sizes after || { echo \"RED build state\"; code=1; }; bash scripts/check-terminology.sh state || { echo \"RED words state\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf state/ui/dist; pnpm --dir state/ui build >/dev/null && sizes before; exit $code"
+          - name: "page cron"
+            commit: 821f42ddface26c9987509bc2ff3ab94d8243ba4
             dir: .
-            run: "cd iii-cloud/ui && pnpm exec tsc --noEmit && pnpm dlx @biomejs/biome@2.4.10 ci . && pnpm exec vitest run"
-          - name: "browser of the first"
-            commit: 9599208b448be0449e2255b77444fd600a709c2a
+            run: "sizes() { for f in cron/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir cron/ui exec tsc --noEmit || { echo \"RED types cron\"; code=1; }; npx --yes @biomejs/biome@2.4.10 check cron/ui/page.tsx cron/ui/src/lib/api.ts cron/ui/src/page/detail.tsx cron/ui/src/page/index.tsx cron/ui/src/page/resume.test.tsx cron/ui/src/page/rows.tsx || { echo \"RED style cron\"; code=1; }; pnpm --dir cron/ui exec vitest run --passWithNoTests || { echo \"RED tests cron\"; code=1; }; pnpm --dir cron/ui build && sizes after || { echo \"RED build cron\"; code=1; }; bash scripts/check-terminology.sh cron || { echo \"RED words cron\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf cron/ui/dist; pnpm --dir cron/ui build >/dev/null && sizes before; exit $code"
+          - name: "page control-plane"
+            commit: 821f42ddface26c9987509bc2ff3ab94d8243ba4
             dir: .
-            run: "unset SKIP_UI_BUILD; .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database ide harness harness-integration ade && B=\"$PWD/target/stack\" && cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm typecheck:e2e && export III_BIN=\"$III_ENGINE_BIN\" HARNESS_INTEGRATION_BIN=\"$B/harness-integration\" HARNESS_BIN=\"$B/harness\" CONSOLE_BIN=\"$B/ade\" QUEUE_BIN=\"$B/queue\" III_DIRECTORY_BIN=\"$B/iii-directory\" SESSION_MANAGER_BIN=\"$B/session-manager\" CONTEXT_MANAGER_BIN=\"$B/context-manager\" CRON_BIN=\"$B/cron\" STATE_BIN=\"$B/state\" DATABASE_BIN=\"$B/database\" IDE_BIN=\"$B/ide\" CONSOLE_E2E_ARTIFACTS_DIR=\"$B/../console-e2e\" && pnpm test:e2e e2e/connection-break.spec.ts --repeat-each 3"
-          - name: "page of the second"
-            commit: 3579182fc2055db4032a130cb3d7cf80345a5c5c
+            run: "sizes() { for f in control-plane/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir control-plane/ui exec tsc --noEmit || { echo \"RED types control-plane\"; code=1; }; npx --yes @biomejs/biome@2.4.10 check control-plane/scripts/build-bundle.mjs control-plane/src/worker.ts control-plane/tests/worker.test.ts control-plane/ui/build.mjs control-plane/ui/page-body.tsx control-plane/ui/page.tsx control-plane/ui/src/NeedsYou.tsx control-plane/ui/src/fixtures.ts control-plane/ui/src/index.test.tsx control-plane/ui/src/index.tsx control-plane/ui/src/useControlPlaneOverview.test.tsx control-plane/ui/src/useControlPlaneOverview.ts || { echo \"RED style control-plane\"; code=1; }; pnpm --dir control-plane/ui exec vitest run --passWithNoTests || { echo \"RED tests control-plane\"; code=1; }; pnpm --dir control-plane/ui build && sizes after || { echo \"RED build control-plane\"; code=1; }; bash scripts/check-terminology.sh control-plane || { echo \"RED words control-plane\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf control-plane/ui/dist; pnpm --dir control-plane/ui build >/dev/null && sizes before; exit $code"
+          - name: "page tailscale"
+            commit: 821f42ddface26c9987509bc2ff3ab94d8243ba4
             dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/connection-break.spec.ts src/components/PaletteHost.chat-search.test.tsx src/components/PaletteHost.tsx src/components/chat/ChatPanel.tsx src/components/chat/ClaudeAccountsDialog.tsx src/components/chat/active-subagents.test.ts src/components/chat/active-subagents.ts src/components/sidebar/ConversationSidebar.pinned.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/OlderChats.test.tsx src/components/sidebar/OlderChats.tsx src/hooks/use-conversations.changes.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.older.test.tsx src/hooks/use-conversations.test.ts src/hooks/use-conversations.ts src/hooks/use-older-conversations.ts src/lib/conversation-tree.ts src/lib/palette/chat-search.ts src/lib/palette/unlisted-chats.test.ts src/lib/palette/unlisted-chats.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts && pnpm exec vitest run"
-          - name: "browser of the second"
-            commit: 3579182fc2055db4032a130cb3d7cf80345a5c5c
+            run: "sizes() { for f in tailscale/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir tailscale/ui exec tsc --noEmit || { echo \"RED types tailscale\"; code=1; }; npx --yes @biomejs/biome@2.4.10 check tailscale/ui/page.tsx tailscale/ui/src/page/index.tsx tailscale/ui/tests/resume.test.tsx || { echo \"RED style tailscale\"; code=1; }; pnpm --dir tailscale/ui exec vitest run --passWithNoTests || { echo \"RED tests tailscale\"; code=1; }; pnpm --dir tailscale/ui build && sizes after || { echo \"RED build tailscale\"; code=1; }; bash scripts/check-terminology.sh tailscale || { echo \"RED words tailscale\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf tailscale/ui/dist; pnpm --dir tailscale/ui build >/dev/null && sizes before; exit $code"
+          - name: "page a2ui"
+            commit: 821f42ddface26c9987509bc2ff3ab94d8243ba4
             dir: .
-            run: "unset SKIP_UI_BUILD; .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database ide harness harness-integration ade && B=\"$PWD/target/stack\" && cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm typecheck:e2e && export III_BIN=\"$III_ENGINE_BIN\" HARNESS_INTEGRATION_BIN=\"$B/harness-integration\" HARNESS_BIN=\"$B/harness\" CONSOLE_BIN=\"$B/ade\" QUEUE_BIN=\"$B/queue\" III_DIRECTORY_BIN=\"$B/iii-directory\" SESSION_MANAGER_BIN=\"$B/session-manager\" CONTEXT_MANAGER_BIN=\"$B/context-manager\" CRON_BIN=\"$B/cron\" STATE_BIN=\"$B/state\" DATABASE_BIN=\"$B/database\" IDE_BIN=\"$B/ide\" CONSOLE_E2E_ARTIFACTS_DIR=\"$B/../console-e2e\" && pnpm test:e2e e2e/connection-break.spec.ts --repeat-each 2"
-          - name: "page without a connection"
-            commit: f0de68307da569be12dda8b6bd43b711501a3f33
+            run: "sizes() { for f in a2ui/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir a2ui/ui exec tsc --noEmit || { echo \"RED types a2ui\"; code=1; }; npx --yes @biomejs/biome@2.4.10 check a2ui/ui/page.tsx a2ui/ui/src/library.ts a2ui/ui/src/page.test.tsx a2ui/ui/src/page.tsx a2ui/ui/src/surface.tsx || { echo \"RED style a2ui\"; code=1; }; pnpm --dir a2ui/ui exec vitest run --passWithNoTests || { echo \"RED tests a2ui\"; code=1; }; pnpm --dir a2ui/ui build && sizes after || { echo \"RED build a2ui\"; code=1; }; bash scripts/check-terminology.sh a2ui || { echo \"RED words a2ui\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf a2ui/ui/dist; pnpm --dir a2ui/ui build >/dev/null && sizes before; exit $code"
+          - name: "page ide"
+            commit: e64691e84ddfd26891937129f6d990b596e237af
             dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/connection-break.spec.ts src/components/EngineDisconnectOverlay.test.tsx src/components/EngineDisconnectOverlay.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/hooks/lib/serialized-config-writer.test.ts src/hooks/lib/serialized-config-writer.ts src/hooks/use-approval-settings.test.tsx src/hooks/use-approval-settings.ts src/hooks/use-conversations.draft-break.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-after-break.ts src/lib/backend/real.ts src/lib/chat-went-on.test.ts src/lib/chat-went-on.ts src/lib/draft-after-break.ts src/lib/engine-return.test.ts src/lib/engine-return.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/queued-messages.ts src/lib/sessions/delete-tree.ts src/pages/Workers/components/worker-configuration-reference.test.ts src/pages/Workers/container.tsx && pnpm exec vitest run"
-          - name: "browser without a connection"
-            commit: f0de68307da569be12dda8b6bd43b711501a3f33
+            run: "sizes() { for f in ide/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir ide/ui exec tsc --noEmit || { echo \"RED types ide\"; code=1; }; npx --yes @biomejs/biome@2.4.10 check ide/ui/build.mjs ide/ui/page-body.tsx ide/ui/page.tsx ide/ui/src/page/BranchChangesView.tsx ide/ui/src/page/GitCompareFiles.tsx ide/ui/src/page/GitCompareTab.tsx ide/ui/src/page/GitLogTab.tsx ide/ui/src/page/GitToolWindow.tsx ide/ui/src/page/TurnReviewBridge.tsx ide/ui/src/page/WorktreeSwitcher.tsx ide/ui/src/page/__tests__/git-log-focus-commit.test.ts ide/ui/src/page/__tests__/git-log-history.test.ts ide/ui/src/page/__tests__/terminal-router-lifecycle.test.ts ide/ui/src/page/__tests__/use-git-log.test.ts ide/ui/src/page/__tests__/working-diff.test.ts ide/ui/src/page/index.tsx ide/ui/src/page/live.ts ide/ui/src/page/new-worker.ts ide/ui/src/page/page-services.ts ide/ui/src/page/terminal-output-router.ts ide/ui/src/page/use-git-log.ts || { echo \"RED style ide\"; code=1; }; pnpm --dir ide/ui exec vitest run --passWithNoTests || { echo \"RED tests ide\"; code=1; }; pnpm --dir ide/ui build && sizes after || { echo \"RED build ide\"; code=1; }; bash scripts/check-terminology.sh ide || { echo \"RED words ide\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf ide/ui/dist; pnpm --dir ide/ui build >/dev/null && sizes before; exit $code"
+          - name: "rust ide"
+            commit: e64691e84ddfd26891937129f6d990b596e237af
+            dir: ide
+            run: "cargo clippy --locked --all-targets -- -D warnings && cargo test --locked ui"
+          - name: "page whatsapp"
+            commit: e4fc8e54207b157816585d246c1285fd8d520af5
             dir: .
-            run: "unset SKIP_UI_BUILD; .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database ide harness harness-integration ade && B=\"$PWD/target/stack\" && cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm typecheck:e2e && export III_BIN=\"$III_ENGINE_BIN\" HARNESS_INTEGRATION_BIN=\"$B/harness-integration\" HARNESS_BIN=\"$B/harness\" CONSOLE_BIN=\"$B/ade\" QUEUE_BIN=\"$B/queue\" III_DIRECTORY_BIN=\"$B/iii-directory\" SESSION_MANAGER_BIN=\"$B/session-manager\" CONTEXT_MANAGER_BIN=\"$B/context-manager\" CRON_BIN=\"$B/cron\" STATE_BIN=\"$B/state\" DATABASE_BIN=\"$B/database\" IDE_BIN=\"$B/ide\" CONSOLE_E2E_ARTIFACTS_DIR=\"$B/../console-e2e\" && pnpm test:e2e e2e/connection-break.spec.ts --repeat-each 3 && echo aW1wb3J0IHsgbWtkaXJTeW5jIH0gZnJvbSAnbm9kZTpmcycKaW1wb3J0IG5ldCBmcm9tICdub2RlOm5ldCcKaW1wb3J0IHsgZXhwZWN0LCBvcGVuU2Vzc2lvbiwgdGVzdCB9IGZyb20gJy4vaGFybmVzcy1zdGFjaycKdGVzdC51c2UoeyBzY2VuYXJpbzogJ3N0cmVhbWVkLXRleHQnIH0pCmNvbnN0IE9VVCA9IHByb2Nlc3MuZW52LkxPT0tfT1VUIGFzIHN0cmluZwpmb3IgKGNvbnN0IFtuYW1lLCB3aWR0aCwgaGVpZ2h0XSBvZiBbWydkZXNrdG9wJywgMTQ0MCwgOTAwXSwgWydwaG9uZScsIDM5MCwgODQ0XV0gYXMgY29uc3QpCiAgZm9yIChjb25zdCBzY2hlbWUgb2YgWydsaWdodCcsICdkYXJrJ10gYXMgY29uc3QpCiAgICB0ZXN0KGBsb29rICR7bmFtZX0gJHtzY2hlbWV9YCwgYXN5bmMgKHsgcGFnZSwgc3RhY2sgfSkgPT4gewogICAgICBta2RpclN5bmMoT1VULCB7IHJlY3Vyc2l2ZTogdHJ1ZSB9KQogICAgICBhd2FpdCBwYWdlLmVtdWxhdGVNZWRpYSh7IGNvbG9yU2NoZW1lOiBzY2hlbWUgfSkKICAgICAgY29uc3QgcG9ydCA9IE51bWJlcihuZXcgVVJMKHN0YWNrLmNvbnNvbGVVcmwpLnBvcnQpCiAgICAgIGNvbnN0IG9wZW4gPSBuZXcgU2V0PG5ldC5Tb2NrZXQ+KCk7IGxldCBnb25lID0gZmFsc2UKICAgICAgY29uc3QgbGluZSA9IG5ldC5jcmVhdGVTZXJ2ZXIoKGIpID0+IHsgaWYgKGdvbmUpIHJldHVybiB2b2lkIGIuZGVzdHJveSgpOyBjb25zdCBhID0gbmV0LmNvbm5lY3QocG9ydCwgJzEyNy4wLjAuMScpOyBmb3IgKGNvbnN0IHMgb2YgW2EsIGJdKSB7IG9wZW4uYWRkKHMpOyBzLm9uKCdlcnJvcicsICgpID0+IHsgYS5kZXN0cm95KCk7IGIuZGVzdHJveSgpIH0pOyBzLm9uKCdjbG9zZScsICgpID0+IHsgYS5kZXN0cm95KCk7IGIuZGVzdHJveSgpIH0pIH0gYi5waXBlKGEpOyBhLnBpcGUoYikgfSkKICAgICAgYXdhaXQgbmV3IFByb21pc2U8dm9pZD4oKHIpID0+IGxpbmUubGlzdGVuKDAsICcxMjcuMC4wLjEnLCByKSkKICAgICAgY29uc3QgdXJsID0gYGh0dHA6Ly8xMjcuMC4wLjE6JHsobGluZS5hZGRyZXNzKCkgYXMgbmV0LkFkZHJlc3NJbmZvKS5wb3J0fWAKICAgICAgYXdhaXQgb3BlblNlc3Npb24ocGFnZSwgeyAuLi5zdGFjaywgY29uc29sZVVybDogdXJsIH0pCiAgICAgIGNvbnN0IGRvbmUgPSBzdGFjay53YWl0Rm9yVHVybkNvbXBsZXRlZCgpOyBhd2FpdCBzdGFjay5zZW5kKCk7IGF3YWl0IGRvbmUKICAgICAgYXdhaXQgcGFnZS53YWl0Rm9yVGltZW91dCgxNTAwKQogICAgICBhd2FpdCBwYWdlLnNldFZpZXdwb3J0U2l6ZSh7IHdpZHRoLCBoZWlnaHQgfSk7IGF3YWl0IHBhZ2Uud2FpdEZvclRpbWVvdXQoODAwKQogICAgICBhd2FpdCBwYWdlLnNjcmVlbnNob3QoeyBwYXRoOiBgJHtPVVR9LyR7bmFtZX0tJHtzY2hlbWV9LWJlZm9yZS5wbmdgIH0pCiAgICAgIGdvbmUgPSB0cnVlOyBmb3IgKGNvbnN0IHMgb2Ygb3Blbikgcy5kZXN0cm95KCkKICAgICAgYXdhaXQgZXhwZWN0KHBhZ2UubG9jYXRvcignW2RhdGEtZW5naW5lLW92ZXJsYXk9Imxvc3QiXScpKS50b0JlVmlzaWJsZSgpCiAgICAgIGNvbnN0IGJveCA9IHBhZ2UuZ2V0QnlSb2xlKCd0ZXh0Ym94JywgeyBuYW1lOiAnbWVzc2FnZSBjb21wb3NlcicgfSkKICAgICAgaWYgKGF3YWl0IGJveC5pc1Zpc2libGUoKSkgeyBhd2FpdCBib3guY2xpY2soKTsgYXdhaXQgcGFnZS5rZXlib2FyZC50eXBlKCdXYXRlciB0aGUgYmVkcyB0b21vcnJvdycpIH0KICAgICAgYXdhaXQgcGFnZS53YWl0Rm9yVGltZW91dCg1MDApCiAgICAgIGF3YWl0IHBhZ2Uuc2NyZWVuc2hvdCh7IHBhdGg6IGAke09VVH0vJHtuYW1lfS0ke3NjaGVtZX0tZ29uZS5wbmdgIH0pCiAgICAgIGdvbmUgPSBmYWxzZTsgYXdhaXQgZXhwZWN0KHBhZ2UubG9jYXRvcignW2RhdGEtZW5naW5lLW92ZXJsYXldJykpLnRvSGF2ZUNvdW50KDAsIHsgdGltZW91dDogMjAwMDAgfSkKICAgICAgYXdhaXQgcGFnZS53YWl0Rm9yVGltZW91dCgxMDAwKQogICAgICBhd2FpdCBwYWdlLnNjcmVlbnNob3QoeyBwYXRoOiBgJHtPVVR9LyR7bmFtZX0tJHtzY2hlbWV9LWJhY2sucG5nYCB9KQogICAgICBsaW5lLmNsb3NlKCkKICAgIH0pCg== | base64 -d > e2e/zz-look.spec.ts && LOOK_OUT=$B/../look pnpm test:e2e e2e/zz-look.spec.ts"
-          - name: "page with small questions"
-            commit: 95627f274db4c320ac29ac71ddb7117c9be07cd4
+            run: "sizes() { for f in whatsapp/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir whatsapp/ui exec tsc --noEmit || { echo \"RED types whatsapp\"; code=1; }; npx --yes @biomejs/biome@2.4.10 check whatsapp/assets/styles.css whatsapp/ui/build.mjs whatsapp/ui/page-body.tsx whatsapp/ui/page.tsx whatsapp/ui/src/cloud-composer.tsx whatsapp/ui/src/cloud-tunnel.tsx whatsapp/ui/src/cloud.tsx whatsapp/ui/src/configuration.tsx whatsapp/ui/src/groups.tsx whatsapp/ui/src/page.tsx whatsapp/ui/src/session.tsx whatsapp/ui/src/use-session-list.ts whatsapp/ui/src/use-templates.ts whatsapp/ui/src/use-timed-refresh.ts whatsapp/ui/tests/cloud-composer.test.tsx whatsapp/ui/tests/cloud-tunnel.test.tsx whatsapp/ui/tests/configuration.test.tsx whatsapp/ui/tests/transport-navigation.test.tsx || { echo \"RED style whatsapp\"; code=1; }; pnpm --dir whatsapp/ui exec vitest run --passWithNoTests || { echo \"RED tests whatsapp\"; code=1; }; pnpm --dir whatsapp/ui build && sizes after || { echo \"RED build whatsapp\"; code=1; }; bash scripts/check-terminology.sh whatsapp || { echo \"RED words whatsapp\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf whatsapp/ui/dist; pnpm --dir whatsapp/ui build >/dev/null && sizes before; exit $code"
+          - name: "page browser"
+            commit: e4fc8e54207b157816585d246c1285fd8d520af5
             dir: .
-            run: "cd ade/web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts && pnpm exec vitest run"
+            run: "sizes() { for f in browser/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir browser/ui exec tsc --noEmit || { echo \"RED types browser\"; code=1; }; npx --yes @biomejs/biome@2.4.10 check browser/ui/build.mjs browser/ui/page-body.tsx browser/ui/page.tsx browser/ui/src/page/SessionView.tsx browser/ui/src/page/TabStrip.tsx browser/ui/src/page/index.tsx browser/ui/src/page/page-load.test.tsx browser/ui/src/page/useBrowserSessionsLive.ts || { echo \"RED style browser\"; code=1; }; pnpm --dir browser/ui exec vitest run --passWithNoTests || { echo \"RED tests browser\"; code=1; }; pnpm --dir browser/ui build && sizes after || { echo \"RED build browser\"; code=1; }; bash scripts/check-terminology.sh browser || { echo \"RED words browser\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b12699013bb83cd10309d947ba1ccfeb5d681347 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf browser/ui/dist; pnpm --dir browser/ui build >/dev/null && sizes before; exit $code"
+          - name: "rust browser"
+            commit: e4fc8e54207b157816585d246c1285fd8d520af5
+            dir: browser
+            run: "cargo clippy --locked --all-targets -- -D warnings && cargo test --locked ui"
+          - name: "node control-plane"
+            commit: 821f42ddface26c9987509bc2ff3ab94d8243ba4
+            dir: .
+            run: "pnpm --dir control-plane/ui build && cd control-plane && pnpm install --frozen-lockfile && pnpm run --if-present build && pnpm test"
+          - name: "go whatsapp"
+            commit: e4fc8e54207b157816585d246c1285fd8d520af5
+            dir: .
+            run: "make -C whatsapp ui && tar czf made.tgz whatsapp/assets && cd whatsapp && go vet ./... && go test ./..."
+          - name: "page copy"
+            commit: 83c0e66d65b1cd14a8247cc33b24570d77204314
+            dir: .
+            run: "cd ade/web && pnpm exec tsc -b && pnpm exec biome check src/lib/saved-copy src/lib/console-ui-hooks-remember.test.tsx src/lib/ui-loader.tsx && pnpm exec vitest run"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -61,7 +81,7 @@ jobs:
       - name: Build the worker's pages
         run: |
           more=; [ "${{ matrix.dir }}" != approval-gate ] || more="state queue session-manager"
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness ${{ matrix.dir }} $more
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && if [ "${{ matrix.dir }}" = . ]; then command -v pnpm || npm install -g pnpm@11.13.1 >/dev/null; pnpm install --frozen-lockfile --ignore-scripts > /tmp/i.log 2>&1 || { tail -20 /tmp/i.log; exit 1; }; else bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}; fi
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -73,13 +93,10 @@ jobs:
       - name: Run it
         working-directory: ${{ matrix.dir }}
         run: |
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          command -v rg >/dev/null || sudo apt-get install -y ripgrep >/dev/null
+          [ "${{ matrix.dir }}" = . ] || rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true
           ${{ matrix.run }}
-      - name: Keep what the console's tests left
-        if: failure() && startsWith(matrix.name, 'browser')
+      - name: Keep what was made
+        if: always() && startsWith(matrix.name, 'go ')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with: { name: "console-e2e-${{ strategy.job-index }}", path: target/console-e2e, retention-days: 1, if-no-files-found: ignore }
-      - name: Pictures
-        if: always() && startsWith(matrix.name, 'browser')
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with: { name: "look-${{ strategy.job-index }}", path: target/look, retention-days: 2, if-no-files-found: ignore }
+        with: { name: made, path: made.tgz, retention-days: 2, if-no-files-found: ignore }
