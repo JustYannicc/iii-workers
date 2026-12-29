@@ -1,0 +1,91 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  suites:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: harness format, Clippy and every test
+            dir: harness
+            run: "cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast"
+          - name: ide format, Clippy and every test
+            dir: ide
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast"
+          - name: the new tests fail without the fix
+            dir: harness
+            run: |
+              sed -i '/super::stop::kill_session_jobs(deps, &op.members/d' src/functions/delete_session_tree.rs
+              sed -i 's/if req.keep.contains(&job_id)/if false/' ../ide/src/functions/kill.rs
+              git diff --stat
+              cargo test --locked --test delete_session_tree -- deletion_ends_the_background > /tmp/h 2>&1; h=$?
+              (cd ../ide && cargo test --locked --bin ide -- session_sweep > /tmp/i 2>&1); i=$?
+              grep -hE '^test |panicked|test result' /tmp/h /tmp/i
+              grep -q 'deletion_ends_the_background.*FAILED' /tmp/h && grep -q 'session_sweep.*FAILED' /tmp/i
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 86e512234b4382aef95a43d07cd413310dd77147 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: A random test of iii's own (workers#2933)
+        if: matrix.dir == 'ide'
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/2933.diff" https://github.com/iii-hq/workers/pull/2933.diff && git apply "$RUNNER_TEMP/2933.diff"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness ide
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          set +e
+          ${{ matrix.run }}
+  real:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "real stack, before: every command runs on", commit: 74447764bb09033d3e0c3a26665e7e939c9be04d, want: "chat helper kept other" }
+          - { name: "real stack, now: only the kept one and another chat's run on", commit: 86e512234b4382aef95a43d07cd413310dd77147, want: "kept other" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: tool }
+      - name: Get the commit
+        run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        working-directory: w
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" state queue session-manager harness ide
+      - name: Engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Build the workers
+        working-directory: w
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+          mkdir -p "$RUNNER_TEMP/bin"
+          for x in state queue session-manager harness ide; do (cd $x && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo build --locked --bin $x) && cp "$RUNNER_TEMP/target/debug/$x" "$RUNNER_TEMP/bin/"; done
+      - name: Delete the chat
+        run: node tool/try.mjs "$RUNNER_TEMP/bin" "$III_BIN" "${{ matrix.want }}"
