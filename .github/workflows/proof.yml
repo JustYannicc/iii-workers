@@ -155,7 +155,7 @@ jobs:
         run: |
           pnpm --dir harness/ui build && pnpm --dir harness/ui test && pnpm --dir ide/ui build && pnpm --dir ide/ui test
   j7:
-    name: the console: types and lint
+    name: console types and lint
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -171,7 +171,7 @@ jobs:
         run: |
           cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && node_modules/.bin/biome check --files-ignore-unknown=true --no-errors-on-unmatched $(git diff --relative --name-only --diff-filter=d HEAD^2 HEAD -- .)
   j8:
-    name: the console: tests
+    name: console tests
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
