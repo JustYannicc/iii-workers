@@ -19,7 +19,7 @@ export const tellOfDevices = (list: Pick<KeyList, "told" | "untold">) =>
     for (const { key, nr, says } of untold) {
       const print = fingerprint(key);
       const told = yield* noticeToDevice({
-        body: `${says} has a key for your captures now (${print}). If that wasn't you, take device ${nr} off.`,
+        body: `"${says}" has a key for your captures now (${print}). If that wasn't you, take device ${nr} off.`,
         deliveryId: `capture-key-${nr}-${print}`,
         title: "A device can use Capture",
         urgency: "normal",
