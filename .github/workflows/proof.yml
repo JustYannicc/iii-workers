@@ -1,0 +1,48 @@
+name: Proof of a fix of the IDE page
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "chats: types, build, all tests", commit: eaa5449458219ee7a203789f97da5314ff10a276, base: "", tests: "" }
+          - { name: "chats: its tests are red without the fix", commit: eaa5449458219ee7a203789f97da5314ff10a276, base: 6d701fe26e942dfeeb4e3492022f1c1bd911eb21, tests: test/working-chats.test.ts }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: { III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the page's packages
+        run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
+      - name: A git that speaks German
+        run: |
+          sudo locale-gen en_US.UTF-8 de_DE.UTF-8
+          speaks() { LC_ALL=en_US.UTF-8 LANGUAGE=de git -C / status 2>&1 | grep -q Kein; }
+          speaks || { sudo apt-get update -qq; sudo rm -f /etc/dpkg/dpkg.cfg.d/excludes; sudo apt-get install -y -qq --reinstall git; }
+          speaks && git --version
+      - name: Types, build and all tests
+        if: matrix.base == ''
+        working-directory: ide/ui
+        run: |
+          pnpm run build
+          pnpm exec vitest run 2>&1 | tee "$RUNNER_TEMP/out"; [ "${PIPESTATUS[0]}" = 0 ]
+          ! grep -qE 'Tests .*skipped' "$RUNNER_TEMP/out"
+      - name: The new test on the page as it is at iii
+        if: matrix.base != ''
+        working-directory: ide/ui
+        run: |
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git ${{ matrix.base }}
+          git show FETCH_HEAD:ide/ui/src/page/git.ts > /dev/null
+          cp ${{ matrix.tests }} "$RUNNER_TEMP/new.ts"; git checkout -q FETCH_HEAD -- src; cp "$RUNNER_TEMP/new.ts" ${{ matrix.tests }}
+          if pnpm exec vitest run ${{ matrix.tests }}; then echo "::error::green without the fix"; exit 1; fi
