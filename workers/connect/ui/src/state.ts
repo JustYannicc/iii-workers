@@ -3170,6 +3170,7 @@ const isUsedNow = (suite: SuiteRow, account: string) =>
     );
     return (
       row !== undefined &&
+      row.delivery_pending === undefined &&
       row.not_used_by === undefined &&
       row.use_checking === undefined &&
       row.use_missing === undefined

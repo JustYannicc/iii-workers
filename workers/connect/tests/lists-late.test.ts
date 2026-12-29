@@ -587,7 +587,11 @@ test("what a worker said with the copy of an earlier sign-in says nothing once t
       assert.equal(made.secrets.get(copy), "key-of-ada");
       assert.deepEqual(yield* told, { [ADA]: "checking" });
       yield* answered;
-      assert.deepEqual(yield* told, { [ADA]: "fine" });
+      const { accounts: uses } = yield* InUse;
+      assert.deepEqual(
+        [...uses.values()].map((use) => use.said),
+        ["used"]
+      );
       made.refuseWrites.delete(copy);
       yield* syncDeclared();
       assert.equal(made.secrets.get(copy), "another-key-of-ada");
@@ -708,8 +712,8 @@ test.each([
     after: [],
     before: ["U0ADA"],
     others: Effect.void,
-    shown: "fine",
-    what: "an account it showed as connected is not used",
+    shown: "checking",
+    what: "an account that was used is not used",
   },
 ])(
   "an open page learns within a minute that $what since its copy was written, which was after the page's last read",

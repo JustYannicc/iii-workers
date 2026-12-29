@@ -53,6 +53,8 @@ export class InUse extends Context.Service<
   {
     /** By the service's id and the account's. */
     readonly accounts: Map<string, AccountUse>;
+    /** How often in a row an account's copy could not be handed over, by the same. */
+    readonly missed: Map<string, number>;
     /** The second looks going on now. */
     readonly looks: Set<Look>;
     readonly scope: Scope.Scope;
@@ -63,7 +65,12 @@ export const inUseLayer = Layer.effect(
   InUse,
   Effect.gen(function* inUse() {
     const scope = yield* Effect.scope;
-    return InUse.of({ accounts: new Map(), looks: new Set(), scope });
+    return InUse.of({
+      accounts: new Map(),
+      looks: new Set(),
+      missed: new Map(),
+      scope,
+    });
   })
 );
 
@@ -99,7 +106,7 @@ const inPlaceOf = ({ asks, basis, found, handedAt, worker }: AccountUse) =>
   unsaid({ asks, basis, found, handedAt, worker });
 
 /** Tells an account from any other, one that had its name before included. */
-const useKey = (
+export const useKey = (
   service: string,
   { account, account_id, service: suite }: AccountRecord
 ) => `${service} ${account_id ?? keyOf(suite, account)}`;

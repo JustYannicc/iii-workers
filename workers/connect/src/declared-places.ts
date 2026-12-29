@@ -100,7 +100,23 @@ export const nameFor = Effect.fnUntraced(function* nameFor(
   return nameAt(secret, byAccount.get(account) ?? next);
 });
 
-/** The same for a copy about to be written: from here on its account keeps its number. */
+/**
+ * Whether the next account added gets this one's number once this one is gone, and with it whatever reads
+ * the copy of that number. Not where a lower one is free, or an account there is still gets one.
+ */
+export const passesOn = Effect.fnUntraced(function* passesOn(
+  service: Service,
+  { secret }: Handover,
+  account: string
+) {
+  if (!secret.includes(PLACE)) {
+    return false;
+  }
+  const { byAccount, fresh, next } = yield* numbered(service);
+  return fresh.length === 0 && (byAccount.get(account) ?? next) < next;
+});
+
+/** The copy's name where it is about to be written: from here on its account keeps its number. */
 export const nameToWrite = Effect.fnUntraced(function* nameToWrite(
   service: Service,
   handover: Handover,

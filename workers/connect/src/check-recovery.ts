@@ -8,6 +8,7 @@ import { askApisOf, askDueApis } from "./api-states.ts";
 import type { Wake } from "./check-retry.ts";
 import { checkFirst, retryChecks } from "./check.ts";
 import { checksFinished } from "./contracts.ts";
+import { tryMissedAgain } from "./declared-copies.ts";
 import { followUses } from "./declared-in-use.ts";
 import { nextFirstCheck } from "./first-checks.ts";
 import { LastAnswers } from "./last-answers.ts";
@@ -37,8 +38,11 @@ const retryRound = (wake: Wake) =>
 /** Apart from the checks and after them: it can wait for a worker, and holds up no word of theirs. */
 const followRound = LastAnswers.use(({ reads }) => reads.follow).pipe(
   Effect.andThen(followUses),
+  Effect.andThen(tryMissedAgain),
   Effect.catchCause(() =>
-    Effect.logWarning("Could not ask again where a worker said an error")
+    Effect.logWarning(
+      "Could not ask a worker again, or try a declared copy again"
+    )
   ),
   withLogger("connect.follow-uses")
 );

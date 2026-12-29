@@ -53,9 +53,11 @@ import { letGo } from "./declared-leftovers.ts";
 import { matchesReview, permissionFor } from "./declared-permission.ts";
 import type { Permission } from "./declared-permission.ts";
 import { forgetPlaces, nameFor } from "./declared-places.ts";
+import { InUse, useKey } from "./declared-use.ts";
 import { freshToken } from "./deliver.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { holdsOurs } from "./delivery-secrets.ts";
+import { rereadPages } from "./pages-reread.ts";
 import { atSite } from "./sites.ts";
 import { accountOf, secretRef, TokenStore } from "./token-store.ts";
 
@@ -235,6 +237,27 @@ export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
   }
 );
 
+/**
+ * Notes what handing an account's copy over came to. Open pages are told once connect's own next try
+ * failed too, and when the copy is there after all.
+ */
+const noteHandOver = Effect.fnUntraced(function* noteHandOver(
+  service: Service,
+  record: AccountRecord,
+  isThere: boolean
+) {
+  const { missed } = yield* InUse;
+  const key = useKey(service.id, record);
+  const times = isThere ? 0 : (missed.get(key) ?? 0) + 1;
+  const isNews = isThere ? missed.delete(key) : times === 2;
+  if (!isThere) {
+    missed.set(key, times);
+  }
+  if (isNews) {
+    yield* rereadPages;
+  }
+});
+
 /** Renew a copy only while what lets its account write it still stands. */
 const updateCopy = Effect.fn("connect.declared.updateCopy")(
   function* updateCopy(
@@ -254,6 +277,18 @@ const updateCopy = Effect.fn("connect.declared.updateCopy")(
             )
           )
         : putReviewed(service, handover, current, permission, token, false)
+    ).pipe(
+      Effect.tapCause(() => noteHandOver(service, record, false)),
+      // One a newer sign-in overtook says nothing: that one writes its own.
+      Effect.tap((outcome) =>
+        outcome === "superseded"
+          ? Effect.void
+          : noteHandOver(
+              service,
+              record,
+              outcome === "written" || outcome === "same"
+            )
+      )
     );
   }
 );
@@ -653,6 +688,24 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
     );
   }
 );
+
+/**
+ * Connect's own next try, sooner than the scheduled round, once for each copy that failed a first time:
+ * a person who just gave a key looks at its row now.
+ */
+export const tryMissedAgain = Effect.gen(function* tryMissedAgain() {
+  const { missed } = yield* InUse;
+  if (![...missed.values()].includes(1)) {
+    return;
+  }
+  yield* syncDeclared();
+  for (const [key, times] of missed) {
+    // Nobody tried it again, as where its account is gone or needs a sign-in: there is no copy to try.
+    if (times === 1) {
+      missed.delete(key);
+    }
+  }
+});
 
 /** Changes to a suite take effect immediately for reviews, including a change of default. */
 export const reconcileReviews = Effect.fn("connect.declared.reconcileReviews")(

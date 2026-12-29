@@ -400,6 +400,10 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
     ["sites.another-address", "sites.another-site"],
   ],
   [
+    "Comes as its text among what a removal ends (connect::accounts::removal-costs), and is shown as it is.",
+    ["declared.passes-on"],
+  ],
+  [
     "Said to a caller of connect::request for a service used only through the copy the person allowed; the page never sends a request.",
     ["declared.copy-only"],
   ],
