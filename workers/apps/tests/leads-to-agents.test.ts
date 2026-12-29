@@ -3,12 +3,14 @@
 // moves a chat could hand a stranger's text to an agent with every power the person has.
 import assert from "node:assert/strict";
 
-import { Effect, Option, Schema } from "effect";
+import { Effect, Fiber, Layer, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { call, memoryState } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
+import { chatAgent } from "../src/automations/chat-agent.ts";
 import {
   getAutomation,
   listAutomations,
@@ -24,7 +26,7 @@ import { judgeCall } from "../src/automations/only-reads.ts";
 import { settings } from "../src/settings.ts";
 import { makeWorld, nextMessage, onWorld, SETTINGS } from "./engine.ts";
 
-const calling = (id: string) =>
+const calling = (id: string, given: Schema.JsonObject = {}) =>
   ({
     description: "Hands a mail to an agent.",
     name: "Hand it on",
@@ -34,7 +36,7 @@ const calling = (id: string) =>
         id: "talk",
         kind: "call",
         title: "Hand it on",
-        with: {},
+        with: given,
       },
     ],
     trigger: { event: "mail::on-received", kind: "event" },
@@ -216,7 +218,10 @@ test("a chat that holds somebody else's text is marked by the call that makes it
   await onWorld(
     world,
     Effect.gen(function* startingRun() {
-      const { id } = yield* call(saveAutomation, calling("mail::read"));
+      const { id } = yield* call(
+        saveAutomation,
+        calling("mail::read", { id: "{{event.message_id}}" })
+      );
       yield* call(runAutomation, { event: { message_id: "m" }, id });
     })
   );
@@ -258,7 +263,22 @@ test("while the setting is off, as it is at first, no chat step is saved and non
         event: { message_id: "m" },
         id,
       });
-      yield* nextMessage(chat);
+      const { written } = yield* nextMessage(chat);
+      const made = /"id":"(?<id>talk[^"]*)"/u.exec(JSON.stringify(written));
+      assert.ok(chat !== undefined && made?.groups?.id !== undefined);
+      // As the harness keeps it while it makes the call.
+      world.messages.set(chat, [
+        {
+          content: [
+            {
+              arguments: { function: startChat.id, payload: {} },
+              id: made.groups.id,
+              type: "function_call",
+            },
+          ],
+          role: "assistant",
+        },
+      ]);
     })
   );
   // Read when the worker starts again: the run saved above is still under way then.
@@ -311,7 +331,23 @@ test("until the settings are read a run waits with its chat step, and no item lo
       shown: {},
       step: "talk",
       title: "Talk it through",
-    })
+    }).pipe(Effect.provide(settings.layer))
   );
   assert.equal(verdict.kind, "unknown");
+});
+
+test("while the settings stay unread, save says that and not that the person switched it off", async () => {
+  const world = makeWorld();
+  world.settingsUnread = true;
+  await onWorld(
+    world,
+    Effect.gen(function* waitingInVain() {
+      const waiting = yield* Effect.forkChild(chatAgent(), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("11 seconds");
+      const { problem } = yield* Fiber.join(waiting);
+      assert.match(problem ?? "", /not read yet.*Try again/u);
+    }).pipe(Effect.provide(Layer.mergeAll(settings.layer, TestClock.layer())))
+  );
 });
