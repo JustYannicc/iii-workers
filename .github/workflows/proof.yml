@@ -1,4 +1,4 @@
-name: Pinned chats stay open, and who set the rule
+name: The word check in the notices
 on:
   push:
     branches: ["proof/**"]
@@ -10,8 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: settle-own, at: 9bdd6baad3ea8ce3ad8bdfd98afbc12d528c02c4, crate: harness, what: clippy }
-          - { pr: settle-own, at: 9bdd6baad3ea8ce3ad8bdfd98afbc12d528c02c4, crate: harness, what: tests }
+          - { pr: "2946", at: 366abe6a6142d76c9943033214b369168521746f, crate: harness, what: clippy }
+          - { pr: "2946", at: 366abe6a6142d76c9943033214b369168521746f, crate: harness, what: tests }
+          - { pr: "3277", at: d27fdb62425bcb33caf62909ec465a88c89e1bf3, crate: harness, what: clippy }
+          - { pr: "3277", at: d27fdb62425bcb33caf62909ec465a88c89e1bf3, crate: harness, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -36,14 +38,14 @@ jobs:
           if [ "${{ matrix.crate }}" = approval-gate ]; then unset III_ENGINE_BIN; export PATH=$(printf %s "$PATH" | tr : "\n" | grep -v "$RUNNER_TEMP/engine" | paste -sd:); fi
           if [ "${{ matrix.what }}" = clippy ]; then cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings; elif [ "${{ matrix.pr }}" = settle ]; then UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git add -N tests; git diff -- tests > /tmp/goldens.patch; wc -l /tmp/goldens.patch; cargo test --locked --all-features --no-fail-fast; else cargo test --locked --all-features --no-fail-fast; fi
   scenario:
-    name: "settle-own: an observer settles, three times, and snoozed-wakes"
+    name: "3277: its scenarios and the runner's own tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", INTEGRATION_PROFILE: debug }
     steps:
       - name: Get the commit and the engine
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9bdd6baad3ea8ce3ad8bdfd98afbc12d528c02c4 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d27fdb62425bcb33caf62909ec465a88c89e1bf3 && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
           for ui in queue iii-directory session-manager context-manager cron state database harness; do for page in $ui/ui $ui/native-ui; do if [ -d $page ]; then pnpm --dir $page build | tail -2; fi; done; done
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -60,58 +62,10 @@ jobs:
           cargo test --locked
       - name: Build the workers
         run: make -C harness integration-build
-      - name: An observer settles, a question wakes
+      - name: Snoozing and the waiting list
         run: |
-          for i in $(seq 3); do make -C harness integration-run INTEGRATION_SCENARIO=observer-settles INTEGRATION_ARTIFACTS=$RUNNER_TEMP/settles-$i; done
-          for i in 1; do make -C harness integration-run INTEGRATION_SCENARIO=snoozed-wakes INTEGRATION_ARTIFACTS=$RUNNER_TEMP/run-$i; done
+          for s in snoozed-wakes snooze-ends waiting-list; do make -C harness integration-run INTEGRATION_SCENARIO=$s INTEGRATION_ARTIFACTS=$RUNNER_TEMP/$s; done
       - name: Keep what it saw
         if: always()
         uses: actions/upload-artifact@v4
         with: { name: evidence, path: "${{ runner.temp }}/*/ir*", if-no-files-found: ignore }
-  web:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { what: "style", run: "pnpm exec biome check src/components/chat/SettlesWhen.tsx src/components/chat/SettlesWhen.test.tsx src/lib/backend/observers.ts src/lib/backend/observers.test.ts" }
-    name: "settles-when: ${{ matrix.what }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0e9682a034bb3ddb377e8d1254f4ee582fc772a7 && git checkout -qf FETCH_HEAD && git log --oneline -1
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - name: Run it
-        working-directory: ade/web
-        run: ${{ matrix.run }}
-  list:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { pr: n19-snooze, at: 775a3de331f04267c13a80e3b963008aa7c6688d, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: n19-snooze, at: 775a3de331f04267c13a80e3b963008aa7c6688d, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: n19-snooze, at: 775a3de331f04267c13a80e3b963008aa7c6688d, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: n19-snooze, at: 775a3de331f04267c13a80e3b963008aa7c6688d, what: "style", run: "pnpm exec biome check src/components/sidebar/ConversationSidebar.snooze.test.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx" }
-          - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: pins-and-settling, at: 0914c3c187124149d398421c32573cf6c2ebe7a4, what: "style", run: "pnpm exec biome check src/components/sidebar/use-undoable-list.ts src/components/sidebar/use-undoable-list.test.tsx src/hooks/use-chat-placement.ts src/hooks/use-conversations.ts src/lib/sessions/api.ts" }
-          - { pr: console of 5 January, at: 9cb936416a68a7069864a8bc411d81bb98e49378, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: console of 5 January, at: 9cb936416a68a7069864a8bc411d81bb98e49378, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: console of 5 January, at: 9cb936416a68a7069864a8bc411d81bb98e49378, what: "types, design lint, build, style", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec vite build && pnpm exec biome check src/components/sidebar/ConversationSidebar.rows.test.tsx" }
-    name: "${{ matrix.pr }}: ${{ matrix.what }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - name: Run it
-        working-directory: ade/web
-        run: ${{ matrix.run }}
