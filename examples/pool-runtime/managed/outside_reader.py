@@ -272,10 +272,15 @@ class Reader:
             found.add("gateway")
         told = self.left(report.get("leftOut"))
         pages = report.get("usagePages")
+        # ChatGPT's silent pages are in a list of their own. An older writer has none.
+        answers = report.get("answers")
+        unsure = answers is None and (folder / "pools-health/operator.json.answers").exists()
+        if pages is not None:
+            pages = [*pages, *(row for row in answers or () if "since" in row)]
         if told and pages is not None:
             if any(now - row["since"] >= rules.PAGE_MS for row in pages if row["answered"]):
                 told["left"] |= {"page"}
-            elif all(row["answered"] for row in pages):
+            elif not unsure and all(row["answered"] for row in pages):
                 # After a restart a page can still wait for its first answer. That ends no silence.
                 told["back"] |= {"page"}
         return {"problems": found, "judged": judged, **told}

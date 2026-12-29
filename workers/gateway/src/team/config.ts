@@ -238,6 +238,8 @@ const operatorCompanions = [
   ".renewals",
   ".left-out",
   ".accounts-out",
+  ".usage-pages",
+  ".answers",
 ] as const;
 
 const healthReports = (

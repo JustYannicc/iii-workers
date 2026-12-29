@@ -21,6 +21,8 @@ type quotaGroup struct {
 	joined map[int]int64
 	// What is known of a Claude subscription between two answers of its page.
 	claude *claudeEvidence
+	// The same of a ChatGPT subscription, beside its page.
+	codex *codexEvidence
 }
 
 type quotaMember struct {
@@ -94,6 +96,9 @@ func (p *pool) linkQuotas() {
 		if members[0].Provider == "claude" {
 			g.claude = &claudeEvidence{claudeState: claudeState{page: pageClock{pace: claudePace}}}
 		}
+		if members[0].Provider == "codex" {
+			g.codex = new(codexEvidence)
+		}
 		initial := make(quotaView, len(members))
 		g.view.Store(&initial)
 		for i, a := range members {
@@ -130,11 +135,15 @@ func (m *quotaMember) forget() {
 // with group.mu held.
 func (m *quotaMember) withdrawEvidence(anew bool) {
 	for i, c := range *m.group.view.Load() {
-		if i != m.index && len(c.active) > 0 && !(anew && m.group.claude.outlived(m.group.joined[i])) {
+		if joined := m.group.joined[i]; i != m.index && len(c.active) > 0 && !(anew && (m.group.claude.outlived(joined) || m.group.codex.outlived(joined))) {
+			if anew {
+				m.group.codex.forgetProof()
+			}
 			return
 		}
 	}
 	m.group.claude.clear()
+	m.group.codex.clear()
 }
 
 // A refresh keeps the subscription. A confirmed vacancy or sign-in

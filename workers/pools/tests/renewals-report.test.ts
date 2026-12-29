@@ -139,6 +139,25 @@ test.for([
   }
 );
 
+test("one word for each ChatGPT account ends up in a file of its own", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "answers-"));
+  onTestFinished(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  const file = path.join(dir, "operator.json");
+  const signals = writerSignals(file, { runSequence: 5, launchOrdinal: 2 });
+  signals.generation(3);
+  const words = [
+    { position: 1, provider: "codex", word: "proven" },
+    { position: 4, provider: "codex", word: "workspace" },
+  ] as const;
+  signals.answers(words);
+  signals.record("scheduled_inventory_available");
+  await signals.close();
+  const written = json(await readFile(`${file}.answers`, "utf-8"));
+  assert.deepEqual(written.accounts, words);
+});
+
 test("a writer that cannot read its journal says so with the list's own file", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "renewals-"));
   onTestFinished(async () => {

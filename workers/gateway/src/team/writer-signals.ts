@@ -4,6 +4,7 @@ import { constUndefined } from "effect/Function";
 import type { RouteAway } from "iii-effect-adapters/pool-egress";
 
 import type { AccountOut } from "../proxy/accounts-out.ts";
+import type { AnswersWord } from "../proxy/answers.ts";
 import type { LeftOut } from "../proxy/left-out.ts";
 import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { SilentPage } from "../proxy/usage-pages.ts";
@@ -140,6 +141,9 @@ export interface WriterRecorder {
   /** Claude accounts whose usage page gives no complete answer, by the last
    * inventory. Undefined if the proxy named no list. */
   readonly usagePages?: (pages: readonly SilentPage[] | undefined) => void;
+  /** Whether the answers of each ChatGPT account can stand in for its usage
+   * page, and since when that is silent, by the last inventory. Undefined if the proxy named no list. */
+  readonly answers?: (words: readonly AnswersWord[] | undefined) => void;
   /** What the pool has to wait for by the last readiness check, if anything. */
   readonly outside?: (what: OutsideWord | undefined) => void;
 }
