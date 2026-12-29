@@ -34,6 +34,7 @@ export const harnessSend = defineFunction({
     session: Schema.Struct({
       kind: Schema.Literal("automation"),
       metadata: Schema.Struct({
+        holds_text_of_others: Schema.Literal(true),
         started_by: Schema.Struct({ id: Schema.String, name: Schema.String }),
       }),
       title: Schema.String,
@@ -43,7 +44,11 @@ export const harnessSend = defineFunction({
   output: Schema.Struct({ accepted: Schema.Boolean }),
 });
 
-/** The same function, for a chat with an agent and a model of its own. */
+/**
+ * The same function, for a chat with an agent and a model of its own. Only iii's harness holds a chat to
+ * its agent profile and asks `hold.ts`; Claude Code and Codex do neither, and run with the person's own
+ * powers. So no other may ever be named here before one of them can be held as well.
+ */
 export const harnessStart = defineFunction({
   description: "Starts a conversation; the same key starts it once.",
   id: "harness::send",

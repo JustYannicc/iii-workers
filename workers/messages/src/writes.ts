@@ -25,7 +25,7 @@ import { bytesOf } from "./files.ts";
 import { tag } from "./ids.ts";
 import { mayReadChat } from "./networks.ts";
 import type { SendInput } from "./operations.ts";
-import { checkedKind, checkedMessage } from "./own-message.ts";
+import { checkedKind, checkedMessage, checkedWords } from "./own-message.ts";
 import { answerOf, inChat, plainInChat, withoutShown } from "./write.ts";
 
 export const sendLive = implement(send, (input) =>
@@ -90,14 +90,26 @@ export const removeLive = implement(remove, (input) =>
 export const reactLive = implement(react, (input) =>
   Effect.gen(function* reacting() {
     yield* requirePersonApproval(react);
-    return yield* plainInChat(input, (b) => b.react, "others");
+    const { message_text: _shown, ...asked } = withoutShown(input);
+    return yield* inChat(
+      input,
+      checkedWords(input).pipe(Effect.as(asked)),
+      (b) => b.react,
+      "others"
+    ).pipe(Effect.map(answerOf));
   })
 );
 
 export const markReadLive = implement(markRead, (input) =>
   Effect.gen(function* markingRead() {
     yield* requirePersonApproval(markRead);
-    return yield* plainInChat(input, (b) => b.markRead, "others");
+    const { message_text: _shown, ...asked } = withoutShown(input);
+    return yield* inChat(
+      input,
+      checkedWords(input).pipe(Effect.as(asked)),
+      (b) => b.markRead,
+      "others"
+    ).pipe(Effect.map(answerOf));
   })
 );
 

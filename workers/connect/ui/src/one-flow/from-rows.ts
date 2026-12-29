@@ -155,15 +155,20 @@ const asksOf = (
       askedOf("site", keyHere.site, {
         default: row?.keySite,
         from: keyHere.siteFrom,
+        ...(keyHere.siteKind === "label" && {
+          example: keyHere.siteExample,
+          kind: keyHere.siteKind,
+        }),
       })
     );
   }
-  if (keyHere?.labels !== undefined) {
+  const user = keyHere?.labels?.user ?? keyHere?.user;
+  if (user !== undefined) {
     // An account has one already, which is not read back.
     asks.push(
       askedOf(
         "user",
-        keyHere.labels.user,
+        user,
         row === undefined
           ? {}
           : { example: "Leave empty to keep it", optional: true }

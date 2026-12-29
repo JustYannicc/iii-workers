@@ -324,3 +324,115 @@ test("a console page, which can read every network, has to say the text", async 
   assert.ok(answers.every(Result.isFailure));
   assert.deepEqual(written, []);
 });
+
+/** A reaction to a message and a read mark up to it, both approved, and what reached the backend. */
+const answering = async (
+  shown: typeof c.markRead.input.Type & { readonly message: string }
+) => {
+  const world = twoNetworks();
+  const { asked, events, gate } = world;
+  const reaction = { ...shown, reaction: "👍" };
+  gate.allow(c.react, reaction, "s_1");
+  gate.allow(c.markRead, shown, "s_1");
+  const answers = await world.run(
+    Effect.all([
+      Effect.result(world.as(AGENT, (sent) => call(c.react, reaction, sent))),
+      Effect.result(world.as(AGENT, (sent) => call(c.markRead, shown, sent))),
+    ])
+  );
+  const reached = (what: RegExp) =>
+    asked.filter(({ id }) => what.test(id)).map(({ input }) => input);
+  return {
+    answers,
+    events,
+    read: reached(/::get$/u).length - reached(/::chats::get$/u).length,
+    written: reached(/::(?:react|mark-read)$/u),
+  };
+};
+const { sent_at: _sent, ...NAMED } = OPEN;
+
+test("a reaction and a read mark are made when the message, whoever sent it, reads as the call shows it", async () => {
+  const theirs = {
+    ...NAMED,
+    message: "open-1-m0",
+    message_text: "parcel open-1-m0",
+  };
+  for (const shown of [
+    NAMED,
+    { ...NAMED, message_text: NAMED.message_text.slice(0, 30) },
+    theirs,
+    { ...NAMED, message: PICTURE, message_text: "" },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one hub at a time.
+    const { answers, written } = await answering(shown);
+    assert.ok(answers.every(Result.isSuccess), JSON.stringify(answers));
+    const sent = { account: "wa", chat: "open-1", message: shown.message };
+    // The backend gets only what it takes.
+    assert.deepEqual(written, [{ ...sent, reaction: "👍" }, sent]);
+  }
+});
+
+test("a reaction or a read mark on a message that reads otherwise is refused, and what it says is told", async () => {
+  for (const message_text of ["parcel is lost", "parcel", ""]) {
+    // oxlint-disable-next-line no-await-in-loop -- one hub at a time.
+    const { answers, written } = await answering({ ...NAMED, message_text });
+    assert.deepEqual(written, []);
+    for (const answer of answers) {
+      assert.ok(Result.isFailure(answer), JSON.stringify(answer));
+      assert.ok(
+        answer.failure instanceof c.NotWhatWasShown,
+        JSON.stringify(answer.failure)
+      );
+      assert.equal(answer.failure.field, "message_text");
+      assert.ok(OPEN.message_text.startsWith(answer.failure.actual));
+    }
+  }
+});
+
+test("a deleted message is not one without text", async () => {
+  const { answers, written } = await answering({
+    ...NAMED,
+    message: DELETED,
+    message_text: "",
+  });
+  assert.deepEqual(written, []);
+  for (const answer of answers) {
+    assert.ok(Result.isFailure(answer), JSON.stringify(answer));
+    assert.ok(
+      answer.failure instanceof c.NotWhatWasShown,
+      JSON.stringify(answer.failure)
+    );
+    assert.deepEqual(
+      [answer.failure.field, answer.failure.actual],
+      ["message", "a deleted one"]
+    );
+  }
+});
+
+test("a reaction or a read mark may leave the text unsaid, and then no message is read", async () => {
+  const { message_text: _said, ...silent } = NAMED;
+  const { answers, read, written } = await answering(silent);
+  assert.ok(answers.every(Result.isSuccess), JSON.stringify(answers));
+  assert.deepEqual([read, written.length], [0, 2]);
+});
+
+test("on a closed network a reaction or a read mark that gives the text is refused alike, right or wrong, and the message is not read", async () => {
+  const { sent_at: _at, ...closed } = CLOSED_CHAT;
+  const told: string[] = [];
+  for (const message_text of [textOfMine("tg"), "a guess"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one hub at a time.
+    const { answers, events, read, written } = await answering({
+      ...closed,
+      message_text,
+    });
+    assert.deepEqual([read, written], [0, []]);
+    assert.ok(answers.every(Result.isFailure), JSON.stringify(answers));
+    told.push(...answers.map((each) => JSON.stringify(each)));
+    saysNothingClosed(JSON.stringify(answers), events, CLOSED_WORDS);
+  }
+  const [first = ""] = told;
+  assert.match(first, /"Refused".*leave out message_text: /u);
+  assert.deepEqual([...new Set(told)], [first]);
+  const { answers } = await answering(closed);
+  assert.ok(answers.every(Result.isSuccess), JSON.stringify(answers));
+});

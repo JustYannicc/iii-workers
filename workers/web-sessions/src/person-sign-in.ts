@@ -217,6 +217,8 @@ export const byPerson = (
     for (;;) {
       const end = yield* waitOnce(rec, waits(words));
       if (end === "replaced") {
+        // Cancelled, mostly: what they were stuck on is said here or nowhere.
+        yield* noteLastPage;
         log.set({ web: { replaced: true } });
         return;
       }

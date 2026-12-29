@@ -11,6 +11,7 @@ import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import type { GateStandIn } from "person-approval/testing";
 import { afterAll } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
@@ -43,6 +44,28 @@ export const vault = async (files: Record<string, string> = {}) => {
 export const gitIn = (root: string, ...args: string[]) =>
   execFileSync("git", ["-C", root, ...args], { encoding: "utf-8" }).trim();
 
+/**
+ * How many objects' texts in the repository hold `word`, wherever Git keeps them. A request's
+ * fingerprint is one of them, so a word of hexadecimal digits alone is found there by chance.
+ */
+export const holding = (root: string, word: string) => {
+  const ids = gitIn(
+    root,
+    "cat-file",
+    "--batch-all-objects",
+    "--batch-check=%(objectname) %(objecttype)"
+  )
+    .split("\n")
+    .flatMap((line) =>
+      line.endsWith(" blob") ? [line.split(" ")[0] ?? ""] : []
+    );
+  return ids.filter((id) =>
+    execFileSync("git", ["-C", root, "cat-file", "blob", id], {
+      encoding: "utf-8",
+    }).includes(word)
+  ).length;
+};
+
 /** The on-head hints the stand-in devices received, in the current run. */
 export const hinted: { device: string; head: string }[] = [];
 
@@ -50,7 +73,9 @@ export const hinted: { device: string; head: string }[] = [];
 export const run = async <A, E>(
   root: string,
   effect: Effect.Effect<A, E, IIIWorker>,
-  agentsFolder = ""
+  agentsFolder = "",
+  /** Stands in for approval-gate; the calls then come from the agent harness, as it expects. */
+  gate?: GateStandIn
 ) => {
   const events: WideEvent[] = [];
   hinted.length = 0;
@@ -61,11 +86,19 @@ export const run = async <A, E>(
         return {};
       })
     );
-  const worker = serve(...all, stand("laptop"), stand("phone")).pipe(
+  const caller =
+    gate === undefined ? undefined : { caller: { worker: "harness" } };
+  const worker = serve(
+    ...all,
+    stand("laptop"),
+    stand("phone"),
+    ...(gate === undefined ? [] : [gate.consume])
+  ).pipe(
     Layer.provide(
       settings.of({
         agentName: "Agent",
         agentsFolder,
+        binDays: 30,
         dailyFolder: "",
         dailyFormat: "YYYY-MM-DD",
         excluded: [],
@@ -77,6 +110,7 @@ export const run = async <A, E>(
     ),
     Layer.provideMerge(
       testLayer({
+        ...caller,
         name: manifest.name,
         onEvent: (event) => {
           events.push(event);

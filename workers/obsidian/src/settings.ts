@@ -27,6 +27,13 @@ export const settings = defineSettings({
   description:
     "Which folder of notes the worker offers, and how it finds daily notes.",
   schema: Schema.Struct({
+    binDays: Schema.Int.check(Schema.isBetween({ maximum: 3650, minimum: 1 }))
+      .annotate({
+        title: "Keep deleted notes (days)",
+        description:
+          "How long a note you deleted in Obsidian can still come back before it is erased for good, so a smaller number erases what is older within the hour, while what an agent deleted stays until you say so.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
     dailyFolder: Schema.String.annotate({
       title: "Daily notes folder",
       description:
@@ -69,7 +76,7 @@ export const settings = defineSettings({
         description:
           "The folder agents make their own notes in, marked as unchecked until you move them out, or empty to let agents make notes anywhere without a mark.",
       })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed("Agents"))),
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
     agentName: Schema.NonEmptyString.annotate({
       title: "Agent name in history",
       description:

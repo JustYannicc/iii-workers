@@ -37,8 +37,10 @@ import {
   resolve,
   status,
 } from "../src/contracts.ts";
+import { emptyBin } from "../src/erase.ts";
 import { settings } from "../src/settings.ts";
 import { all } from "./vault-fixture.ts";
+import { holding } from "./vault-run.ts";
 
 // The plugin's sync core against the real worker on a test engine, with a throwaway repository
 // per test and devices whose files live in memory: no real vault, no real device.
@@ -64,6 +66,7 @@ const onEngine = async <A, E>(
       settings.of({
         agentName: "Agent",
         agentsFolder: "",
+        binDays: 30,
         dailyFolder: "",
         dailyFormat: "YYYY-MM-DD",
         excluded: [],
@@ -1744,4 +1747,84 @@ test("an edit goes before what the vault refused, so a sync cut short brings it 
   );
   assert.deepEqual(tried, ["Zebra.md", "Private/a.md"]);
   assert.equal(await onDisk(root, "Zebra.md"), "z\n");
+});
+
+/** A laptop and a phone in step, then a note is deleted on the laptop and erased when it is due. */
+const erasedWhileAway = async () => {
+  const root = await serverVault();
+  const laptop = memoryVault({
+    "Other.md": "a\nb\nc\n",
+    "Secret.md": "hunter1\n",
+  });
+  const phone = memoryVault();
+  const laptops = memoryStore();
+  const phones = memoryStore();
+  const onLaptop = async () =>
+    await device(root, "laptop", laptop.vault, remoteOf(root), laptops).run();
+  const onPhone = async (store = phones) =>
+    await device(root, "phone", phone.vault, remoteOf(root), store).run();
+  await onLaptop();
+  laptop.disk.set("Secret.md", utf8("hunter1\nhunter2\n"));
+  await onLaptop();
+  await onPhone();
+  laptop.disk.delete("Secret.md");
+  laptop.disk.set("Other.md", utf8("A\nb\nc\n"));
+  await onLaptop();
+  assert.equal(holding(root, "hunter"), 2);
+  const due = new Date(Date.now() + 31 * 86_400_000);
+  assert.equal(await Effect.runPromise(emptyBin(root, 30, due)), 1);
+  assert.equal(holding(root, "hunter"), 0);
+  return { laptop, onLaptop, onPhone, phone, root };
+};
+
+test("a phone that was away takes an erased note away, and its own changes land", async () => {
+  const { laptop, onLaptop, onPhone, phone, root } = await erasedWhileAway();
+  phone.disk.set("Other.md", utf8("a\nb\nC\n"));
+  phone.disk.set("New.md", utf8("from the phone\n"));
+  await onPhone();
+  await onPhone();
+  await onLaptop();
+  assert.equal(phone.text("Secret.md"), undefined);
+  assert.ok(phone.trash.has("Secret.md"));
+  assert.deepEqual(
+    [phone.text("Other.md"), laptop.text("Other.md"), laptop.text("New.md")],
+    ["A\nb\nC\n", "A\nb\nC\n", "from the phone\n"]
+  );
+  assert.equal(holding(root, "hunter"), 0);
+});
+
+test("a phone that starts over keeps an erased note to itself, and syncs the rest", async () => {
+  const { laptop, onLaptop, onPhone, phone, root } = await erasedWhileAway();
+  const anew = memoryStore();
+  phone.disk.set("New.md", utf8("from the phone\n"));
+  await onPhone(anew);
+  await onPhone(anew);
+  await onLaptop();
+  assert.equal(phone.text("Secret.md"), "hunter1\nhunter2\n");
+  assert.equal(laptop.text("Secret.md"), undefined);
+  assert.equal(laptop.text("New.md"), "from the phone\n");
+  assert.equal(holding(root, "hunter"), 0);
+});
+
+test("a note changed on a phone that was away, erased meanwhile, waits for the person", async () => {
+  const { laptop, onLaptop, onPhone, phone, root } = await erasedWhileAway();
+  phone.disk.set("Secret.md", utf8("only this now\n"));
+  await onPhone();
+  const { conflicts: waiting } = await onEngine(root, call(conflicts, {}));
+  assert.deepEqual(
+    waiting.map(({ paths }) => paths),
+    [["Secret.md"]]
+  );
+  await onEngine(
+    root,
+    call(resolve, {
+      choices: [{ keep: "write", path: "Secret.md" }],
+      conflict: waiting[0]?.conflict ?? "",
+    })
+  );
+  await onPhone();
+  await onLaptop();
+  assert.equal(phone.text("Secret.md"), "only this now\n");
+  assert.equal(laptop.text("Secret.md"), "only this now\n");
+  assert.equal(holding(root, "hunter"), 0);
 });

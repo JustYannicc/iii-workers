@@ -6,7 +6,7 @@ import { testLayer } from "iii-effect";
 import { memoryState } from "iii-effect/state";
 import { test } from "vitest";
 
-import { decisionOrigin, prepare } from "../src/ntfy.ts";
+import { decisionOrigin, noticeFor, prepare } from "../src/ntfy.ts";
 import type { publish } from "../src/ntfy.ts";
 import { drain, enqueue, report } from "../src/outbox.ts";
 import { dismiss } from "../src/receipts.ts";
@@ -84,7 +84,6 @@ test("only the decision notice may open a page", () => {
     "connect",
     "google-cloud",
     "gmail",
-    "onepassword",
     "capture",
   ]) {
     assert.deepEqual(prepare(producer, message, origin), {
@@ -231,6 +230,72 @@ test("two notices can share an approval link but a replay uses the same receipt"
       process.env.INBOX_DECIDE_URL = old;
     }
   }
+});
+
+const console_ = "https://console.example.org";
+
+test("Inbox's messages about what waits in a chat open that chat, and nothing else of the console", () => {
+  const waits = "It waits for your answer in iii.";
+  const chat = {
+    body: waits,
+    link: `${console_}/#/chat/main%201`,
+    title: "A chat needs you",
+  };
+  assert.deepEqual(prepare("inbox", chat, origin, console_), {
+    click: chat.link,
+    message: waits,
+    priority: 4,
+    title: chat.title,
+  });
+  const start = {
+    body: "This is a repeat. It still waits for you in iii.",
+    link: `${console_}/`,
+    title: "Your Inbox needs you",
+  };
+  assert.equal(
+    prepare("inbox", start, origin, console_)?.click,
+    `${console_}/`
+  );
+  for (const bad of [
+    { ...chat, link: `${console_}/#/settings` },
+    { ...chat, link: `${console_}/#/chat/` },
+    { ...chat, link: `${console_}/#/chat/a/b` },
+    { ...chat, link: `${console_}/#/chat/a?b=c` },
+    { ...chat, link: "https://elsewhere.example.org/#/chat/a" },
+    { ...chat, body: "Approve it now" },
+    { ...chat, title: "Your Inbox needs you" },
+    { ...start, link: `${console_}/other` },
+  ]) {
+    assert.equal(prepare("inbox", bad, origin, console_), undefined);
+  }
+  assert.equal(prepare("inbox", chat, origin), undefined);
+  assert.equal(
+    prepare("inbox", chat, origin, "http://console.example.org"),
+    undefined
+  );
+  // Another worker's link never opens from the device.
+  assert.equal(
+    prepare("gitlab-watch", chat, origin, console_)?.click,
+    undefined
+  );
+});
+
+test("a device does not say which website a login is for", () => {
+  const notice = {
+    body: "It uses the login for shop.example.org.",
+    deliveryId: "one",
+    title: "iii is signing in at shop.example.org",
+    urgency: "urgent" as const,
+  };
+  assert.deepEqual(prepare("onepassword", notice, origin), {
+    message: "Look in iii's Inbox, soon if you didn't expect anything.",
+    priority: 4,
+    title: "1Password has something for you",
+  });
+  assert.equal(
+    noticeFor("onepassword", notice).title,
+    "iii is signing in at shop.example.org"
+  );
 });
 
 test("only Inbox tells of a second device that can decide, in its own words", () => {

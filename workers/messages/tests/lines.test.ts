@@ -53,6 +53,12 @@ const otherwiseMine = [
   { message_text: undefined },
   { sent_at: "2026-12-27T14:02:33.000Z" },
 ];
+/** What else a message somebody sent could say. */
+const otherWords = [
+  { message_text: "See you at 7" },
+  { message_text: "" },
+  { message_text: undefined },
+];
 const BESIDE_WORDS = MessageKind.literals.filter((kind) => !isWords(kind));
 const MESSAGE_HELD =
   "the hub changes only the message of this id that is the person's own, was sent then and begins so, and the card shows the id";
@@ -63,7 +69,7 @@ const picture = {
   size_bytes: 3,
 };
 const IN_STORAGE =
-  "the hub sends it only when storage holds this etag, type and size there, and the card shows its place";
+  "the hub sends it only when storage holds this etag, type and size at the place the line names";
 
 interface Shown<I> {
   readonly crowd: Partial<I>;
@@ -116,11 +122,7 @@ test("every write that asks the person takes only a call its line can say", () =
 test("the line of a message says every word and file, whom it reaches and as whom", async () => {
   await shows(c.send, c.askedLines.send, {
     crowd: { ...group, text: "See you at the station. ".repeat(10) },
-    held: {
-      "attachment.file.bucket": IN_STORAGE,
-      "attachment.file.etag": IN_STORAGE,
-      "attachment.file.key": IN_STORAGE,
-    },
+    held: { "attachment.file.etag": IN_STORAGE },
     plain: { ...ada, text: "See you at 8" },
     samples: [
       ...otherwise,
@@ -131,6 +133,15 @@ test("the line of a message says every word and file, whom it reaches and as who
       { attachment: { ...picture, file_name: "b.png" } },
       { attachment: { ...picture, mime_type: "text/plain" } },
       { attachment: { ...picture, size_bytes: 4 } },
+      {
+        attachment: { ...picture, file: { ...picture.file, bucket: "scans" } },
+      },
+      {
+        attachment: {
+          ...picture,
+          file: { ...picture.file, key: "photos/passport.png" },
+        },
+      },
     ],
   });
 });
@@ -160,14 +171,188 @@ test("the lines of an edit, a deletion, a reaction and a read mark say the same 
   });
   await shows(c.react, c.askedLines.react, {
     crowd: group,
-    plain: { ...ada, message, reaction: "👍" },
-    samples: [...otherwise, elsewhere, { reaction: "🎉" }, { remove: true }],
+    plain: { ...ada, message, message_text: "See you at 8", reaction: "👍" },
+    samples: [
+      ...otherwise,
+      elsewhere,
+      ...otherWords,
+      { reaction: "🎉" },
+      { remove: true },
+    ],
   });
   await shows(c.markRead, c.askedLines.markRead, {
     crowd: group,
-    plain: { ...ada, message },
-    samples: [...otherwise, elsewhere, { message: undefined }],
+    plain: { ...ada, message, message_text: "See you at 8" },
+    samples: [
+      ...otherwise,
+      elsewhere,
+      ...otherWords,
+      { message: undefined, message_text: undefined },
+    ],
   });
+});
+
+test("a reaction and a read mark say what the message says, or that it is not given", () => {
+  const said = (message_text?: string) => {
+    const about = {
+      ...ada,
+      message,
+      ...(message_text !== undefined && { message_text }),
+    };
+    return [
+      c.askedLines.react({ ...about, reaction: "👍" }),
+      c.askedLines.markRead(about),
+    ];
+  };
+  for (const [shown, words] of [
+    ["See you at 8", /message #[0-9a-f]{12} \("See you at 8"\) in "Ada"/u],
+    [
+      "See you at the station, platform 3.",
+      /message #[0-9a-f]{12} \(beginning "See you at the station, platform 3\."\) in "Ada"/u,
+    ],
+    ["", /message #[0-9a-f]{12} \(without text\) in "Ada"/u],
+    [
+      undefined,
+      /message #?\S+ \((?:its text is not given here|text not given)\) in "Ada"/u,
+    ],
+  ] as const) {
+    for (const each of said(shown)) {
+      assert.match(each, words);
+    }
+  }
+  const words = { ...ada, message_text: "See you at 8" };
+  assert.ok(!Schema.is(c.markRead.input)(words));
+  assert.match(
+    c.askedLines.markRead(words),
+    /^This will be refused: message_text says what message reads/u
+  );
+});
+
+test("a file under a harmless name still says where it lies", () => {
+  assert.match(
+    c.askedLines.send({
+      ...ada,
+      attachment: {
+        ...picture,
+        file: { ...picture.file, key: "scans/passport.png" },
+        file_name: "holiday.png",
+      },
+    }),
+    /^Send the file "holiday\.png" \("image\/png", 3 bytes\), stored as "passport\.png" in "messages\/scans" without a caption in "Ada"/u
+  );
+});
+
+/** The line of a picture that lies there. */
+const sentFrom = (key: string, file_name = picture.file_name) =>
+  c.askedLines.send({
+    ...ada,
+    attachment: { ...picture, file: { ...picture.file, key }, file_name },
+  });
+
+test("where room is short a file's own name in storage still stands, without its folder", () => {
+  const said = c.askedLines.send({
+    ...ada,
+    ...group,
+    attachment: {
+      ...picture,
+      file: {
+        ...picture.file,
+        key: `${"scans/of/papers/".repeat(6)}passport.png`,
+      },
+      file_name: "holiday.png",
+    },
+    text: "Here is the form",
+  });
+  assert.match(said, / from "…\/passport\.png", saying "Here is/u);
+  // One nobody could show whole is shortened, so that it can be sent.
+  const long = {
+    ...ada,
+    attachment: {
+      ...picture,
+      file: { ...picture.file, key: `scans/${"x".repeat(300)}.png` },
+    },
+  };
+  assert.ok(Schema.is(c.send.input)(long));
+  assert.match(c.askedLines.send(long), / from "…\/x{40}…", no caption/u);
+  // Also to somebody whose handle takes much of the room, with a caption or as an answer.
+  const signal = {
+    ...ada,
+    attachment: {
+      ...picture,
+      file: {
+        ...picture.file,
+        key: "downloads/ab12/The best pasta recipe in the world, step by step.mp4",
+      },
+      file_name: "pasta.mp4",
+    },
+    from: "+15550199 (bridges:signal:0b7f04d2-1a2b-4c3d-9e8f-112233445566)",
+    network: "Signal",
+    recipients:
+      "Ada Lovelace (@signal_0b7f04d2-1a2b-4c3d-9e8f-112233445566:example.org)",
+    to: "Ada Lovelace",
+  };
+  for (const more of [
+    {},
+    { text: "See you at 8. ".repeat(5) },
+    { reply_to: message },
+  ]) {
+    const sent = { ...signal, ...more };
+    assert.ok(Schema.is(c.send.input)(sent));
+    assert.match(c.askedLines.send(sent), / from "…\/The best pasta r…"/u);
+  }
+});
+
+test("where a file's name in storage begins as the shown one does, the line says where they differ", () => {
+  const said = c.askedLines.send({
+    ...ada,
+    ...group,
+    attachment: {
+      ...picture,
+      file: {
+        ...picture.file,
+        key: "scans/Holiday in Greece passport of Ada.png",
+      },
+      file_name: "Holiday in Greece 2026.png",
+    },
+  });
+  assert.match(said, / from "…\/…passport of Ada\.…", no caption in/u);
+  // Where the shown name only goes on, they differ nowhere: its start.
+  assert.match(
+    sentFrom(
+      "minutes/Minutes of the board meeting of 14 December",
+      "Minutes of the board meeting of 14 December final.pdf"
+    ),
+    / from "…\/Minutes of the b…"/u
+  );
+});
+
+test("an odd key, or a digest of somebody else's, hides no other name", () => {
+  for (const [key, said] of [
+    ["scans/passport.png/", /stored as "passport\.png" in "messages\/scans\//u],
+    [
+      "scans/passport.png/.",
+      /stored as "passport\.png" in "messages\/scans\//u,
+    ],
+    [
+      `passports/${"0123456789abcdef".repeat(4)}`,
+      / from "…\/0123456789abcdef0123456789abcdef01234567…"/u,
+    ],
+  ] as const) {
+    assert.match(sentFrom(key), said);
+  }
+});
+
+test("a file whose name in storage is the shown one, or says nothing, only names its place", () => {
+  assert.match(
+    sentFrom("photos/a.png"),
+    /\) from "messages\/photos\/a\.png" without/u
+  );
+  assert.match(sentFrom("a.png"), /\) from "messages\/a\.png" without/u);
+  // As messages::attachments::get keeps what somebody sent.
+  assert.match(
+    sentFrom(`attachments/whatsapp/${"0123456789abcdef".repeat(4)}`),
+    /\) from "messages\/attachments\/whatsapp\/0123/u
+  );
 });
 
 test("an edit or a deletion says which message by its words and its time, never by an id alone", () => {
@@ -338,7 +523,7 @@ test("where room is short a person's name is cut, never their number, and a call
   // Refused, it says what helps, and that does.
   assert.equal(
     c.askedLines.send(long),
-    "This will be refused: it needs a shorter text or file name, or the person sends it themselves"
+    "This will be refused: it needs a shorter text or file name, or no reply_to, or the person sends it themselves"
   );
   assert.ok(!Schema.is(c.send.input)(long));
   assert.ok(Schema.is(c.send.input)({ ...long, attachment: picture }));

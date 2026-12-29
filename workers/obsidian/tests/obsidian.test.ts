@@ -87,6 +87,7 @@ const run = async <A, E>(
   const worker = serve(...all).pipe(
     Layer.provide(
       settings.of({
+        binDays: 30,
         dailyFolder: "Daily",
         dailyFormat: "YYYY-MM-DD",
         excluded: ["Archive"],

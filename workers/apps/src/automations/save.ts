@@ -40,7 +40,7 @@ import { differences } from "./differences.ts";
 import { readFacts } from "./facts.ts";
 import { thinkingModel } from "./model.ts";
 import { calledBy, madeAs } from "./next.ts";
-import { notOnlyReads } from "./only-reads.ts";
+import { notAllowed } from "./only-reads.ts";
 import { callersChat } from "./session.ts";
 import { Store } from "./store.ts";
 
@@ -158,7 +158,7 @@ const inspect = (definition: Definition) =>
       ...(yield* misspelled),
       ...problemsOf(definition, facts),
       ...gate.refused,
-      ...(yield* notOnlyReads(definition.steps, facts)),
+      ...(yield* notAllowed(definition.steps, facts)),
       ...(yield* tooOften(
         definition,
         definition.mostRunsPerHour ?? (yield* settings.get).mostRunsPerHour

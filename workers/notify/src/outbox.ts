@@ -178,7 +178,12 @@ export const enqueue = (
   send = publish
 ) =>
   Effect.gen(function* sendNotice() {
-    const payload = prepare(caller, input, process.env.INBOX_DECIDE_URL ?? "");
+    const payload = prepare(
+      caller,
+      input,
+      process.env.INBOX_DECIDE_URL ?? "",
+      process.env.NOTIFY_CONSOLE_URL ?? ""
+    );
     if (!payload) {
       return yield* new NotificationLinkRefused({});
     }

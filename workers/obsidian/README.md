@@ -24,10 +24,10 @@ iii call obsidian::search query="weekly review" limit=5
 #   "size": 2048, "unchecked": false, "lines": [ { "line": 1, "text": "# Weekly review" } ] } ], "total": 1 }
 
 iii call obsidian::daily::append text="Called the plumber"
-# { "path": "Agents/2026-12-08.md", "created": true, "size": 19, "commit": "6f1c…" }
+# { "path": "2026-12-08.md", "created": true, "size": 19, "commit": "6f1c…" }
 
-iii call obsidian::history path="Agents/2026-12-08" limit=1
-# { "entries": [ { "commit": "6f1c…", "author": "Agent", "message": "obsidian::daily::append Agents/2026-12-08.md", … } ] }
+iii call obsidian::history path="2026-12-08" limit=1
+# { "entries": [ { "commit": "6f1c…", "author": "Agent", "message": "obsidian::daily::append 2026-12-08.md", … } ] }
 ```
 
 ## Configuration
@@ -38,9 +38,10 @@ Entry `default-obsidian` in the default Compose namespace (`obsidian` when start
 | --- | --- | --- |
 | `folder` | empty | Absolute path of the vault folder on the machine the worker runs on. Until it is set every function fails with `FolderNotSet` |
 | `agentName` | `Agent` | The name an agent's changes carry in history |
-| `agentsFolder` | `Agents` | The folder agents make their own notes in; see [The agents' folder](#the-agents-folder). Empty: agents make notes anywhere, and none is marked. With another name, the notes in the old folder are no longer marked |
+| `agentsFolder` | empty | Empty: agents make notes anywhere, and none is marked. With a name, such as `Agents`: the folder agents make their own notes in; see [The agents' folder](#the-agents-folder). With another name later, the notes in the old folder are no longer marked |
 | `maxFileBytes` | `52428800` | The largest file a device may push, in bytes; a larger one is refused and stays on the device. The plugin itself sends none above 8 MiB, so a higher value changes nothing for it |
 | `excluded` | `[]` | Folders left out of list, search, graph, tags and the notes scanned for backlinks, such as `Templates` |
+| `binDays` | `30` | How long a note the person deleted on a device can still come back before it is erased; a smaller number erases what is older within the hour. See [Deleting for good](#deleting-for-good) |
 | `dailyFolder` | empty | The folder daily notes are in, such as `Daily`; empty for the top level. Set it as in Obsidian's own Daily notes options, or agents and Obsidian use different notes |
 | `dailyFormat` | `YYYY-MM-DD` | A daily note's name: `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, other characters as they are (`/` makes folders), letters in `[brackets]`. Month and weekday names (`MMMM`, `dddd`) are refused. Match the Date format in Obsidian's Daily notes options |
 | `timeZone` | `UTC` | Which day is today for the daily note, as an IANA name |
@@ -77,6 +78,8 @@ What a person sees in Obsidian, and the functions that show it:
 | `obsidian::history` | `{ "path"?, "limit"?, "before"? }` | `{ "entries": { "commit", "parents", "author", "time", "message" }[] }` | `BadPath` |
 | `obsidian::changes` | `{ "from"?, "to"? }` | `{ "changes": { "path", "change" }[] }` | `RevisionNotFound` |
 | `obsidian::conflicts::list` | `{}` | `{ "conflicts": { "conflict", "author", "time", "missing", "paths" }[] }` |  |
+| `obsidian::bin::list` | `{}` | `{ "notes": { "path", "also", "deleted", "by", "name", "goes", "versions", "check" }[] }`, the last deleted first |  |
+| `obsidian::versions::list` | `{ "path" }` | `{ "path", "also", "versions", "check" }`: what `obsidian::versions::forget` would take | `BadPath`, `NoteNotFound` |
 | `obsidian::devices` | `{}` | `{ "devices": { "device", "name", "seen", "revision" }[] }` |  |
 
 What a person does, as writes (each a commit, so `obsidian::restore` undoes it):
@@ -96,13 +99,32 @@ Each write returns `{ "path", "created", "size", "commit" }` (the resolution `{ 
 
 ### The agents' folder
 
-What an agent writes sounds as sure as what a person knows, so the two stay apart. The worker's writes are the agents' door, and these rules hold for every caller of them:
+Unless `agentsFolder` is set, agents make and change notes wherever they belong, and the history says who made each version. For someone who wants what agents write kept apart, since it sounds as sure as what a person knows, the setting names a folder for it. The worker's writes are the agents' door, and with a folder set these rules hold for every caller of them:
 
 - **`create` and `daily::append` make notes only in the folder.** `create` elsewhere is refused with `AgentsFolder` (`reason: "new"`); a day an agent logs is the agents' own note for that day, and the person's daily note stays as it is.
 - **`move` never crosses the folder's edge,** in either direction (`"out"`, `"in"`). Only the person takes a note out, in Obsidian or on the disk, and that is how they say it is theirs now.
 - **`list`, `search`, `read`, `backlinks` and `daily::read` say `unchecked: true` for what is in it,** by the note's place alone. Nothing in a note's text changes that, and a path that leads through a symlink is refused, so a note has one place. `graph`, `history`, `changes` and `conflicts::list` give paths only: there the folder's name says it.
 
 It keeps apart what agents make. It does not keep them from the person's own notes: `append`, `edit`, `delete`, `restore` and `conflicts::resolve` work there too, each as a commit in the agent's name. A program that can write to the folder on the disk is not held by any of this; its change is in the history as one made by hand, without a name.
+
+### Deleting for good
+
+A deleted note stays in the history, so it can come back. Two functions end that, each only on the person's approval of exactly that call ([person-approval](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)):
+
+| Function | Input | What it erases | Fails with |
+| --- | --- | --- | --- |
+| `obsidian::bin::erase` | `{ "path", "also", "by", "versions", "check" }`, as `obsidian::bin::list` has them | A deleted note: every version, under every name it had | `BadPath`, `NoteNotFound`, `NoteChanged`, `NeedsPersonApproval` |
+| `obsidian::versions::forget` | `{ "path", "also", "versions", "check" }`, as `obsidian::versions::list` has them | Every older version of a note, which stays as it is now | `BadPath`, `NoteNotFound`, `NoteChanged`, `NeedsPersonApproval` |
+
+Each returns `{ "path", "erased", "kept" }`: how many texts went, and how many stay because another note has or had exactly the same one, or a waiting conflict needs it.
+
+- **The person says yes to what they read.** The call carries every other name the note had (`also`), who deleted it, how many versions go, and a `check` that stands for exactly those names and texts. The line shows the names, those the person gave first, so a note an agent moved or wrote again elsewhere is still asked about by the name the person knows. When any of it is not so, or not any more, the call fails with `NoteChanged` and erases nothing.
+- **Which note a text belongs to.** A note is followed through its moves. One that was deleted and comes back somewhere else counts as the same note only when its text has more than 200 bytes: two notes made from one template stay two. A deleted note whose texts are all another's is a copy, and goes along when that one is erased; `also` names it.
+- **What goes by itself.** Only a note the person deleted on a device, `binDays` after that; the worker looks when it starts and every hour. What an agent deleted, or what disappeared from the folder on the disk, stays until the person has it erased: an agent could otherwise empty the vault, and some weeks later nobody would have said yes to it.
+- **How.** The text is taken out of the repository, loose or packed. The commits stay, so the history still says that a note of that name was there and when it changed, and every revision and device goes on. `git gc` and `git fsck` report the missing texts from then on; the worker runs neither. It goes on without a text only when that list names it: any other missing object is an error, as before.
+- **It does not come back.** The ids of erased texts are kept in `.git/obsidian-erased`. A device that sends one again is refused with `BadPath`, and keeps the file. After putting back an older copy of the vault, put the newer `obsidian-erased` beside it: the texts go again at the next start.
+- **A change made on an erased version,** by a device that was away, waits as a conflict instead of being merged.
+- **What it does not reach:** chats that read the note, the model's provider, a device's own trash and file recovery, and backups until they expire. The name of the note stays in the history, and so does the id of each text, a SHA-1 of it: someone with the repository can check a guess against it, so change a password that was in a note.
 
 - **Paths** are relative to the vault, `.md` optional; `read`, `backlinks` and `graph` also take a note's name as in a `[[link]]`. Paths compare as the disk does, in any case and either Unicode form. A path that leaves the vault, through `..` or a symlink, or names a hidden file is refused with `BadPath`.
 - **What an ignore rule names stays out of the vault.** A file named by a `.gitignore` in any folder, by `.git/info/exclude` or by an excludes file is not in the history, goes to no device and is not shown as a note. A write onto such a path is refused, since what it replaced could not be brought back; taking the rule away brings the file in. A note that was in the vault before the rule came stays in it, and can be restored after it was deleted, as long as nothing else is at its path by then. Any other write puts a note there only with a text the history already holds, as moving it back does, and settling a conflict with the text that is chosen or given. Hidden files stay out whatever a rule says.

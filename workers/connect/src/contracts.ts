@@ -2741,6 +2741,12 @@ export const listServices = defineFunction({
               "Labels for the two inputs to link-new-key when a client gets its own tokens. The client ID (user) is required on first link alongside the client secret (key). Omitted for ordinary keys.",
           })
         ),
+        key_user: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "For a key sent as basic auth: the label of the user it goes with, link-new-key's user, which the page asks for beside the key.",
+          })
+        ),
         saved_key: Schema.optionalKey(
           Schema.Literal(true).annotate({
             description:

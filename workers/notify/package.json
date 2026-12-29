@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./chat-words": "./src/chat-words.ts",
     "./contracts": "./src/contracts.ts",
     "./inbox-ids": "./src/inbox-ids.ts"
   },

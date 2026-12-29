@@ -23,6 +23,7 @@ import {
   deviceName,
   sawDevice,
 } from "./devices.ts";
+import { blobId, erasedOf } from "./erased.ts";
 import { land } from "./folder.ts";
 import { gitText } from "./git.ts";
 import { changesOf } from "./history.ts";
@@ -200,6 +201,9 @@ export const fetchLive = implement(
     })
 );
 
+/** Why a device that was away cannot bring an erased text back. */
+const ERASED = "this text was erased from the vault for good";
+
 export const pushLive = implement(
   push,
   ({ base, device, edits: given, operation }) =>
@@ -243,6 +247,14 @@ export const pushLive = implement(
       const landing = yield* vaultIo(
         exclusively(
           Effect.gen(function* landPush() {
+            // Looked at only now: what is erased before this push has its turn cannot come back by it.
+            const erased = yield* erasedOf(dir);
+            const back = edits.find(
+              ({ content }) => content !== null && erased.has(blobId(content))
+            );
+            if (back !== undefined) {
+              return yield* new BadPath({ path: back.path, reason: ERASED });
+            }
             // A device with nothing yet edits on an empty start that shares no history with main,
             // so the same path on both sides meets as a conflict, never an overwrite.
             const from = base ?? (yield* emptyStart(dir));

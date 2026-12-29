@@ -417,6 +417,10 @@ export interface KeyHere {
   readonly site?: string;
   readonly fields?: readonly KeyFieldRow[];
   readonly labels?: ServiceEntry["key_labels"];
+  /** What the user that goes with the key is called, such as "Email address". */
+  readonly user?: string;
+  readonly siteKind?: ServiceEntry["site_kind"];
+  readonly siteExample?: string;
   /** Where the key is made. */
   readonly keyFrom?: GetItRow;
   /** Where the person finds the site's address. */
@@ -1288,8 +1292,17 @@ const keyHereOf = (first: ServiceEntry): KeyHere => {
   if (first.key_labels !== undefined) {
     keyHere.labels = first.key_labels;
   }
+  if (first.key_user !== undefined) {
+    keyHere.user = first.key_user;
+  }
   if (first.site !== undefined) {
     keyHere.site = first.site;
+  }
+  if (first.site_kind !== undefined) {
+    keyHere.siteKind = first.site_kind;
+  }
+  if (first.site_example !== undefined) {
+    keyHere.siteExample = first.site_example;
   }
   if (first.fields !== undefined && first.fields.length > 0) {
     const from = first.connecting?.fields_from ?? {};

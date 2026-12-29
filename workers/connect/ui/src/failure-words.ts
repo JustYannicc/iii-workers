@@ -479,6 +479,21 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     "keys.refused-401",
     (name) => `${name} refused the key (HTTP 401). Check it was copied whole.`,
   ],
+  [
+    "keys.refused-with-user",
+    (name) =>
+      `${name} refused the email address or the key (HTTP 401). Check both. If they are right, your company may not allow keys: ask its ${name} admin.`,
+  ],
+  [
+    "keys.user-not-let-in",
+    (name) =>
+      `${name} doesn't let this key in (HTTP 403). Your company may not allow keys, or you may not use that site: ask its ${name} admin.`,
+  ],
+  [
+    "keys.nothing-at-site",
+    (name) =>
+      `There is no ${name} at that address (HTTP 404). Check the address.`,
+  ],
   // A key check of a service that signs in as a client: what it refused with is not repeated.
   [
     "credentials.client-refused",
@@ -612,7 +627,11 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     (name) => `${name} is connected by signing in, not with a key.`,
   ],
   ["sites.say-which", (name) => `Say which ${name} site to connect.`],
-  ["sites.not-a-site", (name) => `${name} does not know that site.`],
+  [
+    "sites.not-a-site",
+    (name) =>
+      `That isn't an address of ${name}. Open ${name} and take it from the address bar.`,
+  ],
   [
     "sites.kept-elsewhere",
     (name) =>

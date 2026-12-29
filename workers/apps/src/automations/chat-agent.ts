@@ -1,11 +1,12 @@
 // The agent that a `chat` step talks to: a profile of the deployment's own that may call nothing. The
 // profile's list stands for as long as the chat does; what a send allows holds for that turn alone, and
 // the console allows everything with each message. So without such a profile no chat is started.
-import { Effect, identity, Option, Schema } from "effect";
+import { Effect, identity, Option, Schedule, Schema } from "effect";
 import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { settings } from "../settings.ts";
+import { NOT_READ } from "./next.ts";
 
 export const getAgent = defineFunction({
   description: "One agent profile.",
@@ -58,8 +59,28 @@ export const agentCalled = Effect.fn("agentCalled")(function* readAgent(
       };
 });
 
-/** The same for the profile the settings name, which new chats run as. */
+const SWITCHED_OFF =
+  "Automations may start no chats here: the person switches that on in the settings of Apps.";
+
+/** Before the settings are read they are the defaults, and those start none: a mail would lose its chat over that. */
+const settingsRead = settings.loaded.pipe(
+  Effect.repeat({
+    schedule: Schedule.spaced("500 millis"),
+    times: 20,
+    until: (isLoaded) => isLoaded,
+  })
+);
+
+/** The same for the profile the settings name, which new chats run as, while they may start any. */
 export const chatAgent = (trying?: Trying) =>
-  settings.get.pipe(
-    Effect.flatMap(({ chatAgent: id }) => agentCalled(id, trying))
-  );
+  Effect.gen(function* readChosen() {
+    const isRead = yield* settingsRead;
+    const { chatAgent: id, startsChats } = yield* settings.get;
+    return isRead && startsChats
+      ? yield* agentCalled(id, trying)
+      : ({
+          id,
+          name: id,
+          problem: isRead ? SWITCHED_OFF : `${NOT_READ} Try again in a minute.`,
+        } satisfies ChatAgent);
+  });

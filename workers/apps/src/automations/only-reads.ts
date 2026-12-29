@@ -10,8 +10,9 @@ import type { Facts, FunctionFacts } from "./check.ts";
 import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
 import { readFacts } from "./facts.ts";
+import { isOfChats, leadsToAgents } from "./iiis-own.ts";
 import { isLink } from "./links.ts";
-import { NOTIFY } from "./next.ts";
+import { NOT_READ, NOTIFY } from "./next.ts";
 import type { NextCall } from "./next.ts";
 import { isList, isObject } from "./values.ts";
 import { saysOpened } from "./where.ts";
@@ -86,30 +87,43 @@ const refusal = (
     : undefined;
 };
 
-/** Every step that may not be there, or none where this engine lets automations do more. */
-export const notOnlyReads = (steps: readonly Step[], facts: Facts) =>
+/**
+ * No step starts or goes on with a chat with an agent, whatever `onlyReads` says: a chat step does, with
+ * an agent that may call nothing. One the engine does not know is named only where its id says it all.
+ */
+const toAgent = (
+  { function: called, title }: Made,
+  known: FunctionFacts | undefined
+): string | undefined => {
+  if (!leadsToAgents(called, known ?? { onlyReads: true })) {
+    return undefined;
+  }
+  const why = isOfChats(called)
+    ? "starts chats with agents or goes on with them"
+    : "is of a worker that can reach agents or run programs, and does not say that it only reads";
+  return `${title}: ${called} ${why}, so no automation may call it. To have an agent look at something, write a chat step.`;
+};
+
+/** Every step that may not be there; where this engine lets automations do more, only what leads to an agent. */
+export const notAllowed = (steps: readonly Step[], facts: Facts) =>
   Effect.gen(function* findOthers() {
     const { onlyReads } = yield* settings.get;
-    return onlyReads
-      ? [
-          ...new Set(
-            callsOf(steps).flatMap(
-              (made) => refusal(made, facts.get(made.function)) ?? []
-            )
-          ),
-        ]
-      : [];
+    const problems = callsOf(steps).flatMap((made) => {
+      const known = facts.get(made.function);
+      return (
+        toAgent(made, known) ??
+        (onlyReads ? refusal(made, known) : undefined) ??
+        []
+      );
+    });
+    return [...new Set(problems)];
   });
 
 /** The same by what the engine says at this moment: a function may be another one since the save. */
 export const refusedNow = (steps: readonly Step[]) =>
   Effect.gen(function* lookAgain() {
-    const { onlyReads } = yield* settings.get;
-    if (!onlyReads) {
-      return [];
-    }
     const named = new Set(callsOf(steps).map((made) => made.function));
-    return yield* notOnlyReads(steps, yield* readFacts([...named]));
+    return yield* notAllowed(steps, yield* readFacts([...named]));
   });
 
 export type Verdict =
@@ -119,6 +133,18 @@ export type Verdict =
   | { readonly kind: "unknown"; readonly why: string };
 
 /**
+ * A step's own call: a question to the person or to a model is nobody's function, and a chat it starts
+ * looks itself at what the agent in it may call.
+ */
+const judgeOwn = (step: Step, fine: Verdict) =>
+  Effect.gen(function* judgeOwnStep() {
+    // Whether automations may start chats is not known yet: asked again, or its item would lose its chat.
+    return step.kind === "chat" && !(yield* settings.loaded)
+      ? ({ kind: "unknown", why: NOT_READ } satisfies Verdict)
+      : fine;
+  });
+
+/**
  * The call a run is about to make, with what it really sends. Only this one: a step it may never come
  * to, or a worker that is back later than this one, ends no run.
  */
@@ -126,31 +152,43 @@ export const judgeCall = (steps: readonly Step[], next: NextCall) =>
   Effect.gen(function* judgeNext() {
     const fine: Verdict = { kind: "fine", payload: next.payload };
     const step = everyStep(steps).find(({ id }) => id === next.step);
-    // Its own questions to the person and to a model are no calls of anybody's function, nor is a
-    // chat it starts, which looks itself at what the agent in it may call.
     if (
       step?.kind === "ask" ||
       step?.kind === "chat" ||
-      step?.kind === "think" ||
-      !(yield* settings.get).onlyReads
+      step?.kind === "think"
     ) {
+      return yield* judgeOwn(step, fine);
+    }
+    const { onlyReads } = yield* settings.get;
+    // Without a word of its own: whether that would make a difference is asked only then.
+    const mayLead = leadsToAgents(next.function);
+    if (!onlyReads && !mayLead) {
       return fine;
     }
     const known = (yield* readFacts([next.function])).get(next.function);
+    const made = {
+      function: next.function,
+      given: next.payload,
+      title: next.title,
+    };
+    const leads = toAgent(made, known);
+    if (leads !== undefined) {
+      return { kind: "refused", why: leads } satisfies Verdict;
+    }
     if (known === undefined) {
       const mayFail = step?.kind === "call" && step.ifItFails === "goOn";
       // One that may fail does so by itself, unless its worker is back just then.
-      return mayFail && !opens(next.payload)
+      return mayFail && !mayLead && !opens(next.payload)
         ? ({ kind: "fine", payload: next.shown } satisfies Verdict)
         : ({ kind: "unknown", why: notHere(next.function) } satisfies Verdict);
+    }
+    if (!onlyReads) {
+      return fine;
     }
     if (tellsPerson(next.function, known)) {
       return { kind: "fine", payload: next.shown } satisfies Verdict;
     }
-    const why = refusal(
-      { function: next.function, given: next.payload, title: next.title },
-      known
-    );
+    const why = refusal(made, known);
     if (why === undefined) {
       return fine;
     }
@@ -159,6 +197,6 @@ export const judgeCall = (steps: readonly Step[], next: NextCall) =>
       ? ({ kind: "refused", why } satisfies Verdict)
       : ({
           kind: "unknown",
-          why: "This worker's settings are not read yet.",
+          why: NOT_READ,
         } satisfies Verdict);
   });

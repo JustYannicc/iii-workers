@@ -26,6 +26,12 @@ export const keysPhrases = {
   "keys.refused": "{{service}} refused the key. Check it was copied whole.",
   "keys.refused-401":
     "{{service}} refused the key (HTTP 401). Check it was copied whole.",
+  "keys.refused-with-user":
+    "{{service}} refused the email address or the key (HTTP 401). Check both. If they are right, the company may not allow keys.",
+  "keys.user-not-let-in":
+    "{{service}} does not let this key in (HTTP 403). The company may not allow keys, or this person may not use that site.",
+  "keys.nothing-at-site":
+    "There is no {{service}} at that address (HTTP 404). Check the address.",
   "keys.check-answered":
     "{{service}} {{meant}}. This is the check, not necessarily your key.",
   "keys.takes-client":
