@@ -15,24 +15,6 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - pr: 'budget'
-            commit: eb29d134dec6f9abe570c4f74aa35fb4289108e3
-            folder: harness
-            what: 'test'
-            run: |
-              cargo test --locked --all-features --no-fail-fast
-          - pr: 'budget'
-            commit: eb29d134dec6f9abe570c4f74aa35fb4289108e3
-            folder: harness
-            what: 'lint'
-            run: |
-              cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - pr: 'budget'
-            commit: eb29d134dec6f9abe570c4f74aa35fb4289108e3
-            folder: harness
-            what: 'without the charge the test is red'
-            run: |
-              sed -i 's/done.budget.as_ref().filter(|_| !end.undelivered)/done.budget.as_ref().filter(|_| false)/' src/functions/ext_turn.rs && ! git diff --quiet && { cargo test --locked --all-features --lib what_a_sub_agent_used_comes_off_its_parents_budget 2>&1 | tee /tmp/undo.txt || true; } && grep -q "0 passed; 1 failed" /tmp/undo.txt
           - pr: 'tokens'
             commit: 442791476111344b031e3daadfd4185d9f72af6b
             folder: provider-claude-code
