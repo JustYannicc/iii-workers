@@ -230,7 +230,9 @@ export const agentKeyMadePageLive = implement(agentKeyMadePage, (request) =>
         orElse: () => Effect.succeed("unknown" as const),
       })
     );
-    const added = yield* addClient(label, Redacted.make(key), limit.functions);
+    const added = yield* addClient(label, Redacted.make(key), {
+      functions: limit.functions,
+    });
     if ("why" in added) {
       return yield* notAdded(added.why, keeper, login);
     }

@@ -159,10 +159,10 @@ export const servicesForPage = {
 
 // An older server omits where a key is made, and one before it the address. Keep its rows for
 // Revoke, and what it does say, even when a newer server reports what the page doesn't understand.
-const { id, label, made } = KeptMcpClient.fields;
+const { id, label, made, own } = KeptMcpClient.fields;
 // The limit stays with the row: without it a key held to a list would look like one for everything.
 const functions = Schema.optional(Schema.Array(Schema.String));
-const rows = Schema.Array(Schema.Struct({ functions, id, label, made }));
+const rows = Schema.Array(Schema.Struct({ functions, id, label, made, own }));
 const agentList = Schema.Union([
   mcpClientsShown.json.output,
   Schema.Struct({ clients: rows, endpoint: McpDoorEndpoint }),

@@ -12,6 +12,9 @@
 //                      makes sure iii's web worker cannot fetch while a person may use its pages. Unset:
 //                      http://127.0.0.1:3111, the http worker's default.
 // CONNECT_MCP_PUBLIC_URL The HTTPS address a coding agent uses for iii's MCP door. Unset: none.
+// CONNECT_OWN_CHATS    JSON, the names of iii's own chats that ask the MCP door, such as
+//                      ["Codex in iii"]: connect makes each one's key itself at start
+//                      (own-chat-keys.ts), and each can use everything the door offers. Unset: none.
 // CONNECT_CONSOLE_URLS The addresses iii's console is opened at, separated by spaces or commas, the
 //                      main one first: where a browser may be sent after a sign-in. Unset: a
 //                      sign-in ends on connect's own page.
@@ -50,6 +53,7 @@ import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { publicAddress } from "./addresses.ts";
 import { consolesFrom } from "./consoles.ts";
+import { McpClient } from "./contracts.ts";
 import { hasHostLabels } from "./site-rules.ts";
 import { tailnetOf } from "./sites.ts";
 
@@ -64,6 +68,8 @@ export interface OperatorChoices {
   /** null when CONNECT_HTTP_ADDRESS is set to something that is not an address. */
   readonly httpAddress: string | null;
   readonly mcpEndpoint: McpEndpoint | undefined;
+  /** iii's own chats that connect makes a key for the MCP door for, by name. */
+  readonly ownChats: readonly string[];
   /** The addresses iii's console is opened at, the main one first (consoles.ts). */
   readonly consoles: readonly string[];
   readonly webKeepers: readonly string[];
@@ -153,6 +159,28 @@ export const sendersChecked = Layer.effectDiscard(
   })
 );
 
+const ownChatsIn = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Array(McpClient.fields.label).check(Schema.isUnique())
+  )
+);
+
+/** Why CONNECT_OWN_CHATS is ignored, when it is set and is no list of names. */
+export const ownChatsProblem = (
+  given: string | undefined
+): string | undefined =>
+  (given ?? "").trim() === "" || Option.isSome(ownChatsIn(given))
+    ? undefined
+    : "CONNECT_OWN_CHATS is not a JSON list of different names; no key is made for a chat of iii's";
+
+/** At start, says so in the log when the list of iii's own chats cannot be read. */
+export const ownChatsChecked = Layer.effectDiscard(
+  Effect.suspend(() => {
+    const problem = ownChatsProblem(process.env.CONNECT_OWN_CHATS);
+    return problem === undefined ? Effect.void : Effect.logWarning(problem);
+  })
+);
+
 /** Words separated by spaces or commas. */
 const listOf = (given: string | undefined): string[] => [
   ...new Set(
@@ -188,6 +216,7 @@ export const operatorFromEnv = (
     httpAddress: httpAddressOf(env.CONNECT_HTTP_ADDRESS),
     httpWorker: httpWorker === "" ? "http" : httpWorker,
     mcpEndpoint: mcpEndpointOf(env.CONNECT_MCP_PUBLIC_URL),
+    ownChats: Option.getOrElse(ownChatsIn(env.CONNECT_OWN_CHATS), () => []),
     ownerReads: listOf(env.CONNECT_OWNER_READS),
     senders: Option.getOrElse(sendersIn(env.CONNECT_SENDERS), () => ({})),
     signInHereLoopback:

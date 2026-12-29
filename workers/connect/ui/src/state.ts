@@ -65,6 +65,7 @@ import {
   mcpAccountsRename,
   mcpAccountsSignIn,
   mcpAccountsSignOut,
+  mcpClientsMakeOwn,
   mcpClientsRevoke,
   registerService,
   removeAccount,
@@ -91,7 +92,7 @@ import {
 } from "../../src/contracts.ts";
 import { serverName } from "../../src/mcp-names.ts";
 import { accountNames, appNamesOf } from "./account-name.ts";
-import { agentRevoked } from "./agents.ts";
+import { agentRevoked, ownKeyMade } from "./agents.ts";
 import { asShown } from "./as-shown.ts";
 import { askedKey, stillSo } from "./asked-again.ts";
 import type { AskedAgain, AskedAgains } from "./asked-again.ts";
@@ -473,7 +474,7 @@ export const mcpAccountRows = Atom.transform(mcpList, (get, list) => {
 /** The clients of iii's MCP door, read again whenever one may have been made or was taken back. */
 export const mcpClients = live(
   () => inWords(call(agentsForPage, {}, READ)),
-  [tabReturn, mcpClientsRevoke]
+  [tabReturn, mcpClientsRevoke, mcpClientsMakeOwn]
 );
 
 /** Why a read failed, in connect's words or the page's own (failure-words.ts). */
@@ -2225,6 +2226,15 @@ export const revokeMcpClient = consoleRuntime.fn<{
     call(mcpClientsRevoke, { id }, { timeout: WRITE_TIMEOUT }),
     ({ revoked }) => agentRevoked(label, revoked),
     `Couldn't revoke ${label}.`
+  )
+);
+
+/** Makes a new key for one of iii's own chats whose last one was revoked. */
+export const makeOwnKey = consoleRuntime.fn<string>()((label) =>
+  forAgents(
+    call(mcpClientsMakeOwn, { label }, { timeout: WRITE_TIMEOUT }),
+    ({ made }) => ownKeyMade(label, made),
+    `Couldn't make a key for ${label}.`
   )
 );
 

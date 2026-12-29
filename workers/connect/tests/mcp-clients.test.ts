@@ -149,7 +149,7 @@ test("a client held to a list is answered only to a door that holds clients to l
   const exit = await run(
     Effect.gen(function* doors() {
       yield* addClient("Everything", Redacted.make("1".repeat(64)));
-      yield* addClient("Holidays", KEY, [HOLIDAYS]);
+      yield* addClient("Holidays", KEY, { functions: [HOLIDAYS] });
       const holds = yield* doorAsks({ supports_functions: true });
       const older = yield* doorAsks({});
       yield* mcpClientsRevokeLive.handler({
@@ -178,7 +178,7 @@ test("an earlier connect finds nothing of a client held to a list in the store i
   const { run } = world();
   const exit = await run(
     Effect.gen(function* rollback() {
-      yield* addClient("Holidays", KEY, [HOLIDAYS]);
+      yield* addClient("Holidays", KEY, { functions: [HOLIDAYS] });
       return yield* call(stateList, { scope: "connect.mcp-clients" });
     })
   );
@@ -263,7 +263,7 @@ test("one key is one client across both kinds", async () => {
   const { run } = world();
   const exit = await run(
     Effect.gen(function* both() {
-      yield* addClient("Laptop", KEY, [HOLIDAYS]);
+      yield* addClient("Laptop", KEY, { functions: [HOLIDAYS] });
       return yield* addClient("Other", KEY);
     })
   );

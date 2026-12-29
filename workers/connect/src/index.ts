@@ -145,7 +145,8 @@ import {
 } from "./oauth-client-functions.ts";
 import { listClientsLive } from "./oauth-client-list.ts";
 import { oauthLive } from "./oauth.ts";
-import { operatorLayer, sendersChecked } from "./operator.ts";
+import { operatorLayer, ownChatsChecked, sendersChecked } from "./operator.ts";
+import { keepOwnChatKeys, mcpClientsMakeOwnLive } from "./own-chat-keys.ts";
 import { PAGE_ROUTES } from "./page-routes.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
 import { refusalsLive } from "./refused-registrations.ts";
@@ -317,6 +318,7 @@ const functions = serve(
   mcpClientsListLive,
   mcpClientsShownLive,
   mcpClientsRevokeLive,
+  mcpClientsMakeOwnLive,
   engineClientsListLive,
   engineClientsCreateLive,
   engineClientsRevokeLive,
@@ -463,6 +465,15 @@ const observers = Layer.effectDiscard(
       Effect.delay("5 seconds"),
       Effect.forkScoped
     );
+    // At start, a key for the MCP door for each of iii's own chats that has none.
+    yield* keepOwnChatKeys.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("the keys of iii's own chats were not made", cause)
+      ),
+      withLogger("connect.start-own-chats"),
+      Effect.delay("5 seconds"),
+      Effect.forkScoped
+    );
     // A connection came or went: connect looks which workers run, and tells the page of a change.
     // Waits on a fiber of its own, as the engine answers it when it can.
     yield* observe(
@@ -603,6 +614,7 @@ runMain(
     }),
     pinsChecked,
     sendersChecked,
+    ownChatsChecked,
     // On a fiber of its own: it goes on for as long as connect runs, and holds nothing else up.
     Layer.effectDiscard(
       listenForRunners(
