@@ -2,6 +2,7 @@
 // would, by method and path, at one account's subdomain. No engine, no connect, no Zendesk.
 import assert from "node:assert/strict";
 
+import type { ServiceUnavailable } from "connect/service";
 import { withConnect } from "connect/testing";
 import type { Answer, Sent, StandInOptions } from "connect/testing";
 import { Layer, Result } from "effect";
@@ -24,7 +25,8 @@ export const SETTINGS = {
 
 /** The worker with every request answered by one function, and who calls it. */
 export const answering = (
-  answer: (sent: Sent) => Answer,
+  /** One of connect's own failures stands for no answer of Zendesk's. */
+  answer: (sent: Sent) => Answer | ServiceUnavailable,
   {
     caller,
     others,

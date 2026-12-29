@@ -188,6 +188,29 @@ test("an alias is updated, then read back; turning it off twice flips it once", 
   );
 });
 
+test("an alias that was changed is never told as not reached when the look after it fails", async () => {
+  let isChanged = false;
+  const { run, sent } = withConnect(
+    functions,
+    ({ method }) => {
+      if (method === "PATCH") {
+        isChanged = true;
+        return { body: { ok: true }, status: 200 };
+      }
+      assert.ok(isChanged, "nothing is read before the change");
+      return { body: { error: "busy" }, status: 503 };
+    },
+    { service: service.service }
+  );
+  const result = await run(call(updateAlias, { id: 1, note: "Shop" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof UnexpectedAnswer,
+    JSON.stringify(result)
+  );
+  assert.match(result.failure.message, /alias 1 was changed/u);
+  assert.equal(sent.filter(({ method }) => method === "PATCH").length, 1);
+});
+
 test("a contact gives the reverse alias to write from the alias; blocking is said, not flipped", async () => {
   const { run } = standIn();
   const { alias } = success(

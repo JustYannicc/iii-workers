@@ -1,6 +1,6 @@
 // The handlers for aliases: each is one to three requests through connect, decoded
 // with the function's schema.
-import { given, ServiceRefused } from "connect/service";
+import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
@@ -198,7 +198,20 @@ export const updateAliasLive = implement(
           body: changes,
           method: "PATCH",
           ...alias(id),
-        }).pipe(Effect.andThen(readAlias(account, id)));
+        }).pipe(
+          Effect.andThen(
+            // By then the change is made: whatever the look ends in, the caller is told so.
+            readAlias(account, id).pipe(
+              Effect.mapError(
+                () =>
+                  new UnexpectedAnswer({
+                    reason: `alias ${id} was changed, but it could not be read back; look with simplelogin::aliases::get before changing it again`,
+                    service: service.service.name,
+                  })
+              )
+            )
+          )
+        );
   }
 );
 
