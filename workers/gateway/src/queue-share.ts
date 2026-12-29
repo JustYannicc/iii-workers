@@ -25,6 +25,9 @@ export const tooMany = {
 /** How many requests with this key the Gateway refused since the last one it let
  * through. It drops every header of this kind that a caller sends. */
 export const refusedHeader = "x-pool-refused";
+/** On the writer's refusal: the key's owner has too many, and how many seconds
+ * to wait. A full pool never says this. The Gateway does not pass it on. */
+export const ownLimitHeader = "x-pool-own-limit";
 const most = 100_000;
 export const refusedBefore = ({ headers }: IncomingMessage) => {
   const count = Number(headers[refusedHeader] ?? 0);
