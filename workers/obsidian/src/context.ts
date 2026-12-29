@@ -25,7 +25,11 @@ export const vaultIo = <A, E, R>(
 /** The settings, the folder and the repository's head. */
 export const current = Effect.gen(function* currentEffect() {
   const values = yield* settings.get;
-  const folder = yield* openFolder(values.folder, values.excluded);
+  const folder = yield* openFolder(
+    values.folder,
+    values.excluded,
+    values.agentsFolder
+  );
   const head = yield* vaultIo(openRepository(folder.root));
   return { dir: folder.root, folder, head, values };
 });

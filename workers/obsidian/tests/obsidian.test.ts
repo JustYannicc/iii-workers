@@ -92,6 +92,7 @@ const run = async <A, E>(
         excluded: ["Archive"],
         folder: root,
         agentName: "Agent",
+        agentsFolder: "",
         maxFileBytes: 1_000_000,
         searchLimit: 20,
         timeZone: "UTC",

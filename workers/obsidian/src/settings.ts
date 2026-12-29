@@ -55,6 +55,21 @@ export const settings = defineSettings({
           "Folders left out of lists, search, tags, the graph and backlinks, such as Templates, although their notes can still be opened by name.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    agentsFolder: Schema.String.check(
+      Schema.makeFilter(
+        (name: string) =>
+          (!/[/\\\0]/u.test(name) &&
+            !name.startsWith(".") &&
+            name.trim() === name) ||
+          "one folder's name, without a slash and not starting with a dot"
+      )
+    )
+      .annotate({
+        title: "Agents' folder",
+        description:
+          "The folder agents make their own notes in, marked as unchecked until you move them out, or empty to let agents make notes anywhere without a mark.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed("Agents"))),
     agentName: Schema.NonEmptyString.annotate({
       title: "Agent name in history",
       description:

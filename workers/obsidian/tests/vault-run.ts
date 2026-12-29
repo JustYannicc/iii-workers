@@ -49,7 +49,8 @@ export const hinted: { device: string; head: string }[] = [];
 /** Serves every function, plus stand-ins for devices' on-head hints that record each call. */
 export const run = async <A, E>(
   root: string,
-  effect: Effect.Effect<A, E, IIIWorker>
+  effect: Effect.Effect<A, E, IIIWorker>,
+  agentsFolder = ""
 ) => {
   const events: WideEvent[] = [];
   hinted.length = 0;
@@ -64,6 +65,7 @@ export const run = async <A, E>(
     Layer.provide(
       settings.of({
         agentName: "Agent",
+        agentsFolder,
         dailyFolder: "",
         dailyFormat: "YYYY-MM-DD",
         excluded: [],

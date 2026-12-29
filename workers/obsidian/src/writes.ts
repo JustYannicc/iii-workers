@@ -1,12 +1,14 @@
 // An agent's writes. Each is one commit by the agent on the vault's current revision, under the
 // single-writer lock, so it always lands; then every device is told, also when only the folder could not follow. obsidian::edit alone works on
-// an older revision (the one the text was read at) and may conflict. The wide event has the path
-// and the commit, never the text.
+// an older revision (the one the text was read at) and may conflict. New notes go in the agents'
+// folder and no move crosses its edge (agents-folder.ts). The wide event has the path and the
+// commit, never the text.
 import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { amongAgents, mayMake, mayMove } from "./agents-folder.ts";
 import { current, agent, vaultIo } from "./context.ts";
 import {
   append,
@@ -144,7 +146,12 @@ export const appendDailyLive = implement(appendDaily, ({ date, text }) =>
       const day = date ?? today(timeZone);
       const path = yield* spelled(
         context.folder,
-        yield* notePath(dailyPath(day, dailyFolder, dailyFormat))
+        yield* notePath(
+          amongAgents(
+            context.folder.agents,
+            dailyPath(day, dailyFolder, dailyFormat)
+          )
+        )
       );
       return yield* appendTo(context, path, text);
     })
@@ -155,6 +162,7 @@ export const createLive = implement(create, ({ content, path: given }) =>
   write("obsidian::create", (context) =>
     Effect.gen(function* planCreate() {
       const path = yield* spelled(context.folder, yield* notePath(given));
+      yield* mayMake(context.folder.agents, path);
       if ((yield* textAt(context.dir, context.head, path)) !== undefined) {
         return yield* new NoteExists({ path });
       }
@@ -174,6 +182,7 @@ export const moveLive = implement(move, ({ path: given, to }) =>
     Effect.gen(function* planMove() {
       const path = yield* spelled(context.folder, yield* notePath(given));
       const target = yield* spelled(context.folder, yield* notePath(to));
+      yield* mayMove(context.folder.agents, path, target);
       const bytes = yield* textAt(context.dir, context.head, path);
       if (bytes === undefined) {
         return yield* new NoteNotFound({ path: given });
