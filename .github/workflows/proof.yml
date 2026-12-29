@@ -1,0 +1,96 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.crate }} ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: harness, part: tests, commit: b35b70082c40f1fa3ff1db100e96a6c7e9e06091 }
+          - { crate: harness, part: lint, commit: b35b70082c40f1fa3ff1db100e96a6c7e9e06091 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      REPOSITORY: JustYannicc/workers
+      III_TELEMETRY_ENABLED: "false"
+      III_E2E_REQUIRE: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_TEST_THREADS: "4"
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.crate }}
+    steps:
+      - name: Get the commit
+        working-directory: .
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the worker's pages
+        if: matrix.crate != 'email' && matrix.crate != 'slack'
+        run: |
+          npm install -g pnpm@11.13.1
+          for page in ui native-ui; do [ ! -d $page ] || (cd $page && pnpm install --frozen-lockfile && pnpm build); done
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: ${{ (matrix.crate == 'harness' || matrix.crate == 'session-manager') && 'iii/v0.28.0' || 'iii/v0.27.0' }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          dirname "$(command -v iii)" >> "$GITHUB_PATH"
+          iii --version
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: The real workers for the harness's tests
+        if: matrix.crate == 'harness' && matrix.part != 'lint'
+        working-directory: .
+        run: |
+          time .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/harness-test-workers state queue session-manager
+          ls -la target/harness-test-workers
+          echo "III_WORKER_BIN_DIR=$GITHUB_WORKSPACE/target/harness-test-workers" >> "$GITHUB_ENV"
+      - name: Format
+        if: matrix.part == 'lint'
+        run: cargo fmt --all -- --check
+      - name: Tests
+        if: ${{ !cancelled() && matrix.part == 'tests' }}
+        env: { CI: "true" }
+        run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
+      - name: Clippy
+        if: ${{ !cancelled() && matrix.part == 'lint' }}
+        run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
+      # Readable over GraphQL, also when the logs are not.
+      - name: The CI scripts' own tests
+        if: ${{ !cancelled() && matrix.part == 'lint' && matrix.crate == 'harness' }}
+        run: cd .. && python3 -m pip install --quiet --break-system-packages pytest pyyaml && python3 -m pytest -q .github/scripts/tests
+      - name: Without the repair its test fails
+        if: ${{ !cancelled() && matrix.part == 'tests' }}
+        run: |
+          sed -i '/^    record.stopped_at = None;$/d' src/side_chat.rs; [ "$(git diff --numstat | cut -f1,2)" = "$(printf '0\t1')" ]
+          set +e; cargo test --locked --all-features --lib a_side_chat_of_a_stopped_conversation > /tmp/without.txt 2>&1; set -e
+          git checkout -q -- .; grep -E '^test .*a_side_chat_of_a_stopped_conversation_is_not_stopped \.\.\. FAILED' /tmp/without.txt
+      - name: Say what failed
+        if: ${{ failure() }}
+        run: |
+          grep -hE -A9 '^error|panicked at|^test .*FAILED|^failures:' /tmp/*.out | head -c 40000 | split -b 3500 - /tmp/part. || true
+          for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
+            echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
+          done
+      - name: Golden files as the code makes them
+        if: ${{ failure() }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features > /dev/null 2>&1 || true
+          git diff -- . | head -c 60000
