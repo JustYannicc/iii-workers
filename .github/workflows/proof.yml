@@ -11,7 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "The live scenarios' own tests and Clippy", commit: ccbc19f26003c3ea9f47c078a405224db19b3da1, dir: harness, what: scenarios }
+          - { name: "The user's own words", commit: b62a70d5f59f3c80613cb9d561520f0d2595848e, dir: harness, what: tests }
+          - { name: "The user's own words, Clippy and format", commit: b62a70d5f59f3c80613cb9d561520f0d2595848e, dir: harness, what: lint }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -50,10 +51,3 @@ jobs:
           grep -E '^(test result|failures:|test .* FAILED|error)|panicked at' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
           [ $s = 0 ] || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -400; tail -30 "$RUNNER_TEMP/tests.txt"; }
           exit $s
-      - name: The live scenarios' own tests and Clippy
-        if: matrix.what == 'scenarios'
-        working-directory: harness
-        run: |
-          cargo fmt --all -- --check
-          cargo test --locked -p harness-e2e -- --skip models_subcommand_accepts_an_optional_provider --skip dashboard_is_available_as_serve_alias
-          cargo clippy --locked -p harness-e2e --all-targets -- -D warnings
