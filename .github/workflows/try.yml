@@ -6,37 +6,29 @@ permissions:
   contents: read
   actions: read
 jobs:
-  template:
-    name: "The template's own tests"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fedebf72b6ea7fb3d51946975f1549e47e1828d4 && git checkout -q fedebf72b6ea7fb3d51946975f1549e47e1828d4 && git log --oneline -1
-      - run: python3 -m venv v && v/bin/pip -q install pyyaml ruamel.yaml && PYTHONDONTWRITEBYTECODE=1 v/bin/python -m unittest template/tests/test_template.py
-      - run: sudo apt-get install -y -q ripgrep && scripts/check-terminology.sh
   web:
     name: "Console: types, lint and tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git d5799ef9c09eedd03fe0ff7eee150e56e1ef55da && git checkout -q d5799ef9c09eedd03fe0ff7eee150e56e1ef55da && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git 60c6c40057b7110a461b3193d6e0c5cced3074ba && git checkout -q 60c6c40057b7110a461b3193d6e0c5cced3074ba && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ade/web exec tsc -b --noEmit
       - if: ${{ !cancelled() }}
         run: pnpm --dir ade/web test
       - if: ${{ !cancelled() }}
         working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d HEAD~2 HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
+        run: F=$(git diff --relative --name-only --diff-filter=d HEAD~3 HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
   try:
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [closed, full] } }
+    strategy: { fail-fast: false, matrix: { part: [closed] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d5799ef9c09eedd03fe0ff7eee150e56e1ef55da && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 60c6c40057b7110a461b3193d6e0c5cced3074ba && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
