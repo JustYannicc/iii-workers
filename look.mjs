@@ -29,6 +29,7 @@ try {
   await check('the browser that chose draws it at once', drawn(one).waitFor({ timeout: 20000 }))
   await is('the engine has it', stored() === 'chat-lists/focus')
   await check('the other browser asks', asks(two).waitFor({ timeout: 20000 })); await is('and still draws its own', await own(two).isVisible())
+  if (await asks(two).count() === 0) { await two.reload(); await two.waitForTimeout(5000); await is('it asks at least after a reload', await asks(two).count() > 0) }
   await two.waitForTimeout(800); await two.screenshot({ path: `${OUT}/asks.png` })
   await two.getByRole('button', { name: 'Use it' }).click(); await check('after "Use it" it draws the list', heading(two).waitFor({ timeout: 10000 })); await is('the question is gone', await asks(two).count() === 0)
   await two.reload(); await check('also after a reload, without a question', heading(two).waitFor({ timeout: 40000 }))
