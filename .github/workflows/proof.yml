@@ -37,6 +37,8 @@ jobs:
       - name: Build the worker's page
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" session-manager
       - name: Get the engine that some tests start
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/install.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/install.sh"
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
