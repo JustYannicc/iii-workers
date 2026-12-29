@@ -1,52 +1,30 @@
-# The Python SDK as iii's own job runs it, on the oldest, the last affected and the newest Python. The engine is the one
-# built from the commit before: only the Python SDK changed since.
+# One test of iii's main on newer Pythons than its CI runs.
 name: Proof of a public commit
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-  actions: read
-env:
-  COMMIT: bcb9f9e4ca1d33522e65a9f00db730adf4eb4c5d
-  III_TELEMETRY_ENABLED: "false"
-  GET: git init -q . && for try in 1 2 3 4; do git fetch -q --depth 2 https://github.com/JustYannicc/iii.git $COMMIT && break; sleep 20; done && git checkout -q FETCH_HEAD && git log --oneline -1
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.10", "3.11", "3.14"]
-    name: Python ${{ matrix.python }}
+        python: ["3.12", "3.13", "3.14"]
+    name: iii's main on Python ${{ matrix.python }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { UV_PYTHON: "${{ matrix.python }}" }
+    timeout-minutes: 10
+    env: { UV_PYTHON: "${{ matrix.python }}", III_TELEMETRY_ENABLED: "false" }
     steps:
-      - run: eval "$GET"
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: iii-binary, run-id: "52433075166", github-token: "${{ github.token }}" }
-      - name: Install
-        run: chmod +x iii && pipx install uv && cd sdk/packages/python/iii && uv sync --extra dev && uv run python --version
-      - name: Run it
-        shell: bash
-        env: { III_URL: "ws://localhost:49199", III_HTTP_URL: "http://localhost:3199" }
-        run: |
-          set -eo pipefail
-          bash scripts/start-iii.sh --config sdk/fixtures/config-test.yaml --port 49199 --pid-file /tmp/iii-engine.pid --log-file /tmp/iii-engine.log
-          cd sdk/packages/python/iii; uv run ruff check src; uv run mypy src; uv run pytest -q
-      - name: The engine's last lines
-        if: failure()
-        run: tail -n 40 /tmp/iii-engine.log || true
-  without:
-    name: without the change the new test fails (3.11)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env: { UV_PYTHON: "3.11" }
-    steps:
-      - run: eval "$GET"
+      - run: git init -q . && for try in 1 2 3 4; do git fetch -q --depth 1 https://github.com/iii-hq/iii.git 1a9a7cf9d21e8b86a888f436e94c332fd171c117 && break; sleep 20; done && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
-          set -eo pipefail
-          pipx install uv; git checkout -q HEAD~1 -- sdk/packages/python/iii/src
-          cd sdk/packages/python/iii; uv sync --extra dev; uv run python --version
-          if uv run pytest -q tests/test_observe_local_dispatch.py -k cancelled_as_it_is_woken > out.txt 2>&1; then cat out.txt; exit 1; fi
-          tail -n 30 out.txt; grep -q "DID NOT RAISE" out.txt; grep -q "2 failed" out.txt
+          pipx install uv && cd sdk/packages/python/iii && uv sync --extra dev && uv run python --version; ulimit -s
+          uv run python -c "
+          import json
+          for n in (1_000, 10_000, 100_000, 1_000_000):
+              deep = 1
+              for _ in range(n): deep = [deep]
+              try: json.dumps(deep); print(n, 'encoded')
+              except RecursionError: print(n, 'RecursionError')
+          " || echo "ended with $?"
+          uv run pytest -q tests/test_observe_reporter.py --no-cov
