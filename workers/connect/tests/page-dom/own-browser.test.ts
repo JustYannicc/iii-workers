@@ -58,7 +58,8 @@ interface World {
   /** One account is there already: connected, unless it needs a sign-in. */
   readonly connected?: boolean;
   readonly homes?: readonly string[];
-  readonly hosts?: boolean;
+  /** The hosts it takes cookies for; none where it takes no such sign-in. */
+  readonly hosts?: readonly string[];
   readonly needsSignIn?: boolean;
   /** Whether a sign-in opens its tab. */
   readonly starts?: boolean;
@@ -70,7 +71,7 @@ const show = async (
     answersYes = true,
     connected = false,
     homes = [],
-    hosts = true,
+    hosts = ["www.example.com"],
     needsSignIn = false,
     starts = true,
   }: World = {}
@@ -105,7 +106,7 @@ const show = async (
         case "connect::accounts::web-can-sign-in": {
           const ready =
             homes.length === 0 ? { ready: true } : { homes, ready: true };
-          return hosts ? { ...ready, own_hosts: ["www.example.com"] } : ready;
+          return hosts.length > 0 ? { ...ready, own_hosts: hosts } : ready;
         }
         case REMOVE: {
           throw new Error("no answer");
@@ -331,8 +332,24 @@ test("a chosen file with nothing of the site says so, also when it is sent at on
   assert.deepEqual(inputsTo(client, TRY), []);
 });
 
+test("a site whose sign-in is spread over several addresses says that a cookie file holds them all", async () => {
+  const { container } = await opened(() => ASKS, {
+    hosts: ["www.example.com", "login.example.com"],
+  });
+  await pressIn(container, OFFER);
+  await says("(www.example.com, login.example.com)");
+  await says("what you paste holds one of them");
+});
+
+test("a site at one address says nothing of others", async () => {
+  const { container } = await opened(() => ASKS);
+  await pressIn(container, OFFER);
+  await says("Choose Network there");
+  assert.equal(document.body.textContent.includes("several addresses"), false);
+});
+
 test("a site that takes none offers none", async () => {
-  const { container } = await opened(() => ASKS, { hosts: false });
+  const { container } = await opened(() => ASKS, { hosts: [] });
   await says("I'm signed in");
   assert.equal(container.textContent.includes("your own browser"), false);
 });
