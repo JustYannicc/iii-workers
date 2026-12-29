@@ -209,6 +209,7 @@ const run = async ({
       }
       const action = {
         between: call(sweepEndingNow, {}).pipe(
+          Effect.andThen(TestClock.adjust("10 minutes")),
           Effect.repeat({ times: 2 }),
           Effect.asVoid
         ),
@@ -228,7 +229,8 @@ const run = async ({
           scope: "web-sessions.missed",
         });
         const { count } = Option.getOrElse(noted(kept), () => ({ count: 0 }));
-        assert.ok(count <= 1, "the hourly job's pause stays as short as it was");
+        // However many could not finish: more would lengthen the hourly job's pause.
+        assert.equal(count, busy > 2 ? 1 : 0, "the misses noted");
       }
       const { accounts } = yield* call(listAccounts, {});
       return { account: accounts[0], outcome };
