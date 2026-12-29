@@ -135,8 +135,12 @@ test("one the person left before it was used is forgotten by its mark, and a new
   assert.ok("brought" in (await x.brings(asList(newer))), "in its place");
   assert.deepEqual(await x.run(drop), { dropped: false });
   assert.deepEqual(x.deleted, []);
-  assert.ok("brought" in (await x.brings(asList(COOKIES))));
-  assert.deepEqual(await x.run(drop), { dropped: true });
+  const again = await x.brings(asList(COOKIES));
+  assert.ok("mark" in again && again.mark !== undefined);
+  assert.deepEqual(await x.run(drop), { dropped: false }, "the same cookies");
+  assert.deepEqual(x.deleted, []);
+  const last = call(dropBrought, { mark: again.mark, service: row.service });
+  assert.deepEqual(await x.run(last), { dropped: true });
   assert.deepEqual(x.deleted, DELETED);
 });
 
