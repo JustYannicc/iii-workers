@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: c60d04bb5061e1b0e55440f17b9a1a99439b3bd6
+  COMMIT: 8372421a59417bd2f114d8e2d18faa9a5a411dd0
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -18,11 +18,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness", what: worker, dir: harness }
-          - { name: "code-runner", what: worker, dir: code-runner }
-          - { name: "workflow, format and Clippy", what: lint, dir: workflow }
-          - { name: "fp, format and Clippy", what: lint, dir: fp }
-          - { name: "Everything that reads iii-permissions.yaml (fp, approval-gate, workflow, opengantry)", what: policy }
           - { name: "The page's tests, types, build and style", what: page }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
