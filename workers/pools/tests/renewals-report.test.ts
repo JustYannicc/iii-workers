@@ -8,7 +8,7 @@ import path from "node:path";
 
 import { Deferred, Effect, Fiber } from "effect";
 import * as Schema from "effect/Schema";
-import { onTestFinished, test } from "vitest";
+import { afterEach, beforeEach, onTestFinished, test, vi } from "vitest";
 
 import { accountsOut } from "../../gateway/src/proxy/accounts-out.ts";
 import { proxyClient } from "../../gateway/src/proxy/client.ts";
@@ -22,6 +22,15 @@ import { writerSignals } from "../src/signals.ts";
 const json = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
 );
+
+// A closing writer gives its last files 200 ms and publishes nothing once the
+// clock went back. Here both stand still, so a slow machine loses no file.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 test("accounts that cannot renew are published with the inventory that named them", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "renewals-"));
