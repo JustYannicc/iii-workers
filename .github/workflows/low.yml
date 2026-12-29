@@ -1,0 +1,54 @@
+name: Made-up agents on Claude accounts that run low
+on:
+  push:
+    branches: ["proof/release-pass-v-lowsim-2"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  low:
+    name: low by ${{ matrix.figures }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - figures: page
+            commit: a39aeb67510d24fb049273b02c689a4dc6d9de0d
+          - figures: headers
+            commit: 2e2b1c349bae7c16cf3b347adadf8c379700c42d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FIGURES: ${{ matrix.figures }}
+      COMMIT: ${{ matrix.commit }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.commit }}
+          path: tree
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: tree/.node-version
+          package-manager-cache: false
+      - working-directory: tree
+        run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Each case with three seeds, four at once
+        run: |
+          set -euo pipefail
+          test "$(git -C tree rev-parse HEAD)" = "$COMMIT"
+          sim=examples/pool-runtime/managed/tests/release_pass/low-sim.mjs
+          cases=$(node "$sim" "$PWD/tree" "$FIGURES" "${COMMIT:0:10}" count)
+          mkdir "$RUNNER_TEMP/low"
+          export sim
+          status=0
+          for n in $(seq 0 $((cases - 1))); do for seed in 7 11 23; do echo "$n $seed"; done; done |
+            xargs -P 4 -L 1 bash -c 'timeout 900 node "$sim" "$PWD/tree" "$FIGURES" "${COMMIT:0:10}" "$0" "$1" > "$RUNNER_TEMP/low/$(printf %02d "$0")-$1" 2>&1 || { echo "case $0 seed $1 ended with $?"; exit 1; }' || status=1
+          cat "$RUNNER_TEMP"/low/*
+          exit "$status"
