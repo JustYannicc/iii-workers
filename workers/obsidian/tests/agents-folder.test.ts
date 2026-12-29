@@ -1,7 +1,7 @@
 // The agents' folder: what agents make goes in it and is marked by its place alone, no write of
 // theirs takes a note over its edge, and a person takes one out in Obsidian or on the disk.
 import assert from "node:assert/strict";
-import { readFile, rename } from "node:fs/promises";
+import { readFile, rename, symlink } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect, Schema } from "effect";
@@ -26,6 +26,7 @@ import {
   search,
 } from "../src/contracts.ts";
 import { settings } from "../src/settings.ts";
+import { openFolder, readNote } from "../src/vault.ts";
 import { run, vault } from "./vault-run.ts";
 
 const done = async <A, E>(
@@ -38,6 +39,9 @@ const done = async <A, E>(
   }
   return result.success;
 };
+
+const openRoot = async (root: string) =>
+  await Effect.runPromise(openFolder(root, [], "Agents"));
 
 /** Why each call is refused: the edge it would cross, or the name of another failure. */
 const refused = async (
@@ -106,6 +110,32 @@ test("every read marks a note in the agents' folder, whatever its text says", as
   assert.deepEqual(marks(found.matches), both);
   assert.deepEqual(marks([trip, plan]), both);
   assert.deepEqual(marks(toPlan.backlinks), ["Agents/Trip.md true"]);
+});
+
+test("a symlink to the folder gives its notes no second name without the mark", async () => {
+  const root = await vault({ "Agents/Trip.md": "a\n", "Plan.md": "mine\n" });
+  await symlink("Agents", nodePath.join(root, "Link"));
+  await symlink("Agents/Trip.md", nodePath.join(root, "Trip2.md"));
+  const failures = await refused(root, [
+    call(read, { path: "Link/Trip" }),
+    call(read, { path: "Trip2" }),
+    call(append, { path: "Link/Trip", text: "x" }),
+    call(move, { path: "Plan", to: "Link/Plan" }),
+    call(create, { content: "x", path: "Link/New" }),
+  ]);
+  assert.equal(failures.length, 5);
+  const { notes } = await done(root, call(list, {}));
+  assert.deepEqual(notes.map(({ path }) => path).toSorted(), [
+    "Agents/Trip.md",
+    "Plan.md",
+  ]);
+  const reason = await Effect.runPromise(
+    Effect.flip(readNote(await openRoot(root), "Link/Trip.md"))
+  );
+  assert.equal(
+    reason._tag === "BadPath" && reason.reason,
+    "in a symlinked folder"
+  );
 });
 
 test("an agent takes no note over the folder's edge, and still changes notes on both sides", async () => {

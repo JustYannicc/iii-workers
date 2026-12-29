@@ -100,7 +100,7 @@ What an agent writes sounds as sure as what a person knows, so the two stay apar
 
 - **`create` and `daily::append` make notes only in the folder.** `create` elsewhere is refused with `AgentsFolder` (`reason: "new"`); a day an agent logs is the agents' own note for that day, and the person's daily note stays as it is.
 - **`move` never crosses the folder's edge,** in either direction (`"out"`, `"in"`). Only the person takes a note out, in Obsidian or on the disk, and that is how they say it is theirs now.
-- **Every read says `unchecked: true` for what is in it,** by the note's place alone. Nothing in a note's text changes that.
+- **`list`, `search`, `read`, `backlinks` and `daily::read` say `unchecked: true` for what is in it,** by the note's place alone. Nothing in a note's text changes that, and a path that leads through a symlink is refused, so a note has one place. `graph`, `history`, `changes` and `conflicts::list` give paths only: there the folder's name says it.
 
 It keeps apart what agents make. It does not keep them from the person's own notes: `append`, `edit`, `delete`, `restore` and `conflicts::resolve` work there too, each as a commit in the agent's name. A program that can write to the folder on the disk is not held by any of this; its change is in the history as one made by hand, without a name.
 
