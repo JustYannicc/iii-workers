@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-topics-2"]
+    branches: ["proof/n22-revert-text"]
 permissions:
   contents: read
 jobs:
@@ -12,17 +12,7 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "ide, its worktrees in one: all tests, clippy, format", os: ubuntu-24.04, commit: "815e335299196b82a8b2c44b1b5a3c880d67a3bf", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, its worktrees in one: on Btrfs", os: ubuntu-24.04, commit: "815e335299196b82a8b2c44b1b5a3c880d67a3bf", folder: ide, run: "red=0; export III_TEST_MUST_CLONE=1; on_btrfs cargo test --locked --no-fail-fast --test worktree_fast_checkout || red=1; TMPDIR=/mnt/cow cargo test --locked --all-features --lib -- worktree:: || red=1; [ $red = 0 ]" }
-          - { name: "ide, its worktrees in one: through a real engine", os: ubuntu-24.04, commit: "815e335299196b82a8b2c44b1b5a3c880d67a3bf", folder: ide, run: "e2e worktree_create" }
-          - { name: "ide page: all tests, types", os: ubuntu-24.04, commit: "815e335299196b82a8b2c44b1b5a3c880d67a3bf", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; [ $red = 0 ]" }
-          - { name: "what reads iii-permissions.yaml", os: ubuntu-24.04, commit: "815e335299196b82a8b2c44b1b5a3c880d67a3bf", folder: ., run: "curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/policy.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && npm install -g pnpm@11.13.1 && bash \"$RUNNER_TEMP/policy.sh\"" }
-          - { name: "harness, its worktrees in one: all of it", os: ubuntu-24.04, commit: "56e01d7dad0fb2bc0655570ceb5467b452b892a3", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
-          - { name: "provider-claude-code, the folder of a turn", os: ubuntu-24.04, commit: "56e01d7dad0fb2bc0655570ceb5467b452b892a3", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
-          - { name: "home, what an agent may call", os: ubuntu-24.04, commit: "56e01d7dad0fb2bc0655570ceb5467b452b892a3", folder: home, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide, cloning in one: all tests, clippy, format", os: ubuntu-24.04, commit: "12916cfd5dace2bd89ff24ed0f57749e0f77e6fe", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, cloning in one: through a real engine", os: ubuntu-24.04, commit: "12916cfd5dace2bd89ff24ed0f57749e0f77e6fe", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
-          - { name: "what reads iii-permissions.yaml, with cloning", os: ubuntu-24.04, commit: "12916cfd5dace2bd89ff24ed0f57749e0f77e6fe", folder: ., run: "curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/policy.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && npm install -g pnpm@11.13.1 && bash \"$RUNNER_TEMP/policy.sh\"" }
+          - { name: "ide page, the question before a revert (#2935)", os: ubuntu-24.04, commit: "18075cf40e1db5a2778e8770e601db9eabf5fb76", folder: ide/ui, run: "red=0; pnpm exec tsc --noEmit || red=1; pnpm exec vitest run || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
