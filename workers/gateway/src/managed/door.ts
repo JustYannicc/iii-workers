@@ -4,6 +4,7 @@ import { Effect, Layer, Schedule } from "effect";
 import { createLogger } from "evlog";
 import { handoverRoute } from "managed-contract/routes";
 
+import { keyPlaces } from "../key-places.ts";
 import { listenForChanges } from "../listener.ts";
 import { DOOR_LIMITS, isModelRoute, refuseSocket } from "../model-routes.ts";
 import { queuePlaces, queueShare } from "../queue-share.ts";
@@ -59,6 +60,7 @@ export const managedListener = (
 ) => {
   const access = accessHandler(identify);
   const share = queueShare(queuePlaces);
+  const places = keyPlaces();
   const used = new WeakSet<IncomingMessage["socket"]>();
   const observe = (route: Event["route"]) => {
     const start = performance.now();
@@ -113,7 +115,7 @@ export const managedListener = (
     res.once("close", () => {
       done(res.headersSent ? res.statusCode : 499);
     });
-    await models(req, { kind: "http", res }, target, share);
+    await models(req, { kind: "http", res }, target, share, places);
   };
   return (server: Server) => {
     const drain = managedDrain(server);
@@ -164,9 +166,13 @@ export const managedListener = (
       const report = (code: number) => {
         status = code;
       };
-      models(req, { kind: "ws", socket, head, report }, target(), share).catch(
-        () => socket.destroy()
-      );
+      models(
+        req,
+        { kind: "ws", socket, head, report },
+        target(),
+        share,
+        places
+      ).catch(() => socket.destroy());
     });
     return drain.stop;
   };
