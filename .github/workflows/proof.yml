@@ -76,3 +76,24 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           cargo test --locked --all-features --no-fail-fast
+  j3:
+    name: prompts of the question that goes on
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 7706f144ac0b7aed4b74b6d36b8e6637838e7e61 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" iii-directory
+      - name: Run it
+        working-directory: iii-directory
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --lib bundled
