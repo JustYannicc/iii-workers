@@ -279,7 +279,10 @@ test("the page says about for more people on Claude, and one account more", asyn
   const text = forecast?.textContent ?? "";
   assert.match(text, /Needed now 3 accounts/u);
   assert.match(text, /At 13 people about 9 accounts \(about 6 more\)/u);
-  assert.match(text, /count at least one account more and look again/u);
+  assert.match(
+    text,
+    /count at least one account more and look again when half of them are there/u
+  );
   assert.match(
     text,
     /Now: \$600 a month · At 13 people: about \$1,800 a month/u
