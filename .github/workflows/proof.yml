@@ -42,7 +42,9 @@ jobs:
             step types pnpm typecheck
             step types-e2e pnpm typecheck:e2e
             step design pnpm lint:design
-            step style pnpm exec biome check ${{ matrix.files }} ;;
+            step style pnpm exec biome check ${{ matrix.files }}
+            # What it would write, to be taken over.
+            pnpm exec biome check --write ${{ matrix.files }} > /dev/null 2>&1; git diff | sed 's/^/FIX /' ;;
           tests-1) cd ade/web; step tests pnpm exec vitest run --shard=1/2 ;;
           tests-2) cd ade/web; step tests pnpm exec vitest run --shard=2/2 ;;
           *) exit 1 ;;
