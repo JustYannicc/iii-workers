@@ -1,53 +1,33 @@
-name: One tmux test many times, and the github worker
+name: The github worker of two pull requests, with its real pages
 on:
   push:
-    branches: ["proof/n37-reviews-3"]
+    branches: ["proof/n37-github-1"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
+env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
 jobs:
-  feed:
-    name: "live_feed 60 times under load: ${{ matrix.what }}"
+  github:
+    name: "github worker: ${{ matrix.what }}"
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: "servers", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0 }
-          - { what: "iii main", commit: ed674246d073097154ff5a5fcf7e1048e347f259 }
-          - { what: "one configuration", commit: f89340b7972655c9cede9e02d26c1ff1637fe79b }
+          - { what: "2747", commit: 428c5dea6709ab81b8c035090d4bb7ea478d4d5f }
+          - { what: "2960", commit: 932535014459704143597c3d9ef869141ea7fa9d }
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
       - run: |
-          rustup show active-toolchain || rustup toolchain install; mkdir -p tmux/ui/dist; touch tmux/ui/dist/page.js tmux/ui/dist/styles.css tmux/ui/dist/xterm.js
-      - run: |
-          cd tmux && cargo test --locked --test live_feed --no-run
-          B=$(ls -t target/debug/deps/live_feed-* | grep -v '\.d$' | head -1)
-          for n in $(seq 12); do (while :; do :; done) & done
-          red=0; for n in $(seq 60); do $B > out 2>&1 || { red=$((red+1)); grep -a 'unexpected frame' out | grep -ao '"installable":[a-z]*' | head -1; }; done; echo "RED $red of 60"
-  tmux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f89340b7972655c9cede9e02d26c1ff1637fe79b && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: |
-          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p tmux/ui/dist; touch tmux/ui/dist/page.js tmux/ui/dist/styles.css tmux/ui/dist/xterm.js
-      - run: |
-          cd tmux && cargo test --locked --no-fail-fast -- --skip ui::tests
-      - run: |
-          cd tmux && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Without the change the new test has to fail
-        run: |
-          cd tmux && sed -i 's/match self.tmux_with(&config).await {/match self.tmux().await {/' src/collector.rs && test "$(git diff --numstat | cut -f1)" = 1
-          if cargo test --locked --lib -- an_overview_is_of_one_configuration; then echo "green without it"; exit 1; fi
-  github:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 932535014459704143597c3d9ef869141ea7fa9d && git checkout -q FETCH_HEAD && git log --oneline -1
+          set -o pipefail
+          curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh | bash -s -- github
       - run: |
           rustup show active-toolchain || rustup toolchain install
-          mkdir -p github/ui/dist github/native-ui/dist; touch github/ui/dist/page.js github/ui/dist/styles.css github/native-ui/dist/native.js; echo '{}' > github/native-ui/dist/native.widgets.json
+          rustup component add clippy rustfmt
       - run: |
-          cd github && cargo test --locked --no-fail-fast -- --skip ui::tests
+          cd github && cargo test --locked --all-features --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: |
+          cd github && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
