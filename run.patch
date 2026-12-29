@@ -342,10 +342,10 @@ index 21613a57ab..2ca9a5f895 100644
  use futures_util::future::BoxFuture;
 diff --git a/harness/src/functions/send/start_fresh.rs b/harness/src/functions/send/start_fresh.rs
 new file mode 100644
-index 0000000000..a855d9f9f6
+index 0000000000..3811e73ac6
 --- /dev/null
 +++ b/harness/src/functions/send/start_fresh.rs
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,92 @@
 +//! Start the next run in the schedule's own chat.
 +
 +use super::{Deps, HarnessError, ids, last_turn};
@@ -377,17 +377,13 @@ index 0000000000..a855d9f9f6
 +    busy: Some(true),
 +};
 +
-+async fn only_cron(
-+    deps: &Deps,
-+    caller: &RelayCaller,
-+    function_id: &str,
-+) -> Result<(), HarnessError> {
++async fn only_cron(deps: &Deps, caller: &RelayCaller) -> Result<(), HarnessError> {
 +    if crate::ask_store::is_registrant(deps, caller, CREATE_ID).await? {
 +        return Ok(());
 +    }
-+    Err(HarnessError::InvalidRequest(format!(
-+        "only the worker that serves {CREATE_ID} may call {function_id}, by its own call"
-+    )))
++    Err(HarnessError::InvalidRequest(
++        "only the cron worker may call this".into(),
++    ))
 +}
 +
 +pub async fn handle(
@@ -395,7 +391,7 @@ index 0000000000..a855d9f9f6
 +    req: StartFreshRequest,
 +    caller: RelayCaller,
 +) -> Result<StartFreshResponse, HarnessError> {
-+    only_cron(deps, &caller, ID).await?;
++    only_cron(deps, &caller).await?;
 +    let session = &req.session_id;
 +    let guard = deps.locks.try_guard(session);
 +    let (route, stored) = resolve_route(deps, None, Some(session)).await?;

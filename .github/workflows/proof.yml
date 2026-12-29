@@ -1,4 +1,4 @@
-name: The harness starts a schedule's chat fresh
+name: A schedule's chat can start fresh, the harness's half
 on:
   push:
     branches: ["proof/schedules-29"]
