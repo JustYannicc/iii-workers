@@ -12,12 +12,12 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "ide, #2922", os: ubuntu-24.04, commit: "f3dae9c8a2241333100db72068186798e12a309f", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #3178", os: ubuntu-24.04, commit: "85a39d53761d93c499a84e7457806f1f9c40bb8d", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2924", os: ubuntu-24.04, commit: "8ec3620ee3bb455a315b44242fe2c6707ff633ac", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2925", os: ubuntu-24.04, commit: "59dfd86871394e62350808ede1a2b796d7e2a168", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936", os: ubuntu-24.04, commit: "77540e6f5b7d49e8fc59d8b061189cc3f902ca8b", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "77540e6f5b7d49e8fc59d8b061189cc3f902ca8b", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "ide, #2922", os: ubuntu-24.04, commit: "dd32d35abdee33375c28fd035d15a54b72da81d2", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #3178", os: ubuntu-24.04, commit: "99d6f7a643b0843ef049d02e77ce46a4b04e09bb", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2924", os: ubuntu-24.04, commit: "fab665968868a513db3777d7aa8e883805bdc834", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2925", os: ubuntu-24.04, commit: "facaf1ffbeb3572378550e3c1591f1617bd2e971", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936", os: ubuntu-24.04, commit: "8d4f218fd99f7049b12b7ace4efc3d0508f88b31", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, #2936, through a real engine", os: ubuntu-24.04, commit: "8d4f218fd99f7049b12b7ace4efc3d0508f88b31", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -173,7 +173,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: "#2936", commit: "77540e6f5b7d49e8fc59d8b061189cc3f902ca8b" }
+          - { n: "#2936", commit: "8d4f218fd99f7049b12b7ace4efc3d0508f88b31" }
     runs-on: windows-latest
     timeout-minutes: 75
     defaults: { run: { shell: bash } }
@@ -208,7 +208,7 @@ jobs:
     steps:
       - name: Get the commit, and a small ext4 disk
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f3dae9c8a2241333100db72068186798e12a309f && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git dd32d35abdee33375c28fd035d15a54b72da81d2 && git checkout -q FETCH_HEAD && git log --oneline -1
           mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           truncate -s 40M "$RUNNER_TEMP/small.img" && mkfs.ext4 -q -m 0 "$RUNNER_TEMP/small.img"
           sudo mkdir /mnt/small && sudo mount -o loop "$RUNNER_TEMP/small.img" /mnt/small && sudo chmod 1777 /mnt/small
@@ -228,7 +228,20 @@ jobs:
               }
               let error = fs::write(r.repo.with_file_name("one-more"), "x").unwrap_err();
               assert_eq!(error.kind(), ErrorKind::StorageFull);
-              stays(&without, "No space left").await;
+              // The names in git's folder: the try that fails leaves no lock behind, not even an empty one.
+              let names = |dir: &Path| {
+                  let mut all: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+                  all.sort();
+                  all
+              };
+              let (dir, before) = (admin(&without), names(&admin(&without)));
+              for _ in 0..2 {
+                  stays(&without, "No space left").await;
+                  assert_eq!(names(&dir), before);
+              }
+              let first = Aside::try_put(&with, &admin(&with)).err().unwrap();
+              assert!(first.full && !lock_file(&admin(&with)).exists(), "{}", first.why);
+              assert!(!names(&admin(&with)).iter().any(|n| n.to_string_lossy().starts_with("iii-lock")));
               goes(&with).await;
               assert!(!with.exists() && without.join("base.txt").exists());
           }
