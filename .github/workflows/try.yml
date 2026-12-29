@@ -6,18 +6,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  web:
-    name: "Console: types, lint and tests"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git 113b46594e0f6362696410471bfc97d6e76ed2ad && git checkout -q 113b46594e0f6362696410471bfc97d6e76ed2ad && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - run: pnpm --dir packages/traces-ui typecheck && pnpm --dir packages/traces-ui test
-      - if: ${{ !cancelled() }}
-        run: ade/web/node_modules/.bin/biome check --diagnostic-level=error packages/traces-ui/src/lib/traceFilters.ts packages/traces-ui/src/lib/traceFilters.test.ts
   try:
     name: try ${{ matrix.part }}
     strategy: { fail-fast: false, matrix: { part: [range] } }
