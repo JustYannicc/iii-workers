@@ -140,6 +140,18 @@ const recordDenial = (
   );
 };
 
+// A person's own limit says nothing about the pool or a provider, so it is no
+// usage. It is only counted, and asks neither Access nor the database.
+const denied = (
+  services: Services,
+  request: Request,
+  queued: number,
+  error: RoutingError
+) =>
+  error.ownLimit
+    ? Effect.sync(() => services.ownRefusal?.(request.principal.credential))
+    : recordDenial(services, request, queued, error);
+
 type Attempted = Effect.Success<ReturnType<typeof send>>;
 
 // A turn that never left cost nothing, and its delivery says so.
@@ -320,7 +332,7 @@ const dispatch = (
           Effect.tapError((error) =>
             admission.writing || output.signal.aborted
               ? Effect.void
-              : recordDenial(services, request, queued, error)
+              : denied(services, request, queued, error)
           )
         );
       let result = yield* attempt(ticket);

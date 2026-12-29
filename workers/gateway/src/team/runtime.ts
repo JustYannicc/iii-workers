@@ -371,6 +371,7 @@ export const runTeam = (
         // Dispatch waits for its watched settlement even on interruption.
         run: async (task, signal) => await run(task, signal, "settles"),
         outbox,
+        ownRefusal: refusals.record,
         check: check(token),
         restored: accountsReady,
         reserve: config.reserve,
