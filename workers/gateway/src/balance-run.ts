@@ -109,7 +109,11 @@ export const balanceRunLive = implement(
                 )
           );
           if (Result.isFailure(answer)) {
-            if (answer.failure.reason === "invalid_output") {
+            // The rule ran, and what it returned is not its contract's: found here, or where it ran.
+            if (
+              answer.failure.reason === "invalid_output" ||
+              answer.failure.reason === "answer_unwritten"
+            ) {
               return yield* refused(
                 "The balancing rule returned a result that did not match its contract."
               );
