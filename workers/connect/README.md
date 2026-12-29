@@ -203,7 +203,7 @@ Run `image-resize` for icons to appear. It re-encodes each image as a PNG within
 
 ## Limits on Connections
 
-**Your agents** shows the calls admitted by Agent Guard for each daily rule shared across accounts. The first matching rule wins. The account row shows the count closest to its limit when there is no service warning. Open **Limits** to refresh the counts, see the matching rules and local reset time, or change the limits. If the guard cannot answer, the dialog says so and keeps the service figures. Claude and Codex subscription usage stays on **Models**.
+**Your agents** shows the calls admitted by Agent Guard for each daily rule shared across accounts. The first matching rule wins. The account row shows the count closest to its limit when there is no service warning. Open **Limits** to refresh the counts, see the matching rules and local reset time, or change the limits. If the guard cannot answer, the dialog says so and keeps the service figures. Workers can link to their own usage page through `limits_page` in their connection declaration. The personal Gateway links to **Models** for Claude and Codex subscription limits.
 
 **Limits** in an account's **…** menu says what each of its services last said is left, of how much, and when that renews. Connect takes the figures from answers it gets anyway: the requests workers send, and its own check of the account. It never asks a service for them, and reading them (`connect::limits`) reaches no service, reads no credential and spends nothing.
 

@@ -570,6 +570,8 @@ A worker can also declare a display `name` and a settings destination, for examp
 
 A need is `"account"` (an account signed in or a key linked through connect), `"sign_in_by_hand"` (a site signed in by hand through web-sessions), `{ "key": { "setting": "<name>" } }` (a `SecretRef` setting of its own, a nested one by its path), or `{ "key": { "env": "<NAME>", "why": "…" } }` (a key read from its environment, with why it is not a setting); `[]` needs nothing. The declaration is decoded when the layer is built, and one that is not a declaration stops the worker. `servedConnections(given)` is the same layer on its own, its failure typed.
 
+A worker that shows usage on its own console page can link there from Connections with `"limits_page": { "id": "example-usage", "label": "See usage limits" }`. Use the registered page id and omit the link in modes that do not serve that page.
+
 A worker with a key in its settings can also name a read that tells whether the key works:
 
 ```json

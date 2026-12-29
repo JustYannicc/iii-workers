@@ -8,6 +8,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, vi } from "vitest";
 
+import manifest from "../../package.json" with { type: "json" };
 import setup from "../../ui/page.tsx";
 
 declare global {
@@ -38,7 +39,7 @@ export const modelsTab = (host: ReturnType<typeof fakeConsole>) => {
       },
     },
   });
-  const page = pages.get("gateway-models");
+  const page = pages.get(manifest.connections.limits_page.id);
   assert.ok(page);
   onTestFinished(() => {
     vi.useRealTimers();

@@ -7,7 +7,6 @@ import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Give } from "../actions.ts";
-import { QUIET } from "../look.ts";
 import { SuiteLogo } from "../suite-logo.tsx";
 import type { SuiteRow } from "../suites.ts";
 import { Said } from "./app-form.tsx";
@@ -208,16 +207,7 @@ export const AccountsAndApps = ({
           ))}
         </fieldset>
       )}
-      <div hidden={shown !== "accounts"}>
-        {children}
-        <p className={QUIET}>
-          See Claude and Codex subscription limits in{" "}
-          <a className="underline" href="#/gateway-models">
-            Models
-          </a>
-          .
-        </p>
-      </div>
+      <div hidden={shown !== "accounts"}>{children}</div>
       {shown === "apps" && (
         <Apps give={give} locked={locked} problems={problems} suites={suites} />
       )}

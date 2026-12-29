@@ -54,7 +54,7 @@ import {
   opensTab,
 } from "./here.ts";
 import type { SignInWay } from "./here.ts";
-import { renameInput, unconfirmedAt, whoAloud } from "./look.ts";
+import { QUIET, renameInput, unconfirmedAt, whoAloud } from "./look.ts";
 import type { Manage } from "./manage.ts";
 import type { McpRow } from "./mcp-accounts.ts";
 import { useMcpProblems } from "./mcp-problems.tsx";
@@ -422,6 +422,7 @@ const Body = ({
   const settled = useSettled();
   const locked = useAtomValue(listsAreOld);
   const stepsLocked = useIsOld(stepRows);
+  const appsOld = useIsOld(installed);
   const { rows } = useMemo(
     () =>
       data === null
@@ -675,6 +676,20 @@ const Body = ({
               render={renderSuite}
             />
           </RowPresses>
+          {!failed &&
+            !appsOld &&
+            apps.map(({ worker, limits_page: page }) =>
+              page === undefined ? null : (
+                <p className={QUIET} key={worker}>
+                  <a
+                    className="underline"
+                    href={`#/${encodeURIComponent(page.id)}`}
+                  >
+                    {page.label}
+                  </a>
+                </p>
+              )
+            )}
         </AccountsAndApps>
       )}
     </>

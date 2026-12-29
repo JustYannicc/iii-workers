@@ -52,6 +52,10 @@
     "typescript": "7.1.2"
   },
   "connections": {
+    "limits_page": {
+      "id": "gateway-models",
+      "label": "See Claude and Codex subscription limits in Models"
+    },
     "settings": {
       "field": "instances"
     },

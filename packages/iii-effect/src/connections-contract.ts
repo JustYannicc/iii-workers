@@ -55,6 +55,15 @@ const settingsField = Schema.optionalKey(Schema.NonEmptyString);
 
 /** What a worker declares in its manifest, with [] for no needs. */
 export const Connections = Schema.Struct({
+  limits_page: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/u)),
+      label: Schema.NonEmptyString,
+    }).annotate({
+      description:
+        "The worker’s console page for usage limits, by page id and link text.",
+    })
+  ),
   name: Schema.optionalKey(Schema.NonEmptyString),
   needs: Schema.Array(Need),
   settings: Schema.optionalKey(Schema.Struct({ field: settingsField })),

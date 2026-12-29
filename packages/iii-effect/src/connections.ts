@@ -20,6 +20,7 @@ interface KeyGiven {
 
 /** A worker's package.json `connections` as a JSON import types it: decoded at start. */
 export interface ConnectionsGiven {
+  readonly limits_page?: { readonly id: string; readonly label: string };
   readonly name?: string;
   readonly settings?: { readonly field?: string };
   readonly needs: readonly (string | KeyGiven)[];
