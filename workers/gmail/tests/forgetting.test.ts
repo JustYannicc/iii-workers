@@ -473,11 +473,12 @@ const ended = async <A extends { readonly status: string }>(
 
 test("an account signed in under a removed one's name sends nothing that one had planned, and puts nothing back", async () => {
   const w = world();
-  await w.schedule("work", 600);
-  await w.snooze("work", 600);
+  await w.schedule("work", HOUR);
+  await w.snooze("work", HOUR);
   // The removal is missed, and the name is another account's before either is due.
   w.connected.remove("work");
   w.connected.add("work");
+  await w.comeDue(2);
   const [mail, snooze] = [await ended(w.scheduled), await ended(w.snoozed)];
   assert.equal(mail.status, "failed");
   assert.equal(mail.failure, "AccountChanged");
@@ -653,17 +654,19 @@ test("Gmail off and on again before they are due costs nothing: the mail goes ou
 
 test("a mail planned before a rename fails when it is due, whoever has the old name since", async () => {
   const w = world();
-  await w.schedule("work", 600);
+  await w.schedule("work", HOUR);
   w.connected.rename("work", "office");
+  await w.comeDue(1);
   const alone = await ended(w.scheduled);
   assert.equal(alone.status, "failed");
   assert.equal(alone.failure, "AccountNotFound");
   await w.dispose();
 
   const taken = world();
-  await taken.schedule("work", 600);
+  await taken.schedule("work", HOUR);
   taken.connected.rename("work", "office");
   taken.connected.add("work");
+  await taken.comeDue(1);
   const row = await ended(taken.scheduled);
   assert.equal(row.failure, "AccountChanged");
   assert.equal(w.sends() + taken.sends(), 0);
