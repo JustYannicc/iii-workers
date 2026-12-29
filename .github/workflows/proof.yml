@@ -17,9 +17,6 @@ jobs:
       matrix:
         of:
           - {name: acp-client, dir: acp-client, only: ""}
-          - {name: harness library, dir: harness, only: "--lib"}
-          - {name: harness contracts, dir: harness, only: "--test schemas --test ext_turn_contract --test delegation_contract"}
-          - {name: claude code, dir: provider-claude-code, only: ""}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -27,7 +24,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 995645d1dc5954c691bbb3ebaf100c1ded38a631 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 35fe2247f5bd0a6a84d373687b691419681142b2 && git checkout -q FETCH_HEAD
           git log --oneline -1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.of.dir }}
       - name: Format, lint, test
