@@ -1,6 +1,7 @@
 // The handlers that change saved contacts. An update reads the contact first: Google wants the
 // contact's sources and etag sent back with the change (people.updateContact), and the read lets a
 // caller's etag refuse a change made since they looked.
+import { wasNotSent } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
@@ -231,8 +232,10 @@ export const updatePersonLive = implement(updatePerson, (input) =>
   })
 );
 
-/** Failures before the request went out. */
-const NOT_SENT = new Set(["AccountNotFound", "SignInRequired"]);
+const NEEDS_PERSON = new Set(["AccountNotFound", "SignInRequired"]);
+/** Whether a request failed before it went out, so that nothing was written. */
+const isUnsent = (failure: { readonly _tag: string }) =>
+  NEEDS_PERSON.has(failure._tag) || wasNotSent(failure);
 
 /** Google's codes that leave open whether the change was made: its own errors and lost time. */
 const OPEN_CODES = new Set([1, 2, 4, 13, 14, 15]);
@@ -322,7 +325,7 @@ export const updatePeopleLive = implement(updatePeople, (input) =>
         // Google does not say that a request it refuses as a whole wrote nothing, so the answer has
         // to hand back what was there, which a failure could not.
         Effect.catchIf(
-          (failure) => !NOT_SENT.has(failure._tag),
+          (failure) => !isUnsent(failure),
           (failure) =>
             Effect.succeed({
               batch_failure:
