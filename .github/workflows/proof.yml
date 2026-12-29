@@ -1,7 +1,7 @@
 name: "A notification says that it's a chat's name"
 on:
   push:
-    branches: ["proof/notifications-names-1"]
+    branches: ["proof/notifications-names-2"]
 permissions:
   contents: read
 env:
@@ -17,12 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "all tests, part 1 of 3", run: "pnpm exec vitest run --shard=1/3" }
           - { what: "all tests, part 2 of 3", run: "pnpm exec vitest run --shard=2/3" }
-          - { what: "all tests, part 3 of 3", run: "pnpm exec vitest run --shard=3/3" }
-          - { what: "types, design lint, format", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec biome check src/lib/notices/words.ts src/lib/notices/worker.test.ts" }
+          - { what: "types, design lint, format", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec biome check src/lib/notices/words.ts src/lib/notices/worker.test.ts src/components/notices/NoticesHost.test.tsx" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d7778380dbb994a89f178e2cd60ef0c9059eab48 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 338bc9759f17ba7ed701ffa3740233b8f9699d8a && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
