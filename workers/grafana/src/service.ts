@@ -33,7 +33,12 @@ export const grafana = defineService({
   id: "grafana",
   // Grafana answers who the token belongs to, a user or a service account, with its login
   // (sa-1-agents for a service account) and name. It also proves the address is a Grafana.
-  identity: { id: "login", name: "name", path: "/api/user" },
+  identity: {
+    email: "email",
+    id: "login",
+    name: "name",
+    path: "/api/user",
+  },
   name: "Grafana",
   site: {
     example: "your-stack.grafana.net",

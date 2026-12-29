@@ -1201,6 +1201,26 @@ const Lasts = Schema.Struct({
   ),
 });
 
+/** An end of a sign-in the service gives while something is not set up there, which its person can end for good. */
+const EndsEarly = Schema.Struct({
+  at: Schema.String.annotate({
+    description:
+      "The HTTPS page where that is changed, on the host of its authorization_endpoint or the one connect knows that provider's settings on (console.cloud.google.com for Google); {project} stands for the number a client ID begins with, as Google's does.",
+  }),
+  because: Schema.String.annotate({
+    description:
+      "Why it ends, as the person is told, without a full stop. The same plain words as about.",
+  }),
+  days: Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+    description:
+      "The life the service says its refresh token has then, in days: one that says a longer one, or none, has no such cause.",
+  }),
+  fix: Schema.String.annotate({
+    description:
+      "What to do there and then here so that it no longer ends, without a full stop. The same plain words as about.",
+  }),
+});
+
 /**
  * A small read of the service's own API that proves a sign-in or key works, for a service nobody
  * can ask who is signed in: connect sends it itself, right after connecting and on its schedule.
@@ -1309,6 +1329,12 @@ export const Service = Schema.Struct({
     Lasts.annotate({
       description:
         "For a sign-in or key that stops for good after a time the service publishes, so connect tells the person before. Not for a token connect renews, nor for a life the service says in its token answer.",
+    })
+  ),
+  ends_early: Schema.optionalKey(
+    EndsEarly.annotate({
+      description:
+        "For a sign-in whose refresh token the service gives a short life while something is not set up there: Google's seven days for an app in Testing. The account then says why it ends and what ends that for good, from the first day on.",
     })
   ),
   api: Schema.Struct({
@@ -1517,6 +1543,12 @@ export const Service = Schema.Struct({
         Schema.String.annotate({
           description:
             "The field a person recognises the account by, such as email.",
+        })
+      ),
+      email: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "The field that holds the person's email, where name is another one, such as a login. The Connections page calls the account by it, and accounts::list says it.",
         })
       ),
       opaque_id: Schema.optionalKey(
@@ -1804,9 +1836,21 @@ export const Ends = Schema.Struct({
       description: "With final: what the service takes from that day on.",
     })
   ),
+  for_good: Schema.optionalKey(
+    Schema.Struct({
+      at: Schema.String.annotate({ description: "The page to do it on." }),
+      because: Schema.String.annotate({ description: "Why it ends." }),
+      fix: Schema.String.annotate({
+        description: "What to do there, and then here.",
+      }),
+    }).annotate({
+      description:
+        "Where the person can keep it from ending at all, instead of signing in again each time: worth saying from the first day on, whether or not it is soon.",
+    })
+  ),
 }).annotate({
   description:
-    "When this sign-in or key ends and only its person can renew it. Absent when connect renews it itself, when it has no end, and when nobody says.",
+    "When this sign-in or key ends and only its person can renew it. Absent when connect renews it itself, when it has no end, and when nobody says. An account that needs a sign-in has it only where it stopped at an end its person can do away with (for_good).",
 });
 
 /** What shows that a connected account works (proof.ts). */
@@ -1912,7 +1956,16 @@ export const Account = Schema.Struct({
         "When the current access token runs out. Connect renews it; when the sign-in itself ends is ends.",
     })
   ),
-  identity: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  identity: Schema.Struct({
+    email: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The person's email there: as the service says it, or as they gave it beside their key. Absent where neither is known.",
+      })
+    ),
+    id: Schema.String,
+    name: Schema.String,
+  }),
   identity_unknown: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
@@ -3748,7 +3801,7 @@ export const clientsChanged = defineFunction({
 
 export const renameAccount = defineFunction({
   description:
-    "Changes the name an account is shown by (title). Its account stays, so everything set to use it goes on working, and is what this answers; giving that name again takes the title off. NameTaken when another account of the service has or shows the name, or it is one connect gives by itself, such as main-2. Calls may use the new name too, unless it was another account's before. ServiceUnavailable while the account is being removed.",
+    "Changes the name an account is shown by (title). Its account stays, so everything set to use it goes on working, and is what this answers; giving that name again takes the title off, and leaving `to` out calls it by who it is, as if nobody had named it. NameTaken when another account of the service has or shows the name, or it is one connect gives by itself, such as main-2. Calls may use the new name too, unless it was another account's before. ServiceUnavailable while the account is being removed.",
   error: Schema.Union([
     UnknownService,
     AccountNotFound,
@@ -3762,7 +3815,12 @@ export const renameAccount = defineFunction({
   input: Schema.Struct({
     account: AccountLabel,
     service: ServiceId,
-    to: AccountLabel.annotate({ description: "The new name." }),
+    to: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "The new name. Left out, nobody chose one: the account is called by its email, or who else the service says it is.",
+      })
+    ),
   }),
   output: Schema.Struct({ account: AccountLabel, service: ServiceId }),
 });
@@ -4804,10 +4862,13 @@ export const mcpAccountsSignOut = defineFunction({
 export const mcpAccountsRename = defineFunction({
   callers: "app",
   description:
-    "For connect's own page: keeps the name the page shows for an account connect added. Its label, its entry in mcp-client and its sign-in stay as they are. title_taken when another account of the service shows that name already, title_reserved for the service's own name, alone or with a number, unless it is this account's automatic one.",
+    "For connect's own page: keeps the name the page shows for an account connect added. Its label, its entry in mcp-client and its sign-in stay as they are. title_taken when another account of the service shows that name already, title_reserved for the service's own name, alone or with a number, unless it is this account's automatic one. Without a title it goes by its automatic one again.",
   error: Schema.Union([UnknownService, McpAccountRefused]),
   id: "connect::mcp-accounts::rename",
-  input: Schema.Struct({ ...McpAccountRef.fields, title: ShownTitle }),
+  input: Schema.Struct({
+    ...McpAccountRef.fields,
+    title: Schema.optionalKey(ShownTitle),
+  }),
   internal: true,
   // The person's own name for their own account, kept by connect; it reaches nobody else.
   onBehalf: "nobody_else",
@@ -6703,12 +6764,12 @@ export const stepsCheck = defineFunction({
 export const stepsRename = defineFunction({
   callers: "app",
   description:
-    "Gives an account whose worker signs it in the name the page shows for it. Only that name changes: the account, its sign-in and its worker are untouched, and the worker is not asked. renamed: false when no such account is kept. For connect's own page.",
+    "Gives an account whose worker signs it in the name the page shows for it. Only that name changes: the account, its sign-in and its worker are untouched, and the worker is not asked. Without a title it goes by who it is again. renamed: false when no such account is kept. For connect's own page.",
   id: "connect::steps::rename",
   input: Schema.Struct({
     account: AccountLabel,
     service: ServiceId,
-    title: ShownTitle,
+    title: Schema.optionalKey(ShownTitle),
   }),
   internal: true,
   // The person's own name for their own account, kept by connect; it reaches nobody else.

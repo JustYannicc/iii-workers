@@ -39,12 +39,20 @@ export class AccountNotFound extends Schema.TaggedError<AccountNotFound>()(
   {
     account: Schema.optionalKey(Schema.String),
     available: Schema.Array(Schema.String),
+    // Whose each account is, by its name in `available`, where an email is known: what a person says
+    // of an account is as often its email as its name.
+    emails: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     service: Schema.String,
     sign_in_url: Schema.String,
   }
 ) {
   override get message() {
-    const have = this.available.join(", ");
+    const have = this.available
+      .map((name) => {
+        const email = this.emails?.[name];
+        return email === undefined ? name : `${name} (${email})`;
+      })
+      .join(", ");
     if (this.account !== undefined) {
       return `No ${this.service} account is called ${this.account}.${have === "" ? "" : ` Connected: ${have}.`} To connect it, open ${this.sign_in_url}`;
     }

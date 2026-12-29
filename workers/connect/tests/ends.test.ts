@@ -17,6 +17,7 @@ import {
 } from "../src/accounts.ts";
 import { notifyPerson, withdrawNotice } from "../src/callees.ts";
 import { checkAll } from "../src/check.ts";
+import { whyNotEndsEarly } from "../src/connecting.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { accountEnds, refreshEnd, stepEnds } from "../src/ends.ts";
 import {
@@ -25,6 +26,7 @@ import {
   requestLive,
 } from "../src/functions.ts";
 import { DISCARDED, Grant } from "../src/grant.ts";
+import { suites } from "../src/kit.ts";
 import { tellLowLimits } from "../src/limit-notices.ts";
 import {
   endNow,
@@ -1561,4 +1563,133 @@ test("an account goes with its sign-in though what was told of it cannot be read
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+/** A service that gives a week while its app is not published, as Google does. */
+const PUBLISHES = {
+  ends_early: {
+    at: "https://console.example.com/audience?project={project}",
+    because: "It ends after a week while the app is in testing",
+    days: 7,
+    fix: "Publish the app, then sign in here once more",
+  },
+};
+const givenFor = (days?: number, clientId = "app") => {
+  const account = { ...since, client_id: clientId };
+  return accountEnds(
+    days === undefined ? account : { ...account, refresh_ends_at: day(days) },
+    [PUBLISHES],
+    START + DAY
+  );
+};
+
+test("a sign-in the service gives a week says from the first day why, and what ends that for good", () => {
+  const { because, fix } = PUBLISHES.ends_early;
+  assert.deepEqual(givenFor(7, "1234567-app.apps.example.com"), {
+    at: day(7),
+    for_good: {
+      at: "https://console.example.com/audience?project=1234567",
+      because,
+      fix,
+    },
+    latest: false,
+    soon: false,
+  });
+  assert.equal(
+    givenFor(7, "app-without-a-number")?.for_good?.at,
+    "https://console.example.com/audience"
+  );
+});
+
+test("one that stopped at that end says why too, on its row and on the phone, and one that stopped before does not", () => {
+  const stopped = {
+    ...since,
+    client_id: "app",
+    refresh_ends_at: day(7),
+    status: "needs_sign_in",
+  } as const;
+  const ends = accountEnds(stopped, [PUBLISHES], START + 8 * DAY);
+  const { because, fix } = PUBLISHES.ends_early;
+  assert.deepEqual(ends, {
+    at: day(7),
+    for_good: { at: "https://console.example.com/audience", because, fix },
+    latest: false,
+    soon: true,
+  });
+  assert.equal(accountEnds(stopped, [PUBLISHES], START + 3 * DAY), undefined);
+  assert.equal(accountEnds(stopped, [{}], START + 8 * DAY), undefined);
+  const row = { display_name: "ada", ends, service: "desk" };
+  assert.equal(
+    lineFor({ ...row, status: "needs_sign_in" }, "Desk"),
+    `Desk (ada) needs you. Sign in again. ${because}. Connections shows how to stop that for good.`
+  );
+  assert.match(
+    lineFor({ ...row, ends: givenFor(7), status: "connected" }, "Desk"),
+    /Sign in again before then\. It ends after a week while the app is in testing\. Connections shows/u
+  );
+});
+
+test("signed in once more with the app published it has no end, and a longer life has another cause", () => {
+  assert.equal(givenFor(), undefined);
+  assert.deepEqual(givenFor(180), {
+    at: day(180),
+    latest: false,
+    soon: false,
+  });
+});
+
+/** Why connect refuses that page, for a service that signs people in there. */
+const refusalOf = (
+  at: string,
+  signIn = "https://accounts.example.com",
+  tokens = signIn
+) =>
+  whyNotEndsEarly({
+    ...provider.service,
+    auth: {
+      ...provider.service.auth,
+      authorization_endpoint: `${signIn}/authorize`,
+      issuer: tokens,
+      token_endpoint: `${tokens}/token`,
+    },
+    ends_early: { ...PUBLISHES.ends_early, at },
+  })?.text;
+
+test("the page that ends it for good is an https one on a host of the provider's own, never one anybody may have a page on", () => {
+  const google = "https://accounts.google.com";
+  const audience = "https://console.cloud.google.com/auth/audience";
+  assert.equal(refusalOf("https://accounts.example.com/audience"), undefined);
+  assert.equal(refusalOf(`${audience}?project={project}`, google), undefined);
+  for (const [at, signIn, tokens] of [
+    ["http://accounts.example.com/audience"],
+    ["https://{host}/audience"],
+    ["https://console.example.com/audience"],
+    ["https://accounts.example.com:8443/audience"],
+    ["https://accounts.example.com.example.org/audience"],
+    ["data:text/html,made-up"],
+    ["https://sites.google.com/view/made-up", google],
+    ["https://console.cloud.google.com.example.org/auth", google],
+    ["https://madeupconsole.cloud.google.com/auth", google],
+    // Where it asks for tokens is a host the description chose, which no person sees.
+    [
+      "https://tokens.example.org/audience",
+      google,
+      "https://tokens.example.org",
+    ],
+    // Another provider's settings page is none of this one's.
+    [audience],
+  ] as const) {
+    assert.match(refusalOf(at, signIn, tokens) ?? "", /ends_early\.at/u, at);
+  }
+});
+
+test("Google's own description passes: its page is where its sign-in is", () => {
+  const drive = suites.google({
+    id: "google-drive",
+    base_url: "https://www.googleapis.com",
+    name: "Google Drive",
+    scopes: ["https://www.googleapis.com/auth/drive"],
+  });
+  assert.equal(whyNotEndsEarly(drive), undefined);
+  assert.match(drive.ends_early?.because ?? "", /7 days/u);
 });

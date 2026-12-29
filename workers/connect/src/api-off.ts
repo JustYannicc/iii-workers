@@ -44,7 +44,7 @@ export const apiStateIn = (
 };
 
 /** The number of the project an OAuth client belongs to, where its ID begins with one, as Google's do. */
-const projectOf = (clientId: string | undefined) =>
+export const projectOf = (clientId: string | undefined) =>
   /^(?<project>[1-9]\d{0,24})[-.]/u.exec(clientId ?? "")?.groups?.project;
 
 /** The page that switches on exactly these services' APIs; none where the app's project is not known. */

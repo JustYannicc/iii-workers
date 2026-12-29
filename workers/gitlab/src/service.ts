@@ -206,7 +206,12 @@ export const service = defineService({
       how: "gitlab.com, or the address of your company's GitLab.",
     },
   },
-  identity: { id: "id", name: "username", path: `${API}/user` },
+  identity: {
+    email: "email",
+    id: "id",
+    name: "username",
+    path: `${API}/user`,
+  },
   site: {
     example: "gitlab.com",
     kind: "host",

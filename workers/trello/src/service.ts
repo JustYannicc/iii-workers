@@ -81,7 +81,12 @@ export const service = defineService({
     "trello::cards::list",
   ],
   vendor_sites: ["trello.com"],
-  identity: { id: "id", name: "username", path: "/1/members/me" },
+  identity: {
+    email: "email",
+    id: "id",
+    name: "username",
+    path: "/1/members/me",
+  },
   name: "Trello",
 });
 

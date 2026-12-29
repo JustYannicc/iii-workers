@@ -155,6 +155,31 @@ test("a name that leads nowhere is answered with one usable name for each accoun
   );
 });
 
+test("a name an account had goes on leading to it after the next, and after none, while nobody else shows it", async () => {
+  const { passes } = world();
+  await passes(
+    Effect.gen(function* renamedTwice() {
+      yield* two;
+      yield* rename("second", "work");
+      yield* rename("second", "office");
+      for (const name of ["work", "office", "second"]) {
+        assert.deepEqual((yield* send(name)).body, BEA, name);
+      }
+      yield* renameAccountLive.handler({ account: "second", service });
+      for (const name of ["work", "office", "second"]) {
+        assert.deepEqual((yield* send(name)).body, BEA, name);
+      }
+      // Whoever signs in under it may mean a new account, so there it is refused as before.
+      const refused = yield* signInLive
+        .handler({ account: "work", service })
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "SignInFailed");
+      yield* removeAccountLive.handler({ account: "second", service });
+      yield* missing("work");
+    })
+  );
+});
+
 test("a title another account is given later leads to nobody, so a call approved for the first never goes as the second", async () => {
   const { passes } = world();
   await passes(

@@ -10,7 +10,7 @@ import type { AccountRecord } from "./accounts.ts";
 import {
   followedAccount,
   modifyAccount,
-  namedAccount,
+  usedAccount,
   originOf,
   storedAccount,
   suiteOf,
@@ -144,7 +144,7 @@ export const ownerRead = Effect.fnUntraced(function* ownerRead(
   const account =
     split === -1
       ? Option.some(yield* followedAccount(suite, undefined))
-      : (yield* namedAccount(suite, provider.slice(split + 2))).pipe(
+      : (yield* usedAccount(suite, provider.slice(split + 2))).pipe(
           Option.map((named) => named.account)
         );
   // A client's own token, minted here: the client's id and secret stay in connect.

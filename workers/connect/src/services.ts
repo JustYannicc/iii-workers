@@ -21,7 +21,7 @@ import { whyNotAmazon } from "./amazon-sites.ts";
 import { apartOf, appSuite } from "./apart.ts";
 import { GOOGLE_APP_FROM } from "./callback-words.ts";
 import { callbackUri } from "./callback.ts";
-import { whyNotConnecting } from "./connecting.ts";
+import { whyNotConnecting, whyNotEndsEarly } from "./connecting.ts";
 import {
   isAmazon,
   isCenter,
@@ -773,6 +773,7 @@ const whyNotParts = (service: Service): Said | undefined =>
   whyNotRenewalRefused(service) ??
   whyNotCheck(service) ??
   whyNotSwitch(service) ??
+  whyNotEndsEarly(service) ??
   whyNotTools(service) ??
   whyNotWords(service);
 

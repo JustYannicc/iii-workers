@@ -41,22 +41,39 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/u;
 /** A name a person goes by: letters and digits with spaces and the punctuation names have. */
 const PLAIN_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._'\u2019@+-]{0,63}$/u;
 
+/** Who a service says signed in: a stable id, what it calls them, and their email where it says one. */
+export interface Identity {
+  readonly email?: string;
+  readonly id: string;
+  readonly name: string;
+}
+
+/** Whether a text is an email address and nothing else. */
+export const isEmail = (text: string): boolean => EMAIL.test(text);
+
 /** Only a declared opaque id may look like a key. Neither field may echo a credential. */
 const leaks = (text: string, secrets: readonly string[], opaqueId = false) =>
   (!opaqueId && looksLikeKey(text)) ||
   secrets.some((secret) => echoes(text, secret));
 
-/** A name that fails is dropped for the id. An id that fails refuses the whole identity. */
+/**
+ * A name that fails is dropped for the id, and an email that fails is left out. An id that fails
+ * refuses the whole identity.
+ */
 export const safeIdentity = (
-  identity: { readonly id: string; readonly name: string },
+  identity: Identity,
   secrets: readonly string[],
   opaqueId = false
-): { readonly id: string; readonly name: string } | undefined => {
+): Identity | undefined => {
   if (!ID.test(identity.id) || leaks(identity.id, secrets, opaqueId)) {
     return undefined;
   }
   const named =
     (EMAIL.test(identity.name) || PLAIN_NAME.test(identity.name)) &&
     !leaks(identity.name, secrets);
-  return named ? identity : { id: identity.id, name: identity.id };
+  const { email, id, name } = identity;
+  const kept = { id, name: named ? name : id };
+  return email === undefined || !EMAIL.test(email) || leaks(email, secrets)
+    ? kept
+    : { ...kept, email };
 };

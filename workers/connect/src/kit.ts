@@ -988,6 +988,14 @@ export const suites = {
     },
     // Where whoever runs the engine registers the one Google app, for the Connections page.
     connecting: { app_from: GOOGLE_APP_FROM },
+    // https://developers.google.com/identity/protocols/oauth2#expiration
+    ends_early: {
+      at: "https://console.cloud.google.com/auth/audience?project={project}",
+      because:
+        "Google ends it after 7 days while your app there is set to Testing",
+      days: 7,
+      fix: "Press Publish app on that page, then sign in here once more. After that it has no such end",
+    },
     errors: googleErrors,
     id: service.id,
     identity: {

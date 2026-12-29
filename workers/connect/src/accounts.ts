@@ -47,10 +47,11 @@ import {
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
 import { credentialOf } from "./credential-parts.ts";
-import { displayName, titleOf } from "./display-name.ts";
+import { displayName, emailOf, titleOf } from "./display-name.ts";
 import { accountEnds } from "./ends.ts";
 import { signInFailed } from "./failures.ts";
 import { checkSoon } from "./first-checks.ts";
+import type { Identity } from "./identity-filter.ts";
 import { freeName, isOwnLabel } from "./own-label.ts";
 import { isOwnId, SeesOwn, withOwn } from "./own-services.ts";
 import { rereadPages } from "./pages-reread.ts";
@@ -1331,6 +1332,26 @@ const titleLeads = Effect.fnUntraced(function* titleLeads(
 });
 
 /**
+ * The account a name was the title of before it was renamed, while no other shows that name. Only
+ * the account the note names, which had it first, so it never leads to somebody else's.
+ */
+const calledBefore = Effect.fnUntraced(function* calledBefore(
+  service: string,
+  name: string
+) {
+  const first = yield* firstGiven.read(keyOf(service, name));
+  if (first._tag !== "present" || first.value.stored === true) {
+    return Option.none<AccountRecord>();
+  }
+  const { account_id: id } = first.value;
+  return Option.fromNullishOr(
+    (yield* accountsOf(service)).find(
+      (record) => record.account_id !== undefined && record.account_id === id
+    )
+  );
+});
+
+/**
  * The account a name given in a call leads to: the one stored under it, else the one account of the
  * suite whose title it is. `member` as readied takes it.
  */
@@ -1354,6 +1375,31 @@ export const namedAccount = Effect.fnUntraced(function* namedAccount(
   return (yield* titleLeads(record, name))
     ? Option.some(record)
     : Option.none<AccountRecord>();
+});
+
+/**
+ * The account a call that uses one means: as namedAccount, else the one whose title the name was, so
+ * that what was set up with it, such as a schedule, goes on working. Never for a sign-in, a link or
+ * an import: whoever gives an old name there may mean a new account.
+ */
+export const usedAccount = Effect.fnUntraced(function* usedAccount(
+  service: string,
+  name: string,
+  member?: Service
+) {
+  const found = yield* namedAccount(service, name, member);
+  if (Option.isSome(found)) {
+    return found;
+  }
+  const shown = (yield* accountsOf(service)).some(
+    ({ title }) => title === name
+  );
+  const before = shown
+    ? Option.none<AccountRecord>()
+    : yield* calledBefore(service, name);
+  return Option.isSome(before)
+    ? Option.some(yield* readied(before.value, member))
+    : before;
 });
 
 /**
@@ -1416,9 +1462,24 @@ export const missingAccount = Effect.fnUntraced(function* missingAccount(
     account !== undefined &&
     !(yield* isTitle(service, account)) &&
     !(yield* isDamaged(service, account));
+  const emails = Object.fromEntries(
+    (yield* accountsOf(service)).flatMap((record) => {
+      const email =
+        record.identity_hashed === true ? undefined : emailOf(record);
+      return email === undefined
+        ? []
+        : [record.account, record.title].flatMap((name) =>
+            name !== undefined && available.includes(name)
+              ? [[name, email] as const]
+              : []
+          );
+    })
+  );
+  const known = Object.keys(emails).length === 0 ? undefined : { emails };
   return yield* new AccountNotFound({
     ...(account === undefined ? {} : { account }),
     available,
+    ...known,
     service,
     // With nothing connected yet, one click connects the first account, as main. A name no new
     // account can have is left out, and the page picks a free one.
@@ -1472,7 +1533,7 @@ export const accountAt = Effect.fnUntraced(function* accountAt(
 });
 
 /**
- * The account of a suite a call means: the one its name leads to (namedAccount), else the suite's
+ * The account of a suite a call means: the one its name leads to (usedAccount), else the suite's
  * default. `via` is the service the call was for, which the sign-in link in a failure turns on, and
  * `member` its description, for a caller that has just read it (readied).
  */
@@ -1488,7 +1549,7 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
   if (wanted !== undefined) {
     const found = yield* account === undefined
       ? accounts.get(keyOf(service, wanted))
-      : namedAccount(service, wanted, member);
+      : usedAccount(service, wanted, member);
     if (Option.isSome(found)) {
       return yield* readied(found.value, member);
     }
@@ -2345,10 +2406,10 @@ const isVendorNumbered = (
 export const shownIdentity = (
   record: Pick<
     AccountRecord,
-    "account" | "identity" | "identity_hashed" | "named" | "title"
+    "account" | "identity" | "identity_hashed" | "named" | "title" | "user"
   >,
   amazonDevice: boolean
-) => {
+): Identity => {
   const { identity } = record;
   if (amazonDevice || record.identity_hashed === true) {
     return {
@@ -2356,14 +2417,16 @@ export const shownIdentity = (
       name: amazonName(record),
     };
   }
-  return identity.id.startsWith("secret://")
+  const email = emailOf(record);
+  const who = identity.id.startsWith("secret://")
     ? {
         id: unnamedId(identity.id),
         name: identity.name.startsWith("secret://")
           ? unnamedId(identity.name)
           : identity.name,
       }
-    : identity;
+    : { id: identity.id, name: identity.name };
+  return email === undefined ? who : { ...who, email };
 };
 
 /**
