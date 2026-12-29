@@ -3988,6 +3988,16 @@ mod tests {
         assert!(files.contains("[retry.ts:47](/abs/path/retry.ts:47)"));
     }
 
+    // Prevents: a note that grows unseen. Every conversation carries it.
+    #[test]
+    fn the_iii_note_stays_short() {
+        let bytes = III_NOTE.len();
+        assert!(
+            bytes <= 1_420,
+            "{bytes} bytes: say it shorter, or raise the number on purpose"
+        );
+    }
+
     // Prevents: the flag passed twice, which loses the person's text or the note.
     #[test]
     fn the_iii_note_follows_the_persons_own_system_prompt_text() {
