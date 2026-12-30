@@ -2,7 +2,7 @@
 name: oauth with iii's main
 on:
   push:
-    branches: ["proof/own-workers-oauth-2"]
+    branches: ["proof/own-workers-oauth-3"]
 permissions:
   contents: read
 env:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b1ecfcf4413525334f6e8fe7788eec9fac330d4 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c6f2c69bbf714e7563611039408dba3c113501a8 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -53,7 +53,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b1ecfcf4413525334f6e8fe7788eec9fac330d4 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c6f2c69bbf714e7563611039408dba3c113501a8 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -67,12 +67,14 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b1ecfcf4413525334f6e8fe7788eec9fac330d4 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c6f2c69bbf714e7563611039408dba3c113501a8 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
       - name: The policy
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
           bash "$RUNNER_TEMP/policy.sh"
