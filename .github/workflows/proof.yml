@@ -7,62 +7,155 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 92955905a339c8cbd5243447308695adc0b0621b
+  COMMIT: 06f01965012b07fcd2bbbfa5e39f627a427891a8
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  record:
-    name: what the model is asked · engine ${{ matrix.engine }}
+  compile:
+    name: ${{ matrix.folder }} compiles
     strategy:
       fail-fast: false
       matrix:
-        engine: [0.27.0, 0.28.2]
+        include:
+          - { folder: harness, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
+          - { folder: session-manager, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
+          - { folder: provider-claude-code, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
+          - { folder: acp-client, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
+          - { folder: harness-tui, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 45
+    env:
+      FOLDER: ${{ matrix.folder }}
     steps:
-      - name: Get the commit and the scripts
+      - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 "https://github.com/${{ github.repository }}.git" ${{ github.sha }}
-          mkdir -p "$RUNNER_TEMP/record" && git archive FETCH_HEAD record | tar x -C "$RUNNER_TEMP"
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          need="$FOLDER"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          set +e
+          ${{ matrix.run }}
+  rust:
+    name: ${{ matrix.folder }} · ${{ matrix.name }}
+    needs: compile
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { folder: harness, name: unit tests, run: "cargo test --locked --all-features --no-fail-fast --lib --bins" }
+          - { folder: harness, name: integration tests, run: "cargo test --locked --all-features --no-fail-fast --test '*'" }
+          - { folder: harness, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - { folder: session-manager, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: session-manager, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - { folder: harness, name: scenario crate, run: "cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings" }
+          - { folder: provider-claude-code, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: provider-claude-code, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - { folder: acp-client, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: acp-client, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - { folder: harness-tui, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: harness-tui, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FOLDER: ${{ matrix.folder }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          need="$FOLDER"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          set +e
+          ${{ matrix.run }}
+  page:
+    name: page · ${{ matrix.of }} · ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of: [joined]
+        name: [types and lint, tests 1/2, tests 2/2]
+        include:
+          - { of: joined, commit: 06f01965012b07fcd2bbbfa5e39f627a427891a8 }
+          - { name: types and lint, run: "pnpm typecheck; a=$?; pnpm typecheck:e2e; b=$?; pnpm lint:design; c=$?; echo types $a e2e $b design $c; exit $((a + b + c))" }
+          - { name: tests 1/2, run: "pnpm exec vitest run --shard=1/2" }
+          - { name: tests 2/2, run: "pnpm exec vitest run --shard=2/2" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMMIT: ${{ matrix.commit }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - uses: actions/download-artifact@v4
-        with: { path: got, pattern: "bin-*", run-id: 52576620410, github-token: "${{ github.token }}" }
-      - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}", III_RELEASE_TAG: "iii/v${{ matrix.engine }}" }
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        shell: bash
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-          $(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) --version | grep -F '${{ matrix.engine }}'
-      - name: Send three messages
-        timeout-minutes: 6
-        env:
-          HARNESS_E2E_PORT: "29134"
-          HARNESS_E2E_SCENARIO: recorded
-          HARNESS_E2E_MODEL: claude-haiku-5-5
-          HARNESS_E2E_PROVIDER: anthropic
-          HARNESS_E2E_JUDGE_MODEL: claude-haiku-5-5
-          HARNESS_E2E_JUDGE_PROVIDER: anthropic
-        run: |
-          for t in got/bin-*/bin.tar.zst; do tar --zstd -xf "$t"; done
-          for b in bin/*; do w=$(basename "$b"); mkdir -p "$w/target/release"; mv "$b" "$w/target/release/$w"; done
-          export REAL_PROVIDER=$PWD/provider-anthropic/target/release/real; mv provider-anthropic/target/release/provider-anthropic "$REAL_PROVIDER"
-          install -m 755 "$RUNNER_TEMP/record/provider.sh" provider-anthropic/target/release/provider-anthropic
-          printf '#!/usr/bin/env bash\nexec node "%s"\n' "$RUNNER_TEMP/record/send.mjs" > "$RUNNER_TEMP/send.sh"; chmod +x "$RUNNER_TEMP/send.sh"
-          export HARNESS_E2E_BIN=$RUNNER_TEMP/send.sh HARNESS_E2E_ARTIFACTS_DIR=$RUNNER_TEMP/stack RECORD_DIR=$RUNNER_TEMP/bodies REQUESTS_DIR=$PWD/requests
-          node "$RUNNER_TEMP/record/model.mjs" & sleep 1
-          # The engine provides iii-observability itself and refuses a config that lists it.
-          grep -v 'name: iii-observability' harness/tests/e2e/stack-config/engine.yaml > "$RUNNER_TEMP/engine.yaml"
-          export HARNESS_E2E_ENGINE_CONFIG=$RUNNER_TEMP/engine.yaml
-          # An engine that does not start is over in 30 seconds, not after every retry.
-          ( sleep 30; timeout 20 "$III_BIN" call engine::workers::list --port 29134 --json '{}' > /dev/null 2>&1 || { echo "the engine does not answer"; touch "$RUNNER_TEMP/dead"; pkill -f harness/tests/e2e/run-ci.sh; } ) &
-          bash harness/tests/e2e/run-ci.sh
-      - name: What the workers said
-        if: always()
-        run: tail -n 25 "$RUNNER_TEMP"/stack/logs/*.log; ls -la "$RUNNER_TEMP/bodies" || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "requests-${{ matrix.engine }}", path: requests, retention-days: 3, if-no-files-found: ignore }
+          set +e
+          ${{ matrix.run }}
+  format:
+    name: page · format of the changed files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 06f01965012b07fcd2bbbfa5e39f627a427891a8 && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && pnpm exec biome check e2e/harness-stack.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts e2e/ui-send.spec.ts src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/SentFromMark.tsx src/components/chat/conversation-design.css src/hooks/use-chat-settings.ts src/hooks/use-conversations.ts src/lib/backend/harness-send.ts src/lib/backend/real.ts src/lib/sent-from.test.ts src/lib/sent-from.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/types.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/MessageDeviceRows.test.tsx src/pages/Configuration/tabs/MessageDeviceRows.tsx src/types/chat.ts
