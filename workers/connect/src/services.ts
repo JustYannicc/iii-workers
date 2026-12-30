@@ -3,6 +3,7 @@
 import { Effect, Option, Schema } from "effect";
 import { callerName, EvlogLogger, implement } from "iii-effect";
 
+import { usedBesides } from "./accounts-for.ts";
 import {
   accountsOf,
   membersOf,
@@ -1172,6 +1173,17 @@ const withoutOf = <A>(without: A | undefined): { without?: A } =>
 const alsoSentBy = (workers: readonly string[] | undefined) =>
   workers === undefined ? {} : { also_sent_by: workers };
 
+/** The services whose accounts this one's functions use too, from who uses each one's. */
+const accountsInOf = (
+  id: string,
+  users: ReadonlyMap<string, readonly string[]>
+): { accounts_in?: readonly string[] } => {
+  const kept = [...users].flatMap(([other, using]) =>
+    using.includes(id) ? [other] : []
+  );
+  return kept.length === 0 ? {} : { accounts_in: kept };
+};
+
 /** A declared service's row, when it is one. */
 const declaredOf = <A>(row: A | undefined): { declared?: A } =>
   row === undefined ? {} : { declared: row };
@@ -1288,6 +1300,7 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
         beside.set(service.id, listed);
       }
     }
+    const users = yield* usedBesides(known);
     // Keys a person saved on the page and never connected: offered as one step on their row.
     const store = yield* TokenStore;
     // Offered only where connecting it is allowed (savedKeyUsable); elsewhere the row says to
@@ -1395,6 +1408,7 @@ export const listServicesLive = implement(listServices, ({ delivery }) =>
           ...ownedBy(service, named),
           ...addedByOf(service, together),
           ...alsoSentBy(beside.get(service.id)),
+          ...accountsInOf(service.id, users),
           ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),
           ...shownByUse(service),

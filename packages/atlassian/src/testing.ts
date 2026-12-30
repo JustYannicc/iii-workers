@@ -19,7 +19,8 @@ import type { IIIWorker } from "iii-effect";
 import { makeSiteLookup, SiteLookup, TenantLookup } from "./sites.ts";
 import type { Answer, Request } from "./stand-in.ts";
 import type { Product } from "./suite.ts";
-import { TOKEN_SERVICE, tokenAccounts } from "./token.ts";
+import { TOKEN_SERVICE } from "./suite.ts";
+import { tokenAccounts } from "./token.ts";
 import { withheldAt } from "./withheld.ts";
 
 export { unshownFields } from "./fields-shown.ts";

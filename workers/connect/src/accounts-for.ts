@@ -1,0 +1,98 @@
+// The accounts a service's functions can use, as connect::accounts::list answers them. An account is
+// stored under its suite, so a member's (gmail) are those of its suite that have it on. A service can
+// also send as accounts kept for another one (accounts_in): one Atlassian token serves Jira,
+// Confluence and Service Management, and whoever asks for Jira's accounts means it too.
+import { Effect, Option } from "effect";
+
+import { accountOrder, keyOf, services, suiteOf } from "./accounts.ts";
+import { isServiceAccount } from "./contracts.ts";
+import type { Service } from "./contracts.ts";
+import { sendersBeside } from "./owner-only.ts";
+import { serviceOwners } from "./service-owners.ts";
+import { accountsIncludingSteps } from "./steps-accounts.ts";
+import { findStepService } from "./steps-records.ts";
+
+type Row = Effect.Success<ReturnType<typeof accountsIncludingSteps>>[number];
+
+/**
+ * For each service whose accounts others can use as well: which. A description alone opens nothing.
+ * It counts where the worker it is from may send as those accounts: it owns both services, or whoever
+ * runs the engine lists it (CONNECT_SENDERS).
+ */
+export const usedBesides = Effect.fnUntraced(function* usedBesides(
+  registered: readonly Service[]
+) {
+  const users = new Map<string, readonly string[]>();
+  const naming = registered.filter(
+    ({ accounts_in: kept = [] }) => kept.length > 0
+  );
+  if (naming.length === 0) {
+    return users;
+  }
+  const ownerOf = yield* serviceOwners;
+  for (const service of naming) {
+    const worker = yield* ownerOf(service.id);
+    const kept = registered.filter(
+      (other) =>
+        service.accounts_in?.includes(other.id) === true &&
+        suiteOf(other) !== suiteOf(service)
+    );
+    for (const other of kept) {
+      const maySend =
+        worker !== undefined &&
+        (worker === (yield* ownerOf(other.id)) ||
+          (yield* sendersBeside(other)).includes(worker));
+      if (maySend) {
+        users.set(other.id, [...(users.get(other.id) ?? []), service.id]);
+      }
+    }
+  }
+  return users;
+});
+
+/** Whether the account has the service on. One a worker signs in itself is for all of its suite. */
+const hasOn = (row: Row, id: string): boolean =>
+  !isServiceAccount(row) || row.services.includes(id);
+
+/** Every account a service can use, or every one there is. `id` can be a suite's too: all of its own. */
+export const accountsFor = Effect.fnUntraced(function* accountsFor(
+  id?: string
+) {
+  const registered = yield* services.list;
+  const users = yield* usedBesides(registered);
+  const withUsers = (row: Row) => {
+    if (!isServiceAccount(row)) {
+      return row;
+    }
+    const also = [
+      ...new Set(row.services.flatMap((on) => users.get(on) ?? [])),
+    ].toSorted();
+    return also.length === 0 ? row : { ...row, also_for: also };
+  };
+  if (id === undefined) {
+    return (yield* accountsIncludingSteps()).map(withUsers);
+  }
+  const member = registered.find((service) => service.id === id);
+  const suite =
+    member === undefined || Option.isSome(yield* findStepService(id))
+      ? id
+      : suiteOf(member);
+  const own = yield* accountsIncludingSteps(suite);
+  const beside = yield* Effect.forEach(
+    registered.filter(
+      (service) => users.get(service.id)?.includes(id) === true
+    ),
+    (service) =>
+      accountsIncludingSteps(suiteOf(service)).pipe(
+        Effect.map((rows) => rows.filter((row) => hasOn(row, service.id)))
+      ),
+    { concurrency: "unbounded" }
+  );
+  const rows = new Map(
+    [
+      ...own.filter((row) => suite === id || hasOn(row, id)),
+      ...beside.flat(),
+    ].map((row) => [keyOf(row.service, row.account), withUsers(row)])
+  );
+  return [...rows.values()].toSorted(accountOrder);
+});

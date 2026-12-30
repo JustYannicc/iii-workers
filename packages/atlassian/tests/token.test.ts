@@ -22,14 +22,9 @@ import { test } from "vitest";
 
 import { accountsOn, connectedNames, findAccount } from "../src/accounts.ts";
 import { makeSiteLookup, TenantLookup } from "../src/sites.ts";
-import { atlassian } from "../src/suite.ts";
+import { atlassian, TOKEN_SERVICE } from "../src/suite.ts";
 import { tables } from "../src/tables.ts";
-import {
-  pathAtSite,
-  sendingAs,
-  TOKEN_SERVICE,
-  tokenAccounts,
-} from "../src/token.ts";
+import { pathAtSite, sendingAs, tokenAccounts } from "../src/token.ts";
 
 const jira = defineService(
   atlassian({ about: "Issues", id: "jira", name: "Jira", scopes: ["a"] })

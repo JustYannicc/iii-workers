@@ -17,7 +17,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - A function of a service worker failed with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` from the failure.
 - When a person asks to connect a service or add an account, give them the `sign_in_url` from its entry in the `services` array of `connect::services::list`. Entries in `unserved` have no sign-in link. Explain that the service is unavailable until its worker runs again.
 - A person says a service's key is in their password vault ("check 1Password"): `connect::vault-keys::find`, then `connect::vault-keys::use`. Never ask them to paste a key into the chat.
-- You need to know which accounts exist before choosing an `account` argument: `connect::accounts::list`. Leave `account` out to use the service's default; with several accounts and no default the failure lists the names.
+- You need to know which accounts exist before choosing an `account` argument, or whether a service has one at all: `connect::accounts::list` with its `service`. That answers every account its functions can use, one kept for another service among them: an Atlassian API token is an account of `atlassian-token`, and `also_for` says it is for `jira`, `confluence` and `jira-service-management` too. Leave `account` out to use the service's default; with several accounts and no default the failure lists the names.
 - You want to tell a person what is waiting for them: `connect::accounts::list` with `needs_person: true`.
 - You are writing a worker for a new service and need its requests signed: register the service once and send requests through `connect::request`.
 
