@@ -1,12 +1,12 @@
-name: A chat's folder in your own editor
+name: What a file link in a chat offers
 on:
   push:
-    branches: ["proof/editor-topic-1"]
+    branches: ["proof/menu-topic-1"]
 permissions:
   contents: read
   actions: read
 env:
-  COMMIT: d5a329e4e151a288201f971387804032ff9b415b
+  COMMIT: a71025d47ad0d895e3a7b864731601c68d30601f
 jobs:
   types:
     name: types, style and words
@@ -16,7 +16,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-      - run: cd ade/web && { pnpm exec biome check src/App.tsx src/Standalone.tsx src/components/EditorSettingsDialog.test.tsx src/components/EditorSettingsDialog.tsx src/components/PaletteHost.tsx src/components/chat/ChatContextPanel.test.tsx src/components/chat/ChatContextPanel.tsx src/components/chat/ChatView.open-in-editor.test.tsx src/components/chat/ChatView.tsx src/components/chat/OpenInEditor.test.tsx src/components/chat/OpenInEditor.tsx src/components/chat/coder/OpenInEditorButton.tsx src/hooks/use-media-query.ts src/lib/editor-links.test.ts src/lib/editor-links.ts src/lib/editor-settings-request.ts src/lib/engine-storage.ts src/lib/engines.ts src/lib/follow-link.test.ts src/lib/follow-link.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/open-in-editor.test.ts src/lib/open-in-editor.ts src/lib/own-editor.test.ts src/lib/own-editor.ts src/lib/page-commands.ts src/lib/preferred-editor.test.tsx src/lib/preferred-editor.ts src/lib/ssh-host.test.ts src/lib/ssh-host.ts src/main.test.ts src/main.tsx || { pnpm exec biome check --write src/App.tsx src/Standalone.tsx src/components/EditorSettingsDialog.test.tsx src/components/EditorSettingsDialog.tsx src/components/PaletteHost.tsx src/components/chat/ChatContextPanel.test.tsx src/components/chat/ChatContextPanel.tsx src/components/chat/ChatView.open-in-editor.test.tsx src/components/chat/ChatView.tsx src/components/chat/OpenInEditor.test.tsx src/components/chat/OpenInEditor.tsx src/components/chat/coder/OpenInEditorButton.tsx src/hooks/use-media-query.ts src/lib/editor-links.test.ts src/lib/editor-links.ts src/lib/editor-settings-request.ts src/lib/engine-storage.ts src/lib/engines.ts src/lib/follow-link.test.ts src/lib/follow-link.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/open-in-editor.test.ts src/lib/open-in-editor.ts src/lib/own-editor.test.ts src/lib/own-editor.ts src/lib/page-commands.ts src/lib/preferred-editor.test.tsx src/lib/preferred-editor.ts src/lib/ssh-host.test.ts src/lib/ssh-host.ts src/main.test.ts src/main.tsx >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+      - run: cd ade/web && { pnpm exec biome check src/App.tsx src/components/chat/AttachmentChip.tsx src/components/chat/ChatView.tsx src/components/chat/FileLinkMenu.tsx src/components/chat/FileWindow.test.tsx src/components/chat/FileWindow.tsx src/components/chat/Message.tsx src/components/shadcn/dropdown-menu.tsx src/components/ui/ConfirmDialog.tsx src/lib/download-file.test.ts src/lib/download-file.ts src/lib/engine-storage.ts src/lib/file-link-target.test.ts src/lib/file-link-target.ts src/lib/file-mention-token.ts src/lib/file-navigation.test.ts src/lib/file-navigation.tsx src/lib/file-window.ts src/lib/last-change.test.ts src/lib/last-change.ts src/lib/markdown-file-menu.test.tsx src/lib/markdown-file-navigation.test.tsx src/lib/markdown.tsx src/lib/save-blob.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/FileLinksRow.test.tsx src/pages/Configuration/tabs/FileLinksRow.tsx src/pages/Ext/index.tsx src/types/injectable-ui.ts || { pnpm exec biome check --write src/App.tsx src/components/chat/AttachmentChip.tsx src/components/chat/ChatView.tsx src/components/chat/FileLinkMenu.tsx src/components/chat/FileWindow.test.tsx src/components/chat/FileWindow.tsx src/components/chat/Message.tsx src/components/shadcn/dropdown-menu.tsx src/components/ui/ConfirmDialog.tsx src/lib/download-file.test.ts src/lib/download-file.ts src/lib/engine-storage.ts src/lib/file-link-target.test.ts src/lib/file-link-target.ts src/lib/file-mention-token.ts src/lib/file-navigation.test.ts src/lib/file-navigation.tsx src/lib/file-window.ts src/lib/last-change.test.ts src/lib/last-change.ts src/lib/markdown-file-menu.test.tsx src/lib/markdown-file-navigation.test.tsx src/lib/markdown.tsx src/lib/save-blob.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/FileLinksRow.test.tsx src/pages/Configuration/tabs/FileLinksRow.tsx src/pages/Ext/index.tsx src/types/injectable-ui.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
   web:
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
     name: the console's tests ${{ matrix.part }}/3
@@ -42,6 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: ide, workers: "ide" }
           - { name: console, workers: "ade" }
     name: build ${{ matrix.name }}
     runs-on: ubuntu-24.04
@@ -70,6 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: look, tests: "e2e/zz-menu.spec.ts" }
           - { name: "iii's own 1", tests: "--shard=1/3" }
           - { name: "iii's own 2", tests: "--shard=2/3" }
           - { name: "iii's own 3", tests: "--shard=3/3" }
@@ -79,7 +81,7 @@ jobs:
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - if: matrix.name == 'look'
-        run: git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for t in -; do git show FETCH_HEAD:$t.spec.ts > ade/web/e2e/$t.spec.ts; done
+        run: git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for t in zz-menu; do git show FETCH_HEAD:$t.spec.ts > ade/web/e2e/$t.spec.ts; done
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         # The workers this change doesn't touch, as an earlier run built them.
         with: { pattern: "bin-*", path: got/1, run-id: 52766391469, github-token: "${{ github.token }}" }
