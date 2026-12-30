@@ -9,11 +9,13 @@ import {
 } from "node:zlib";
 
 import { Effect, Layer, Schema } from "effect";
+import { waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import { frontDoorWith } from "../src/front-door.ts";
 import { hiderOf, NOT_FOR_CHAT } from "../src/not-for-chat.ts";
 import { doorBeside, freePort } from "./door-fixture.ts";
+import { raw } from "./limits-door-fixture.ts";
 import { listen, responseOf } from "./relay-fixtures.ts";
 
 const MOST = 8 * 1024 * 1024;
@@ -155,6 +157,14 @@ const askDoor = async (
   try {
     return await Effect.runPromise(
       Effect.gen(function* ask() {
+        // The door opens its listener in the background; its own segment never reaches the proxy.
+        yield* waitFor(
+          "the listener",
+          Effect.promise(async () => {
+            const answer = await raw(port, "/v1/iii").catch(() => null);
+            return answer?.status === 404;
+          })
+        );
         const answer = yield* Effect.promise(async () => {
           // Node's own fetch would unpack the body.
           const req = request({
