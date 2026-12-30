@@ -1,7 +1,7 @@
 name: Messages in the corner of a running console
 on:
   push:
-    branches: ["proof/notifications-toast-1"]
+    branches: ["proof/notifications-toast-2"]
 permissions:
   contents: read
 env:

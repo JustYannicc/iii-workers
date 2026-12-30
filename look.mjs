@@ -35,7 +35,7 @@ try {
     const page = await context.newPage(), errors = []
     page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)))
     await page.goto(U, { timeout: 180000, waitUntil: 'domcontentloaded' })
-    await page.getByText('Plan the garden').first().waitFor({ timeout: 180000 }); await page.waitForTimeout(2500)
+    await page.getByText(form === 'phone' ? 'New session' : 'Plan the garden').first().waitFor({ timeout: 180000 }); await page.waitForTimeout(2500)
     const toast = (text) => page.locator('[data-toast-content]').filter({ hasText: text }).first()
     await send({ title: 'The build failed', text: 'Two tests in the payment worker', session_id: chat })
     await toast('The build failed').waitFor({ timeout: 20000 }); await page.waitForTimeout(900)
