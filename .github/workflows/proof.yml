@@ -1,83 +1,175 @@
-name: Chat keys, the rest
+name: Three topics, joined
 on:
   push:
-    branches: ["proof/own-keys-2-1229"]
+    branches: ["proof/topics-1230"]
 permissions:
   contents: read
   actions: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  SKIP_UI_BUILD: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  web:
+  worker:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { part: own, run: checks, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "src/components/ShortcutKeys.tsx src/components/ShortcutsDialog.test.tsx src/components/ShortcutsDialog.tsx src/components/sidebar/ConversationSidebar.tsx src/components/ui/KeyHint.tsx src/components/workspace/WorkspaceHeader.tsx src/components/workspace/pane-controls.tsx src/hooks/use-bindings-for.ts src/hooks/use-own-keys.ts src/lib/keybindings/own-keys.test.ts src/lib/keybindings/own-keys.ts src/lib/keybindings/record.test.ts src/lib/keybindings/record.ts src/lib/keybindings/registry.ts src/lib/page-commands.ts src/main.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
-          - { part: own, run: tests-1, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "" }
-          - { part: own, run: tests-2, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "" }
-          - { part: own, run: one, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba, files: "" }
-    name: web (${{ matrix.part }}, ${{ matrix.run }})
+          - { folder: session-manager, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings }
+          - { folder: session-manager, run: cargo test --locked --all-features --no-fail-fast }
+          - folder: session-manager
+            run: >-
+              mkdir -p "$RUNNER_TEMP/bare" && (cd "$RUNNER_TEMP/bare" && nohup iii --no-update-check > engine.log 2>&1 < /dev/null &);
+              for n in $(seq 60); do (echo > /dev/tcp/127.0.0.1/49134) 2>/dev/null && break; sleep 1; done;
+              III_ENGINE_WS_URL=ws://127.0.0.1:49134 cargo test --locked --test bdd -- --tags @engine 2>&1 | tee "$RUNNER_TEMP/bdd.log";
+              ! grep -q "\[skip\]" "$RUNNER_TEMP/bdd.log" && grep -qE "[1-9][0-9]* scenarios? \([0-9]+ passed\)" "$RUNNER_TEMP/bdd.log"
+          - { folder: home, run: cargo test --locked every_function_of_the_repository 2>&1 | tee "$RUNNER_TEMP/home.log" && grep -q "1 passed" "$RUNNER_TEMP/home.log" }
+          - { folder: harness, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings }
+          - { folder: harness, run: cargo test --locked --lib --no-fail-fast && cargo test --locked --test schemas }
+          - { folder: code-runner, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --test agent_dispatch }
+          - { folder: approval-gate, run: cargo fmt --all -- --check && cd .. && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - if: matrix.run == 'checks'
-        run: sudo apt-get install -y -q ripgrep > /dev/null
-      - shell: bash
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0767cb6f5a83c68dd0bb6115e6e9c5bc3cca871d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }}
+      - name: iii's engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          red=""
-          step() { echo "::group::$1"; shift; "$@" || red="$red $1:$2:$3"; echo "::endgroup::"; }
-          case ${{ matrix.run }} in
-          checks)
-            step words scripts/check-terminology.sh
-            cd ade/web
-            step types pnpm typecheck
-            step types-e2e pnpm typecheck:e2e
-            step design pnpm lint:design
-            step style pnpm exec biome check ${{ matrix.files }}
-            # What it would write, to be taken over.
-            pnpm exec biome check --write ${{ matrix.files }} > /dev/null 2>&1; git diff | sed 's/^/FIX /' ;;
-          one) cd ade/web; step tests pnpm exec vitest run src/components/ShortcutsDialog.test.tsx src/lib/keybindings src/lib/theme-hover-conformance.test.ts src/lib/page-commands.test.ts src/hooks/use-keybindings.test.ts src/components/ui ;;
-          tests-1) cd ade/web; step tests pnpm exec vitest run --shard=1/2 ;;
-          tests-2) cd ade/web; step tests pnpm exec vitest run --shard=2/2 ;;
-          *) exit 1 ;;
-          esac
-          [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
-  worker:
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        shell: bash
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  settings:
+    name: the entry for your own keys
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d1b5242d0828d08b75ea9ab3540d089e77370a27 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
       - working-directory: ade
         run: (rustup show active-toolchain || rustup toolchain install) && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked configuration
-  try:
+  web:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: own, commit: 7b166aade1d7e4dee7cbb70516f0b0ec9c5272ba }
+          - { part: keys, run: types, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
+          - { part: keys, run: rest, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
+          - { part: keys, run: tests-1, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
+          - { part: keys, run: tests-2, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
+          - { part: keys, run: tests-3, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
+          - { part: away, run: types, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: away, run: rest, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: away, run: tests-1, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: away, run: tests-2, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: away, run: tests-3, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: devices, run: types, commit: 36daef32febacdc517c2049d43114805789825ca }
+          - { part: devices, run: rest, commit: 36daef32febacdc517c2049d43114805789825ca }
+          - { part: devices, run: tests-1, commit: 36daef32febacdc517c2049d43114805789825ca }
+          - { part: devices, run: tests-2, commit: 36daef32febacdc517c2049d43114805789825ca }
+          - { part: devices, run: tests-3, commit: 36daef32febacdc517c2049d43114805789825ca }
+    name: web (${{ matrix.part }}, ${{ matrix.run }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:files-${{ matrix.part }}.txt > "$RUNNER_TEMP/files.txt"
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - if: matrix.run == 'rest'
+        run: sudo apt-get install -y -q ripgrep > /dev/null
+      - shell: bash
+        run: |
+          red=""
+          step() { local n=$1; echo "::group::$n"; shift; "$@" || red="$red $n"; echo "::endgroup::"; }
+          case ${{ matrix.run }} in
+          types) cd ade/web; step types pnpm typecheck; step types-e2e pnpm typecheck:e2e ;;
+          rest)
+            step words scripts/check-terminology.sh
+            cd ade/web
+            step design pnpm lint:design
+            step style pnpm exec biome check $(cat "$RUNNER_TEMP/files.txt")
+            # What it would write, to be taken over.
+            pnpm exec biome check --write $(cat "$RUNNER_TEMP/files.txt") > /dev/null 2>&1; git diff | sed 's/^/FIX /' ;;
+          tests-*) n=${{ matrix.run }}; cd ade/web; step tests pnpm exec vitest run --shard=${n#tests-}/3 ;;
+          *) exit 1 ;;
+          esac
+          [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
+  program:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { folder: harness, pages: harness, bin: harness }
+          - { folder: harness/tests/integration, pages: harness, bin: harness-integration }
+          - { folder: ade, pages: ade, bin: ade }
+          - { folder: queue, pages: queue, bin: queue }
+          - { folder: iii-directory, pages: iii-directory, bin: iii-directory }
+          - { folder: session-manager, pages: session-manager, bin: session-manager }
+          - { folder: context-manager, pages: context-manager, bin: context-manager }
+          - { folder: cron, pages: cron, bin: cron }
+          - { folder: state, pages: state, bin: state }
+          - { folder: database, pages: database, bin: database }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      SKIP_UI_BUILD: "1"
     steps:
-      - name: Get the commits and the script
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0767cb6f5a83c68dd0bb6115e6e9c5bc3cca871d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.pages }}
+      - name: Build it
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+          mkdir out
+          (cd ${{ matrix.folder }} && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin ${{ matrix.bin }} --target-dir "$GITHUB_WORKSPACE/target/all")
+          cp target/all/debug/${{ matrix.bin }} out/ && ls -la out && tar --zstd -C out -cf ${{ matrix.bin }}.tar.zst .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "bin-${{ matrix.bin }}", path: "${{ matrix.bin }}.tar.zst", compression-level: 0, retention-days: 5 }
+  try:
+    needs: program
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: keys, what: keys, spec: keys, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
+          - { part: keys, what: numbers, spec: rest, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
+          - { part: keys, what: own, spec: rest, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
+          - { part: away, what: archive, spec: keys, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: away, what: several, spec: keys, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: away, what: twice, spec: keys, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: away, what: sweep, spec: rest, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: devices, what: pinkeys, spec: keys, commit: 36daef32febacdc517c2049d43114805789825ca }
+          - { part: devices, what: sweep, spec: rest, commit: 36daef32febacdc517c2049d43114805789825ca }
+          - { part: devices, what: pins, spec: pins, commit: 36daef32febacdc517c2049d43114805789825ca }
+          - { part: devices, what: reads, spec: reads, commit: 36daef32febacdc517c2049d43114805789825ca }
+    name: try (${{ matrix.part }}, ${{ matrix.what }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try-${{ matrix.spec }}.spec.ts > ade/web/e2e/zz-try.spec.ts
+      - name: iii's engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
-      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
+        with: { pattern: "bin-*", merge-multiple: true, path: got }
+      - run: mkdir -p bin && for f in got/*.tar.zst; do tar --zstd -C bin -xf "$f"; done && cp -L "$III_ENGINE_BIN" bin/iii && chmod +x bin/* && ls bin
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: The browser
         timeout-minutes: 20
@@ -95,7 +187,8 @@ jobs:
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B WHAT=${{ matrix.what }} TRY_PICS=$GITHUB_WORKSPACE/pics
-          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
+          mkdir -p "$TRY_PICS"
+          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1 2>&1 | tee "$RUNNER_TEMP/try.log"; [ "${PIPESTATUS[0]}" = 0 ] && grep -qE "[1-9][0-9]* passed" "$RUNNER_TEMP/try.log"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-${{ matrix.what }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "pics-${{ matrix.part }}-${{ matrix.what }}", path: "pics/\ntarget/console-e2e/", retention-days: 5, if-no-files-found: ignore }
