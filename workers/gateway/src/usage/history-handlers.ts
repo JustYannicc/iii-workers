@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { canSeeAccountEmails } from "../account-email-access.ts";
@@ -23,7 +23,9 @@ import type { Interval } from "./history-queries.ts";
 import { historyReads } from "./history-read.ts";
 import { HistoryStore } from "./history-store.ts";
 import { historySource } from "./history-sync.ts";
+import { parseUtcDays } from "./history-utc-days.ts";
 import { historyFailure, privateHttp } from "./manager-history.ts";
+import { usageSource } from "./source-contract.ts";
 
 const selectedHistory = (name: string | undefined) =>
   Effect.gen(function* selectHistory() {
@@ -109,6 +111,40 @@ export const usageSeriesLive = implement(usageSeries, (request) =>
       ? Effect.succeed(historyReads.series(null, input, range))
       : store("series", input, range)
   )
+);
+export const usageSourceLive = implement(usageSource, (asked) =>
+  Effect.gen(function* readSource() {
+    const range = yield* localHistory(() => parseUtcDays(asked));
+    const { input } = yield* selectedHistory(undefined);
+    const store = yield* HistoryStore;
+    const { days, until } =
+      input.source === ""
+        ? historyReads.utcDays(null, input, range)
+        : yield* store("utcDays", input, range);
+    const { usageCovers = [] } = yield* settings.get;
+    // A provider nobody has described is named without an agent: the page then compares the two.
+    const described = new Set(usageCovers.map(({ provider }) => provider));
+    const others = new Set(
+      days
+        .flatMap(({ models }) => models.map(({ provider }) => provider))
+        .filter((provider) => !described.has(provider))
+    );
+    const log = yield* EvlogLogger;
+    log.set({ history: { days: days.length } });
+    return {
+      title: "Model gateway",
+      until_ms: Math.min(until, yield* Clock.currentTimeMillis),
+      covers: [
+        ...usageCovers,
+        ...[...others].map((provider) => ({
+          provider,
+          agents: [],
+          whole: false,
+        })),
+      ],
+      days,
+    };
+  })
 );
 export const usageForecastLive = implement(usageForecast, (request) =>
   readRange(request, (store, input, range) =>

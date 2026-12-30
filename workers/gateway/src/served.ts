@@ -45,6 +45,7 @@ import {
   usageForecastLive,
   usageOverviewLive,
   usageSeriesLive,
+  usageSourceLive,
 } from "./usage/history-handlers.ts";
 import { historySyncLive } from "./usage/history-sync.ts";
 
@@ -88,6 +89,7 @@ export const personalFunctions = () =>
     usageForecastLive,
     usageOverviewLive,
     usageSeriesLive,
+    usageSourceLive,
     capacityRunwayLive,
     capacitySampleLive,
     resetsListLive,

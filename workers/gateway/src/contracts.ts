@@ -29,6 +29,7 @@ export {
   usageOverview,
   usageSeries,
 } from "./history-contract.ts";
+export { usageSource } from "./usage/source-contract.ts";
 export { Limits } from "./limits-contract.ts";
 export {
   consoleAdmit,

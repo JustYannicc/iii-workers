@@ -10,6 +10,7 @@ import { protectHistoryId } from "./history-ids.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import { migrateHistoryPrivacy } from "./history-migration.ts";
 import { busyTimeoutMs, init } from "./history-schema.ts";
+import { addUtcDays } from "./history-utc-days.ts";
 
 export interface HistoryEvent {
   readonly id: string;
@@ -120,6 +121,7 @@ export const openHistory = (
     db.exec(`PRAGMA busy_timeout = ${busyMs}`);
     migrateHistoryPrivacy(db, key);
     requireSameKey(db, key);
+    addUtcDays(db);
     return db;
   } catch (error) {
     db.close();

@@ -868,6 +868,10 @@
     "why": "Usage history includes model, lab and account activity; only the Models page reads it."
   },
   {
+    "glob": "gateway::usage::source",
+    "why": "It says how much somebody used in all their tools, for iii's Usage page alone."
+  },
+  {
     "glob": "gateway::history::status",
     "why": "Usage history includes model, lab and account activity; only the Models page reads it."
   },

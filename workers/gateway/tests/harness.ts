@@ -82,6 +82,7 @@ import {
   usageForecastLive,
   usageOverviewLive,
   usageSeriesLive,
+  usageSourceLive,
 } from "../src/usage/history-handlers.ts";
 import { historyDefaults } from "../src/usage/history-settings.ts";
 import { HistoryStore } from "../src/usage/history-store.ts";
@@ -202,7 +203,10 @@ export const harness = (
     readonly secret?: (ref: string) => string;
     /** The code the secrets worker refuses every key with. */
     readonly secretFailure?: string;
-    readonly history?: Partial<typeof historyDefaults & { timeZone: string }>;
+    readonly history?: Partial<
+      typeof historyDefaults &
+        Pick<typeof settings.schema.Type, "timeZone" | "usageCovers">
+    >;
     readonly historyCaFile?: string | undefined;
     readonly historyIdSecretName?: string | undefined;
     /** Wrongly list the history id secret among the keys the history destination may receive. */
@@ -308,6 +312,7 @@ export const harness = (
     usageForecastLive,
     usageOverviewLive,
     usageSeriesLive,
+    usageSourceLive,
     capacityRunwayLive,
     capacitySampleLive,
     implement(resolve, ({ ref }) =>

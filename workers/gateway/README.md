@@ -79,6 +79,7 @@ Entry `default-gateway` in the default Compose namespace (`gateway` when started
 | `historyStaleMinutes` | `10` | Minutes after a history sync completes before another begins. |
 | `historyRetentionDays` | `400` | Days of request history to keep. |
 | `historyPagePauseMs` | `250` | Milliseconds between pages of imported history. |
+| `usageCovers` | `[]` | Which of iii's agents reach a provider through this proxy, for [iii's Usage page](#for-iiis-usage-page): `{ provider, agents, whole }`. |
 | `capacitySampleMinutes` | `10` | Minutes between readings of every account's limits, which `gateway::capacity::runway` takes its pace from. `0` stops the readings. |
 | `capacityPaceHours` | `3` | Hours of readings the pace of use is taken from. Readings older than twice this are dropped. |
 | `capacityWarningHours` | `6` | Hours ahead at which the person's device is told that a limit of all accounts of one kind will be used up; a 5-hour limit within two hours at most. `0` never tells. |
@@ -159,6 +160,17 @@ Every field is required, and any other is refused:
 
 `gateway::history::status` then has `endedAt`, up to when the history is complete, and `unfinished` until the first fetch is through. An interrupted later one leaves `endedAt` where it was. The Models page shows its ranges up to that day and says both. Once the end is more than a day old it shows no forecasts.
 
+### For iii's Usage page
+
+iii's `usage` worker shows what was used in iii. A worker that knows what somebody's other tools used can add that, and the gateway is one: `gateway::usage::source` answers from the usage history of the first instance, per day in UTC, provider and model. The page finds it by its name. Without a history the answer is empty and the page stays as it is.
+
+- **Nothing is counted twice.** A request in the history doesn't say which tool sent it, and iii's own turns are among them. So the page takes either the gateway's number or iii's for a provider and day, never both. For that it has to know which of iii's agents come through the proxy: name them in `usageCovers`, each with the name the Usage page shows. `provider` is the history's name for it, `claude`, `codex`, `xai` or whatever Manager Plus recorded. Set `whole` to `false` when one of the agents also reaches the provider another way; the page then says "at least". A provider you leave out is answered with no agent and `whole: false`.
+- **A day is `complete`** once the history covers all of it. It isn't when it has old requests that Manager Plus recorded before it told input and cache apart: their input comes out too low.
+- **Costs** are the provider's list prices. A model without one has no `cost_usd`, and `unpriced` counts its requests.
+- **What isn't in it:** accounts, hours, ids. Names the history keeps only as a hash are together under `unknown`.
+- **Who may call it:** workers and the console, no agent, since it says how much somebody used in all their tools. It can't be observed either.
+- **Its table** in the history file, `utc_days`, is kept by SQLite itself while requests come and go. A file from before gets it at the next start, from the requests it has. Until then the function says so.
+
 ## Team usage certificates
 
 A team writer restart leaves a gap in daily usage even on a clean drain. See [restarts and daily usage](TEAM.md#restarts-and-daily-usage) for the warning and the effect on comparisons.
@@ -189,6 +201,7 @@ Each group tracks the first eight directories with qualifying settlements in its
 | `gateway::capacity::runway` | `{ instance?, kind? }` | per kind of account: when it runs dry at the pace of the last `capacityPaceHours` (`dryAt`), when a window first resets after that (`backAt`), the pace, what is left, each account's longest window, and whether the kind runs out within 72 hours by three paces (`outlook`) | `UnknownInstance`, `CapacityReadFailure` |
 | `gateway::usage::forecast` | `{ from, to, instance? }` | projections for requests, tokens and estimated API cost | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::usage::accounts` | `{ from, to, instance?, cursor? }` | paged daily usage per account | `HistoryReadFailure`, `DestinationNotAllowed` |
+| `gateway::usage::source` | `{ from, to }`, days in UTC, both included, at most 366 | `{ title, until_ms, covers, days }`, for [iii's Usage page](#for-iiis-usage-page) | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::history::status` | `{ instance? }` | configured source, retention, import counts and sync status | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::history::sync` | `{ instance? }` | number of new rows imported | `HistoryReadFailure`, `DestinationNotAllowed`. Internal. |
 | `gateway::capacity::sample` | `{}` | accounts and instances read | `CapacityReadFailure`. Internal: the gateway's own timer calls it every `capacitySampleMinutes`. |

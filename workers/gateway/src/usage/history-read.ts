@@ -10,6 +10,8 @@ import { overview } from "./history-overview.ts";
 import { readDaily } from "./history-queries.ts";
 import type { Interval } from "./history-queries.ts";
 import { readCoverage, readStatus } from "./history-status.ts";
+import { readUtcDays } from "./history-utc-days.ts";
+import type { UtcDays } from "./history-utc-days.ts";
 import { historyFailure } from "./manager-history.ts";
 import { readPrices } from "./prices.ts";
 import { summaryGroups } from "./summary-buckets.ts";
@@ -119,6 +121,16 @@ export const historyReads = {
               status.timezone,
               "model"
             ),
+    };
+  },
+  utcDays: (db: DatabaseSync | null, input: ReadSource, asked: UtcDays) => {
+    const { db: ready, source, coverage, prices } = readSource(db, input);
+    return {
+      days:
+        ready === null
+          ? []
+          : readUtcDays(ready, source, asked, coverage, prices),
+      until: Math.max(0, ...coverage.map(({ to }) => to)),
     };
   },
   forecast: (db: DatabaseSync | null, input: ReadSource, range: Interval) => {

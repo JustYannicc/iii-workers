@@ -13,6 +13,7 @@ import {
   originOnly,
   historySettings,
 } from "./usage/history-settings.ts";
+import { Cover } from "./usage/source-contract.ts";
 
 const InstanceSettings = Schema.Struct({
   history: Schema.optionalKey(
@@ -141,6 +142,28 @@ const GatewaySettings = Schema.Struct({
         default: NOT_FOR_CHAT,
       })
   ),
+  usageCovers: Schema.optionalKey(
+    Schema.Array(Cover)
+      .check(
+        Schema.isMaxLength(50),
+        Schema.makeFilter(
+          (list: readonly (typeof Cover.Type)[]) => {
+            const names = [
+              list.map(({ provider }) => provider),
+              list.flatMap(({ agents }) => agents),
+            ];
+            return names.every((all) => new Set(all).size === all.length);
+          },
+          { expected: "each provider and each agent once" }
+        )
+      )
+      .annotate({
+        title: "Agents on the Usage page",
+        description:
+          "Name the agents of iii that reach each provider through this proxy, so that iii’s Usage page counts their turns once.",
+        default: [],
+      })
+  ),
 });
 
 const StoredSettings = Schema.StructWithRest(GatewaySettings, [
@@ -184,6 +207,7 @@ export const settings = defineSettings({
         "historyMaxPageBytes",
         "historyMaxPagesPerSync",
         "historyMaxFileBytes",
+        "usageCovers",
       ],
     },
     {
