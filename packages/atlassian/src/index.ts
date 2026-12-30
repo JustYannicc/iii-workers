@@ -40,7 +40,6 @@ export {
   namesGiven,
   NotWhatWasApproved,
   one,
-  looked,
   readable,
   several,
 } from "./names.ts";

@@ -13,12 +13,17 @@ import {
   updateIssue,
   watchIssue,
 } from "../contracts.ts";
+import { ON_A_REQUEST } from "../visibility.ts";
 
 type Named = Pick<FunctionSpec<never, unknown, unknown>, "id" | "onBehalf">;
+
+/** Of the service desk's worker, which this one does not call: a test holds it to that contract. */
+const COMMENT_ON_REQUEST: Named = { id: ON_A_REQUEST, onBehalf: "sends" };
 
 const FUNCTIONS = {
   assignees: updateIssue,
   comment: createComment,
+  comment_on_request: COMMENT_ON_REQUEST,
   delete_comment: deleteComment,
   edit: updateIssue,
   edit_comment: updateComment,
@@ -30,6 +35,7 @@ type Name = keyof typeof FUNCTIONS;
 
 /** What the page calls it, where it is not the name above. */
 const CALLED: Partial<Record<Name, string>> = {
+  comment_on_request: "comment",
   delete_comment: "delete",
   edit_comment: "edit",
 };

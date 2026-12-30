@@ -2617,6 +2617,9 @@ importers:
       iii-sdk:
         specifier: 0.28.0
         version: 0.28.0
+      jira-service-management:
+        specifier: workspace:*
+        version: link:../jira-service-management
       oxfmt:
         specifier: ^0.80.0
         version: 0.80.0

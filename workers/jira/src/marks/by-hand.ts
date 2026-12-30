@@ -44,10 +44,9 @@ import type { Fails, Needs, Site } from "../names/reads.ts";
 import { customFieldsAt, issueFields } from "../shows/fields.ts";
 import { isId, isSaid } from "../transition.ts";
 import {
+  notForEveryone,
   theComment,
   toCustomer,
-  toWhom,
-  unsaidReaders,
   wrongReaders,
 } from "../visibility.ts";
 import {
@@ -276,12 +275,11 @@ export const createCommentMark: JiraAsks = {
   asks: asks({
     also: { text: richText("saying") },
     names: { issue: issueTitle("key"), seenBy: newCommentReadBy },
-    said: ["internal", "key"],
-    says: (call) =>
-      `${toWhom(call.given)}Comment on ${theIssue(call)}, mailing its watchers`,
+    said: ["key"],
+    says: (call) => `Comment on ${theIssue(call)}, mailing its watchers`,
   }),
   mark: "sends",
-  refusedFor: unsaidReaders,
+  refusedFor: notForEveryone,
   why: "Its watchers are mailed.",
 };
 
