@@ -1,7 +1,7 @@
 name: The empty new chat, all of it
 on:
   push:
-    branches: ["proof/new-chat-topic-4"]
+    branches: ["proof/new-chat-topic-5"]
 permissions:
   contents: read
   actions: read
@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 35cf8813eeb7b71c9f3bc302c048bf8b50442cff && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a8d3e4bcb20038038d65f9e91e7287f53f1d26cc && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -36,7 +36,8 @@ jobs:
         if: always() && matrix.kind == 'lint'
         working-directory: ade/web
         run: |
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:topic-files.txt | xargs pnpm exec biome check; a=$?
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:topic-files.txt > "$RUNNER_TEMP/files" && git show FETCH_HEAD:lint.sh > "$RUNNER_TEMP/lint.sh" || exit 1
+          bash "$RUNNER_TEMP/lint.sh" 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2; a=$?
           pnpm lint:design && [ $a = 0 ]
       - name: Tests
         if: always() && matrix.kind == 'test'
@@ -47,13 +48,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "rows", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "chats and what was left off" }
-          - { kind: new, on: "pulls", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "pull requests" }
-          - { kind: new, on: "help", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "suggestion" }
-          - { kind: new, on: "key", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "the key and no project" }
-          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "looks" }
-          - { kind: new, on: "first message", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "first message" }
-          - { kind: new, on: "an empty chat", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "first look" }
+          - { kind: new, on: "rows", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "chats and what was left off" }
+          - { kind: new, on: "pulls", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "pull requests" }
+          - { kind: new, on: "help", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "suggestion" }
+          - { kind: new, on: "key", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "the key and no project" }
+          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "looks" }
+          - { kind: new, on: "first message", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "first message" }
+          - { kind: new, on: "an empty chat", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "first look" }
+          - { kind: erase, on: "chat", commit: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2, name: "erased words on the main of iii (red shows a fault there)" }
+          - { kind: erase, on: "chat", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "erased words with this pull request" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -61,7 +64,7 @@ jobs:
       - name: Get the commit and the script
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for f in zz-new.spec.ts zz-start.ts; do git show FETCH_HEAD:$f > ade/web/e2e/$f; done && git show FETCH_HEAD:zz-worktree.mjs > ade/web/zz-worktree.mjs
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for f in zz-new.spec.ts zz-start.ts zz-erase.spec.ts; do git show FETCH_HEAD:$f > ade/web/e2e/$f; done && git show FETCH_HEAD:zz-worktree.mjs > ade/web/zz-worktree.mjs && git show FETCH_HEAD:zz-erase.test.tsx > ade/web/src/hooks/zz-erase.test.tsx
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "52196128821", github-token: "${{ github.token }}" }
       - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/* && ls bin
@@ -78,13 +81,18 @@ jobs:
           (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && test -f dist/index.html)
           wait $stack || { tail -40 "$RUNNER_TEMP/stack.log"; exit 1; }
           cp target/stack/debug/harness-integration bin/harness-integration && cp target/stack/debug/harness bin/harness
+      - name: What the session keeps, without a browser
+        if: always() && matrix.kind == 'erase'
+        working-directory: ade/web
+        run: pnpm exec vitest run src/hooks/zz-erase.test.tsx
       - name: Try
+        if: always()
         working-directory: ade/web
         run: |
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics TRY_KIND=${{ matrix.kind }}
-          pnpm exec playwright test e2e/zz-new.spec.ts -g "${{ matrix.on }}" --browser=chromium --reporter=line --workers=1
+          pnpm exec playwright test e2e/${{ matrix.kind == 'erase' && 'zz-erase' || 'zz-new' }}.spec.ts -g "${{ matrix.on }}" --browser=chromium --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: "pics-${{ matrix.name }}", path: "pics/\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: warn }
