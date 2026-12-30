@@ -1,0 +1,262 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 6eb17fc391..cb6167dde3 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -59,7 +59,8 @@
+ - **Notices about chats.** With a harness that has `harness::notices`, the ADE says when a chat is done,
+   has failed, has reached its limit or needs you: as a toast while it is in front, as a system notice
+   while it isn't. The harness decides once for all your devices, so one of them rings, and what you
+-  settle on one goes away on the others. The chat you are looking at gets no toast. Settings ›
++  settle on one goes away on the others. The chat you are looking at gets no toast. A toast goes by
++  itself after a few seconds in front of you, and the chat's row keeps saying that it needs you. Settings ›
+   Notifications has sound, notifications, both or off for each device, **Only when a chat needs me**, and
+   **Show chat names in system notifications**, which is off at first. Where the harness knows a function that reaches
+   your phone, **Phone** and **Quiet hours** are there too. With an older harness every browser rings its
+diff --git a/ade/README.md b/ade/README.md
+index a668bd520c..df13e3cb1a 100644
+--- a/ade/README.md
++++ b/ade/README.md
+@@ -140,7 +140,7 @@ A purpose-built agentic chat UI on top of [Lexical](https://lexical.dev). Lives
+ - **Conversation sidebar** — create, delete, auto-title from the first message; **Conversation details** (F2, a double-click or the row menu) edits the name, the one-line description, the agent's switch and the project in one `session::patch-meta` (`session::set-meta` on an older session-manager). On an engine with chat projects (`harness::projects`, chat-projects phase 1) the list groups by project — a colour dot, the folder count, the 3 newest conversations then "N more", "No project" last — with **New project**, **Edit project**, **Move to project** and a second line per row (the status, else the description, else the folder); without them it groups by folder as before. Saved folders live in `harness::folders` ("Add folder"), with the old `harness::projects` ids on an older harness
+ - **Chat header** — the name, the description in a muted line with "by agent · 2m" when the agent wrote it (`harness::set-description`, whose calls the transcript hides), the project and folder chips, and the context pane button (⌘⌥0 / Ctrl+Alt+0)
+ - **A chat in its own window** — **Open in its own window** (the row's menu, the chat's header menu, the command palette) moves a chat to a browser window of its own, at `#/chat/<session id>`: a reload and a bookmark show the same chat. One browser shows a chat in one place, so the main window says where it is and offers **Bring back here** and **Show window**; closing the window brings it back too, and the unsent message with its files goes along each way. A draft written in one window of the browser shows in every other one that has the chat open, side chats too; where two wrote something at once, both are kept. What the chat opens (files, terminals, side chats) stays beside it in that window, whose layout is its own; other chats, **New chat** and pages open in the main window, or in this one when no main window is open. If the browser blocks the window, allow pop-ups for the ADE's address. Not offered on phones, for a chat without a message yet, or in a browser without `BroadcastChannel`
+-- **Notices about chats** — with a harness that has `harness::notices::*`, a chat that is done, failed, reached its limit or needs you says so: a toast while the ADE is in front, a system notice while it isn't (Settings › Notifications, per device). The harness decides once for all devices, one of them rings, and what is settled on one goes away on the others. A toast says what it wants ("Approval needed") and names the chat; a system notice, which a locked screen shows too, names it only with **Show chat names in system notifications**. Neither says anything from the chat itself. **Notifications › Off** in a chat's menu switches them off for that chat, with the `notifications` worker. With the ADE closed on every device nothing arrives, unless the harness has a function that reaches your phone
++- **Notices about chats** — with a harness that has `harness::notices::*`, a chat that is done, failed, reached its limit or needs you says so: a toast while the ADE is in front, a system notice while it isn't (Settings › Notifications, per device). The harness decides once for all devices, one of them rings, and what is settled on one goes away on the others. A toast goes by itself after a few seconds in front of somebody, so it doesn't lie over the page's buttons; the chat's row keeps saying that it needs you. A toast says what it wants ("Approval needed") and names the chat; a system notice, which a locked screen shows too, names it only with **Show chat names in system notifications**. Neither says anything from the chat itself. **Notifications › Off** in a chat's menu switches them off for that chat, with the `notifications` worker. With the ADE closed on every device nothing arrives, unless the harness has a function that reaches your phone
+ - **Notifications from agents and programs** — with the `notifications` worker, whatever calls `notifications::send` reaches you here: a toast with its words and the chat it is from, or a system notice, which says only that there is something for you unless you choose **Show what agents send in system notifications**. One of your devices rings, and what you close on one goes away on the others. **Notifications** in a chat's menu switches them for that chat: on, off, or only for what you named. When an agent switches them, a line over the message box says so, with Undo; when a project or everything goes off, every open console says so
+ - **Context pane** — Checklists first (the lists the agent finished, read from `harness::status`), then Agents, Pull requests, Links, Attachments and Images, read from `harness::context-items` when the engine has it (the whole conversation, not only the loaded window; the pane parses the loaded transcript otherwise), then Tracking, Project, Tickets and Observers; every row has "Show in conversation". On a phone it is a drawer from the right with filter chips and the item count on the header button
+ - **Settings › General › Chat** — Projects (the list, New project) and Session descriptions (`descriptions.agent_writes` through `harness::chat-settings`), shown when the engine has them
+diff --git a/ade/web/src/components/notices/NoticeToasts.tsx b/ade/web/src/components/notices/NoticeToasts.tsx
+index 2580926e76..e94675c37f 100644
+--- a/ade/web/src/components/notices/NoticeToasts.tsx
++++ b/ade/web/src/components/notices/NoticeToasts.tsx
+@@ -19,10 +19,13 @@ import type { Notice, NoticeKind } from '@/lib/notices/harness'
+ import { goesByItself } from '@/lib/notices/shown-notice'
+ import { toastWords } from '@/lib/notices/words'
+ 
+-/** "Done" goes by itself; the rest stays until it is settled or closed. */
++/**
++ * A chat's toast goes by itself, so the page under it stays usable: its row
++ * says that it needs the person for as long as it does.
++ */
+ export const DONE_TOAST_MS = 5_000
+-/** Words somebody wrote take longer to read. */
+-export const TOLD_TOAST_MS = 10_000
++/** Something to do, or words somebody wrote: time to read it. */
++export const LONG_TOAST_MS = 10_000
+ 
+ const ICON: Record<NoticeKind, ReactNode> = {
+   done: <CircleCheck aria-hidden className="size-4 text-ok" />,
+@@ -34,6 +37,12 @@ const ICON: Record<NoticeKind, ReactNode> = {
+   told: <Bell aria-hidden className="size-4 text-ink-faint" />,
+ }
+ 
++function toastTime({ kind, told }: Notice): number | undefined {
++  // Its words are nowhere else, and closed here it is closed everywhere.
++  if (told?.urgent) return undefined
++  return kind === 'done' ? DONE_TOAST_MS : LONG_TOAST_MS
++}
++
+ export function NoticeToasts({
+   desk,
+   name,
+@@ -46,15 +55,13 @@ export function NoticeToasts({
+   const up = useRef(new Map<string, { notice: Notice; name: string }>())
+ 
+   const put = (id: string, notice: Notice, name: string) => {
+-    const passing = goesByItself(notice)
+     const words = toastWords(notice, name)
+     const { link } = notice.told ?? {}
+-    const time = notice.kind === 'told' ? TOLD_TOAST_MS : DONE_TOAST_MS
+     // One that is up keeps its place and changes its words.
+     toastManager.add({
+       id,
+       timeout: 0,
+-      priority: passing ? 'low' : 'high',
++      priority: goesByItself(notice) ? 'low' : 'high',
+       title: words.title,
+       description: words.from ? (
+         <>
+@@ -68,9 +75,9 @@ export function NoticeToasts({
+       ),
+       data: {
+         leadingIcon: ICON[notice.kind],
+-        dismissAfterVisibleMs: passing ? time : undefined,
+-        // Its words are nowhere else: they wait for somebody to be here.
+-        ...(notice.kind === 'told' ? { staysUnless: desk.isWatched } : {}),
++        dismissAfterVisibleMs: toastTime(notice),
++        // All but "done" waits for somebody to be here.
++        ...(notice.kind === 'done' ? {} : { staysUnless: desk.isWatched }),
+         ...(link ? { actionLayout: 'stacked-end' as const } : {}),
+         onReadable: (readable) => desk.readable(notice, readable),
+       },
+diff --git a/ade/web/src/components/notices/NoticesHost.test.tsx b/ade/web/src/components/notices/NoticesHost.test.tsx
+index 5c976c8120..e910c71c54 100644
+--- a/ade/web/src/components/notices/NoticesHost.test.tsx
++++ b/ade/web/src/components/notices/NoticesHost.test.tsx
+@@ -9,7 +9,7 @@ import { ringForCompletionEvent } from '@/lib/completion-bell'
+ import type { Notice } from '@/lib/notices/harness'
+ import { noticeDeviceId, updateNoticeSettings } from '@/lib/notices/settings'
+ import { NoticesHost } from './NoticesHost'
+-import { DONE_TOAST_MS, TOLD_TOAST_MS } from './NoticeToasts'
++import { DONE_TOAST_MS, LONG_TOAST_MS } from './NoticeToasts'
+ ;(
+   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+ ).IS_REACT_ACT_ENVIRONMENT = true
+@@ -92,6 +92,12 @@ const pass = (ms: number) =>
+     await vi.advanceTimersByTimeAsync(ms)
+   })
+ 
++/** Somebody is here. */
++const used = () =>
++  act(async () => {
++    window.dispatchEvent(new Event('pointerdown'))
++  })
++
+ let revision = 0
+ const notice = (patch: Partial<Notice> = {}): Notice => {
+   revision += 1_000
+@@ -337,8 +343,9 @@ describe('NoticesHost', () => {
+     expect(readable()).toEqual(['A chat needs youOpen chat'])
+   })
+ 
+-  it('N36: "done" goes by itself, what needs the person stays', async () => {
++  it('N36: "done" goes soon, what needs the person a little later', async () => {
+     await mount()
++    await used()
+     await show(notice())
+     await show(notice({ id: 'n-b', session_id: 'chat-b', kind: 'done' }))
+     expect(region()?.textContent).toContain('Chat completed')
+@@ -348,6 +355,36 @@ describe('NoticesHost', () => {
+     await pass(DONE_TOAST_MS + 1_000)
+     expect(region()?.textContent).not.toContain('Chat completed')
+     expect(region()?.textContent).toContain('A chat needs you')
++    await pass(LONG_TOAST_MS)
++    expect(region()?.textContent ?? '').not.toContain('A chat needs you')
++  })
++
++  it.each(['needs-you', 'failed', 'limit'] as const)(
++    '%s: waits for somebody, and has its whole time once they are back',
++    async (kind) => {
++      await mount()
++      await show(notice({ kind }))
++      await pass(LONG_TOAST_MS * 3 + 700)
++      expect(readable()).toHaveLength(1)
++      await used()
++      await pass(LONG_TOAST_MS - 1_000)
++      expect(readable()).toHaveLength(1)
++      await pass(2_500)
++      expect(readable()).toEqual([])
++    },
++  )
++
++  it('gone by its time it stays gone, until there is news of that chat', async () => {
++    await mount()
++    await used()
++    const asked = notice()
++    await show(asked)
++    await pass(LONG_TOAST_MS + 1_500)
++    expect(readable()).toEqual([])
++    await show(asked)
++    expect(readable()).toEqual([])
++    await show(notice({ kind: 'failed' }))
++    expect(readable()).toEqual(['Chat failedGroceriesOpen chat'])
+   })
+ 
+   it('N15: four chats are one line, with nothing to open', async () => {
+@@ -468,19 +505,27 @@ describe('what agents and programs send', () => {
+     setChatCapabilitiesForTests({ notices: true, notifications: true })
+     answers([sent])
+     await mount()
+-    await pass(TOLD_TOAST_MS * 3)
++    await pass(LONG_TOAST_MS * 3)
+     // Nobody has touched anything: its words wait.
+     expect(readable()).toHaveLength(1)
+     expect(closed()).toEqual([])
+-    await act(async () => {
+-      window.dispatchEvent(new Event('pointerdown'))
+-    })
+-    await pass(TOLD_TOAST_MS + 500)
++    await used()
++    await pass(LONG_TOAST_MS + 1_500)
+     expect(closed()).toEqual([
+       ['notifications::close', { id: 'x' }, { timeoutMs: 4_000 }],
+     ])
+   })
+ 
++  it('stays until it is closed where it is urgent', async () => {
++    setChatCapabilitiesForTests({ notices: true, notifications: true })
++    answers([{ ...sent, urgency: 'urgent' }])
++    await mount()
++    await used()
++    await pass(LONG_TOAST_MS * 3)
++    expect(readable()).toHaveLength(1)
++    expect(closed()).toEqual([])
++  })
++
+   it('comes when the worker does, without starting the harness’s anew', async () => {
+     answers([sent])
+     await mount()
+diff --git a/ade/web/src/components/ui/Toast.tsx b/ade/web/src/components/ui/Toast.tsx
+index cc32159ee6..bbc2e0f827 100644
+--- a/ade/web/src/components/ui/Toast.tsx
++++ b/ade/web/src/components/ui/Toast.tsx
+@@ -64,6 +64,8 @@ function createBufferedToastManager(): ToastManager {
+ 
+ export const toastManager = createBufferedToastManager()
+ 
++const ASK_EVERY_MS = 1_000
++
+ function ToastVisibleAutoDismiss({
+   toastId,
+   dismissAfterVisibleMs,
+@@ -76,6 +78,7 @@ function ToastVisibleAutoDismiss({
+   /** The pointer or the focus is on the messages: its time starts after that. */
+   held: boolean
+ }) {
++  const asks = staysUnless !== undefined
+   const mayGo = useEffectEvent(() => staysUnless?.() ?? true)
+   // It pauses on visibilitychange, focus and blur: only visible time counts.
+   useEffect(() => {
+@@ -93,15 +96,13 @@ function ToastVisibleAutoDismiss({
+     const start = () => {
+       if (startedAtMs !== null) return
+       startedAtMs = Date.now()
++      const step = asks ? Math.min(remainingMs, ASK_EVERY_MS) : remainingMs
+       timeoutId = window.setTimeout(() => {
+-        if (mayGo()) {
+-          toastManager.close(toastId)
+-          return
+-        }
+         startedAtMs = null
+-        remainingMs = dismissAfterVisibleMs
+-        start()
+-      }, remainingMs)
++        remainingMs = mayGo() ? remainingMs - step : dismissAfterVisibleMs
++        if (remainingMs > 0) start()
++        else toastManager.close(toastId)
++      }, step)
+     }
+     const syncTimer = () => {
+       if (document.visibilityState === 'visible' && document.hasFocus()) start()
+@@ -118,7 +119,7 @@ function ToastVisibleAutoDismiss({
+       window.removeEventListener('blur', syncTimer)
+       pause()
+     }
+-  }, [held, dismissAfterVisibleMs, toastId])
++  }, [held, asks, dismissAfterVisibleMs, toastId])
+ 
+   return null
+ }
+diff --git a/ade/web/src/components/ui/toast-body.tsx b/ade/web/src/components/ui/toast-body.tsx
+index dfd0e132c6..f46c1240a4 100644
+--- a/ade/web/src/components/ui/toast-body.tsx
++++ b/ade/web/src/components/ui/toast-body.tsx
+@@ -38,7 +38,7 @@ export interface ToastData {
+   leadingIcon?: ReactNode
+   /** Closes by itself after this long in front of the person. */
+   dismissAfterVisibleMs?: number
+-  /** Asked when that time is over: without a yes it begins again. */
++  /** Asked every second of that time: with a no it begins again. */
+   staysUnless?: () => boolean
+   /** Whether it lies in front, or behind another one. */
+   onReadable?: (readable: boolean) => void

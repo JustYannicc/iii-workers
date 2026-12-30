@@ -1,0 +1,38 @@
+name: Messages about a chat go by themselves
+on:
+  push:
+    branches: ["proof/notifications-toasts-away-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: 338bc9759f17ba7ed701ffa3740233b8f9699d8a
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  III_URL: "ws://127.0.0.1:9"
+jobs:
+  page:
+    name: "page: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "types, build and format", run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm run build && pnpm exec biome check src/components/notices/NoticeToasts.tsx src/components/notices/NoticesHost.test.tsx src/components/ui/Toast.tsx src/components/ui/toast-body.tsx" }
+          - { what: "page tests 1 of 5", run: "pnpm exec vitest run --shard=1/5" }
+          - { what: "page tests 2 of 5", run: "pnpm exec vitest run --shard=2/5" }
+          - { what: "page tests 3 of 5", run: "pnpm exec vitest run --shard=3/5" }
+          - { what: "page tests 4 of 5", run: "pnpm exec vitest run --shard=4/5" }
+          - { what: "page tests 5 of 5", run: "pnpm exec vitest run --shard=5/5" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: .github/notifications, path: proof, persist-credentials: false }
+      - run: |
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git apply --index ../proof/.github/notifications/part.patch && git diff --cached --stat | tail -8
+          cd .. && rm -rf proof && shopt -s dotglob && mv code/* . && rmdir code
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - run: ${{ matrix.run }}
+        working-directory: ade/web
