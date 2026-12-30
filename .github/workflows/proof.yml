@@ -1,0 +1,138 @@
+name: iii hooks in Claude Code chats, joined
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: https://github.com/JustYannicc/workers.git
+  COMMIT: 7083d66929620b914859a8afed3090263c344078
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: harness tests, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: provider-claude-code tests, folder: provider-claude-code, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: acp-client tests, folder: acp-client, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: home tests, folder: home, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: harness Clippy and format, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: provider-claude-code Clippy and format, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: acp-client Clippy and format, folder: acp-client, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Get the script that builds the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+      - name: Build the pages
+        run: bash "$RUNNER_TEMP/pages.sh" "${{ matrix.folder }}"
+      - name: Schema files, written anew
+        if: contains(matrix.name, 'tests') && matrix.folder != 'home' && matrix.folder != 'acp-client'
+        working-directory: ${{ matrix.folder }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas
+          echo "PATCH-BEGIN"; git diff --binary | gzip -9 | base64 -w 200; echo "PATCH-END"; git diff --stat
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: ${{ matrix.run }}
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [provider-claude-code]
+    name: "${{ matrix.worker }} end to end"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" queue state iii-directory session-manager context-manager cron harness ${{ matrix.worker }}
+      - name: Build and test, as the pull request's workflow does
+        timeout-minutes: 20
+        run: ${{ matrix.worker }}/tests/e2e/run-tests.sh
+      - name: Twice more, to see that it holds
+        timeout-minutes: 10
+        run: for i in 1 2; do ${{ matrix.worker }}/tests/e2e/run-tests.sh --no-build || exit 1; done
+      - name: The logs when it failed
+        if: failure()
+        run: tail -n 60 /tmp/*-e2e-*/logs/*.log || true
+  page:
+    name: The console's tests, types, design rules and wording
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Design rules
+        if: always()
+        run: pnpm --filter chat-app lint:design
+      - name: Style of the changed files
+        if: always()
+        run: cd ade/web && ./node_modules/.bin/biome check src/lib/harnesses.ts src/lib/harnesses.test.ts src/pages/Configuration/tabs/HarnessesSection.tsx src/pages/Configuration/tabs/HarnessesSection.test.tsx src/lib/sessions/stored-records.ts src/lib/sessions/stored-records.test.ts
+      - name: Types
+        if: always()
+        run: pnpm --filter chat-app typecheck
+      - name: Console tests
+        if: always()
+        run: pnpm --filter chat-app test
+      - name: Words
+        if: always()
+        run: sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh
+  policy:
+    name: The tests that read the permissions file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Run them
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+          bash "$RUNNER_TEMP/policy.sh"
