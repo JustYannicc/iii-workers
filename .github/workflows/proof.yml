@@ -1,0 +1,58 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - { name: "2733 harness tests", folder: harness, pages: harness, engine: "yes", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "2733 harness clippy", folder: harness, pages: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "2733 home tests", folder: home, pages: home, run: "cargo test --locked --no-fail-fast --lib --test permissions" }
+          - { name: "2733 policy and terminology", folder: ., run: 'policy' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      # A parent of the commit that adds this file, so the push that starts the run brings it along.
+      COMMIT: 3b8451c16e449f624a57a77220573543d69ddc51
+      TOOLS: https://raw.githubusercontent.com/JustYannicc/workers/proof-tools
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the workers' pages
+        if: matrix.pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" "$TOOLS/pages.sh" && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.pages }}
+          echo "SKIP_UI_BUILD=1" >> "$GITHUB_ENV"
+      - name: Get the engine some tests start
+        if: matrix.engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          # All there is first, then the check: "-D warnings" ends at the first crate that has one.
+          lint() { cargo clippy --locked --all-targets --all-features --keep-going || true; cargo clippy --locked --all-targets --all-features -- -D warnings; }
+          policy() {
+            sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh || return 1
+            curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" "$TOOLS/policy.sh" && bash "$RUNNER_TEMP/policy.sh"
+          }
+          ${{ matrix.run }}
