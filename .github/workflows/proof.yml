@@ -1,7 +1,7 @@
 name: A chat is found by its pull request or branch, with iii's new search (#2738)
 on:
   push:
-    branches: ["proof/search-pr-branch"]
+    branches: ["proof/search-pr-branch-2"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never, III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
@@ -16,7 +16,7 @@ jobs:
     steps:
       - &code
         name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c5b799a277e94bc31227f8d67dea9a4b158a3117 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 059cb6021f7739e27ce1523c1a8e4d59303d9fd1 && git checkout -q FETCH_HEAD
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
@@ -31,6 +31,9 @@ jobs:
       - name: Tests
         if: ${{ !cancelled() }}
         run: cd ${{ matrix.worker }} && cargo test --locked --all-features --no-fail-fast
+      - name: The found pull request, twenty times
+        if: ${{ !cancelled() && matrix.worker == 'session-manager' }}
+        run: cd session-manager && for i in $(seq 20); do cargo test --locked --all-features --lib a_chat_finds_the_pull_request_it_created 2>&1 | grep -E "test result|panicked" || exit 1; done | sort | uniq -c | tee /dev/stderr | grep -q FAILED && exit 1 || true
   console:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
