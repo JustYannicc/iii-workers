@@ -12,14 +12,11 @@ import type { AccountCall, ReadingPost } from "connect/service";
 import { Effect } from "effect";
 
 import { ASSET_FILES, DESK_FILES, JIRA_FILES, WIKI_FILES } from "./files.ts";
-import { HEADERS, standIn } from "./suite.ts";
+import { HEADERS, standIn, TOKEN_SERVICE } from "./suite.ts";
 import { DESK_WITHHELD, WIKI_WITHHELD } from "./withheld-names.ts";
 
 type Kit = ReturnType<typeof defineService>;
 type Call = AccountCall | ReadingPost;
-
-/** The service's id, and its suite's: what CONNECT_SENDERS names. */
-export const TOKEN_SERVICE = "atlassian-token";
 
 /** Where a site answers. A stand-in has one address for every site; the name in it is for tenant_info. */
 export const siteAddress = (site: string) =>

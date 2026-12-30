@@ -9,6 +9,7 @@ import {
   saidOnce,
 } from "iii-effect";
 
+import { accountsFor } from "./accounts-for.ts";
 import {
   accountAt,
   accountFor,
@@ -183,7 +184,7 @@ export const listAccountsLive = implement(listAccounts, (input) =>
   Effect.gen(function* listAccountsHandler() {
     const log = yield* EvlogLogger;
     const onPage = yield* callerIs(appCaller(WORKER));
-    const listing = accountsIncludingSteps(input.service);
+    const listing = accountsFor(input.service);
     const records = yield* onPage ? seeingOwn(listing) : listing;
     const wanted = records.filter(
       (record) =>

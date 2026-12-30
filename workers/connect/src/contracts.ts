@@ -1581,6 +1581,12 @@ export const Service = Schema.Struct({
         "What it is for, in a few plain words (Read, sort and send mail), shown beside its name where a person chooses the services of a sign-in. At most 120 letters, digits, spaces and .,&'()/-, and no dot inside a word (v2.0, e.g.), which could be an address.",
     })
   ),
+  accounts_in: Schema.optionalKey(
+    Schema.Array(ServiceId).check(Schema.isMaxLength(4)).annotate({
+      description:
+        "Other services whose accounts this one's functions use beside its own, such as one for an API token that serves several products. connect::accounts::list then answers those too when asked for this service. It opens nothing: it counts only where this service's worker may send as those accounts, because it registered them too or whoever runs the engine lists it in CONNECT_SENDERS.",
+    })
+  ),
   limited_to: Schema.optionalKey(
     Schema.String.annotate({
       description:
@@ -2833,6 +2839,12 @@ export const listServices = defineFunction({
         ),
         name: Schema.String,
         about: Service.fields.about,
+        accounts_in: Schema.optionalKey(
+          Schema.Array(ServiceId).annotate({
+            description:
+              "Other services whose accounts its functions use too, beside those in accounts. No account in accounts does not mean it has none: connect::accounts::list with this service answers all of them.",
+          })
+        ),
         limited_to: Service.fields.limited_to,
         known_limit: Service.fields.known_limit,
         unticked_because: Service.fields.unticked_because,
@@ -3223,6 +3235,12 @@ export const KeptSignIn = Schema.Struct({
 /** An account in a list, with whether the suite's fixed-name copies hold its credential. */
 const ServiceAccountRow = Schema.Struct({
   ...Account.fields,
+  also_for: Schema.optionalKey(
+    Schema.Array(ServiceId).annotate({
+      description:
+        "Services of other suites whose functions use this account too, beside those in services: an Atlassian API token's are jira, confluence and jira-service-management. Name it in their account as in any other.",
+    })
+  ),
   app_account: Schema.optionalKey(
     AccountLabel.annotate({
       description:
@@ -3308,7 +3326,7 @@ export const listAccounts = defineFunction({
     no: "Only connect's own page is also told which sign-ins are open, which app account a website belongs to and which account its worker does not use; everyone else gets the same accounts.",
   },
   description:
-    "Lists accounts, including sign-ins a worker manages through its own steps. A call names one by its account, which always works, or by its title, except for an account signed in on a website, one its worker signs in, or a title that was another account's before. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",
+    "Lists accounts, including sign-ins a worker manages through its own steps. With service, those that service's functions can use: a member of a suite (gmail) gets the suite's accounts that have it on, and an account kept for another service that serves this one too, such as an Atlassian API token for jira, is among them. A suite's id gets all of the suite's own. A call names one by its account, which always works, or by its title, except for an account signed in on a website, one its worker signs in, or a title that was another account's before. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",
   id: "connect::accounts::list",
   // An observer would see what connect's own page is told: whom an input is for, by name.
   observable: false,

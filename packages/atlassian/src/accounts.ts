@@ -13,7 +13,8 @@ import type { defineService } from "connect/service";
 import { Effect } from "effect";
 import { call } from "iii-effect";
 
-import { TOKEN_SERVICE, tokenAccounts } from "./token.ts";
+import { TOKEN_SERVICE } from "./suite.ts";
+import { tokenAccounts } from "./token.ts";
 
 type Kit = ReturnType<typeof defineService>;
 type Row = typeof Account.Type;

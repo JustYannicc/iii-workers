@@ -30,6 +30,9 @@ export const HEADERS = {
 } as const;
 
 /** The products' path segment under /ex/, as Atlassian spells it. */
+/** The service of an account that is an API token, and its suite: what CONNECT_SENDERS names. */
+export const TOKEN_SERVICE = "atlassian-token";
+
 export type Product = "jira" | "confluence";
 
 /**
@@ -51,6 +54,8 @@ export const atlassian = (product: {
   readonly more_scopes?: readonly string[];
 }): Service => ({
   about: product.about,
+  // One token serves every product (token.ts).
+  accounts_in: [TOKEN_SERVICE],
   api: {
     base_url: api,
     // Points an hour, of the OAuth app everybody here signs in through. Atlassian leaves out what is
