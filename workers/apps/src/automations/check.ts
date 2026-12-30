@@ -7,6 +7,7 @@ import { everyStep, MOST_STEPS } from "./definition.ts";
 import type { Condition, Definition, Step } from "./definition.ts";
 import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
+import { isClosed } from "./iiis-own.ts";
 import { hasHalfLink } from "./links.ts";
 import { isNamed } from "./names.ts";
 import { NOTIFY, START_CHAT, TELL, THINK } from "./next.ts";
@@ -38,6 +39,8 @@ export interface FunctionFacts {
   readonly onlyReads?: boolean;
   /** It says itself that it sends only to the person whose engine this is. */
   readonly tellsPerson?: boolean;
+  /** It says itself whom it reaches in the person's name, as this repository's workers do. */
+  readonly saysWhom?: boolean;
   /** It says itself that it changes only the person's own things and reaches nobody. */
   readonly staysWithPerson?: boolean;
   /** What it must be told to be watched at all, such as which table. */
@@ -326,118 +329,6 @@ const callProblems = (step: CallStep, facts: Facts): readonly string[] => {
         ]
       : []),
   ];
-};
-
-/**
- * Workers whose events no automation may start from. They carry what passes between the person, their
- * agents, their screen and iii itself: every chat's messages, what is dictated, the pages a browser
- * opens, stored values, settings, held calls. iii gives an agent none of them, and an automation is
- * written by one. Times have a trigger of their own, and this worker's own event would start
- * automations from automations. A new worker of that kind belongs here.
- */
-const CLOSED = new Set([
-  "a2ui",
-  "acp-client",
-  "ade",
-  "agent-guard",
-  "approval",
-  "approval-gate",
-  "apps",
-  "auth",
-  "bridge",
-  "browser",
-  "canvas",
-  "capture",
-  "claude",
-  "claude-code",
-  "client-auth",
-  "code-runner",
-  "coder",
-  "codex",
-  "compose",
-  "computer",
-  "configuration",
-  "connect",
-  "context",
-  "cron",
-  "cursor",
-  "database",
-  "devin",
-  "directory",
-  "egress",
-  "engine",
-  "eval",
-  "events",
-  "fp",
-  "gateway",
-  "grok",
-  "harness",
-  "hermes",
-  "http",
-  "ide",
-  "iii",
-  "iii-cloud",
-  "inbox",
-  "ios-simulator",
-  "judge",
-  "lsp",
-  "mcp",
-  "mcp-client",
-  "mcp-server",
-  "memory",
-  "mesh",
-  "observability",
-  "onepassword",
-  "opencode",
-  "pi",
-  "provider",
-  "publish",
-  "queue",
-  "quick-tunnel",
-  "rbac-proxy",
-  "router",
-  "rules",
-  "sandbox",
-  "sandbox-code-runner",
-  "secrets",
-  "sentinel",
-  "session",
-  "shell",
-  "state",
-  "storage",
-  "stream",
-  "system",
-  "tailscale",
-  "tmux",
-  "tunnel",
-  "ui-runtime",
-  "voice",
-  "web-sessions",
-  "workflow",
-]);
-/** iii's families of workers, such as judge-typesafe. */
-const CLOSED_FAMILY = /^(?:judge|memory|provider)-/u;
-/** What a worker of any kind hears of its own settings and secrets. */
-const CLOSED_NAME =
-  /::on[-_](?:config|configuration|options|secret|secrets|settings)(?:[-_]|$)/u;
-
-/** One that carries what an agent's calls answered, and one that is only news of an account. */
-const CLOSED_EVENTS = new Set(["github::on-called"]);
-const OPEN_EVENTS = new Set(["connect::accounts::on-changed"]);
-
-export const isClosed = (event: string): boolean => {
-  // A worker of another namespace is written with it: `laptop/shell::…`.
-  const id = event.replace(/^[^:/]*\//u, "");
-  const worker = id.split("::")[0] ?? "";
-  if (OPEN_EVENTS.has(id)) {
-    return false;
-  }
-  return (
-    CLOSED_EVENTS.has(id) ||
-    CLOSED.has(worker) ||
-    CLOSED_FAMILY.test(worker) ||
-    CLOSED_NAME.test(event)
-  );
 };
 
 const eventProblems = (

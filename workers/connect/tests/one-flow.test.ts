@@ -183,6 +183,99 @@ const wordsOfCode = (file: string): string => {
 /** The protocol and iii's worker for it, which are a kind of sign-in here, not a service. */
 const ORDINARY: ReadonlySet<string> = new Set(["mcp", "mcp client"]);
 
+const press = (trying: string) => ({ trying, type: "bring" }) as const;
+
+describe("a sign-in from the person's own browser", () => {
+  const website = serviceOf("website", { ownBrowser: ["www.example.com"] });
+  const whose = {
+    account: "personal",
+    before: "new",
+    name: "Ada",
+    signIn: "sign-in-1",
+  } as const;
+  const said = "The site says that this sign-in is over.";
+  const brought = (of: string) => ({ of, type: "brought", whose }) as const;
+  const notBrought = (of: string) =>
+    ({ of, said, type: "not-brought" }) as const;
+  const ASKED = [{ type: "bring" }, press("a"), brought("a")] as const;
+  const stepAfter = (...happened: readonly Happened[]) => {
+    let flow = opened(website, []);
+    for (const each of happened) {
+      flow = nextFlow(flow, each);
+    }
+    return flow.step;
+  };
+
+  test("adding an account still opens the site at once", () => {
+    assert.deepEqual(stepAfter(), { at: "waiting" });
+  });
+
+  test("an account is connected only by the yes to exactly the sign-in on screen", () => {
+    const connected = { account: "personal", type: "connected" } as const;
+    assert.deepEqual(stepAfter(...ASKED), { ...whose, at: "whose" });
+    assert.deepEqual(
+      stepAfter(...ASKED, { ...connected, signIn: whose.signIn }),
+      { account: "personal", at: "done" }
+    );
+    for (const other of [connected, { ...connected, signIn: "sign-in-0" }]) {
+      assert.deepEqual(stepAfter(...ASKED, other), { ...whose, at: "whose" });
+      assert.deepEqual(stepAfter(press("a"), other), {
+        at: "bring",
+        trying: "a",
+      });
+    }
+    // A yes that is answered after the person went back to the normal sign-in is not that one's.
+    assert.deepEqual(
+      stepAfter(
+        ...ASKED,
+        { type: "started" },
+        { ...connected, signIn: whose.signIn }
+      ),
+      { at: "waiting" }
+    );
+  });
+
+  test("what the site refused, or a yes that came too late, is handed over again", () => {
+    const again = { at: "bring", said };
+    assert.deepEqual(stepAfter(press("a"), notBrought("a")), again);
+    assert.deepEqual(stepAfter(...ASKED, notBrought(whose.signIn)), again);
+  });
+
+  test("a no is no error", () => {
+    assert.deepEqual(stepAfter(...ASKED, { type: "bring" }), { at: "bring" });
+  });
+
+  test("an answer to another press, or to none, changes nothing", () => {
+    for (const answer of [brought("a"), notBrought("a")]) {
+      assert.deepEqual(stepAfter({ type: "bring" }, answer), { at: "bring" });
+      assert.deepEqual(
+        stepAfter(press("a"), { type: "bring" }, press("b"), answer),
+        { at: "bring", trying: "b" }
+      );
+      assert.deepEqual(stepAfter(press("a"), { type: "started" }, answer), {
+        at: "waiting",
+      });
+      assert.deepEqual(stepAfter(...ASKED, answer), { ...whose, at: "whose" });
+    }
+  });
+
+  test("what comes of a sign-in started before leaves the brought one on screen", () => {
+    const others = [
+      { type: "checking" },
+      { type: "kept" },
+      { said, type: "refused" },
+      { said, type: "stopped" },
+    ] as const;
+    for (const other of others) {
+      assert.deepEqual(stepAfter(press("a"), other), {
+        at: "bring",
+        trying: "a",
+      });
+      assert.deepEqual(stepAfter(...ASKED, other), { ...whose, at: "whose" });
+    }
+  });
+});
+
 /** Every service's id and name, and those only connect knows by a name of its own. */
 const SERVICE_NAMES = new Set(
   [

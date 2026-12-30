@@ -67,6 +67,41 @@ Create a dedicated local directory that supports hard links, owned by the worker
 
 Reserve names beginning with `.cap-t` and `.cap-g` in this directory for temporary sockets. Capture cleans up abandoned temporary sockets on startup and removes its own socket on shutdown.
 
+### Keys for devices
+
+Each device can have a key of its own, which you can take back alone. It comes on top of the login. Off by default. Set these in the worker's environment. They are no settings, because every program on the engine could change one.
+
+| Variable | What it does |
+| --- | --- |
+| `CAPTURE_KEY_ADDRESS` | The listener's address as devices know it, `https://` and without a path, such as `https://capture.example.com:8443`. Devices sign it, so a signature for another server is worth nothing here |
+| `CAPTURE_KEY_FILE` | The list of devices, a SQLite file at an absolute path. It holds public keys, names and dates, and the hash of a waiting code. The worker creates it with mode 0600 in a folder of its own with mode 0700, and doesn't start when either is open to others |
+| `CAPTURE_KEY_REQUIRED` | `yes` refuses devices without a key. `no`, the default, lets them in with the login alone |
+| `CAPTURE_KEY_EXEMPT` | Tailnet addresses, separated by commas, that need no key when one is required. Single addresses only |
+
+**Let a device in** with a code. On the machine the worker runs on, as its user, with the same variables set:
+
+```sh
+node dist/index.js keys new
+```
+
+This prints a code that works once, for ten minutes, and only into a terminal. Type it into the app. To hand the code on without showing it, name the device's address. Such a code counts only when it comes from there, and may go into a pipe:
+
+```sh
+node dist/index.js keys new --for 192.0.2.7
+```
+
+Then compare: `keys list` shows each device with a short fingerprint of its key, and the app shows the same one. Capture also sends you a notice for every new device through the `notify` worker, with the device's name. If that isn't there, it says so in its log and tries again every five minutes.
+
+**Take one off** with `keys remove 2`. Its next request is refused, and running transfers end within about a second. A recording that had arrived whole by then is still kept. That key never comes back. The device makes a new one for a new code. While `CAPTURE_KEY_REQUIRED` isn't `yes`, the login alone is still enough, and the command says so.
+
+**Keep the list out of backups and snapshots.** An older copy put back would let a device in again that was taken off since. A restored server then has no keys, and every device is let in anew with a new code. Don't move or replace the file while the worker runs: nobody with a key gets in then until it starts again.
+
+No function on the engine makes a code or shows the list.
+
+`CAPTURE_KEY_EXEMPT` and `--for` trust the `X-Forwarded-For` header. Tailscale Serve writes it from the connection and drops one the caller sent. Don't use them behind a proxy that passes the caller's own on. Capture doesn't check who connects to it, on a Unix socket either: there the folder's permissions decide.
+
+Turn the requirement on when every device has a key. An app that is refused keeps its captures and sends them later. [WIRE.md](WIRE.md#keys) has the requests, for whoever writes an app.
+
 ### Disk and download limits
 
 Set `CAPTURE_DATA_DIR` to a private, disk-backed directory writable by the worker. The default is `data/capture` under its working directory. With the device listener enabled, startup creates the directory if needed and verifies a private file can be opened, unlinked and written. An existing directory must belong to the worker and have mode 0700. A failed check stops startup without falling back to system temporary storage. Device detail and legacy history keep up to 2 MiB of encoded JSON in memory. Larger responses need temporary space for the complete JSON. If the directory is unavailable or full after startup, history and detail responses larger than 2 MiB return 503 and smaller responses still work. The worker unlinks each file before writing any content and closes it when the transfer ends. Keep this directory off memory-backed filesystems.

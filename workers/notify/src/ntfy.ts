@@ -2,7 +2,12 @@ import { createConnection } from "node:net";
 
 import { Effect, Schema } from "effect";
 
-import { isChatTitle } from "./chat-words.ts";
+import {
+  CHAT_NEEDS_YOU,
+  isChatTitle,
+  STILL_WAITS,
+  WAITS,
+} from "./chat-words.ts";
 import type { notify } from "./contracts.ts";
 import type { Notice, Payload } from "./store.ts";
 
@@ -37,7 +42,9 @@ const PRODUCERS = new Set([
   "connect",
   "google-cloud",
   "gmail",
+  "onepassword",
   "apps",
+  "capture",
 ]);
 const TITLE_BYTES = 240;
 const BODY_BYTES = 4000;
@@ -110,8 +117,21 @@ const titleFrom = (caller: string, title: string) => {
   return seen === "" || seen.startsWith(NAMED) ? seen : `Automation: ${seen}`;
 };
 
+/** Workers whose notices name a website the person has a login for: a device says only whose notice it is. */
+const NAMELESS: ReadonlyMap<string, string> = new Map([
+  ["onepassword", "1Password"],
+]);
+
 /** What a device gets of a notice that is not Inbox's: words alone, short enough, no address. */
 const forDevice = (caller: string, { body, title, urgency }: Input): Input => {
+  const name = NAMELESS.get(caller);
+  if (name !== undefined) {
+    return {
+      body: "Look in iii's Inbox, soon if you didn't expect anything.",
+      title: `${name} has something for you`,
+      ...(urgency !== undefined && { urgency }),
+    };
+  }
   const line = oneLine(withoutAddresses(caller, title));
   return {
     body: within(withoutAddresses(caller, body).trim(), BODY_BYTES),
@@ -195,11 +215,37 @@ const plainNotice = (title: string, message: string): Payload | undefined => {
     : undefined;
 };
 
+/** Inbox's own words for what is answered in the console, with a link to that chat there or to the console. */
+const inConsole = (
+  { body, link, title }: Input,
+  given: string
+): Payload | undefined => {
+  const origin = decisionOrigin(given);
+  if (
+    origin === undefined ||
+    link === undefined ||
+    (body !== WAITS && body !== STILL_WAITS)
+  ) {
+    return;
+  }
+  const start = `${origin}/#/chat/`;
+  const isChat =
+    title === CHAT_NEEDS_YOU &&
+    link.startsWith(start) &&
+    /^(?:[\w.~!*'()-]|%[\dA-F]{2}){1,1536}$/u.test(link.slice(start.length));
+  const isConsole = title === "Your Inbox needs you" && link === `${origin}/`;
+  // As loud as what the harness says in the same words.
+  return isChat || isConsole
+    ? { click: link, message: body, priority: 4, title }
+    : undefined;
+};
+
 // The engine names the caller. Never take an address, topic or sender from the request.
 export const prepare = (
   caller: string,
   input: Input,
-  origin: string
+  origin: string,
+  consoleOrigin = ""
 ): Payload | undefined => {
   // Another worker's links stay in iii and in the chat. Never make them device actions.
   const shown = caller === "inbox" ? input : forDevice(caller, input);
@@ -208,6 +254,10 @@ export const prepare = (
   }
   const { link, title, body: message } = shown;
   if (link !== undefined) {
+    const opened = inConsole(shown, consoleOrigin);
+    if (opened !== undefined) {
+      return opened;
+    }
     if (
       title !== approval ||
       message !== "Open the link to see it and allow or deny it." ||

@@ -11,7 +11,12 @@ import { askedKey } from "../asked-again.ts";
 import type { Manage } from "../manage.ts";
 import { useIsOld } from "../outdated.tsx";
 import { removingIn } from "../removing.ts";
-import { askedAgain, removingNow, serviceLimits } from "../state.ts";
+import {
+  askedAgain,
+  removingNow,
+  serviceLimits,
+  websiteTries,
+} from "../state.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import type { AheadAt } from "./ahead.ts";
 import { Said } from "./app-form.tsx";
@@ -20,6 +25,7 @@ import type { MenuEntry } from "./flow.ts";
 import { serviceFrom } from "./from-rows.ts";
 import { withLimit } from "./limit.ts";
 import { OpenBeside } from "./open-beside.tsx";
+import { OwnBrowserButton } from "./own-browser-button.tsx";
 import { ServiceRow } from "./service-row.tsx";
 import type { Account, Service } from "./service.ts";
 import { SwitchWatch } from "./switch-watch.tsx";
@@ -31,11 +37,17 @@ import {
 } from "./ways.ts";
 import type { AskingOf } from "./ways.ts";
 
+const takesOwn = (suite: SuiteRow) =>
+  serviceFrom(suite).ownBrowser !== undefined;
+
 /** Why something failed that no dialog said already, such as a removal. */
 const SaidOnRow = ({
   inDialog,
+  onOwnBrowser,
   problem,
 }: {
+  /** Hands over the sign-in of the person's own browser, after a new one failed. */
+  readonly onOwnBrowser: (() => void) | undefined;
   /** Whether the dialog is open, which says it itself. */
   readonly inDialog: boolean;
   readonly problem: string | null;
@@ -45,7 +57,12 @@ const SaidOnRow = ({
   if (seen !== read) {
     setRead(seen);
   }
-  return problem === null || problem === seen ? null : <Said said={problem} />;
+  return problem === null || problem === seen ? null : (
+    <>
+      <Said said={problem} />
+      <OwnBrowserButton onPress={onOwnBrowser} />
+    </>
+  );
 };
 
 /** What the row says of a way in beside the service's own. */
@@ -69,6 +86,7 @@ export const AccountsRow = ({
   onGive,
   onMenu,
   onOffer,
+  onOwnBrowser,
   onStart,
   onSwitchOn,
   saidIn,
@@ -91,6 +109,8 @@ export const AccountsRow = ({
   readonly onMenu: (at: Entrance, account: string, entry: MenuEntry) => void;
   /** Signs in to a website for an account of the service. */
   readonly onOffer: (at: Entrance, account: string) => void;
+  /** The person hands over the sign-in of their own browser in the place of an open one. */
+  readonly onOwnBrowser: (at: Entrance, row: AccountRow | undefined) => void;
   readonly onStart: Start;
   /** The page that switches a way's APIs on was opened. */
   readonly onSwitchOn: (at: Entrance) => void;
@@ -101,6 +121,7 @@ export const AccountsRow = ({
 }) => {
   const marked = useAtomValue(removingNow);
   const asked = useAtomValue(askedAgain);
+  const tries = useAtomValue(websiteTries);
   const [main] = entrances;
   const limitsRead = useAtomValue(serviceLimits);
   // The row can't say how old a figure is, so it waits for this visit's. The menu shows the last ones.
@@ -168,6 +189,20 @@ export const AccountsRow = ({
       onGive={({ id, through }, wanted) => {
         onGive(entranceOf(through?.id), id, wanted);
       }}
+      onOwnBrowserOf={({ id, status, through }) => {
+        const at = entranceOf(through?.id);
+        const row = at.suite.accounts.find(({ account }) => account === id);
+        const { does } = status.fix ?? {};
+        // Never on an account that works, nor while its own sign-in is open.
+        return (does === "sign-in" || does === "confirm") &&
+          row !== undefined &&
+          row.openSignIn === undefined &&
+          takesOwn(at.suite)
+          ? () => {
+              onOwnBrowser(at, row);
+            }
+          : undefined;
+      }}
       onKept={({ id, through }) => {
         const { suite } = entranceOf(through?.id);
         const row = suite.accounts.find(({ account }) => account === id);
@@ -193,12 +228,23 @@ export const AccountsRow = ({
             onCancel={(row) => {
               onCancel(at, row);
             }}
+            onOwnBrowser={(row) => {
+              onOwnBrowser(at, row);
+            }}
             onStart={onStart}
           >
             {saidIn === at.suite.id && about}
           </OpenBeside>
           <SaidOnRow
             inDialog={saidIn === at.suite.id}
+            onOwnBrowser={
+              // The sentence can be about a removal: only a sign-in's has another way.
+              takesOwn(at.suite) && tries[at.suite.id] !== undefined
+                ? () => {
+                    onOwnBrowser(at, undefined);
+                  }
+                : undefined
+            }
             problem={problemLeft(at.suite, at.problem)}
           />
           <SwitchWatch openedAt={switching[at.suite.id]} suite={at.suite} />

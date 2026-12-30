@@ -1,12 +1,14 @@
 // An agent's writes. Each is one commit by the agent on the vault's current revision, under the
 // single-writer lock, so it always lands; then every device is told, also when only the folder could not follow. obsidian::edit alone works on
-// an older revision (the one the text was read at) and may conflict. The wide event has the path
-// and the commit, never the text.
+// an older revision (the one the text was read at) and may conflict. New notes go in the agents'
+// folder and no move crosses its edge (agents-folder.ts). The wide event has the path and the
+// commit, never the text.
 import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { amongAgents, mayMake, mayMove } from "./agents-folder.ts";
 import { current, agent, vaultIo } from "./context.ts";
 import {
   append,
@@ -27,7 +29,7 @@ import { absorbFolder, land } from "./folder.ts";
 import { gitText } from "./git.ts";
 import { indexNotes } from "./links.ts";
 import { commitEdits, exclusively, fileAt, isAncestor } from "./repository.ts";
-import type { Edit } from "./repository.ts";
+import type { Author, Edit } from "./repository.ts";
 import { allNotes, notePath, staysInside } from "./vault.ts";
 import type { Folder } from "./vault.ts";
 
@@ -60,14 +62,16 @@ const textAt = (dir: string, head: string | undefined, path: string) =>
 const separated = (text: string) => (text.endsWith("\n") ? text : `${text}\n`);
 
 /** Plans and lands one write on the current revision, then tells the devices. */
-const write = <E>(
+export const write = <E>(
   label: string,
-  plan: (context: Context) => Effect.Effect<Planned, E>
+  plan: (context: Context) => Effect.Effect<Planned, E>,
+  /** An agent's, unless it says otherwise. */
+  by?: Author
 ) =>
   Effect.gen(function* writeEffect() {
     const log = yield* EvlogLogger;
     const context = yield* current;
-    const author = agent(context.values.agentName);
+    const author = by ?? agent(context.values.agentName);
     const { landing, planned } = yield* vaultIo(
       exclusively(
         Effect.gen(function* landWrite() {
@@ -144,7 +148,12 @@ export const appendDailyLive = implement(appendDaily, ({ date, text }) =>
       const day = date ?? today(timeZone);
       const path = yield* spelled(
         context.folder,
-        yield* notePath(dailyPath(day, dailyFolder, dailyFormat))
+        yield* notePath(
+          amongAgents(
+            context.folder.agents,
+            dailyPath(day, dailyFolder, dailyFormat)
+          )
+        )
       );
       return yield* appendTo(context, path, text);
     })
@@ -155,6 +164,7 @@ export const createLive = implement(create, ({ content, path: given }) =>
   write("obsidian::create", (context) =>
     Effect.gen(function* planCreate() {
       const path = yield* spelled(context.folder, yield* notePath(given));
+      yield* mayMake(context.folder.agents, path);
       if ((yield* textAt(context.dir, context.head, path)) !== undefined) {
         return yield* new NoteExists({ path });
       }
@@ -174,6 +184,7 @@ export const moveLive = implement(move, ({ path: given, to }) =>
     Effect.gen(function* planMove() {
       const path = yield* spelled(context.folder, yield* notePath(given));
       const target = yield* spelled(context.folder, yield* notePath(to));
+      yield* mayMove(context.folder.agents, path, target);
       const bytes = yield* textAt(context.dir, context.head, path);
       if (bytes === undefined) {
         return yield* new NoteNotFound({ path: given });

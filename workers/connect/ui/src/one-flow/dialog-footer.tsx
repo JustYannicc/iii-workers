@@ -1,8 +1,9 @@
 // The buttons at the end of the dialog: what each step can go on with, and the way out of it.
 import { Button } from "console-blocks/ui/button";
 
-import type { Flow, Happened } from "./flow.ts";
+import type { Flow, Happened, Step } from "./flow.ts";
 import { useLate } from "./late.ts";
+import { OwnBrowserButton } from "./own-browser-button.tsx";
 import { PageButton } from "./page-button.tsx";
 import type { Service } from "./service.ts";
 import { FIX_WORDS } from "./status.ts";
@@ -50,12 +51,56 @@ const AfterAWhile = ({
     </Button>
   ) : null;
 
+const AfterDone = ({
+  onClose,
+  onPage,
+  step: { called, page },
+}: {
+  readonly onClose: () => void;
+  readonly onPage: ((page: PageFix) => void) | undefined;
+  readonly step: Extract<Step, { readonly at: "done" }>;
+}) => (
+  <>
+    <Button
+      onClick={onClose}
+      variant={page === undefined ? "default" : "ghost"}
+    >
+      Done
+    </Button>
+    {page !== undefined && (
+      <PageButton
+        called={called}
+        onOpen={() => {
+          onPage?.(page);
+        }}
+        url={page.url}
+      >
+        {FIX_WORDS[page.does]}
+      </PageButton>
+    )}
+  </>
+);
+
+/** Sends what was pasted or chosen, once: not while the site is being asked. */
+const GiveIt = ({
+  formId,
+  step,
+}: {
+  readonly formId: string;
+  readonly step: Extract<Step, { readonly at: "bring" }>;
+}) => (
+  <Button disabled={step.trying !== undefined} form={formId} type="submit">
+    Use this sign-in
+  </Button>
+);
+
 export const Footer = ({
   asksApp,
   editing,
   flow,
   formId,
   none,
+  onBring,
   onClose,
   onHappen,
   onOpenAgain,
@@ -73,6 +118,8 @@ export const Footer = ({
   readonly formId: string;
   /** Whether the service has no app to go back to. */
   readonly none: boolean;
+  /** After one that failed: hands over the sign-in of the person's own browser, where it is taken. */
+  readonly onBring: (() => void) | undefined;
   readonly onClose: () => void;
   readonly onHappen: (happened: Happened) => void;
   readonly onOpenAgain: (() => void) | undefined;
@@ -125,6 +172,18 @@ export const Footer = ({
         </>
       );
     }
+    case "bring": {
+      return (
+        <>
+          {cancel}
+          <GiveIt formId={formId} step={flow.step} />
+        </>
+      );
+    }
+    // Its answers stand beside the question; closing is a no.
+    case "whose": {
+      return cancel;
+    }
     case "checking": {
       return (
         <>
@@ -138,33 +197,13 @@ export const Footer = ({
       );
     }
     case "done": {
-      const { page } = flow.step;
-      return (
-        <>
-          <Button
-            onClick={onClose}
-            variant={page === undefined ? "default" : "ghost"}
-          >
-            Done
-          </Button>
-          {page !== undefined && (
-            <PageButton
-              called={flow.step.called}
-              onOpen={() => {
-                onPage?.(page);
-              }}
-              url={page.url}
-            >
-              {FIX_WORDS[page.does]}
-            </PageButton>
-          )}
-        </>
-      );
+      return <AfterDone onClose={onClose} onPage={onPage} step={flow.step} />;
     }
     case "failed": {
       return (
         <>
           {cancel}
+          <OwnBrowserButton onPress={onBring} />
           <Button onClick={retry?.onPress ?? goBack}>
             {retry?.words ?? "Try again"}
           </Button>

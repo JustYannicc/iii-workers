@@ -6,9 +6,10 @@ import { Effect, Option, Schema } from "effect";
 
 import { HistoryReadFailure } from "../history-contract.ts";
 import { usageDay } from "./calendar.ts";
+import { protectHistoryId } from "./history-ids.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import { migrateHistoryPrivacy } from "./history-migration.ts";
-import { init } from "./history-schema.ts";
+import { busyTimeoutMs, init } from "./history-schema.ts";
 
 export interface HistoryEvent {
   readonly id: string;
@@ -69,17 +70,56 @@ const ProgressRow = Schema.Struct({
 type Progress = typeof ProgressRow.Type;
 const decodeProgress = Schema.decodeUnknownSync(ProgressRow);
 
+/** Ids made with another key match none in the file, so every request read again would count twice. */
+const requireSameKey = (db: DatabaseSync, key: HistoryKey) => {
+  const value = protectHistoryId(key, "check:gateway-history");
+  // A file from before this check takes the key it is opened with.
+  db.prepare(
+    "INSERT INTO history_key SELECT ? WHERE NOT EXISTS (SELECT 1 FROM history_key)"
+  ).run(value);
+  if (
+    db.prepare("SELECT 1 FROM history_key WHERE check_value = ?").get(value) ===
+    undefined
+  ) {
+    throw new HistoryReadFailure({
+      message:
+        "The history file was written with another key for its ids. Use that key again, or start with a new file.",
+    });
+  }
+};
+
+const hasTable = (db: DatabaseSync, name: string) =>
+  db
+    .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?")
+    .get(name) !== undefined;
+
+/** Whether the file has rows and nothing yet to tell whose key made their ids, as before that check. */
+export const hasUnmarkedRows = (db: DatabaseSync | null) =>
+  db !== null &&
+  hasTable(db, "events") &&
+  db.prepare("SELECT 1 FROM events LIMIT 1").get() !== undefined &&
+  !(
+    hasTable(db, "history_key") &&
+    db.prepare("SELECT 1 FROM history_key").get() !== undefined
+  );
+
 export const openHistory = (
   Database: typeof DatabaseSync,
   path: string,
-  key: HistoryKey
+  key: HistoryKey,
+  busyMs = busyTimeoutMs
 ) => {
-  mkdirSync(fsPath.dirname(path), { mode: 0o700, recursive: true });
-  closeSync(openSync(path, "a", 0o600));
+  // A database in memory has no file, and one of that name would be left behind.
+  if (path !== ":memory:") {
+    mkdirSync(fsPath.dirname(path), { mode: 0o700, recursive: true });
+    closeSync(openSync(path, "a", 0o600));
+  }
   const db = new Database(path);
   try {
     db.exec(init);
+    db.exec(`PRAGMA busy_timeout = ${busyMs}`);
     migrateHistoryPrivacy(db, key);
+    requireSameKey(db, key);
     return db;
   } catch (error) {
     db.close();
@@ -149,6 +189,11 @@ export const markError = (
   );
 };
 
+/** For a source nothing is imported for: only a saved page clears the error of the others. */
+export const clearError = (db: DatabaseSync, source: string) => {
+  db.prepare("UPDATE progress SET error = NULL WHERE source = ?").run(source);
+};
+
 export const beginRun = (
   db: DatabaseSync,
   source: string,
@@ -168,6 +213,40 @@ export const storedZone = (db: DatabaseSync, source: string) =>
       .get(source)?.time_zone
   );
 
+const isRegrouping = (db: DatabaseSync, source: string) =>
+  db
+    .prepare("SELECT 1 FROM history_zone_rebuild WHERE source = ?")
+    .get(source) !== undefined;
+
+const regrouping = () =>
+  new HistoryReadFailure({
+    message:
+      "The history is being regrouped for a new time zone. Try again once that is done.",
+  });
+
+/** The zone of a source without rows, or a refusal when the file groups its days by another one. */
+export const adoptZone = (db: DatabaseSync, source: string, zone: string) => {
+  transaction(db, () => {
+    if (isRegrouping(db, source)) {
+      throw regrouping();
+    }
+    const stored = Option.getOrUndefined(storedZone(db, source));
+    if (
+      stored === undefined &&
+      db.prepare("SELECT 1 FROM events WHERE source = ? LIMIT 1").get(source)
+    ) {
+      throw regrouping();
+    }
+    if (stored === undefined) {
+      db.prepare("INSERT INTO history_zone VALUES (?, ?)").run(source, zone);
+    } else if (stored !== zone) {
+      throw new HistoryReadFailure({
+        message: `The history file groups its days by ${stored}, not by ${zone}.`,
+      });
+    }
+  });
+};
+
 const insertEvents = (
   db: DatabaseSync,
   source: string,
@@ -177,6 +256,10 @@ const insertEvents = (
     INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (source, id) DO NOTHING
   `);
+  // A row behind the regrouping's position would keep the old day for good.
+  if (isRegrouping(db, source)) {
+    throw regrouping();
+  }
   const zone = storedZone(db, source);
   if (Option.isNone(zone)) {
     throw new TypeError("History has no configured time zone");
@@ -240,19 +323,28 @@ const fileSize = (path: string) => (existsSync(path) ? statSync(path).size : 0);
 const fileBytes = (path: string) =>
   fileSize(path) + fileSize(`${path}-wal`) + fileSize(`${path}-shm`);
 
+/** What the file takes, without the room of rows already deleted, which the next ones fill. */
+export const usedBytes = (db: DatabaseSync, path: string) =>
+  fileBytes(path) -
+  Number(db.prepare("PRAGMA freelist_count").get()?.freelist_count ?? 0) *
+    Number(db.prepare("PRAGMA page_size").get()?.page_size ?? 0);
+
 const deleteOldestEvents = (db: DatabaseSync, limit: number) =>
   Number(
-    transaction(
-      db,
-      () =>
-        db
-          .prepare(`
+    transaction(db, () => {
+      const { changes } = db
+        .prepare(`
           DELETE FROM events WHERE (source, id) IN (
             SELECT source, id FROM events ORDER BY at, source, id LIMIT ?
           )
         `)
-          .run(limit).changes
-    )
+        .run(limit);
+      // The days before that are no longer known, for every source that lost some.
+      db.exec(
+        "UPDATE progress SET started = (SELECT min(at) FROM events WHERE source = progress.source)"
+      );
+      return changes;
+    })
   );
 
 const emptyJournal = (db: DatabaseSync) =>
@@ -289,19 +381,30 @@ const compact = (db: DatabaseSync): string | undefined => {
  * much room lasts for about sixty syncs that each add a thousandth of the history.
  */
 const ROOM = 0.15;
+/** SQLite's own largest file. */
+const NO_LIMIT = 4_294_967_294;
 
 /**
  * Shrink the history file by dropping its oldest events until it fits the configured quota. It is
  * compacted before the first of them goes: where that fails, as on a full disk, no try drops more.
+ *
+ * `fetched` are the sources another process fetches. Such a fetch saves its oldest requests last, so what
+ * goes meanwhile would leave a hole in it, or be all of another source: the limit waits until it is through.
  */
 export const pruneToSize = (
   db: DatabaseSync,
   path: string,
   targetBytes: number,
-  maxBytes: number
+  maxBytes: number,
+  fetched: readonly string[] = []
 ): HistoryQuotaResult => {
   if (path === ":memory:") {
     return { bytesBefore: 0, bytesAfter: 0, rowsPruned: 0 };
+  }
+  if (fetched.some((source) => checkpointOf(progressOf(db, source)) !== null)) {
+    db.exec(`PRAGMA max_page_count = ${NO_LIMIT}`);
+    const bytes = fileBytes(path);
+    return { bytesAfter: bytes, bytesBefore: bytes, rowsPruned: 0 };
   }
   const isHeld = !emptyJournal(db);
   const bytesBefore = fileBytes(path);

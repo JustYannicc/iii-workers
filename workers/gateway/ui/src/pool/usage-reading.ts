@@ -31,7 +31,7 @@ import type { Result } from "./pool-types.ts";
 import { summarize } from "./summary-data.ts";
 import type { SummaryState } from "./summary-data.ts";
 import type { Breakdown } from "./summary-model.ts";
-import { summaryRange } from "./summary-range.ts";
+import { summaryRange, untilWhen } from "./summary-range.ts";
 import type { RangeChoice, SummaryBounds } from "./summary-range.ts";
 
 export interface UsageReading {
@@ -40,6 +40,8 @@ export interface UsageReading {
   /** Null when it was not read by model. */
   readonly models: Result<UsageSeries> | null;
   readonly overview: Result<UsageOverview>;
+  /** When it was read, which is not where its range ends once the history is no longer fetched. */
+  readonly readAt: number;
   readonly status: Result<HistoryStatus>;
 }
 
@@ -95,9 +97,11 @@ export const readUsage = ({
       );
     const reading = yield* Effect.gen(function* readParts() {
       const status = yield* ask(historyStatus, {});
+      const readAt = now();
       const bounds = summaryRange(
         choice,
-        now(),
+        // A history that is no longer fetched is read up to its end, or its last days would look empty.
+        untilWhen(readAt, status.ok ? status.value.endedAt : undefined),
         status.ok ? status.value.timezone : "UTC"
       );
       const window = { from: bounds.from, to: bounds.to };
@@ -109,7 +113,7 @@ export const readUsage = ({
         ],
         { concurrency: "unbounded" }
       );
-      return { bounds, forecast, models, overview, status };
+      return { bounds, forecast, models, overview, readAt, status };
     }).pipe(Effect.forkScoped);
     yield* Effect.raceFirst(Deferred.await(refused), Fiber.join(reading));
     if (yield* Deferred.isDone(refused)) {
@@ -133,11 +137,14 @@ export interface UsageView {
 
 /** A reading as the page shows it: by lab until its models are read. */
 const viewOf = (
-  { bounds, forecast, models, overview, status }: UsageReading,
+  { bounds, forecast, models, overview, readAt, status }: UsageReading,
   by: Breakdown
 ) => ({
   shownBy: models === null ? ("provider" as const) : by,
-  state: summarize(bounds, status, overview, forecast, models),
+  state: {
+    ...summarize(bounds, status, overview, forecast, models),
+    readAt,
+  },
 });
 
 /** What the page shows of its usage. */

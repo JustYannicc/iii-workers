@@ -87,7 +87,11 @@ export const readDailyLive = implement(readDaily, ({ date }) =>
       return yield* new NoteNotFound({ path: wanted });
     }
     const note = yield* readNote(folder, path);
-    return { ...summary(note), content: note.text, revision: head ?? "" };
+    return {
+      ...summary(folder, note),
+      content: note.text,
+      revision: head ?? "",
+    };
   })
 );
 

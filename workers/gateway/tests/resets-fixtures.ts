@@ -9,7 +9,7 @@ import type { MemoryState } from "iii-effect";
 import { resetsList, resetUse } from "../src/contracts.ts";
 import { claudeActive, codexIdle, FIXTURE_NOW } from "./fixtures.ts";
 import { harness } from "./harness.ts";
-import type { Answer, Seen } from "./harness.ts";
+import type { Answer, noteInMemory, Seen } from "./harness.ts";
 
 export const CLAUDE = claudeActive.auth_index;
 export const CODEX = codexIdle.auth_index;
@@ -97,10 +97,16 @@ export const said = (
 export const world = (
   given: {
     readonly answers?: Readonly<Record<string, Answer>>;
+    /** Answers of one account alone, by its index. */
+    readonly answersOf?: Readonly<
+      Record<string, Readonly<Record<string, Answer>>>
+    >;
     readonly credits?: Schema.JsonArray;
     readonly files?: readonly unknown[];
     readonly grants?: Schema.JsonArray;
     readonly holder?: string;
+    readonly notify?: NonNullable<Parameters<typeof harness>[1]>["notify"];
+    readonly resetNote?: ReturnType<typeof noteInMemory>;
     readonly now?: number;
     readonly caller?: string | null;
     readonly resetQuota?: Answer;
@@ -162,7 +168,11 @@ export const world = (
     }
     const received = decodeCall(body);
     calls.push(received);
-    return vendor.get(received.url) ?? said({ error: "no such address" }, 404);
+    return (
+      given.answersOf?.[received.auth_index]?.[received.url] ??
+      vendor.get(received.url) ??
+      said({ error: "no such address" }, 404)
+    );
   };
   const state = given.state ?? memoryState();
   const proxy = harness(
@@ -174,6 +184,8 @@ export const world = (
     {
       caller: given.caller === undefined ? "browser:models" : given.caller,
       now: () => given.now ?? FIXTURE_NOW,
+      ...(given.notify !== undefined && { notify: given.notify }),
+      ...(given.resetNote !== undefined && { resetNote: given.resetNote }),
       respond,
       state,
     }

@@ -23,8 +23,14 @@ import {
   listAccountsLive,
   signInLive,
   sweepDue,
+  sweepEnding,
 } from "../src/account-functions.ts";
 import { freshNonce } from "../src/approval.ts";
+import {
+  bringSignInLive,
+  confirmBroughtLive,
+  dropBroughtLive,
+} from "../src/brought.ts";
 import { downloadLive, jsonLive } from "../src/calls.ts";
 import type { Step } from "../src/contracts.ts";
 import { discoverLive, discoveriesLive } from "../src/discovery.ts";
@@ -58,6 +64,14 @@ import { discardLive } from "../src/unconfirmed-functions.ts";
 export const sweepNow = defineFunction({
   description: "Runs the keep-alive's sweep once.",
   id: "web-sessions::sweep-now",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ checked: Schema.Int, unroutable: Schema.Int }),
+});
+
+/** The job between the hours, run now. */
+export const sweepEndingNow = defineFunction({
+  description: "Runs the sweep of owed renewals once.",
+  id: "web-sessions::sweep-ending-now",
   input: Schema.Struct({}),
   output: Schema.Struct({ checked: Schema.Int, unroutable: Schema.Int }),
 });
@@ -248,6 +262,9 @@ export const harness = (
     canSignInLive,
     continueSignInLive,
     endSignInLive,
+    bringSignInLive,
+    confirmBroughtLive,
+    dropBroughtLive,
     checkLive,
     forgetLive,
     discardLive,
@@ -260,6 +277,7 @@ export const harness = (
     handOverCancelLive,
     handOverOnDoneLive,
     implement(sweepNow, () => sweepDue.pipe(Effect.orDie)),
+    implement(sweepEndingNow, () => sweepEnding.pipe(Effect.orDie)),
     implement(startNow, () => tellOfKept.pipe(Effect.orDie, Effect.as({})))
   ).pipe(
     Layer.merge(options.functions ?? Layer.empty),

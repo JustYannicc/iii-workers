@@ -212,11 +212,17 @@ const drill = async (cluster: Cluster) => {
     },
     fencedAtMs
   );
-  fencedAtMs = Date.now();
-  await source(
-    `INSERT INTO ledger_intervals SELECT at_ms,jsonb_build_object('bucket',at_ms),'[]'
-      FROM generate_series(${firstBucket}::bigint,${fencedAtMs - quarter},${quarter}) at_ms`
-  );
+  // The capture requires every quarter that has closed by its fence. One can
+  // end at any moment of this drill, so a later fence takes the new one along.
+  const fenceClosedQuarters = async () => {
+    fencedAtMs = Date.now();
+    await source(
+      `INSERT INTO ledger_intervals SELECT at_ms,jsonb_build_object('bucket',at_ms),'[]'
+        FROM generate_series(${firstBucket}::bigint,${fencedAtMs - quarter},${quarter}) at_ms
+        ON CONFLICT (bucket) DO NOTHING`
+    );
+  };
+  await fenceClosedQuarters();
   // One account an administrator disconnected and one still being
   // disconnected: both holds must come back from a restore as they were.
   const held = `to_timestamp(${fencedAtMs - 60_000} / 1000.0)`;
@@ -427,7 +433,7 @@ const drill = async (cluster: Cluster) => {
     );
   const recorded = await trail("managed");
   assert.equal(recorded.length, 3);
-  fencedAtMs = Date.now();
+  await fenceClosedQuarters();
   rmSync(file("EVIDENCE"));
   run("capture", "managed");
   await clone();

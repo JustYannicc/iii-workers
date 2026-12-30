@@ -9,6 +9,7 @@ import {
   Stream,
 } from "effect";
 import { call, EvlogLogger, implement, saidOnce } from "iii-effect";
+import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import { findInstance, requireKeyDestination } from "../destinations.ts";
 import { HistoryPricesUrl } from "../environment.ts";
@@ -18,6 +19,7 @@ import type { Instance } from "../settings.ts";
 import { resolveHistoryIdKey } from "./history-id-key.ts";
 import { digest } from "./history-ids.ts";
 import { importFromManager } from "./history-import.ts";
+import type { AdminKey } from "./history-import.ts";
 import { DAY_MS } from "./history-queries.ts";
 import {
   newHistoryQuotaSummary,
@@ -41,7 +43,7 @@ const syncKey = (instance: HistoryInstance, config: Config) =>
   digest(
     instance.name,
     instance.history.url,
-    instance.history.adminKey,
+    instance.history.adminKey ?? "",
     config.timeZone,
     config.historyRetentionDays,
     config.historyMaxPageBytes,
@@ -145,27 +147,58 @@ export const historyStartupLayer = Layer.effectDiscard(
   })
 );
 
-const syncSource = (
-  instance: HistoryInstance,
-  config: Config,
-  source: string,
-  reconcile: boolean,
-  refusedKeys: Map<string, string>
-) =>
+const fromSecret = (ref: string) => ({
+  label: ref,
+  read: resolveSecret(ref).pipe(
+    Effect.mapError(() =>
+      historyFailure("The CPA Manager Plus admin secret could not be resolved.")
+    )
+  ),
+});
+
+/**
+ * One sync of one source: the file's upkeep (old rows, a new time zone, its size, the prices) and, with
+ * an admin key, what Manager Plus has that the file has not.
+ */
+const syncSource = <R>(input: {
+  readonly name: string;
+  readonly url: string;
+  readonly source: string;
+  readonly config: Pick<
+    Config,
+    | "historyMaxFileBytes"
+    | "historyMaxPageBytes"
+    | "historyMaxPagesPerSync"
+    | "historyPagePauseMs"
+    | "historyReconcileDays"
+    | "historyReconcileRequests"
+    | "historyRetentionDays"
+    | "requestSeconds"
+    | "timeZone"
+  >;
+  readonly reconcile: boolean;
+  readonly refusedKeys: Map<string, string>;
+  readonly adminKey: AdminKey<R> | undefined;
+  /** The sources without a key, which only `history fetch` adds to. */
+  readonly fetched: readonly string[];
+}) =>
   Effect.gen(function* sync() {
-    const { history } = instance;
-    yield* requireKeyDestination(
-      instance.name,
-      "history",
-      history.url,
-      history.adminKey
-    );
+    const {
+      adminKey,
+      config,
+      fetched,
+      name,
+      reconcile,
+      refusedKeys,
+      source,
+      url,
+    } = input;
     const idKey = yield* resolveHistoryIdKey();
     const store = (yield* HistoryStore).withKey(idKey);
     const pricesUrl = yield* HistoryPricesUrl;
     const log = yield* EvlogLogger;
     log.set({
-      gateway: { instance: instance.name },
+      gateway: { instance: name },
       history: { source: "CPA Manager Plus" },
     });
     const now = yield* Clock.currentTimeMillis;
@@ -189,6 +222,7 @@ const syncSource = (
         store,
         targetBytes,
         config.historyMaxFileBytes,
+        fetched,
         quota
       ).pipe(
         Effect.tapError(({ message }) =>
@@ -196,29 +230,43 @@ const syncSource = (
         ),
         Effect.tapError(() => sayHistoryQuotaPrune(quota))
       );
-    // A source that never synced has no row yet to keep the failure in.
-    yield* store("markAttempt", source, now);
-    yield* fit(reserveBytes);
+    if (adminKey !== undefined) {
+      // A source that never synced has no row yet to keep the failure in.
+      yield* store("markAttempt", source, now);
+    }
+    yield* fit(
+      adminKey === undefined ? config.historyMaxFileBytes : reserveBytes
+    );
     const [imported] = yield* Effect.all(
       [
-        importFromManager({
-          store,
-          source,
-          idKey,
-          refusedKeys,
-          config: history,
-          maxPageBytes: config.historyMaxPageBytes,
-          maxPagesPerSync: config.historyMaxPagesPerSync,
-          maxFileBytes: config.historyMaxFileBytes,
-          quota,
-          timeout: config.requestSeconds,
-          now,
-          cutoff,
-          pagePauseMs: config.historyPagePauseMs,
-          timeZone: config.timeZone,
-          reconcileDays: reconcile ? config.historyReconcileDays : 0,
-          reconcileRequests: config.historyReconcileRequests,
-        }).pipe(Effect.result),
+        adminKey === undefined
+          ? Effect.succeed(Result.succeed(0))
+          : importFromManager({
+              store,
+              source,
+              idKey,
+              refusedKeys,
+              url,
+              adminKey,
+              maxPageBytes: config.historyMaxPageBytes,
+              maxPagesPerSync: config.historyMaxPagesPerSync,
+              maxFileBytes: config.historyMaxFileBytes,
+              makeRoom: (targetBytes, maxBytes) =>
+                pruneHistoryToSize(
+                  store,
+                  targetBytes,
+                  maxBytes,
+                  fetched,
+                  quota
+                ),
+              timeout: config.requestSeconds,
+              now,
+              cutoff,
+              pagePauseMs: config.historyPagePauseMs,
+              timeZone: config.timeZone,
+              reconcileDays: reconcile ? config.historyReconcileDays : 0,
+              reconcileRequests: config.historyReconcileRequests,
+            }).pipe(Effect.result),
         refreshPrices(store, pricesUrl, config.requestSeconds, now),
       ],
       { concurrency: 2 }
@@ -229,6 +277,9 @@ const syncSource = (
     }
     yield* fit(config.historyMaxFileBytes);
     yield* sayHistoryQuotaPrune(quota);
+    if (adminKey === undefined) {
+      yield* store("clearError", source);
+    }
     const rowsAdded = imported.success;
     log.set({ history: { rowsAdded } });
     return { rowsAdded };
@@ -254,14 +305,31 @@ export const historySyncLive = implement(
       if (jobs.active.has(source)) {
         return { rowsAdded: 0 };
       }
+      if (history.adminKey !== undefined) {
+        yield* requireKeyDestination(
+          instance.name,
+          "history",
+          history.url,
+          history.adminKey
+        );
+      }
       jobs.active.add(source);
-      return yield* syncSource(
-        instance,
+      return yield* syncSource({
+        adminKey:
+          history.adminKey === undefined
+            ? undefined
+            : fromSecret(history.adminKey),
         config,
-        source,
+        fetched: config.instances
+          .filter(hasHistory)
+          .filter((other) => other.history.adminKey === undefined)
+          .map((other) => historySource(other.name, other.history.url)),
+        name: instance.name,
         reconcile,
-        jobs.refusedKeys
-      ).pipe(
+        refusedKeys: jobs.refusedKeys,
+        source,
+        url: history.url,
+      }).pipe(
         Effect.ensuring(
           Effect.gen(function* complete() {
             jobs.active.delete(source);

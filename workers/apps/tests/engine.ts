@@ -127,6 +127,8 @@ export interface World {
   guardSays: Schema.Json | undefined;
   /** Whether automations may only read and tell the person. */
   onlyReads: boolean;
+  /** Whether the settings let automations start chats. */
+  startsChats: boolean;
   /** Whether the worker's settings could not be read yet, so that it goes by the ones it ships. */
   settingsUnread: boolean;
   /** What a model answers a thinking step. */
@@ -156,6 +158,7 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   settingsUnread: false,
   marks: {},
   onlyReads: false,
+  startsChats: true,
   held: [],
   messages: new Map(),
   observed: [],
@@ -200,6 +203,15 @@ const FUNCTIONS = new Map<string, object>([
     "notify::send",
     { metadata: { on_behalf: "sends_to_person" }, request_schema: {} },
   ],
+  // As iii has them: none says anything of itself.
+  ...[
+    "harness::send",
+    "harness::spawn",
+    "session::set-harness",
+    "codex::harness::turn",
+    "kanban::ticket::start",
+    "fp::pipe",
+  ].map((id) => [id, { metadata: {}, request_schema: {} }] as const),
   [
     "mail::list",
     {
@@ -396,6 +408,7 @@ export const SETTINGS = {
   mostChatsPerRun: 3,
   mostRunsPerHour: 3,
   onlyReads: false,
+  startsChats: true,
 };
 
 type Services = ChatCounts | IIIWorker | Scope.Scope | Store | Triggers;
@@ -416,7 +429,11 @@ export const onWorld = async <A, E>(
     Layer.provide(
       world.settingsUnread
         ? settings.layer
-        : settings.of({ ...SETTINGS, onlyReads: world.onlyReads })
+        : settings.of({
+            ...SETTINGS,
+            onlyReads: world.onlyReads,
+            startsChats: world.startsChats,
+          })
     ),
     Layer.provideMerge(standIns(world)),
     Layer.provideMerge(

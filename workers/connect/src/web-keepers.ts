@@ -8,9 +8,13 @@ import { servedBy } from "./redirects.ts";
 
 /** Whether a keeper serves this function now, so connect may read from it or send it names. */
 export const servedByKeeper = Effect.fn("connect.servedByKeeper")(
-  function* servedByKeeper(functionId: string) {
+  function* servedByKeeper(
+    functionId: string,
+    /** For an internal function, which the engine lists only when asked to. */
+    internal?: boolean
+  ) {
     const { webKeepers } = yield* Operator;
-    const host = yield* servedBy(functionId);
+    const host = yield* servedBy(functionId, internal);
     return Option.isSome(host) && webKeepers.includes(host.value);
   }
 );

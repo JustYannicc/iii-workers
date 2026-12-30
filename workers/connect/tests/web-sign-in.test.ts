@@ -67,6 +67,10 @@ const theirCanSignIn = defineFunction({
   id: "web-sessions::accounts::can-sign-in",
   input: Schema.Struct({ site: Schema.String }),
   output: Schema.Struct({
+    brings: Schema.optionalKey(Schema.Array(Schema.String)),
+    brings_line: Schema.optionalKey(
+      Schema.Struct({ host: Schema.String, name: Schema.String })
+    ),
     reason: Schema.optionalKey(Schema.String),
     ready: Schema.Boolean,
     route: Schema.optionalKey(Schema.String),
@@ -84,6 +88,8 @@ const theirContinue = defineFunction({
 interface Keeper {
   readonly signIn?: "answers" | "fails";
   readonly ready?: {
+    readonly brings?: readonly string[];
+    readonly brings_line?: { readonly host: string; readonly name: string };
     readonly ready: boolean;
     readonly why?: string;
     readonly route_state?: string;
@@ -456,6 +462,47 @@ test("a route that is not up: why as connect's code, and the route's name only w
     },
   });
   assert.ok(!seen(exit).includes(PLANTED));
+});
+
+test("a site that takes the sign-in of the person's own browser: its hosts, and the line that holds it", async () => {
+  const brings = ["www.example.com", "login.example.com"];
+  const line = { host: "login.example.com", name: "access-token" };
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* canSignIn() {
+      yield* services.set(network.id, network);
+      return {
+        any: yield* ask("web-sessions", { ready: { brings, ready: true } }),
+        one: yield* ask("web-sessions", {
+          ready: { brings, brings_line: line, ready: true },
+        }),
+        // Another site's request, and words in place of a name: the first line, as where none is said.
+        elsewhere: yield* ask("web-sessions", {
+          ready: {
+            brings,
+            brings_line: { ...line, host: "login.example.org" },
+            ready: true,
+          },
+        }),
+        words: yield* ask("web-sessions", {
+          ready: {
+            brings,
+            brings_line: { ...line, name: "access token" },
+            ready: true,
+          },
+        }),
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { any, elsewhere, one, words } = exit.value;
+  for (const answer of [any, elsewhere, words]) {
+    assert.deepEqual(answer.own_hosts, brings);
+    assert.equal("own_line" in answer, false);
+  }
+  assert.deepEqual(one.own_hosts, brings);
+  assert.deepEqual(one.own_line, line);
 });
 
 test("an unfamiliar state keeps the route and the page, with one settings read per minute", async ({

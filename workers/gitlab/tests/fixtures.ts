@@ -57,12 +57,15 @@ export const allowShownWhole = <I>(
 export const gitlab = (
   answer: Answer | ConnectFailure | ((sent: Sent) => Answer | ConnectFailure),
   {
+    caller = { worker: "harness" },
     intercept,
     onEvent,
     owner,
     stored,
     ...options
   }: {
+    /** Who calls, by the engine's own word: an agent's calls come from the harness. */
+    readonly caller?: { readonly worker: string };
     readonly intercept?: TestLayerOptions["intercept"];
     readonly logLines?: number;
     readonly onEvent?: (event: WideEvent) => void;
@@ -87,7 +90,7 @@ export const gitlab = (
     answer,
     {
       account: { site: options.site ?? "gitlab.example.com" },
-      caller: { worker: "harness" },
+      caller,
       ...given({ intercept, onEvent, owner }),
       service: service.service,
     }

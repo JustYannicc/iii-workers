@@ -14,7 +14,7 @@ import {
   usageSeries,
 } from "../../src/history-contract.ts";
 import type { UsageRange } from "../../src/history-contract.ts";
-import { resetsList, resetUse } from "../../src/resets-contract.ts";
+import { resetsList, resetsUsed, resetUse } from "../../src/resets-contract.ts";
 import type { Account } from "../src/types.ts";
 import type { ResetScene } from "./resets.ts";
 import { fixtureResets } from "./resets.ts";
@@ -152,6 +152,9 @@ export const fixtureConsole = (options?: FixtureOptions) => {
       }
       case accountsList.id: {
         return await fixture.list();
+      }
+      case resetsUsed.id: {
+        return { instance: "main", on: false, uses: [] };
       }
       case resetsList.id: {
         const { accounts } = await fixture.list();

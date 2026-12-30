@@ -314,7 +314,7 @@ export const makeSiteLookup = (
             available: [],
             product,
             reason:
-              "No Atlassian site answers at the address given with the API token. Remove the account on Connections and paste the token again with the first part of the address, before .atlassian.net.",
+              "No Atlassian site answers at the address given with the API token. Remove the account on Connections and paste the token again with the site's address.",
           });
     });
 

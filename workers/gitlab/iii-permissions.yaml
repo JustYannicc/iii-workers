@@ -22,6 +22,10 @@ rules:
   - "!gitlab::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!gitlab::on-account-removed"
+  # The way for Git to fetch a project as the account, for the ide worker alone once the person asked
+  # for that project. It refuses every other caller; an agent asks for a clone in its chat.
+  - "!gitlab::relay::open"
+  - "!gitlab::relay::close"
   # The events' polls ask GitLab on the worker's own clock.
   - "!gitlab::on-merge-request-changed::poll"
   - "!gitlab::on-issue-changed::poll"

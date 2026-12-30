@@ -59,6 +59,7 @@ import {
 import { answersFile, isSuccess } from "./file-answers.ts";
 import { isFollowed, REDIRECTS } from "./http-redirects.ts";
 import { safeIdentity } from "./identity-filter.ts";
+import type { Identity } from "./identity-filter.ts";
 import {
   afterAnswer,
   fillInputs,
@@ -346,21 +347,20 @@ const plainName = (text: string | undefined): string | undefined => {
 export const identityOf = (
   service: Service,
   body: unknown
-): { readonly id: string; readonly name: string } | undefined => {
+): Identity | undefined => {
   if (service.identity === undefined) {
     return undefined;
   }
-  const { id: idField, name: nameField } = service.identity;
-  const id = plainName(field(body, idField));
-  return id === undefined
-    ? undefined
-    : {
-        id,
-        name:
-          (nameField === undefined
-            ? undefined
-            : plainName(field(body, nameField))) ?? id,
-      };
+  const { email: emailField, id: idField, name: nameField } = service.identity;
+  const read = (name: string | undefined) =>
+    name === undefined ? undefined : plainName(field(body, name));
+  const id = read(idField);
+  if (id === undefined) {
+    return undefined;
+  }
+  const email = read(emailField);
+  const who = { id, name: read(nameField) ?? id };
+  return email === undefined ? who : { ...who, email };
 };
 
 /** The request that asks the service who is signed in, when it has one. */
@@ -593,7 +593,7 @@ export interface WhoAnswer {
   readonly status: number;
   /** The service said in the body that the token is refused (api.token_refused). */
   readonly refusedInBody?: true;
-  readonly identity: { readonly id: string; readonly name: string } | undefined;
+  readonly identity: Identity | undefined;
   /** The service named someone, but in words connect will not keep: the key, or one like it. */
   readonly withheld?: true;
 }
@@ -608,14 +608,33 @@ const secretPart = (service: Service, token: string) =>
 /** An opaque id may look like a key. It must still hold no piece of the actual key. */
 export const keptIdentity = (
   service: Service,
-  identity: { readonly id: string; readonly name: string },
+  identity: Identity,
   token: Redacted.Redacted
-): { readonly id: string; readonly name: string } | undefined =>
+): Identity | undefined =>
   safeIdentity(
     identity,
     [secretPart(service, Redacted.value(token))],
     service.identity?.opaque_id
   );
+
+/**
+ * The email a check's answer says of the person an account is already known to be: connect keeps it
+ * for one connected before its service's description named the field. The answer reaches here with
+ * the credential taken out of it.
+ */
+export const emailIn = (
+  service: Service,
+  personId: string,
+  { body }: Pick<SentAnswer, "body">
+): string | undefined => {
+  const who =
+    identityRequest(service) === undefined
+      ? undefined
+      : identityOf(service, body);
+  return who?.id === personId
+    ? safeIdentity(who, [], service.identity?.opaque_id)?.email
+    : undefined;
+};
 
 /** The token as the service wants it: a bearer token, or a key in a header or the query. */
 export const credential = (

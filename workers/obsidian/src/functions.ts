@@ -5,6 +5,7 @@ import nodePath from "node:path";
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { isUnchecked } from "./agents-folder.ts";
 import { current } from "./context.ts";
 import { backlinks, list, NoteNotFound, read, search } from "./contracts.ts";
 import { indexNotes, linkName, linksIn, same } from "./links.ts";
@@ -25,9 +26,10 @@ export const visible = (folder: Folder, paths: readonly string[]) =>
 
 export const titleOf = (path: string) =>
   nodePath.posix.basename(path, nodePath.posix.extname(path));
-export const summary = (file: NoteFile) => ({
+export const summary = (folder: Folder, file: NoteFile) => ({
   ...file,
   title: titleOf(file.path),
+  unchecked: isUnchecked(folder.agents, file.path),
 });
 const cut = (text: string) =>
   text.length > 200 ? `${text.slice(0, 199)}…` : text;
@@ -47,7 +49,7 @@ export const withSummaries = (folder: Folder, notes: readonly Lines[]) =>
       const byPath = new Map(files.map((file) => [file.path, file]));
       return notes.flatMap(({ lines, path }) => {
         const file = byPath.get(path);
-        return file === undefined ? [] : [{ ...summary(file), lines }];
+        return file === undefined ? [] : [{ ...summary(folder, file), lines }];
       });
     })
   );
@@ -91,7 +93,10 @@ export const listLive = implement(list, ({ folder: under, limit = 100 }) =>
         total: files.length,
       },
     });
-    return { notes: files.slice(0, limit).map(summary), total: files.length };
+    return {
+      notes: files.slice(0, limit).map((file) => summary(folder, file)),
+      total: files.length,
+    };
   })
 );
 
@@ -204,7 +209,7 @@ export const readLive = implement(read, ({ path: given }) =>
       },
     });
     return {
-      ...summary(note),
+      ...summary(folder, note),
       content: note.text,
       links: unique,
       properties: propertiesOf(note.text),

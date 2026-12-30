@@ -563,11 +563,15 @@ const WATCH = /::(?:(?:un)?watch|watch-look)$/u;
 const hasNoRule = (id: string) =>
   /::(?:describe|on-)/u.test(id) || WATCH.test(id);
 
+/** For the ide worker alone, once the person asked for a project to be cloned: closed to agents. */
+const FOR_THE_IDE = ["gitlab::relay::close", "gitlab::relay::open"];
+
 /** What concerns nobody else in any project, so it has none beside it that asks. */
 const ASKS_NOWHERE = [
   "gitlab::project::create",
   "gitlab::on-account-removed",
   "gitlab::todo::done",
+  ...FOR_THE_IDE,
 ];
 test("what runs without asking has one beside it that asks, but for a few", () => {
   const specs = Object.values(contracts).filter(
@@ -590,10 +594,14 @@ test("what runs without asking has one beside it that asks, but for a few", () =
 });
 
 test("the permissions let an agent call only what reads or runs without asking", () => {
-  const allowed = readFileSync(
+  const rules = readFileSync(
     new URL("../iii-permissions.yaml", import.meta.url),
     "utf-8"
-  ).matchAll(/^ {2}- (?<id>gitlab::\S+)$/gmu);
+  );
+  for (const id of FOR_THE_IDE) {
+    assert.ok(rules.includes(`\n  - "!${id}"\n`), `${id} is denied by name`);
+  }
+  const allowed = rules.matchAll(/^ {2}- (?<id>gitlab::\S+)$/gmu);
   const isOpen = Schema.is(
     Schema.Union([
       Schema.Struct({ id: Schema.String, readOnly: Schema.Literal(true) }),
@@ -604,7 +612,9 @@ test("the permissions let an agent call only what reads or runs without asking",
     ])
   );
   const runsFreely = Object.values(contracts).flatMap((one) =>
-    isOpen(one) && !hasNoRule(one.id) ? [one.id] : []
+    isOpen(one) && !hasNoRule(one.id) && !FOR_THE_IDE.includes(one.id)
+      ? [one.id]
+      : []
   );
   assert.deepEqual(
     Array.from(allowed, ({ groups }) => groups?.id ?? "").toSorted(),

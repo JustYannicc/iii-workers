@@ -9,6 +9,7 @@ import type { Service } from "./contracts.ts";
 import { newAppProblem } from "./new-app-link.ts";
 import { say } from "./said.ts";
 import type { Said } from "./said.ts";
+import { isProvidersPage } from "./service-choice.ts";
 
 /** Words that hold an address: a scheme, or anything the page would turn into a link. */
 const HOLDS_ADDRESS = /:\/\/|www\./iu;
@@ -101,6 +102,19 @@ const whyNotWithout = ({ connecting, suite }: Service): Said | undefined => {
   return connecting.adds === undefined
     ? say("connecting.without-adds")
     : undefined;
+};
+
+/** Why the page that keeps a sign-in from ending cannot be drawn as a link, if it cannot. */
+export const whyNotEndsEarly = (service: Service): Said | undefined => {
+  if (service.ends_early === undefined) {
+    return undefined;
+  }
+  const url = service.ends_early.at.replaceAll("{project}", "1");
+  return (
+    whyNotGetIt(say("connecting.at.ends-early"), { url }) ??
+    // Any worker may describe a service, and the page is one people trust with their sign-ins.
+    (isProvidersPage(service, url) ? undefined : say("connecting.not-its-page"))
+  );
 };
 
 /** Why a service's `connecting` cannot be taken, if it cannot. */

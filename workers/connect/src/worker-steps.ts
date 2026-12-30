@@ -55,7 +55,32 @@ const RowService = slug(
   "The service whose row it is, such as messages-bridges-whatsapp."
 );
 
-/** What one step answers: something to show, fields to ask, a tab to sign in in, done, or refused. */
+const Done = Schema.Struct({
+  done: Schema.Struct({
+    id: Text(MOST_TEXT, "Who signed in, as the network names them for good."),
+    name: Text(
+      MOST_TEXT,
+      "Who signed in, as the person knows them, such as a phone number. Shown only when it says nothing of how the sign-in is built or where; else the account is shown without a name."
+    ),
+  }),
+}).annotate({
+  description:
+    "The sign-in finished. For a name whose login needed the person, the worker ends that old login here and records the new one. If connect then refuses who signed in, it calls forget for the name, which ends the new login, and the account stays as connect kept it, needing a sign-in again.",
+});
+
+const Refused = Schema.Struct({
+  refused: Schema.Struct({
+    why: Text(
+      MOST_WHY,
+      "Why, in plain words; connect shows it only when it names no address."
+    ),
+  }),
+});
+
+/** More than any site sets. */
+const MOST_COOKIES = 400;
+
+/** What one step answers: something to show, fields to ask, a tab to sign in in, whose it is, done, or refused. */
 export const StepAnswer = Schema.Union([
   Schema.Struct({
     data: Text(
@@ -94,26 +119,16 @@ export const StepAnswer = Schema.Union([
     description:
       "The person signs in on the network's own page, in a tab of iii's browser the worker opened: connect's page opens that tab in iii's Browser panel and asks for the next step until it answers something else.",
   }),
+  Done,
   Schema.Struct({
-    done: Schema.Struct({
-      id: Text(MOST_TEXT, "Who signed in, as the network names them for good."),
-      name: Text(
-        MOST_TEXT,
-        "Who signed in, as the person knows them, such as a phone number. Shown only when it says nothing of how the sign-in is built or where; else the account is shown without a name."
-      ),
+    whose: Schema.Struct({
+      name: Text(MOST_TEXT, "Whose account it is, as the network says it."),
     }),
   }).annotate({
     description:
-      "The sign-in finished. For a name whose login needed the person, the worker ends that old login here and records the new one. If connect then refuses who signed in, it calls forget for the name, which ends the new login, and the account stays as connect kept it, needing a sign-in again.",
+      "The network took a sign-in from the person's own browser. Nobody uses the account before the person says that it is theirs (::confirm); without an answer it stays so, listed by ::available as unconfirmed.",
   }),
-  Schema.Struct({
-    refused: Schema.Struct({
-      why: Text(
-        MOST_WHY,
-        "Why, in plain words; connect shows it only when it names no address."
-      ),
-    }),
-  }),
+  Refused,
 ]);
 
 /** What removing an account does beyond this machine, on either answer of `available`. */
@@ -131,6 +146,34 @@ const note = Schema.optionalKey(
     "One sentence for the person that connect's page shows on the row for as long as the worker says it, such as that a sign-in which did not finish may have left a session at the service, and where to end it. Left out when there is nothing to say."
   )
 );
+
+/** Which sign-in from the person's own browser an answer of theirs is to. */
+const BroughtId = Text(
+  MOST_TEXT,
+  "Which one it is: made anew for each, so that an answer never counts for another."
+);
+
+/** What a sign-in from the person's own browser is of, on either answer of `available`. */
+const own = {
+  brings: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "The hosts whose cookies ::bring takes. Left out where a sign-in from the person's own browser cannot be taken over.",
+    })
+  ),
+  unconfirmed: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        account: AccountLabel,
+        name: Text(MOST_TEXT, "Whose account it is, as the network says it."),
+        sign_in: BroughtId,
+      })
+    ).annotate({
+      description:
+        "The accounts signed in from the person's own browser that wait for their yes (::confirm).",
+    })
+  ),
+};
 
 /** The network or its bridge could not be reached: nothing was decided, ask again later. */
 export class StepUnavailable extends Schema.TaggedError<StepUnavailable>()(
@@ -167,15 +210,89 @@ export const workerSteps = (worker: string) => ({
     internal: true,
     observable: false,
     output: Schema.Union([
-      Schema.Struct({ available: Schema.Literal(true), note, removing }),
+      Schema.Struct({
+        available: Schema.Literal(true),
+        note,
+        removing,
+        ...own,
+      }),
       Schema.Struct({
         available: Schema.Literal(false),
         note,
         removing,
+        ...own,
         why: Text(MOST_WHY, "Why it cannot start now, for the person."),
       }),
     ]),
     readOnly: true,
+  }),
+  bring: defineFunction({
+    callerBound: true,
+    description:
+      "Takes the cookies of a sign-in the person has in their own browser, for connect alone: the next first step uses them in place of a new sign-in. Only a network that says brings in ::available takes them. Optional.",
+    error: Schema.Union([NotConnect, StepUnavailable]),
+    id: `${worker}::sign-in::bring`,
+    input: Schema.Struct({
+      // Blanked by iii's SDK wherever it does record inputs, for the `secret` in its name.
+      secret_cookies: Schema.Array(
+        Schema.Struct({ name: Schema.String, value: Schema.String })
+      ).check(Schema.isMaxLength(MOST_COOKIES)),
+      service: RowService,
+    }),
+    internal: true,
+    observable: false,
+    onBehalf: "nobody_else",
+    output: Schema.Union([
+      Schema.Struct({
+        brought: Schema.Literal(true),
+        mark: Schema.optionalKey(
+          Text(
+            MOST_TEXT,
+            "Which one it is, for ::drop-brought: nothing of the cookies can be read from it."
+          )
+        ),
+      }),
+      Refused,
+    ]),
+  }),
+  dropBrought: defineFunction({
+    callerBound: true,
+    description:
+      "Forgets the cookies ::bring took, for connect alone, when the person left before a sign-in used them: exactly the one with that mark, never a newer one. Optional, for a worker that serves bring.",
+    error: Schema.Union([NotConnect, StepUnavailable]),
+    id: `${worker}::sign-in::drop-brought`,
+    input: Schema.Struct({ mark: Schema.NonEmptyString, service: RowService }),
+    internal: true,
+    keeps:
+      "Only this machine's unused copy goes: the person's own browser stays signed in, and they can hand it over again.",
+    observable: false,
+    onBehalf: "nobody_else",
+    output: Schema.Struct({ dropped: Schema.Boolean }),
+  }),
+  confirm: defineFunction({
+    callerBound: true,
+    description:
+      "The person's answer to whose account a sign-in from their own browser is, for connect alone. A yes keeps it: only then is the account used. A no signs it out at the network, in the browser it came from too. An answer to another one than waits now is over and changes nothing. Optional, for a worker that serves bring.",
+    error: Schema.Union([NotConnect, StepUnavailable]),
+    id: `${worker}::sign-in::confirm`,
+    input: Schema.Struct({
+      account: AccountLabel,
+      service: RowService,
+      sign_in: BroughtId,
+      yes: Schema.Boolean,
+    }),
+    internal: true,
+    observable: false,
+    onBehalf: "nobody_else",
+    output: Schema.Union([
+      Done,
+      Schema.Struct({
+        over: Schema.Literal(true).annotate({
+          description: "It waits no more: ended by the no, or gone before it.",
+        }),
+      }),
+      Refused,
+    ]),
   }),
   check: defineFunction({
     callerBound: true,

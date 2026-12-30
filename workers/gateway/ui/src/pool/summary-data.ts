@@ -19,6 +19,7 @@ export interface SummaryState {
   readonly capacity: Result<PoolCapacityHistory | null>;
   readonly status: Result<HistoryStatus>;
   readonly forecastError?: string;
+  readonly readAt?: number;
 }
 
 export const resultOf = <A, E>(

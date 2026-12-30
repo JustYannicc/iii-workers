@@ -117,6 +117,8 @@ export const stockItems = (): Effect.Effect<
     readonly actions: readonly NeedYouItem[];
     /** The ids of the items that a chat's own notice could tell of. Never a held call's. */
     readonly chatCards: ReadonlySet<string>;
+    /** The conversation each item waits in, by the item's id: a sub-agent's is the one it belongs to. */
+    readonly chats: ReadonlyMap<string, string>;
     readonly items: readonly Item[];
     readonly stockAvailable: boolean;
     readonly unreadable: number;
@@ -163,6 +165,9 @@ export const stockItems = (): Effect.Effect<
     );
     return {
       actions,
+      chats: new Map(
+        sources.map(({ id, root_session_id: chat }) => [id, chat])
+      ),
       chatCards,
       items: inboxItems,
       stockAvailable,

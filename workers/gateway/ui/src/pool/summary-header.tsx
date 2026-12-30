@@ -9,7 +9,12 @@ import {
   plural,
 } from "./summary-format.ts";
 import { incident } from "./summary-insights.ts";
-import { maxRangeDays, rangeKey, summaryRange } from "./summary-range.ts";
+import {
+  maxRangeDays,
+  rangeKey,
+  summaryRange,
+  untilWhen,
+} from "./summary-range.ts";
 import type {
   sinceOption,
   RangeChoice,
@@ -128,12 +133,19 @@ export const HistorySetup = ({
   </section>
 );
 
+/** Until when a history was fetched that nothing newer is fetched for. */
+export interface HistoryEnd {
+  readonly at: string;
+  readonly unfinished: boolean;
+}
+
 export const Header = function Header({
   controls,
   updating,
   readAgo,
   since,
   bounds,
+  ended,
   now,
 }: {
   controls: SummaryControls;
@@ -143,6 +155,7 @@ export const Header = function Header({
   /** The page's clock tick, so labels stay stable between renders. */
   now: number;
   bounds: SummaryBounds | undefined;
+  ended?: HistoryEnd | undefined;
 }) {
   const fixed = ([7, 30, 90] as const).map<RangeChoice>((days) => ({
     kind: "days",
@@ -157,7 +170,7 @@ export const Header = function Header({
     choice.kind === "days"
       ? `${choice.days} days`
       : sinceLabel(
-          summaryRange(choice, now, bounds?.timeZone),
+          summaryRange(choice, untilWhen(now, ended?.at), bounds?.timeZone),
           choice.first,
           month
         );
@@ -207,6 +220,15 @@ export const Header = function Header({
           />
         </div>
       </div>
+      {ended !== undefined && (
+        <p className="pool-caption-pretty">
+          {`Usage up to ${formatDay(ended.at, bounds?.timeZone)}, when it was last fetched. ${
+            ended.unfinished
+              ? "That fetch has not finished, so older requests are still missing."
+              : "Newer requests are not in these figures."
+          }`}
+        </p>
+      )}
       {controls.range.kind === "since" && bounds && (
         <p className="pool-caption-pretty">
           {bounds.bounded

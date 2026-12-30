@@ -86,6 +86,9 @@ import {
   setDefaultAccountLive,
   signInLive,
 } from "./functions.ts";
+import { closeGitRelayLive, openGitRelayLive } from "./git-relay.ts";
+import { AccountNews, accountNewsLayer } from "./git-relay/account-news.ts";
+import { gitRelaysLayer } from "./git-relay/relays.ts";
 import { gitHubCliLayer } from "./github-cli.ts";
 import { listenForRunners } from "./github-runner-socket.ts";
 import { gitHubSignInsLive } from "./github-sign-in.ts";
@@ -145,7 +148,13 @@ import {
 } from "./oauth-client-functions.ts";
 import { listClientsLive } from "./oauth-client-list.ts";
 import { oauthLive } from "./oauth.ts";
-import { operatorLayer, sendersChecked } from "./operator.ts";
+import { operatorLayer, ownChatsChecked, sendersChecked } from "./operator.ts";
+import { keepOwnChatKeys, mcpClientsMakeOwnLive } from "./own-chat-keys.ts";
+import {
+  ownSignInLive,
+  ownSignInNoLive,
+  ownSignInYesLive,
+} from "./own-sign-in.ts";
 import { PAGE_ROUTES } from "./page-routes.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
 import { refusalsLive } from "./refused-registrations.ts";
@@ -186,6 +195,11 @@ import {
   stepsRenameLive,
   stepsWorkersChangedLive,
 } from "./steps-manage.ts";
+import {
+  stepsBringLive,
+  stepsConfirmLive,
+  stepsDropBroughtLive,
+} from "./steps-own.ts";
 import { stepSignInsLayer } from "./steps-sign-ins.ts";
 import { stepsStepLive } from "./steps.ts";
 import { stockConnectionsLayer } from "./stock-connections.ts";
@@ -272,6 +286,7 @@ const announce = Layer.effect(
   Announce,
   Effect.gen(function* announceService() {
     const context = yield* Effect.context<IIIWorker>();
+    const { tell } = yield* AccountNews;
     return {
       send: (change) =>
         call(accountChanged, change).pipe(
@@ -279,6 +294,8 @@ const announce = Layer.effect(
           Effect.catchTag("CallFailed", (failed) =>
             Effect.logWarning(`nobody was told: ${failureName(failed)}`)
           ),
+          // A relay open as this account ends at once when it may not go on.
+          Effect.ensuring(tell),
           Effect.provideContext(context)
         ),
     };
@@ -317,6 +334,7 @@ const functions = serve(
   mcpClientsListLive,
   mcpClientsShownLive,
   mcpClientsRevokeLive,
+  mcpClientsMakeOwnLive,
   engineClientsListLive,
   engineClientsCreateLive,
   engineClientsRevokeLive,
@@ -355,6 +373,8 @@ const functions = serve(
   requestLive,
   requestExactLive,
   requestSecretLive,
+  openGitRelayLive,
+  closeGitRelayLive,
   callToolLive,
   getAccountByIdLive,
   startPageLive,
@@ -368,6 +388,9 @@ const functions = serve(
   canSignInHereLive,
   signInReadinessLive,
   signInHereLive,
+  ownSignInLive,
+  ownSignInYesLive,
+  ownSignInNoLive,
   webContinueLive,
   webCheckLive,
   webDiscardLive,
@@ -383,6 +406,9 @@ const functions = serve(
   accountRemovalCostsLive,
   stepsListLive,
   stepsStepLive,
+  stepsBringLive,
+  stepsConfirmLive,
+  stepsDropBroughtLive,
   stepsCancelLive,
   stepsForgetLive,
   stepsCheckLive,
@@ -460,6 +486,15 @@ const observers = Layer.effectDiscard(
     // At start, a key whose renewal was cut short: its account says at once if the key is gone.
     yield* settleRenewals.pipe(
       withLogger("connect.start-renewals"),
+      Effect.delay("5 seconds"),
+      Effect.forkScoped
+    );
+    // At start, a key for the MCP door for each of iii's own chats that has none.
+    yield* keepOwnChatKeys.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("the keys of iii's own chats were not made", cause)
+      ),
+      withLogger("connect.start-own-chats"),
       Effect.delay("5 seconds"),
       Effect.forkScoped
     );
@@ -561,6 +596,7 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
   Layer.provideMerge(selfFetchLayer),
   // Without CONNECT_AGENT_SIGN_IN no account has one, and connect::call-tool sends nothing.
   Layer.provideMerge(agentToolSignIns),
+  Layer.provideMerge(gitRelaysLayer()),
   Layer.provideMerge(discoveryLive),
   Layer.provideMerge(credentialsLive),
   Layer.provideMerge(identityCenterLayer()),
@@ -589,6 +625,7 @@ const services = Layer.mergeAll(amazonSignInsLive, gitHubSignInsLive).pipe(
       Layer.succeed(Declared, loadDeclarations(process.env))
     )
   ),
+  Layer.provideMerge(accountNewsLayer),
   Layer.provideMerge(settings.layer),
   Layer.provideMerge(FetchHttpClient.layer)
 );
@@ -603,6 +640,7 @@ runMain(
     }),
     pinsChecked,
     sendersChecked,
+    ownChatsChecked,
     // On a fiber of its own: it goes on for as long as connect runs, and holds nothing else up.
     Layer.effectDiscard(
       listenForRunners(

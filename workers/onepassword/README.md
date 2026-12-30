@@ -47,7 +47,7 @@ Entry `default-onepassword` in the default Compose namespace (`onepassword` when
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `vault` | empty | The vault new items go to, by name or id. Required. Items are read and deleted only in this vault: a reference into any other is refused, so changing it strands the items made before until it is changed back. The vault it names is remembered for 10 minutes, so a put does not list vaults each time |
-| `logins_vault` | empty | The vault with the person's website logins, by name or id. Empty: none are offered. Use another vault than `vault`: items this worker keeps for `secrets` are never offered, wherever they are |
+| `logins_vault` | empty | The vault with the person's website logins, by name or id. Empty: none are offered. Whoever can read this worker's token can read that vault, so keep it to ordinary websites. Use another vault than `vault`: items this worker keeps for `secrets` are never offered, wherever they are |
 | `offer_keys` | off | Agents may find the keys a person put in `vault` themselves by name, and have one connected: see [Your own keys](#your-own-keys) |
 | `copy_keys` | off | Beside `offer_keys`, which has to be on too: agents may have any of those keys copied for the GitHub worker, whatever service it is for. That worker asks you before it stores one at GitHub: see [Your own keys](#your-own-keys) |
 
@@ -58,6 +58,8 @@ Entry `default-onepassword` in the default Compose namespace (`onepassword` when
 | `OP_CONNECT_HOST` | The address of a 1Password Connect server, such as `http://127.0.0.1:8080`. Set, every request goes through it and none as the service account ([Through a Connect server](#through-a-connect-server)). Unset or blank, the worker is a service account. Read once, at start |
 | `OP_CONNECT_TOKEN` | The Connect server's access token. Used only with `OP_CONNECT_HOST` |
 | `OP_LOGINS_TOKEN`, `OP_LOGINS_TOKEN_FILE` | The token used for `logins_vault` alone: a Connect token with `OP_CONNECT_HOST` set, a service account token without. Give it read access to that vault and nothing else. When both are unset the worker's other token is used, which then has to reach that vault as well. One that is set and cannot be used is an error, never replaced by the other token. The file has the same rules as `OP_CONNECT_TOKEN_FILE` |
+| `OP_LOGINS_TELL` | `yes`: a password or a one-time code of `logins_vault` is handed out only after `notify` confirmed that the person was told ([Telling them first](#telling-them-first)). Unset or `no`: nobody is told. Anything else counts as `yes`. Read once, at start |
+| `OP_KEEPER_SOCKET` | The Unix socket of a program that keeps the website logins itself ([Logins with a keeper](#logins-with-a-keeper)). Unset, or while nothing is there or it has no key: the logins come from `logins_vault` as without it |
 | `OP_CONNECT_TOKEN_FILE` | A file holding the Connect token on its first line, used when `OP_CONNECT_TOKEN` is unset or blank, under the same rules as `OP_SERVICE_ACCOUNT_TOKEN_FILE`: this user's own, mode 600, read again on every call |
 
 The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the environment says, so the SDK never copies a value into the engine's traces.
@@ -133,9 +135,9 @@ A `browser` worker with a `login_provider` setting can suggest a login at a sign
 **Which site a login is for.** The browser gives the origin it is showing, and the item's websites decide:
 
 - Only https, or http on this machine for an item saved for http there.
-- The same host and port as one of the item's websites. `www.example.com` and `example.com` are two hosts: give the item both when a site signs in on both.
+- The same host and port as one of the item's websites.
 - As a service account, 1Password's own setting for each website applies: "anywhere on website" covers its other hosts too, by the [Public Suffix List](https://publicsuffix.org), and "never" keeps the item off that host, whatever its other websites say.
-- A Connect server does not report that setting, so every website is matched exactly, **and one set to "never" is still offered on its own site**. Leave such an item out of the vault.
+- A Connect server does not report that setting. Every website then counts for its own host, with or without `www.`, **and one set to "never" is still offered on its own site**. Leave such an item out of the vault.
 
 **Signed in with another account.** An item without a password is offered too, with empty `parts`: it is an account signed in with another one. 1Password's "sign in with" link cannot be read through a Connect server or the SDK, so for an item without a password, a line of its notes such as `Google, sam@example.com` or `Sign in with GitHub: @sam` is passed on as `sign_in_with`, to show as a reminder. Only the provider and an account written as an email address, an `@name` or words such as `this account` are passed on. The rest of a note never leaves this worker.
 
@@ -143,7 +145,35 @@ Each look at a sign-in form lists the vault and opens the items that fit, at mos
 
 A one-time code is 1Password's own as a service account, and made from the item's seed through a Connect server, each time it is asked for. Passkeys are not supported.
 
-A failure is a reply with a code, as above: `LOGINS_FORBIDDEN` (not the browser worker), `PAGE_NOT_SAFE` (not https), `LOGIN_NOT_FOR_PAGE`, `LOGIN_PART_MISSING`, or one of the vault and token codes.
+A failure is a reply with a code, as above: `LOGINS_FORBIDDEN` (not the browser worker), `PAGE_NOT_SAFE` (not https), `LOGIN_NOT_FOR_PAGE`, `LOGIN_PART_MISSING`, `LOGIN_NOT_TOLD`, `LOGINS_HELD_BACK`, with a keeper also `LOGIN_HELD_BACK`, `LOGIN_FOR_OTHER_ADDRESS`, `CODE_BEFORE_PASSWORD` and `KEEPER_AWAY`, or one of the vault and token codes.
+
+### Logins with a keeper
+
+A token for a vault with all of a person's logins shouldn't lie where every program of this worker's user can read it. With `OP_KEEPER_SOCKET` this worker has none: it asks a program that runs as another user, one question to a connection, one line of JSON each way.
+
+| It asks | It is answered |
+| --- | --- |
+| `{"ask":"find","origin":"https://shop.example.com"}` | `{"logins":[{"id","title","username","parts","vault"}],"held":[{"title","why"}],"elsewhere":["title"]}` |
+| `{"ask":"release","id","origin","parts"}` | the asked parts, such as `{"password":"…"}` |
+| anything that fails | `{"error":{"code":"HELD_BACK"}}` |
+
+- `held`: logins for the page the keeper doesn't hand out yet. `elsewhere`: logins saved for another address of the same site. With nothing to pick, the person is told which of the two it is, without a title.
+- `message`, beside these or in an `error`: a sentence for the person, at most 400 characters, passed on as it is. Without one this worker says it in general words.
+- With logins from more than one vault for a page, each title names its vault.
+- **A keeper that is there and fails is a failure** (`KEEPER_AWAY`), never a reason to read the logins in another way. Only `NO_KEY`, or no socket at all, is.
+- What may go where is the keeper's to decide. The limit of five logins an hour and `OP_LOGINS_TELL` concern the logins this worker reads itself.
+- Such an answer never offers an account that signs in with another one.
+
+### Telling them first
+
+The picker hands out a login only after the person's click. With `OP_LOGINS_TELL=yes` they also hear of each one, before it's used, through [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify): "iii is signing in at example.com", and how to stop it.
+
+- It is said at the moment of the release: the sign-in itself can still fail.
+- When `notify` does not confirm within 3 seconds, the login is not used (`LOGIN_NOT_TOLD`) and the notice is taken back. So turn this on only where `notify` reaches the person.
+- The notice names the site. The item's title goes into its `details`, which a device never gets. The username, the item's id and a value are in neither.
+- A username alone is not told of: the list has shown it already.
+
+**At most 5 different logins go within an hour,** told of or not. The next one is refused (`LOGINS_HELD_BACK`), and with `OP_LOGINS_TELL=yes` the person hears of that once an hour. The same login again counts once. It is kept in memory, so a restart begins anew.
 
 ## Your own keys
 

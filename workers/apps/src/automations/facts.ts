@@ -1,5 +1,5 @@
 // What the engine says of the functions an automation names: their schemas and their marks.
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -49,6 +49,7 @@ const factsOf = (
     onlyReads:
       fn.metadata?.read_only === true &&
       (fn.metadata.on_behalf ?? undefined) === undefined,
+    saysWhom: Predicate.isString(fn.metadata?.on_behalf),
     staysWithPerson: fn.metadata?.on_behalf === "nobody_else",
     tellsPerson: fn.metadata?.on_behalf === "sends_to_person",
     watchedWith:

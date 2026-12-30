@@ -8,11 +8,60 @@ The tests use a loopback listener with in-memory state and storage. `tests/wire-
 
 - Off unless `CAPTURE_ALLOWED_LOGIN` is set to something other than blanks. With a login set, a nonblank `CAPTURE_SOCKET` selects a Unix socket. Otherwise `CAPTURE_PORT` must be a TCP port from 1 to 65535 on `127.0.0.1`. Both transports use the same HTTP handler and identity check. See `socket-start.test.ts` and `socket.test.ts`.
 - Node’s HTTP/1.1 server allows up to 64 KiB of request headers and ten minutes to receive the request. See the server limits test in `wire.test.ts`.
-- The listener checks identity (`403`), then preparation capacity (`503`), then the route.
+- The listener checks identity (`403`), then the [key](#keys) (`401`), then preparation capacity (`503`), then the route.
 
 ## Identity
 
 - The request must carry exactly one `Tailscale-User-Login` header whose value, trimmed and in any case, equals `CAPTURE_ALLOWED_LOGIN`. A missing, duplicate or mismatched header returns `403` on every path. See the identity test in `wire.test.ts`.
+
+## Keys
+
+Off unless `CAPTURE_KEY_ADDRESS` and `CAPTURE_KEY_FILE` are set. Without them the three requests below answer `404` and an `Authorization` header says nothing. A key comes on top of the login above and never stands in for it. See `keys.test.ts`.
+
+A device keeps a P-256 key that never leaves it, and signs in with it for a bearer:
+
+| Request | Body | Answers `200` with |
+| --- | --- | --- |
+| `POST /v1/key/value` | `{}` | `{"random","ends_at"}`: a value to sign, good once and for 30 seconds |
+| `POST /v1/key/code` | `{"code","says","proof"}`, purpose `capture-pair` | `{"nr"}`: the key is on the list now. `code` is what `keys new` printed, `says` the device's name, 1 to 60 characters without control characters or a web address |
+| `POST /v1/key/session` | `{"proof"}`, purpose `capture-connect` | `{"bearer","ends_at"}`: good for 15 minutes |
+
+Times are Unix milliseconds. A body has a `Content-Length` of at most 8 KiB. A request with an `Origin` header is `403`: no page signs in here.
+
+`proof` is `{"key","random","time_ms","signature"}`. `key` is the public key as 65 bytes, uncompressed, beginning with 4. `signature` is ECDSA with SHA-256 as 64 bytes, r and s. Both are base64url without padding, in exactly the form encoding gives. What is signed are seven lines in UTF-8 with a line feed between them and none at the end:
+
+```
+iii device sign-in 1
+<purpose>
+<CAPTURE_KEY_ADDRESS>
+none
+<key>
+<random>
+<time_ms>
+```
+
+The listener writes these lines itself, from what it expects. The device's clock may be 5 minutes off.
+
+Every other request then carries `Authorization: Bearer <bearer>`. A transfer that began in time may finish after the bearer ran out. After a restart of the worker every device signs in again. A device has at most 8 bearers: a further one ends its oldest.
+
+A refusal is `401` with `{"code"}`:
+
+| `code` | What it means |
+| --- | --- |
+| `TAKEN_BACK` | the key was on the list and was taken off, for good |
+| `NOT_LET_IN` | the key isn't on the list |
+| `BAD_PROOF` | the signature, the clock or the value isn't good: get a new value and sign again |
+| `UNKNOWN_CODE` | the code is wrong, used, too old or for another device, or five wrong ones came before it |
+| `SESSION_OVER` | the bearer ran out, or never was one: sign in again |
+| `KEY_NEEDED` | the listener wants a key from this device |
+
+None of them says anything about a capture: a device keeps what it has and sends it later. When the answer to `/v1/key/code` got lost, sign in: the code may have been used up for this key.
+
+A bearer that isn't good is refused even where none is needed. An `Authorization` header that doesn't begin with `Bearer cap_` counts as none.
+
+With `CAPTURE_KEY_REQUIRED=yes` a request without a bearer is `KEY_NEEDED`, unless exactly one `X-Forwarded-For` header holds exactly one of the addresses in `CAPTURE_KEY_EXEMPT`.
+
+Taking a device off counts from its next request on, and ends its running transfers within about a second. An upload whose last byte had arrived by then is still kept, and its answer is lost. If the list can't be read, or its file was moved or replaced while the worker runs, a request with a bearer and signing in are `503` until the worker starts again.
 
 ## Routes
 
@@ -40,6 +89,7 @@ The request target must match exactly, including any query string. Only `/v1/cap
 ## Request headers read
 
 - `Tailscale-User-Login`: who is asking (above).
+- `Authorization`, and with a key required `X-Forwarded-For`: see [Keys](#keys). `Origin` on the requests of a key.
 - `Content-Type`: its media type, before any `;`, trimmed and in any case: `application/json` for a text capture, `audio/wav` for a recording.
 - `Content-Length`: required for a `PUT`, a whole number above 0. A body sent chunked, without it, is `400`.
 - `X-Flint-Item`: a recording's metadata. A text capture must not carry it.
@@ -61,7 +111,8 @@ An item is a JSON object with exactly these five fields: `id` (the lowercase UUI
 | `200` | any successful `GET`, or a `PUT` whose item, text and recording equal what is kept under its id |
 | `201` | a `PUT` that kept a new capture |
 | `400` | a request that breaks the shapes above |
-| `403` | identity |
+| `401` | the [key](#keys), with a `code` |
+| `403` | identity, or a page asking for a key's sign-in |
 | `404` | no such route; no capture with that id; `…/audio` of a capture without a recording |
 | `409` | a `PUT` of an id already kept with any other field, text or recording, including losing a race for it |
 | `413` | a `Content-Length` above the limit for its kind |
@@ -81,7 +132,7 @@ x-content-type-options: nosniff
 ```
 
 - A success (`200`, `201`) is followed by Node's `Connection: keep-alive` and `Keep-Alive: timeout=5`, and the connection serves the next request.
-- When the worker refuses a request, it sends `connection: close` first, writes `{}` and closes the connection. Node’s own HTTP errors, including an early end of the body (`400`), a request timeout (`408`) and oversized headers (`431`), have no body.
+- When the worker refuses a request, it sends `connection: close` first, writes `{}` (or the `code` of a `401`) and closes the connection. Node’s own HTTP errors, including an early end of the body (`400`), a request timeout (`408`) and oversized headers (`431`), have no body.
 - The legacy list returns only `audio`, `createdAt`, `id`, `source`, `text`, in that order. Text is always the original.
 - Detail adds `transcript` when present, then `title`. A transcript never replaces the original.
 - Previews use the same five fields with shortened text, followed by `title` and `truncated`. The text comes from the note or, when absent, the transcript. It holds up to 280 UTF-16 code units cut at a grapheme boundary. The title falls back to the first line or a label until a generated title is available.
@@ -98,7 +149,7 @@ See the exact responses in `wire-fixtures.ts` and the keep-alive test in `wire.t
 | a recording's metadata | 32 KiB (32768 bytes) decoded | `400` |
 | request headers | 64 KiB | Node's `431` |
 | one request | 10 minutes | Node's `408` |
-| concurrent preparations | one upload, one preview list, one audio read, one checksum, two marks, four pages of `/v1/captures`, and two slots shared by history and detail | `503` |
+| concurrent preparations | one upload, one preview list, one audio read, one checksum, two marks, four requests to sign in, four pages of `/v1/captures`, and two slots shared by history and detail | `503` |
 | `GET /v1/recent` and `GET /v1/previews` | 100 items | the oldest are left out |
 
 For a new recording the listener checks the declared WAV length and caption bytes before reading the body. It then hashes the WAV into a private file and sends it to storage as a stream. The worker checks the total again when saving, with console and device saves serialized in one process. It checks existing ids for a retry or conflict before applying the limit. Reads proceed even before the first settings load. See `capacity.test.ts` and `spool-wire.test.ts`.

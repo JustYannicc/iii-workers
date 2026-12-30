@@ -39,7 +39,12 @@ import {
   usageSeries,
 } from "../../src/history-contract.ts";
 import type { UsageAccountSeries } from "../../src/history-contract.ts";
-import { resetsList, resetUse } from "../../src/resets-contract.ts";
+import {
+  resetsAllow,
+  resetsList,
+  resetsUsed,
+  resetUse,
+} from "../../src/resets-contract.ts";
 import type { AccountResets } from "../../src/resets-contract.ts";
 import { accountsAway, balanceAway, noAnswer } from "./old-figures.ts";
 import { accountPages, addAccountPage } from "./pool/account-pages.ts";
@@ -153,6 +158,13 @@ const unansweredOf = Atom.make((get): Recorded => {
   return { cleared, known };
 }).pipe(Atom.keepAlive);
 export const unanswered = Atom.make((get) => get(unansweredOf).known);
+/** What the gateway used by itself. Kept like the resets above, so that redrawn rows do not ask again. */
+export const resetsByGateway = query(
+  resetsUsed,
+  {},
+  listChanges,
+  readOptions
+).pipe(Atom.keepAlive);
 /** How often the person had the resets read again. */
 export const resetReadings = Atom.make(0);
 
@@ -369,6 +381,18 @@ export const applyShares = Atom.family((provider: SharedLab) => {
     })
   );
 });
+
+const sendAllow = action(resetsAllow, writeOptions);
+/** The switch that lets the gateway use saved resets by itself. */
+export const allowResets = Atom.fn<boolean>()((on, get) =>
+  Effect.gen(function* allow() {
+    // A call made while the tab is away would go out once it is back, long after the yes.
+    yield* requireConnected;
+    const answered = yield* Effect.exit(get.setResult(sendAllow, { on }));
+    get.refresh(resetsByGateway);
+    return yield* answered;
+  })
+);
 
 /** One account's resets and limits, asked of the vendor now: what the question before a use says. */
 export const checkResets = Atom.family((index: string) => {

@@ -539,3 +539,50 @@ test("a service that takes no new sign-in now leaves a working account connected
     state: "error",
   });
 });
+
+test("an account whose end can be done away with says how in every state, with the page to open and the sign-in after it", () => {
+  const at = new Date(Date.now() + 5 * 86_400_000).toISOString();
+  const for_good = {
+    at: "https://console.cloud.google.com/auth/audience?project=1234567",
+    because: "Google ends it after 7 days",
+    fix: "Press Publish app, then sign in here once more",
+  };
+  const says =
+    "Google ends it after 7 days. Press Publish app, then sign in here once more.";
+  const ends = { at, for_good, latest: false, soon: false };
+  const account: OneAccount = {
+    id: "main",
+    name: "ada",
+    status: { state: "connected", workedAt: 1 },
+  };
+  const cure = { button: "Open Google's page", url: for_good.at };
+  const known = withEnd(account, ends, "Google");
+  assert.equal(known.ends, `Ends on ${dayOf(at)}. ${says}`);
+  assert.deepEqual(known.cure, cure);
+  assert.deepEqual(known.status, {
+    fix: { does: "sign-in" },
+    state: "connected",
+    workedAt: 1,
+  });
+  // What its row has to press already stays: no sign-in works without the app's secret.
+  for (const does of ["app", "check"] as const) {
+    const own = { ...account.status, fix: { does } };
+    const busy = { ...account, status: own };
+    assert.deepEqual(withEnd(busy, ends, "Google").status, own);
+    const soon = withEnd(busy, { at, latest: false, soon: true }, "Google");
+    assert.deepEqual(soon.status.fix, { does });
+  }
+  // It stopped: that comes first, and the cure stands with it.
+  const status = { fix: { does: "sign-in" }, state: "needs_sign_in" } as const;
+  const over = { ...ends, at: "2020-01-01T00:00:00.000Z" };
+  const stopped = withEnd({ ...account, status }, over, "Google");
+  assert.deepEqual(
+    [stopped.ends, stopped.cure, stopped.status],
+    [says, cure, status]
+  );
+  // No page to open: what to do is said all the same.
+  const plain = { ...for_good, at: "http://example.com/" };
+  const without = withEnd(account, { ...ends, for_good: plain }, "Google");
+  assert.equal(without.cure, undefined);
+  assert.equal(without.ends, known.ends);
+});

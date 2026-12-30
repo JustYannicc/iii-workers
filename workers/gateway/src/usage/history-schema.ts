@@ -97,6 +97,8 @@ export const init = `
     before_ms INTEGER, before_id INTEGER, claim TEXT, claim_until INTEGER
   ) STRICT;
 
+  CREATE TABLE IF NOT EXISTS history_key (check_value TEXT PRIMARY KEY) STRICT;
+
   CREATE TABLE IF NOT EXISTS history_zone (
     source TEXT PRIMARY KEY, time_zone TEXT NOT NULL
   ) STRICT;

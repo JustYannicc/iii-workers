@@ -93,6 +93,9 @@ const catalog = {
   },
 };
 
+const sourceAt = (url: string, adminKey: string | null = managerRef) =>
+  adminKey === null ? { url } : { adminKey, url };
+
 export const historyHarness = (
   context: TestContext,
   options: {
@@ -108,7 +111,8 @@ export const historyHarness = (
     historyCaFile?: string;
     historyIdSecretName?: string;
     historyIdSecretListed?: boolean;
-    adminKey?: string;
+    /** null: a source without a key. */
+    adminKey?: string | null;
     secret?: (ref: string) => string;
     start?: boolean;
     path?: string;
@@ -182,7 +186,7 @@ export const historyHarness = (
       instances: [
         {
           ...instance,
-          history: { adminKey: options.adminKey ?? managerRef, url: origin },
+          history: sourceAt(origin, options.adminKey),
         },
       ],
       now: () => time.now,

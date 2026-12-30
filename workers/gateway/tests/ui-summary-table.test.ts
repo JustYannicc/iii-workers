@@ -91,6 +91,25 @@ test("the title names a fixed range by its days and a since-start range by its f
   assert.equal(rangeText(since.from, since.to, "UTC", "en-GB"), "since 5 May");
 });
 
+test("a history that has ended has no last days: the day it ends on is named instead", () => {
+  const ninety = bounds(90);
+  const ended = [ninety.from, ninety.to, "UTC", "en-GB", true] as const;
+  assert.equal(rangeText(...ended), "90 days up to 28 Nov");
+  const since = summaryRange(
+    { kind: "since", first: "2026-05-05T08:00:00Z" },
+    now
+  );
+  assert.equal(
+    rangeText(since.from, since.to, "UTC", "en-GB", true),
+    "since 5 May up to 28 Nov"
+  );
+  assert.equal(
+    sparkWindow(ninety.from, ninety.to, "UTC", true).label,
+    "12 weeks"
+  );
+  assert.equal(sparkWindow(ninety.to, ninety.to, "UTC", true).label, "1 day");
+});
+
 test("a lab the records never named is no row; shares still count it", () => {
   const range = bounds(7);
   const table = summaryTable(

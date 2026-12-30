@@ -23,6 +23,11 @@ import {
   usageReadLive,
 } from "./handlers.ts";
 import { poolModeLive } from "./pool-handlers.ts";
+import {
+  resetsAllowLive,
+  resetsUsedLive,
+  resetUseWhenEmptyLive,
+} from "./resets-when-empty.ts";
 import { resetsListLive, resetUseLive } from "./resets.ts";
 import { teamClaudeWeeksLive } from "./team/panel-claude-weeks.ts";
 import { teamForecastLive } from "./team/panel-forecast.ts";
@@ -87,5 +92,8 @@ export const personalFunctions = () =>
     capacitySampleLive,
     resetsListLive,
     resetUseLive,
+    resetUseWhenEmptyLive,
+    resetsUsedLive,
+    resetsAllowLive,
     ...panels,
   ] as const;

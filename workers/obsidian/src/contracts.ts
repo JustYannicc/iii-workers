@@ -3,6 +3,7 @@
 // contract/notes.ts, the writes, history and conflicts in contract/writes.ts, and what a device's
 // plugin calls in contract/sync.ts.
 export {
+  AgentsFolder,
   BadPath,
   ChoicesIncomplete,
   Commit,
@@ -12,10 +13,29 @@ export {
   FolderNotSet,
   FolderUnavailable,
   NoteExists,
+  NoteChanged,
   NoteNotFound,
   OperationReused,
   RevisionNotFound,
 } from "./contract/failures.ts";
+export {
+  bin,
+  describeErase,
+  describeForget,
+  eraseNote,
+  erasing,
+  forgetting,
+  forgetVersions,
+  versions,
+} from "./contract/bin.ts";
+export {
+  bringBack,
+  onChange,
+  pageNotes,
+  pageText,
+  pageVersions,
+} from "./contract/page.ts";
+export type { Known, Version } from "./contract/page.ts";
 export {
   backlinks,
   graph,

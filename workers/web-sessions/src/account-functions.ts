@@ -1,6 +1,6 @@
 // The account functions: list, sign in (from the vault, else by the person in a tab), check,
 // forget, and the job that keeps every connected session alive.
-import { Clock, Deferred, Effect, Exit, Option } from "effect";
+import { Clock, Deferred, Effect, Exit, Option, Semaphore } from "effect";
 import { constUndefined } from "effect/Function";
 import {
   asUnit,
@@ -72,11 +72,11 @@ import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { beginSignIn, putBack } from "./sign-in-attempt.ts";
+import { countSignIn } from "./sign-in-count.ts";
 import { retireWait, openTabOf } from "./sign-in-ready.ts";
 import { SignInResults } from "./sign-in-results.ts";
 import { sweepSignedOut } from "./signed-out-tries.ts";
 import { Sessions } from "./store.ts";
-import type { Saved } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 import { sweepUnconfirmed } from "./unconfirmed-functions.ts";
 import { hasExpired, saysKept, usableSignIn } from "./unconfirmed.ts";
@@ -462,6 +462,7 @@ export const forgetLive = implement(signOut, ({ account, site }) =>
     if (Option.isSome(before) && before.value.login !== undefined) {
       yield* releaseLogin(site, account, before.value.login);
     }
+    countSignIn(site, account);
     const had = yield* sessions
       .remove(site, account)
       .pipe(Effect.orElseSucceed(() => false));
@@ -481,7 +482,7 @@ const isCheckDue = (
   kept: Missed | undefined,
   s: Settings,
   nowMs: number,
-  endsAtMs: number | undefined
+  ending: Ending | undefined
 ) => {
   if (rec.state !== "connected" || activeSignIn(rec)) {
     return false;
@@ -489,39 +490,125 @@ const isCheckDue = (
   const missed = sinceCheck(kept, rec);
   if (missed !== undefined) {
     // The pause after a miss could outlast the time left. Once that is over, nothing hurries.
-    const hurries = endsAtMs !== undefined && endsAtMs > nowMs;
+    const hurries = ending !== undefined && ending.endsMs > nowMs;
     return hurries || isDue(missed, missedPause(missed.count, s), nowMs);
   }
   return (
-    endsAtMs !== undefined ||
+    ending !== undefined ||
     rec.checked_at === undefined ||
     nowMs - Date.parse(rec.checked_at) > s.keep_alive_hours * 3_600_000
   );
 };
 
-/** When a connected account's credential runs out, if that is soon and the site renews it before. */
-const endingAt = (rec: Account, nowMs: number) =>
+/** The time in which a site renews a connected account's credential before its end, once it began. */
+interface Ending {
+  readonly endsMs: number;
+  readonly fromMs: number;
+}
+
+const endingOf = (rec: Account, nowMs: number) =>
   Effect.gen(function* ending() {
     const site = yield* siteOf(rec.site);
     // Only such a site's sessions are read for it.
-    const renews = apiSignIn(site)?.renew_before_end_minutes !== undefined;
-    const saved =
-      renews && rec.state === "connected"
-        ? yield* (yield* Sessions).read(rec.site, rec.account)
-        : Option.none<Saved>();
-    const until = Option.isSome(saved)
+    const minutes = apiSignIn(site)?.renew_before_end_minutes;
+    if (minutes === undefined || rec.state !== "connected") {
+      return;
+    }
+    const saved = yield* (yield* Sessions).read(rec.site, rec.account);
+    const endsMs = Option.isSome(saved)
       ? freshUntil(site, saved.value)
       : undefined;
-    return endsSoon(site, until, nowMs) ? until : undefined;
+    return endsMs !== undefined && endsSoon(site, endsMs, nowMs)
+      ? ({ endsMs, fromMs: endsMs - minutes * 60_000 } satisfies Ending)
+      : undefined;
     // Swallowed on purpose: a session that cannot be read is checked at its usual time, which says why.
   }).pipe(Effect.orElseSucceed(constUndefined));
 
 /**
+ * Checks each account in turn, and says on the event how it went. An account set to a route that is
+ * not available is never opened: it is skipped, as every call for it would be refused, so the site
+ * never sees it from the engine's own network.
+ */
+const checkEach = (
+  due: readonly Account[],
+  s: Settings,
+  by: "hand" | "itself" = "itself"
+) =>
+  Effect.gen(function* each() {
+    const expiries: { site: string; account: string; fresh_until: string }[] =
+      [];
+    let lapsed = 0;
+    let unroutable = 0;
+    let unavailable = 0;
+    for (const rec of due) {
+      const site = yield* siteOf(rec.site).pipe(Effect.option);
+      if (Option.isNone(site)) {
+        continue;
+      }
+      // A route that does not answer is said once per change; the sweep counts the account as unroutable.
+      const routed = yield* routeOf(site.value, rec.account, s).pipe(
+        sayingChanges(`the route of ${rec.site}/${rec.account}`),
+        Effect.as(true),
+        Effect.catchTag("RouteUnavailable", () => Effect.succeed(false))
+      );
+      if (!routed) {
+        unroutable += 1;
+        continue;
+      }
+      // Refused by the gate: the route was changed after the check above, before a tab or after one.
+      const state = yield* checkOne(site.value, rec).pipe(
+        countingMisses(rec, by),
+        Effect.catchTag("RouteUnavailable", () =>
+          Effect.succeed("unroutable" as const)
+        ),
+        // Said once per change for each account, never swallowed: the keep-alive runs every hour.
+        Effect.catch((error) =>
+          sayOnChange(
+            `checking ${rec.site}/${rec.account}`,
+            causeOf(error)
+          ).pipe(Effect.as("unavailable" as const))
+        )
+      );
+      if (
+        state !== "unavailable" &&
+        state !== "unroutable" &&
+        state !== "needs_person" &&
+        state.until !== undefined
+      ) {
+        expiries.push({
+          site: rec.site,
+          account: rec.account,
+          fresh_until: state.until,
+        });
+      }
+      if (state !== "unavailable") {
+        yield* sayOnChange(`checking ${rec.site}/${rec.account}`, undefined);
+      }
+      if (state === "unroutable") {
+        unroutable += 1;
+      }
+      if (state === "unavailable") {
+        unavailable += 1;
+      }
+      if (state === "needs_person") {
+        lapsed += 1;
+      }
+    }
+    if (expiries.length > 0) {
+      (yield* EvlogLogger).set({ web: { fresh_until_by_account: expiries } });
+    }
+    return {
+      checked: due.length - unroutable,
+      needs_person: lapsed,
+      unavailable,
+      unroutable,
+    };
+  });
+
+/**
  * Each connected account whose last check is older than keep_alive_hours, opened and checked, and
  * one whose credential ends soon on a site that renews it before its end. One
- * whose check could not finish is checked again after a pause that grows with each such check. An
- * account set to a route that is not available is never opened: it is skipped, as every call for it
- * would be refused, so the site never sees it from the engine's own network.
+ * whose check could not finish is checked again after a pause that grows with each such check.
  */
 export const sweepDue = Effect.gen(function* sweep() {
   const log = yield* EvlogLogger;
@@ -531,83 +618,61 @@ export const sweepDue = Effect.gen(function* sweep() {
   const due: Account[] = [];
   for (const rec of yield* allAccounts()) {
     const kept = missed.get(accountKey(rec.site, rec.account));
-    if (isCheckDue(rec, kept, s, nowMs, yield* endingAt(rec, nowMs))) {
+    if (isCheckDue(rec, kept, s, nowMs, yield* endingOf(rec, nowMs))) {
       due.push(rec);
     }
   }
-  const expiries: { site: string; account: string; fresh_until: string }[] = [];
-  let lapsed = 0;
-  let unroutable = 0;
-  let unavailable = 0;
-  for (const rec of due) {
-    const site = yield* siteOf(rec.site).pipe(Effect.option);
-    if (Option.isNone(site)) {
-      continue;
-    }
-    // A route that does not answer is said once per change; the sweep counts the account as unroutable.
-    const routed = yield* routeOf(site.value, rec.account, s).pipe(
-      sayingChanges(`the route of ${rec.site}/${rec.account}`),
-      Effect.as(true),
-      Effect.catchTag("RouteUnavailable", () => Effect.succeed(false))
-    );
-    if (!routed) {
-      unroutable += 1;
-      continue;
-    }
-    // Refused by the gate: the route was changed after the check above, before a tab or after one.
-    const state = yield* checkOne(site.value, rec).pipe(
-      countingMisses(rec, "itself"),
-      Effect.catchTag("RouteUnavailable", () =>
-        Effect.succeed("unroutable" as const)
-      ),
-      // Said once per change for each account, never swallowed: the keep-alive runs every hour.
-      Effect.catch((error) =>
-        sayOnChange(`checking ${rec.site}/${rec.account}`, causeOf(error)).pipe(
-          Effect.as("unavailable" as const)
-        )
-      )
-    );
-    if (
-      state !== "unavailable" &&
-      state !== "unroutable" &&
-      state !== "needs_person" &&
-      state.until !== undefined
-    ) {
-      expiries.push({
-        site: rec.site,
-        account: rec.account,
-        fresh_until: state.until,
-      });
-    }
-    if (state !== "unavailable") {
-      yield* sayOnChange(`checking ${rec.site}/${rec.account}`, undefined);
-    }
-    if (state === "unroutable") {
-      unroutable += 1;
-    }
-    if (state === "unavailable") {
-      unavailable += 1;
-    }
-    if (state === "needs_person") {
-      lapsed += 1;
-    }
-  }
-  if (expiries.length > 0) {
-    log.set({ web: { fresh_until_by_account: expiries } });
-  }
+  const counts = yield* checkEach(due, s);
   yield* sweepUnconfirmed;
   yield* sweepSignedOut;
   yield* sweepMissed(yield* allAccounts());
-  log.set({
-    web: {
-      checked: due.length - unroutable,
-      needs_person: lapsed,
-      unavailable,
-      unroutable,
-    },
-  });
-  return { checked: due.length - unroutable, unroutable };
+  log.set({ web: counts });
+  return { checked: counts.checked, unroutable: counts.unroutable };
 });
+
+/** A site can ask for a day; one that is down is still visited every ten minutes only near the end. */
+const OWED_MS = 2 * 3_600_000;
+
+/**
+ * Whether a renewal before the end is still owed: no check has finished since its time began. One
+ * that finished without a new credential is the site's answer, and is left to the hourly job.
+ */
+const isRenewalOwed = (
+  rec: Account,
+  kept: Missed | undefined,
+  ending: Ending | undefined,
+  nowMs: number
+) =>
+  ending !== undefined &&
+  ending.endsMs > nowMs &&
+  ending.endsMs - nowMs <= OWED_MS &&
+  !activeSignIn(rec) &&
+  (sinceCheck(kept, rec) !== undefined ||
+    rec.checked_at === undefined ||
+    Date.parse(rec.checked_at) < ending.fromMs);
+
+/**
+ * The accounts whose renewal before the end is owed, checked again without waiting for the hour: a
+ * browser or a route that is busy for a while must not cost a sign-in that ends today.
+ */
+export const sweepEnding = Effect.gen(function* sweep() {
+  const nowMs = yield* Clock.currentTimeMillis;
+  const missed = yield* allMissed;
+  const due: Account[] = [];
+  for (const rec of yield* allAccounts()) {
+    const kept = missed.get(accountKey(rec.site, rec.account));
+    if (isRenewalOwed(rec, kept, yield* endingOf(rec, nowMs), nowMs)) {
+      due.push(rec);
+    }
+  }
+  // As a check by hand: many of these must not lengthen the hourly job's pause.
+  const counts = yield* checkEach(due, yield* settings.get, "hand");
+  (yield* EvlogLogger).set({ web: counts });
+  return { checked: counts.checked, unroutable: counts.unroutable };
+});
+
+/** One of the two jobs at a time: two checks of one account can undo what the other noted of it. */
+const oneJob = Semaphore.makeUnsafe(1);
 
 /** The hourly job's id: a schedule, not a contract. */
 export const KEEP_ALIVE = "web-sessions::keep-alive";
@@ -619,5 +684,25 @@ export const keepAlive = schedule(
       "Checks every connected web account whose last check is older than keep_alive_hours, or whose sign-in ends soon on a site that renews it before its end, renewing its session or marking it needs_person; checks one again after a growing pause where a check could not finish; looks again at an account its site may have called signed out wrongly; and ends or checks again the sign-ins kept as not confirmed; an account whose route is not available is never opened.",
     id: KEEP_ALIVE,
   },
-  () => sweepDue.pipe(Effect.asVoid, Effect.orDie)
+  () => sweepDue.pipe(Semaphore.withPermit(oneJob), Effect.asVoid, Effect.orDie)
+);
+
+/** The id of the job between the hours, for renewals that are owed. */
+export const RENEW_ENDING = "web-sessions::renew-ending";
+
+export const renewEnding = schedule(
+  {
+    // Never in the minute of the hourly job, which looks at these accounts too.
+    cron: "7,27,37,47,57 * * * *",
+    description:
+      "Checks a connected web account again whose sign-in ends soon, on a site that renews it before its end, while no check has finished since that time began: the browser or the account's route was busy or away. Opens nothing for any other account.",
+    id: RENEW_ENDING,
+  },
+  () =>
+    // Nothing while the hourly job runs, which looks at these accounts too.
+    sweepEnding.pipe(
+      Semaphore.withPermitsIfAvailable(oneJob, 1),
+      Effect.asVoid,
+      Effect.orDie
+    )
 );

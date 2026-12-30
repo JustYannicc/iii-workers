@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,7 +11,15 @@ import { test } from "vitest";
 import type { TestContext } from "vitest";
 
 import { historyStatus, historySync } from "../src/history-contract.ts";
-import { openHistory, pruneToSize, savePage } from "../src/usage/history-db.ts";
+import {
+  beginRun,
+  markAttempt,
+  openHistory,
+  progressOf,
+  pruneToSize,
+  savePage,
+  usedBytes,
+} from "../src/usage/history-db.ts";
 import type { HistoryEvent } from "../src/usage/history-db.ts";
 import {
   newHistoryQuotaSummary,
@@ -66,26 +74,58 @@ const filled = (context: TestContext, count: number) => {
   );
   const stored = () =>
     Number(db.prepare("SELECT count(*) AS count FROM events").get()?.count);
-  return { db, file, stored };
+  return { db, file, source, stored };
 };
 
 const TARGET = 300 * 1024;
 const MAX = 1024 * 1024;
 
+test("a history in memory leaves no file of that name behind", () => {
+  const key = Redacted.make(Buffer.alloc(32, 1));
+  openHistory(DatabaseSync, ":memory:", key).close();
+  assert.ok(!existsSync(":memory:"));
+});
+
 test("the history file quota prunes and compacts the oldest event rows", (context) => {
-  const { db, file, stored } = filled(context, 120);
+  const { db, file, source, stored } = filled(context, 120);
+  const start = progressOf(db, source)?.started ?? 0;
   const limited = pruneToSize(db, file, TARGET, MAX);
   assert.ok(limited.rowsPruned > 0);
+  // The time before the oldest row left is no longer known.
+  assert.equal(progressOf(db, source)?.started, start + limited.rowsPruned);
   assert.ok(limited.bytesBefore > limited.bytesAfter);
   // With room to spare: the next rows do not push it over again at once.
   assert.ok(limited.bytesAfter <= TARGET * 0.85);
   assert.equal(stored(), 120 - limited.rowsPruned);
 });
 
+test("the limit waits while a source is being fetched, and takes no row of any source", (context) => {
+  const { db, file, source, stored } = filled(context, 120);
+  db.exec(
+    `INSERT INTO events SELECT 'fetched', id, at, day, hour, lab, model, account, failed, status,
+      known, input, output, cache_read, cache_write, reasoning, total FROM events`
+  );
+  markAttempt(db, "fetched", 1);
+  beginRun(db, "fetched", { from: 1, position: null, to: 2 });
+  const during = pruneToSize(db, file, TARGET, MAX, ["fetched"]);
+  assert.equal(during.rowsPruned, 0);
+  assert.ok(during.bytesAfter > TARGET);
+  assert.equal(stored(), 240);
+  // A source with a key is imported by the gateway itself, which goes on making room.
+  beginRun(db, source, { from: 1, position: null, to: 2 });
+  db.exec("UPDATE progress SET range_to = NULL WHERE source = 'fetched'");
+  const after = pruneToSize(db, file, TARGET, MAX, ["fetched"]);
+  assert.ok(after.rowsPruned > 0);
+  assert.ok(after.bytesAfter <= TARGET);
+});
+
 test("the space of rows already deleted is given back before another row goes", (context) => {
   const { db, file, stored } = filled(context, 120);
   db.exec("DELETE FROM events WHERE CAST(substr(id, 7) AS INTEGER) >= 10");
   assert.equal(stored(), 10);
+  // Nor does that space count as full before it is given back.
+  const { bytesAfter } = pruneToSize(db, file, 10 * MAX, 10 * MAX);
+  assert.ok(usedBytes(db, file) < bytesAfter);
   const limited = pruneToSize(db, file, TARGET, MAX);
   assert.equal(limited.rowsPruned, 0);
   assert.ok(limited.bytesAfter <= TARGET);
@@ -148,6 +188,7 @@ test("rows pruned before a run is cut off are counted for the warning", async ()
         }),
       50,
       60,
+      [],
       summary
     ).pipe(Effect.flip)
   );

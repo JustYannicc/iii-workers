@@ -11,10 +11,12 @@ import { getLive, putLive, removeLive, statusLive } from "./backend.ts";
 import { callerCheckLive } from "./caller-check.ts";
 import { callersLayer } from "./callers.ts";
 import { itemsLive } from "./inventory.ts";
+import { keeperLayer } from "./keeper.ts";
 import { listKeysLive, releaseKeyLive } from "./keys.ts";
 import { findLoginsLive, releaseLoginLive } from "./logins.ts";
 import { roundTripLive } from "./round-trip.ts";
 import { settings } from "./settings.ts";
+import { handingLayer } from "./told.ts";
 
 // The worker's name is the package name; the engine address comes from III_URL, else the local default.
 const worker = layer({
@@ -44,7 +46,9 @@ runMain(
         settings.layer,
         onePassword(manifest.version),
         loginsLayer(manifest.version),
-        callersLayer
+        callersLayer,
+        handingLayer,
+        keeperLayer
       )
     ),
     Layer.provide(worker)

@@ -4,6 +4,7 @@ import {
   hasHostLabels,
   isLabel,
   isRegion,
+  typedAddress,
 } from "../../src/site-rules.ts";
 import type { GetItRow, SuiteRow } from "./suites.ts";
 
@@ -60,6 +61,25 @@ export const keyPageAt = (
     : {
         how: "Give the address first. The link to make the key then appears here.",
       };
+};
+
+/**
+ * Why what was typed beside a key can be no address, before the key leaves its field: a label may be
+ * given alone or as the whole address it stands in, which connect cuts and judges.
+ */
+export const whyNotBesideKey = (
+  { example, kind }: { readonly example?: string; readonly kind?: string },
+  given: string
+): string | undefined => {
+  const typed = given.trim().toLowerCase();
+  if (
+    kind !== "label" ||
+    isLabel(typed) ||
+    hasHostLabels(typedAddress(typed)?.hostname ?? "")
+  ) {
+    return undefined;
+  }
+  return `Paste the address as your browser shows it, or enter just its first part, such as ${example ?? "your-company"}.`;
 };
 
 export const whyNotSite = (

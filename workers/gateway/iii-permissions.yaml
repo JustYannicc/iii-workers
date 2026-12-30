@@ -33,14 +33,18 @@ rules:
   - "!gateway::sign-in::finish"
   - "!gateway::sign-in::status"
   - "!gateway::sign-in::cancel"
-  # Using a limit reset cannot be undone: only a person at the Models page may, never an agent.
+  # Using a limit reset cannot be undone: choosing one is for a person at the Models page alone. An agent
+  # may only have the gateway look whether one is needed (use-when-empty, below).
   - "!gateway::resets::list"
   - "!gateway::resets::use"
+  - "!gateway::resets::used"
+  - "!gateway::resets::allow"
   # Whether the shares are written to the proxy is a person's to decide, at the Models page.
   - "!gateway::balance::apply"
   - "!gateway::balance::run"
   - "!gateway::capacity::sample"
   - "!gateway::ui-content"
+  - gateway::resets::use-when-empty
   - gateway::balance::shares
   - gateway::capacity::runway
   - gateway::balance::explain

@@ -2,7 +2,7 @@
 // client that answers from a table instead of a proxy. Every request it sees is recorded.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import type { Mutable } from "effect/Types";
@@ -65,6 +65,14 @@ import {
   usageReadLive,
 } from "../src/handlers.ts";
 import { ManagementKeys } from "../src/management.ts";
+import { GivenNotes } from "../src/resets-note.ts";
+import type { OwnFile, ResetNotes } from "../src/resets-note.ts";
+import {
+  ResetLooks,
+  resetsAllowLive,
+  resetsUsedLive,
+  resetUseWhenEmptyLive,
+} from "../src/resets-when-empty.ts";
 import { resetsListLive, resetUseLive } from "../src/resets.ts";
 import { settings } from "../src/settings.ts";
 import type { Instance } from "../src/settings.ts";
@@ -101,6 +109,22 @@ const PRIVATE = [
   "/data/auths/",
   KEY,
 ];
+
+const inMemory = <A>(first: A): OwnFile<A> => {
+  let kept = first;
+  return {
+    read: Effect.sync(() => kept),
+    write: (next) =>
+      Effect.sync(() => {
+        kept = next;
+      }),
+  };
+};
+/** The gateway's own notes for its resets, kept in memory. */
+export const noteInMemory = (allowed = false): ResetNotes => ({
+  allowed: inMemory(allowed),
+  days: inMemory({}),
+});
 
 export const assertNothingPrivate = (text: string) => {
   for (const fragment of PRIVATE) {
@@ -158,6 +182,10 @@ export const instance: Instance = {
   url: "https://proxy.example.com",
 };
 
+/** The secret a reference names, as a list. */
+const namesIn = (ref?: string) =>
+  ref === undefined ? [] : [ref.slice("secret://".length)];
+
 export const harness = (
   answers: Readonly<Record<string, Answer>>,
   options: {
@@ -184,10 +212,16 @@ export const harness = (
     readonly balanceRules?: readonly string[];
     readonly startHistory?: boolean;
     readonly now?: () => number;
+    /** The gateway's own note for its resets; without it one that allows none. */
+    readonly resetNote?: ResetNotes;
     /** iii's notify worker, where the test has one. */
     readonly notify?: ReturnType<typeof deviceQueue>["layer"];
   } = {}
 ) => {
+  const {
+    historyFile = ":memory:",
+    pricesUrl = "https://prices.example.com/api.json",
+  } = options;
   const seen: Seen[] = [];
   const events: WideEvent[] = [];
   let resolves = 0;
@@ -254,6 +288,9 @@ export const harness = (
     signInCancelLive,
     resetsListLive,
     resetUseLive,
+    resetUseWhenEmptyLive,
+    resetsUsedLive,
+    resetsAllowLive,
     balanceSharesLive,
     ...(options.balance?.rule === undefined || options.ruleVendors === undefined
       ? []
@@ -306,7 +343,7 @@ export const harness = (
               history: {
                 origin: new URL(history.url).origin,
                 secrets: [
-                  history.adminKey.slice("secret://".length),
+                  ...namesIn(history.adminKey),
                   ...(options.historyIdSecretName !== undefined &&
                   options.historyIdSecretListed === true
                     ? [options.historyIdSecretName]
@@ -339,14 +376,8 @@ export const harness = (
     ),
     Layer.provide(Layer.succeed(HistoryCaFile)(options.historyCaFile)),
     Layer.provide(Layer.succeed(AllowedDestinations)(allowed)),
-    Layer.provide(
-      Layer.succeed(HistoryPricesUrl)(
-        options.pricesUrl ?? "https://prices.example.com/api.json"
-      )
-    ),
-    Layer.provide(
-      Layer.succeed(HistoryFile)(options.historyFile ?? ":memory:")
-    ),
+    Layer.provide(Layer.succeed(HistoryPricesUrl)(pricesUrl)),
+    Layer.provide(Layer.succeed(HistoryFile)(historyFile)),
     Layer.provide(
       Layer.succeed(BalanceRules)(
         new Set(
@@ -367,7 +398,15 @@ export const harness = (
         }
       )
     ),
-    Layer.provide(balanceStoreLayer),
+    Layer.provide(
+      Layer.mergeAll(
+        balanceStoreLayer,
+        Layer.succeed(ResetLooks)(new Map()),
+        Layer.succeed(GivenNotes)(
+          Option.some(options.resetNote ?? noteInMemory())
+        )
+      )
+    ),
     Layer.provide(
       Layer.merge(DialReadings.layer, Layer.succeed(AccountChanges)(changes))
     ),
@@ -414,6 +453,16 @@ export const harness = (
   /** Runs calls against one worker, so state such as a refused key carries from one to the next. */
   const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
     await Effect.runPromise(Effect.result(effect).pipe(Effect.provide(layer)));
+  /** What the one-time fetch runs on, a process of its own beside the worker: the same file, proxy and clock. */
+  const beside = Layer.mergeAll(
+    HistoryStore.layer.pipe(
+      Layer.provide(Layer.succeed(HistoryFile)(historyFile))
+    ),
+    Layer.succeed(HistoryIdKey)(Redacted.make(Buffer.alloc(32, 1))),
+    Layer.succeed(AllowedDestinations)(allowed),
+    Layer.succeed(HistoryPricesUrl)(pricesUrl),
+    Layer.succeed(HttpClient.HttpClient)(client)
+  );
   /**
    * The wide events of `action` once `count` of them are in: the sink runs when evlog closes an
    * invocation's event, which the caller's answer does not wait for.
@@ -427,5 +476,13 @@ export const harness = (
     );
     return of();
   };
-  return { changes, events, eventsOf, resolved: () => resolves, run, seen };
+  return {
+    beside,
+    changes,
+    events,
+    eventsOf,
+    resolved: () => resolves,
+    run,
+    seen,
+  };
 };

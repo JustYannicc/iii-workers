@@ -81,5 +81,10 @@ export const settings = defineSettings({
         title: "Most runs of one automation per hour",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
+    startsChats: Schema.Boolean.annotate({
+      description:
+        "Let automations start chats with an agent by themselves, such as one about each new mail, which use your model accounts.",
+      title: "Automations may start chats",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   }),
 });

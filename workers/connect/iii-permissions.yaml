@@ -60,6 +60,10 @@ rules:
   # A read as one exact account, which another worker chose and checked. An agent uses the service
   # worker's own functions, as with connect::request.
   - "!connect::request-exact"
+  # A port on this machine through which Git fetches a repository as an account. The service's own
+  # worker opens it once the person asked for that repository; an agent asks for a clone in its chat.
+  - "!connect::git-relay::open"
+  - "!connect::git-relay::close"
   # A service's own tools, called for its worker, which asks the person before one that sends. An
   # agent uses the service worker's functions.
   - "!connect::call-tool"
@@ -87,6 +91,9 @@ rules:
   # its Continue, its Cancel, and checking again or discarding one that could not be confirmed. The page's own; each refuses every caller but connect and its page.
   - "!connect::accounts::web-can-sign-in"
   - "!connect::accounts::web-sign-in"
+  - "!connect::accounts::own-sign-in"
+  - "!connect::accounts::own-sign-in-yes"
+  - "!connect::accounts::own-sign-in-no"
   - "!connect::accounts::web-continue"
   - "!connect::accounts::web-cancel"
   - "!connect::accounts::web-check"

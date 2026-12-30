@@ -12,6 +12,11 @@ import {
   stepsListLive,
   stepsRenameLive,
 } from "../src/steps-manage.ts";
+import {
+  stepsBringLive,
+  stepsConfirmLive,
+  stepsDropBroughtLive,
+} from "../src/steps-own.ts";
 import { accountKey, stepAccounts } from "../src/steps-records.ts";
 import { stepsStepLive } from "../src/steps.ts";
 import { stepAccountsFrom } from "../ui/src/one-flow/from-steps.ts";
@@ -25,6 +30,9 @@ export const stepAccount = (service: string, account: string) =>
 export const stepPage = (state: MemoryState, worker: string) =>
   serve(
     stepsStepLive,
+    stepsBringLive,
+    stepsConfirmLive,
+    stepsDropBroughtLive,
     stepsCancelLive,
     stepsListLive,
     stepsRenameLive,

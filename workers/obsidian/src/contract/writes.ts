@@ -7,6 +7,7 @@ import { defineFunction } from "iii-effect/contract";
 import { takesOnly } from "person-approval/line";
 
 import {
+  AgentsFolder,
   BadPath,
   ChoicesIncomplete,
   Commit,
@@ -36,7 +37,7 @@ export const append = defineFunction({
 
 export const appendDaily = defineFunction({
   description:
-    "Writes: adds text to the end of a day's daily note, today's when no date is given, creating the note when it does not exist.",
+    "Writes: adds text to the end of a day's note, today's when no date is given, creating it when it does not exist. With an agents' folder set it is the agents' own note for the day, and the person's stays as it is.",
   error: Schema.Union([...VaultFailures, BadPath]),
   id: "obsidian::daily::append",
   onBehalf: "nobody_else",
@@ -56,8 +57,8 @@ export const appendDaily = defineFunction({
 
 export const create = defineFunction({
   description:
-    "Writes: creates a new note, and its folders when they do not exist. Fails when a note of that path exists.",
-  error: Schema.Union([...VaultFailures, BadPath, NoteExists]),
+    "Writes: creates a new note, and its folders when they do not exist. With an agents' folder set, only in it (Agents/Trip plan): the person moves it out once they have checked it. Fails when a note of that path exists.",
+  error: Schema.Union([...VaultFailures, BadPath, NoteExists, AgentsFolder]),
   id: "obsidian::create",
   onBehalf: "nobody_else",
   input: takesOnly(
@@ -97,8 +98,14 @@ export const edit = defineFunction({
 
 export const move = defineFunction({
   description:
-    "Writes: renames or moves a note. Links to it are not rewritten. Fails when a note is at the new path.",
-  error: Schema.Union([...VaultFailures, BadPath, NoteNotFound, NoteExists]),
+    "Writes: renames or moves a note, never into an agents' folder or out of it, where one is set. Links to it are not rewritten. Fails when a note is at the new path.",
+  error: Schema.Union([
+    ...VaultFailures,
+    BadPath,
+    NoteNotFound,
+    NoteExists,
+    AgentsFolder,
+  ]),
   id: "obsidian::move",
   onBehalf: "nobody_else",
   input: takesOnly(

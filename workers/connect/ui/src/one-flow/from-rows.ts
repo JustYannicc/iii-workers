@@ -155,15 +155,20 @@ const asksOf = (
       askedOf("site", keyHere.site, {
         default: row?.keySite,
         from: keyHere.siteFrom,
+        ...(keyHere.siteKind === "label" && {
+          example: keyHere.siteExample,
+          kind: keyHere.siteKind,
+        }),
       })
     );
   }
-  if (keyHere?.labels !== undefined) {
+  const user = keyHere?.labels?.user ?? keyHere?.user;
+  if (user !== undefined) {
     // An account has one already, which is not read back.
     asks.push(
       askedOf(
         "user",
-        keyHere.labels.user,
+        user,
         row === undefined
           ? {}
           : { example: "Leave empty to keep it", optional: true }
@@ -334,6 +339,17 @@ const forWhatOf = (
   return what;
 };
 
+/** The hosts whose cookies make up a sign-in the person can bring, and which request holds it. */
+const ownBrowserPartOf = ({
+  webOptions,
+}: SuiteRow): Pick<Service, "ownBrowser" | "ownLine"> => {
+  if (webOptions?.own_hosts === undefined) {
+    return {};
+  }
+  const { own_hosts: ownBrowser, own_line: ownLine } = webOptions;
+  return ownLine === undefined ? { ownBrowser } : { ownBrowser, ownLine };
+};
+
 /**
  * A service as the dialog asks for it: for a new account, or for `row`, which signs in again for
  * what it has, or to add to it (`adds`).
@@ -390,6 +406,7 @@ export const serviceFrom = (
   if (note !== undefined) {
     service.note = note;
   }
+  Object.assign(service, ownBrowserPartOf(suite));
   if (takesNoKey(suite)) {
     service.blocked = declaredLines(suite).join(" ");
   }

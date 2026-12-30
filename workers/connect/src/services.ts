@@ -21,7 +21,7 @@ import { whyNotAmazon } from "./amazon-sites.ts";
 import { apartOf, appSuite } from "./apart.ts";
 import { GOOGLE_APP_FROM } from "./callback-words.ts";
 import { callbackUri } from "./callback.ts";
-import { whyNotConnecting } from "./connecting.ts";
+import { whyNotConnecting, whyNotEndsEarly } from "./connecting.ts";
 import {
   isAmazon,
   isCenter,
@@ -557,6 +557,7 @@ const whyNotKeyFields = ({ auth }: Service): Said | undefined => {
 interface KeyShown {
   fields?: readonly KeyField[];
   key_labels?: { readonly user: string; readonly key: string };
+  key_user?: string;
   read_by_owner?: string;
 }
 
@@ -644,6 +645,10 @@ const keyOf = (service: Service, owner: string | undefined) => {
   // A client is linked like a key: its id as the account's user, its secret as the key.
   if (auth.type === "client_credentials") {
     shown.key_labels = { key: "Client secret", user: "Client ID" };
+  }
+  // Sent as basic auth, a key is nothing without the user it belongs to.
+  if (auth.type === "api_key" && auth.in === "basic") {
+    shown.key_user = "Email address";
   }
   if (auth.type === "api_key" && auth.fields !== undefined) {
     shown.fields = auth.fields;
@@ -768,6 +773,7 @@ const whyNotParts = (service: Service): Said | undefined =>
   whyNotRenewalRefused(service) ??
   whyNotCheck(service) ??
   whyNotSwitch(service) ??
+  whyNotEndsEarly(service) ??
   whyNotTools(service) ??
   whyNotWords(service);
 

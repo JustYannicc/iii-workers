@@ -252,6 +252,18 @@ const Status = Schema.Struct({
   lastImportAt: Timestamp,
   sources: Schema.Array(Source),
   configured: Schema.optionalKey(Schema.Boolean),
+  endedAt: Schema.optionalKey(
+    Instant.annotate({
+      description:
+        "Set when the source has no key: up to when it was fetched. Nothing newer is.",
+    })
+  ),
+  unfinished: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Beside endedAt: the first fetch has not finished, so older requests are still missing.",
+    })
+  ),
   lastError: Schema.optionalKey(Schema.NullOr(Schema.String)),
   rowsByMonth: Schema.optionalKey(
     Schema.Array(Schema.Struct({ month: Schema.String, rows: Count }))

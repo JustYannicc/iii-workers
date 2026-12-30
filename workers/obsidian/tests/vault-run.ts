@@ -11,6 +11,7 @@ import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import type { GateStandIn } from "person-approval/testing";
 import { afterAll } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
@@ -43,13 +44,54 @@ export const vault = async (files: Record<string, string> = {}) => {
 export const gitIn = (root: string, ...args: string[]) =>
   execFileSync("git", ["-C", root, ...args], { encoding: "utf-8" }).trim();
 
+/**
+ * How many objects' texts in the repository hold `word`, wherever Git keeps them. A request's
+ * fingerprint is one of them, so a word of hexadecimal digits alone is found there by chance.
+ */
+export const holding = (root: string, word: string) => {
+  const ids = gitIn(
+    root,
+    "cat-file",
+    "--batch-all-objects",
+    "--batch-check=%(objectname) %(objecttype)"
+  )
+    .split("\n")
+    .flatMap((line) =>
+      line.endsWith(" blob") ? [line.split(" ")[0] ?? ""] : []
+    );
+  return ids.filter((id) =>
+    execFileSync("git", ["-C", root, "cat-file", "blob", id], {
+      encoding: "utf-8",
+    }).includes(word)
+  ).length;
+};
+
 /** The on-head hints the stand-in devices received, in the current run. */
 export const hinted: { device: string; head: string }[] = [];
+
+/** The settings of a vault at `root`. */
+export const valuesFor = (root: string, agentsFolder = "") => ({
+  agentName: "Agent",
+  agentsFolder,
+  binDays: 30,
+  dailyFolder: "",
+  dailyFormat: "YYYY-MM-DD",
+  excluded: [],
+  folder: root,
+  maxFileBytes: 64,
+  searchLimit: 20,
+  timeZone: "UTC",
+});
 
 /** Serves every function, plus stand-ins for devices' on-head hints that record each call. */
 export const run = async <A, E>(
   root: string,
-  effect: Effect.Effect<A, E, IIIWorker>
+  effect: Effect.Effect<A, E, IIIWorker>,
+  agentsFolder = "",
+  /** Stands in for approval-gate; the calls then come from the agent harness, as it expects. */
+  gate?: GateStandIn,
+  /** The worker the calls come from; none when absent. */
+  from = gate === undefined ? undefined : "harness"
 ) => {
   const events: WideEvent[] = [];
   hinted.length = 0;
@@ -60,21 +102,17 @@ export const run = async <A, E>(
         return {};
       })
     );
-  const worker = serve(...all, stand("laptop"), stand("phone")).pipe(
-    Layer.provide(
-      settings.of({
-        agentName: "Agent",
-        dailyFolder: "",
-        dailyFormat: "YYYY-MM-DD",
-        excluded: [],
-        folder: root,
-        maxFileBytes: 64,
-        searchLimit: 20,
-        timeZone: "UTC",
-      })
-    ),
+  const caller = from === undefined ? undefined : { caller: { worker: from } };
+  const worker = serve(
+    ...all,
+    stand("laptop"),
+    stand("phone"),
+    ...(gate === undefined ? [] : [gate.consume])
+  ).pipe(
+    Layer.provide(settings.of(valuesFor(root, agentsFolder))),
     Layer.provideMerge(
       testLayer({
+        ...caller,
         name: manifest.name,
         onEvent: (event) => {
           events.push(event);
@@ -108,6 +146,15 @@ export const no = async <A, E>(
     assert.fail(`expected a failure, got ${JSON.stringify(result.success)}`);
   }
   return result.failure;
+};
+
+/** Calls as the worker's page does, from a tab of the console. */
+export const onPage = async <A, E>(
+  root: string,
+  effect: Effect.Effect<A, E, IIIWorker>
+) => {
+  const { result } = await run(root, effect, "", undefined, "browser:tab");
+  return result;
 };
 
 /** The failures of calls that must all fail, in one run. */

@@ -1,13 +1,14 @@
 // The devices that sync the vault, kept beside the repository (`.git/obsidian-devices.json`, so
 // one backup of the folder holds them), and the hint the worker sends them when the vault moves.
-import { readFile, rename, writeFile } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect, Schema, Semaphore } from "effect";
-import { call } from "iii-effect";
+import { call, raise, sayingChanges } from "iii-effect";
 
 import { FolderUnavailable } from "./contract/failures.ts";
+import { onChange } from "./contract/page.ts";
 import { onHead } from "./contract/sync.ts";
+import { ownText, replaceFile } from "./whole-file.ts";
 
 const Record = Schema.Struct({
   device: Schema.String,
@@ -28,7 +29,7 @@ const file = (dir: string) =>
 export const devicesOf = (dir: string) =>
   Effect.promise(async () => {
     try {
-      return await readFile(file(dir), "utf-8");
+      return await ownText(file(dir));
     } catch {
       return "[]";
     }
@@ -78,19 +79,14 @@ export const sawDevice = (
         ...known.filter((other) => other.device !== device),
         record,
       ].toSorted((a, b) => a.device.localeCompare(b.device));
-      // Written aside, then renamed: a crash never leaves half a file.
-      yield* Effect.promise(async () => {
-        const temporary = `${file(dir)}.${process.pid}`;
-        await writeFile(temporary, JSON.stringify(next, null, 2));
-        await rename(temporary, file(dir));
-      });
+      yield* replaceFile(file(dir), JSON.stringify(next, null, 2));
       return record;
     })
   );
 
 /**
- * Tells every known device, except the one that made the change, that the vault moved: in the
- * background, a few seconds each, failures ignored. A hint only; a device that misses it pulls on
+ * Tells every known device, except the one that made the change, and whoever observes
+ * obsidian::on-change, that the vault moved: in the background, a few seconds each, failures ignored. A hint only; a device that misses it pulls on
  * its next connect or resume.
  */
 export const announce = (dir: string, head: string, except?: string) =>
@@ -99,10 +95,17 @@ export const announce = (dir: string, head: string, except?: string) =>
       (record) => record.device !== except
     );
     yield* Effect.forkDetach(
+      raise(onChange, { head }, { timeout: "3 seconds" }).pipe(
+        sayingChanges("telling observers that the vault moved"),
+        Effect.ignore
+      )
+    );
+    yield* Effect.forkDetach(
       Effect.forEach(
         others,
         (record) =>
           call(onHead(record.device), { head }, { timeout: "3 seconds" }).pipe(
+            // Swallowed on purpose: a hint. A device that is away pulls on its next connect.
             Effect.ignore
           ),
         { concurrency: 8, discard: true }

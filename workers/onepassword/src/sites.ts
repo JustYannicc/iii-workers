@@ -1,10 +1,14 @@
 // On which pages an item's login may be offered and typed: the item's websites against the page's
 // origin, the way 1Password's own "autofill behaviour" of each website says. Through a Connect
-// server that setting cannot be read, so every website counts as an exact one.
+// server that setting cannot be read: every website then counts for its own host alone, with or
+// without `www.`.
 import { getDomain } from "tldts";
 
-/** How far a website of an item reaches: that very host, its whole site, or nowhere. */
-export type Reach = "exact" | "never" | "site";
+/**
+ * How far a website of an item reaches: that very host, its whole site, nowhere, or what its setting
+ * says is not known.
+ */
+export type Reach = "exact" | "never" | "site" | "unsaid";
 
 export interface Website {
   readonly reach: Reach;
@@ -45,12 +49,28 @@ export const pageAt = (origin: string): URL | undefined => {
 const registered = ({ hostname }: URL) =>
   getDomain(hostname, { allowPrivateDomains: true });
 
+const bare = (host: string) => host.replace(/^www\./u, "");
+
+/**
+ * Two hosts that differ by a leading `www.` alone, under one registered domain: `www.github.io` is
+ * somebody's page, not the front of `github.io`.
+ */
+const sameButWww = (site: URL, page: URL) => {
+  const domain = registered(page);
+  return (
+    domain !== null &&
+    domain === registered(site) &&
+    bare(site.host) === bare(page.host)
+  );
+};
+
 /** The item's website is the page's own address: the same host and port. */
-const names = ({ url }: Website, page: URL) => {
+const names = ({ reach, url }: Website, page: URL) => {
   const site = addressOf(url);
   return (
     site !== undefined &&
-    site.host === page.host &&
+    (site.host === page.host ||
+      (reach === "unsaid" && sameButWww(site, page))) &&
     // A page over http is this machine's own: only an item saved for http there names it.
     (page.protocol === "https:" || site.protocol === "http:")
   );

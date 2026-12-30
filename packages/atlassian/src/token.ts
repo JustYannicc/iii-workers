@@ -60,15 +60,16 @@ export const tokenAccounts = defineService({
   auth: { in: "basic", type: "api_key" },
   connecting: {
     key_from: {
-      how: "Press Create API token (not the one with scopes) and choose when it ends, a year at most. With it iii can do everything in Jira, Confluence and Service Management that you can. User: your Atlassian account's email address. If refused, ask your company's Atlassian admin whether tokens are allowed.",
+      how: "Press Create API token (not the one with scopes) and choose when it ends, a year at most. iii can then do what you can in Jira, Confluence and Service Management. It goes with the email address of your Atlassian account. If refused, ask your company's Atlassian admin whether tokens are allowed.",
       url: "https://id.atlassian.com/manage-profile/security/api-tokens",
     },
     site_from: {
-      how: "Open Jira: it is the first part of the address, before .atlassian.net. For your-company.atlassian.net, enter your-company.",
+      how: "Open Jira and copy the address from your browser. Its first part alone, before .atlassian.net, is enough too.",
     },
   },
   id: TOKEN_SERVICE,
   identity: {
+    email: "emailAddress",
     id: "accountId",
     name: "displayName",
     path: "/rest/api/3/myself",

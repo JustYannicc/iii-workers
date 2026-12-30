@@ -1,14 +1,12 @@
 import { Clock, Effect, Redacted } from "effect";
-import { resolveSecret } from "iii-effect-adapters/secrets";
 
-import type { Instance } from "../settings.ts";
+import type { HistoryReadFailure } from "../history-contract.ts";
 import { checkpointOf } from "./history-db.ts";
 import type { ImportCheckpoint } from "./history-db.ts";
 import type { HistoryKey } from "./history-ids.ts";
 import { digest } from "./history-ids.ts";
 import { DAY_MS } from "./history-queries.ts";
-import type { HistoryQuotaSummary } from "./history-quota.ts";
-import { pruneHistoryToSize } from "./history-quota.ts";
+import type { MakeRoom } from "./history-quota.ts";
 import { reconcileHistory } from "./history-reconcile.ts";
 import type { HistoryStoreExecute } from "./history-store.ts";
 import {
@@ -19,7 +17,7 @@ import {
   managerBase,
   readManagerPage,
 } from "./manager-history.ts";
-import type { ManagerRequestPolicy } from "./manager-history.ts";
+import type { ManagerRequestPolicy, Patience } from "./manager-history.ts";
 
 const SQLITE_PAGE_HEADROOM = 1024 * 1024;
 
@@ -33,7 +31,7 @@ const walkPages = (
   idKey: HistoryKey,
   pagePauseMs: number,
   maxFileBytes: number,
-  quota: HistoryQuotaSummary
+  makeRoom: MakeRoom
 ) =>
   Effect.gen(function* walkSlices() {
     let { position } = run;
@@ -85,7 +83,7 @@ const walkPages = (
         0,
         maxFileBytes - page.bytes - SQLITE_PAGE_HEADROOM
       );
-      yield* pruneHistoryToSize(store, targetBytes, maxFileBytes, quota);
+      yield* makeRoom(targetBytes, maxFileBytes);
       rows += yield* store(
         "savePage",
         source,
@@ -94,7 +92,7 @@ const walkPages = (
         next,
         finishedAt
       );
-      yield* pruneHistoryToSize(store, maxFileBytes, maxFileBytes, quota);
+      yield* makeRoom(maxFileBytes, maxFileBytes);
       if (next === null) {
         return rows;
       }
@@ -131,19 +129,28 @@ const retainCheckpoint = (
   return { ...checkpoint, from: Math.max(checkpoint.from, cutoff) };
 };
 
+/** Where one import's admin key comes from. A refused one is remembered by its label and value. */
+export interface AdminKey<R> {
+  readonly label: string;
+  readonly read: Effect.Effect<Redacted.Redacted, HistoryReadFailure, R>;
+}
+
 /** Imports and reconciles the usage events retained by Manager Plus. */
-export const importFromManager = (input: {
+export const importFromManager = <R>(input: {
   readonly store: HistoryStoreExecute;
   readonly cutoff: number;
   readonly pagePauseMs: number;
   readonly source: string;
   readonly idKey: HistoryKey;
   readonly refusedKeys: Map<string, string>;
-  readonly config: NonNullable<Instance["history"]>;
+  readonly url: string;
+  readonly adminKey: AdminKey<R>;
   readonly maxPageBytes: number;
   readonly maxPagesPerSync: number;
   readonly maxFileBytes: number;
-  readonly quota: HistoryQuotaSummary;
+  readonly makeRoom: MakeRoom;
+  /** What a request does when Manager Plus is away; without it the import fails at once. */
+  readonly patience?: Patience | undefined;
   readonly timeout: number;
   readonly now: number;
   readonly timeZone: string;
@@ -154,7 +161,8 @@ export const importFromManager = (input: {
     const {
       store,
       source,
-      config,
+      url,
+      adminKey,
       timeout,
       now,
       idKey,
@@ -164,7 +172,7 @@ export const importFromManager = (input: {
       maxPageBytes,
       maxPagesPerSync,
       maxFileBytes,
-      quota,
+      makeRoom,
     } = input;
     const progress = yield* store("progressOf", source);
     yield* store("markAttempt", source, now);
@@ -173,26 +181,17 @@ export const importFromManager = (input: {
         ca: yield* loadHistoryCa(),
         maxPageBytes,
         budget: managerRequestBudget(maxPagesPerSync),
+        patience: input.patience,
         timeout,
       };
-      const key = yield* resolveSecret(config.adminKey).pipe(
-        Effect.mapError(() =>
-          historyFailure(
-            "The CPA Manager Plus admin secret could not be resolved."
-          )
-        )
-      );
+      const key = yield* adminKey.read;
       if (Redacted.value(key).trim() === "") {
         return yield* historyFailure(
           "The CPA Manager Plus admin secret is empty."
         );
       }
-      const base = managerBase(config.url);
-      const fingerprint = digest(
-        config.url,
-        config.adminKey,
-        Redacted.value(key)
-      );
+      const base = managerBase(url);
+      const fingerprint = digest(url, adminKey.label, Redacted.value(key));
       if (refusedKeys.get(source) === fingerprint) {
         return yield* historyFailure(refusal);
       }
@@ -213,7 +212,7 @@ export const importFromManager = (input: {
         idKey,
         pagePauseMs,
         maxFileBytes,
-        quota
+        makeRoom
       );
       if (pageRows === null) {
         refusedKeys.set(source, fingerprint);
@@ -235,7 +234,7 @@ export const importFromManager = (input: {
           idKey,
           pagePauseMs,
           maxFileBytes,
-          quota
+          makeRoom
         );
         if (caughtUp === null) {
           refusedKeys.set(source, fingerprint);
@@ -263,7 +262,7 @@ export const importFromManager = (input: {
           cutoff,
           pagePauseMs,
           maxFileBytes,
-          quota,
+          makeRoom,
         });
         if (historical === null) {
           refusedKeys.set(source, fingerprint);

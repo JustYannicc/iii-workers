@@ -73,7 +73,14 @@ export {
   signInStart,
   signInStatus,
 } from "./accounts-contract.ts";
-export { ResetRefused, resetsList, resetUse } from "./resets-contract.ts";
+export {
+  ResetRefused,
+  resetsAllow,
+  resetsList,
+  resetsUsed,
+  resetUse,
+  resetUseWhenEmpty,
+} from "./resets-contract.ts";
 
 // Input and output.
 

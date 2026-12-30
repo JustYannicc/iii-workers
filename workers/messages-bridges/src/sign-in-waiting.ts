@@ -2,9 +2,8 @@
 // cookies the bridge's cookies step asks for wait in iii's secrets as
 // `MESSAGES_BRIDGES_<NETWORK>_SIGN_IN`, a JSON object by cookie name, with this worker as the only
 // reader. A sign-in that finds one submits it straight to the bridge and opens no page of the
-// network's. It stays until that sign-in is done, so a PIN prompt closed, a restart or a network
-// that holds sign-ins back costs nothing; then, or once the network no longer takes it, it is
-// deleted. One nobody uses is deleted by the sweep after `ownSignInHours`: it is a live session.
+// network's. It is a live session, so it goes as soon as that sign-in is over, however it ended, and
+// one nobody uses goes within a quarter of an hour.
 // The secret's name is fixed by the network, never a setting: a setting could point it at another
 // secret, and send that to a bridge.
 import { Effect, Option, Redacted, Schema } from "effect";
@@ -31,6 +30,22 @@ const secretDelete = defineFunction({
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });
 
+const secretSwap = defineFunction({
+  description:
+    "Replace a secret if its value matches expected; null expects absence.",
+  id: "secrets::compare-and-set",
+  input: Schema.Struct({
+    consumers: Schema.Array(Schema.String),
+    expected: Schema.NullOr(Schema.String),
+    name: Schema.String,
+    value: Schema.String,
+  }),
+  output: Schema.Struct({ swapped: Schema.Boolean }),
+});
+
+/** Another one was written in the same moment. */
+class NotKept extends Schema.TaggedError<NotKept>()("NotKept", {}) {}
+
 /**
  * What iii's secrets says of a name without its value, or null for no such name: who may read it,
  * a keyed fingerprint of the value, and when it was last written.
@@ -47,6 +62,15 @@ export const secretGet = defineFunction({
     })
   ),
 });
+
+/**
+ * Which one waits: its value's fingerprint and when it was written, so that the same cookies handed
+ * over again are another one. Nothing of the cookies can be read from it.
+ */
+const markOf = (found: typeof secretGet.output.Type) =>
+  found?.fingerprint === undefined
+    ? undefined
+    : `${found.fingerprint}@${found.updated_at ?? ""}`;
 
 const about = (network: string) =>
   call(secretGet, { name: waitingName(network) });
@@ -80,7 +104,7 @@ export const waitingFor = (network: string) =>
     // Marked before it is read: one sent again in between has another mark, and is kept.
     // Swallowed on purpose: without a mark it is still used, and the sweep deletes it later.
     const found = yield* about(network).pipe(Effect.option);
-    const mark = Option.getOrNull(found)?.fingerprint;
+    const mark = markOf(Option.getOrNull(found));
     const value = yield* resolveSecret(`secret://${waitingName(network)}`);
     const held: Waiting = { kind: "held", mark, value };
     return held;
@@ -127,7 +151,40 @@ export const answersFrom = (
   return answers;
 };
 
-const HOUR_MS = 3_600_000;
+/**
+ * Keeps one for the sign-in started next, in the place of one that waits, and gives its mark. A
+ * worker stores only what is its own, and only against what it read (`secrets::compare-and-set`):
+ * iii's secrets worker takes a plain `set` from no worker.
+ */
+export const keepWaiting = (network: string, value: string) =>
+  Effect.gen(function* keeping() {
+    const name = waitingName(network);
+    const before = yield* resolveSecret(`secret://${name}`).pipe(
+      Effect.map((held): string | null => Redacted.value(held)),
+      Effect.catchIf(
+        ({ code }) => code === "SECRET_NOT_FOUND",
+        () => Effect.succeed(null)
+      )
+    );
+    const { swapped } = yield* call(secretSwap, {
+      consumers: [manifest.name],
+      expected: before,
+      name,
+      value,
+    });
+    if (!swapped) {
+      return yield* new NotKept();
+    }
+    // Swallowed on purpose: without its mark it is used all the same, and gone soon after.
+    const found = yield* about(network).pipe(Effect.option);
+    return markOf(Option.getOrNull(found));
+  });
+
+/**
+ * The page starts the sign-in right after the hand-over, so one that waits this long is nobody's.
+ * Looked at every five minutes (sign-in-registry.ts): none is there for longer than fifteen.
+ */
+const UNUSED_MS = 10 * 60_000;
 
 /**
  * Deletes what waits while `gone` says so of it: a live session. A look or a delete that failed is
@@ -146,31 +203,39 @@ const dropWhile = (
       ),
       Effect.map(Option.getOrNull)
     );
-    if (found !== null && gone(found)) {
-      yield* call(secretDelete, { name: waitingName(network) }).pipe(
-        Effect.catch(() =>
-          Effect.logWarning(
-            "A sign-in from the person's own browser is no longer needed and could not be deleted from iii's secrets"
-          )
-        )
-      );
+    if (found === null || !gone(found)) {
+      return false;
     }
+    return yield* call(secretDelete, { name: waitingName(network) }).pipe(
+      Effect.map(({ deleted }) => deleted),
+      Effect.catch(() =>
+        Effect.logWarning(
+          "A sign-in from the person's own browser is no longer needed and could not be deleted from iii's secrets"
+        ).pipe(Effect.as(false))
+      )
+    );
   });
 
-/** Deletes the one a sign-in used, by its mark: one sent again meanwhile stays. */
+/** Deletes the one with that mark, used or no longer wanted: one sent again meanwhile stays. */
 export const dropWaiting = (network: string, mark: string | undefined) =>
   dropWhile(
     network,
     "after a sign-in",
-    (found) => mark !== undefined && found.fingerprint === mark
+    (found) => mark !== undefined && markOf(found) === mark
   );
 
-/** Deletes one of this worker's that nobody used for `hours`. */
-export const dropStale = (network: string, hours: number, now: number) =>
+/** Deletes whichever waits: the sign-in it was brought for does not start. */
+export const dropUnasked = (network: string) =>
+  dropWhile(network, "beside a question", (found) =>
+    found.consumers.includes(manifest.name)
+  );
+
+/** Deletes one of this worker's that nobody used for ten minutes. */
+export const dropStale = (network: string, now: number) =>
   dropWhile(
     network,
-    "in the sweep",
+    "for its age",
     (found) =>
       found.consumers.includes(manifest.name) &&
-      now - Date.parse(found.updated_at ?? "") > hours * HOUR_MS
+      now - Date.parse(found.updated_at ?? "") > UNUSED_MS
   );

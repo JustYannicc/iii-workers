@@ -4,7 +4,7 @@ import { Schema } from "effect";
 // connect's own.
 import { defineFunction } from "iii-effect/contract";
 
-import { McpFingerprint } from "./contracts.ts";
+import { McpFingerprint, OwnCookie } from "./contracts.ts";
 import { NotTold } from "./nowhere-to-tell.ts";
 
 // A client too old to check a manual entry must reject it for lack of "server".
@@ -485,6 +485,10 @@ export const webCanSignIn = defineFunction({
   id: "web-sessions::accounts::can-sign-in",
   input: Schema.Struct({ site: Schema.String }),
   output: Schema.Struct({
+    brings: Schema.optionalKey(Schema.Array(Schema.String)),
+    brings_line: Schema.optionalKey(
+      Schema.Struct({ host: Schema.String, name: Schema.String })
+    ),
     ready: Schema.Boolean,
     why: Schema.optionalKey(Schema.String),
     route_state: Schema.optionalKey(Schema.String),
@@ -512,6 +516,56 @@ export const webContinue = defineFunction({
     checking: Schema.optionalKey(Schema.Boolean),
     continued: Schema.Boolean,
   }),
+});
+
+/**
+ * web-sessions: try a sign-in the person already has elsewhere. Its reason is read as a code alone.
+ * An older web-sessions has no such function.
+ */
+export const webBringSignIn = defineFunction({
+  description: "Tries a sign-in the person brought, in web-sessions.",
+  id: "web-sessions::accounts::bring-sign-in",
+  input: Schema.Struct({
+    account: Schema.String,
+    secret_cookies: Schema.Array(OwnCookie),
+    origin: Schema.optionalKey(Schema.String),
+    site: Schema.String,
+  }),
+  output: Schema.Union([
+    Schema.Struct({
+      before: Schema.Literals(["new", "same", "other", "unknown"]),
+      expires_at: Schema.String,
+      name: Schema.optionalKey(Schema.String),
+      outcome: Schema.Literal("ask"),
+      sign_in_id: Schema.String,
+    }),
+    Schema.Struct({ outcome: Schema.Literal("refused"), why: Schema.String }),
+  ]),
+});
+
+/** web-sessions: the person's yes to whose account a brought sign-in is. */
+export const webConfirmBrought = defineFunction({
+  description: "Connects an account on a sign-in the person brought.",
+  id: "web-sessions::accounts::confirm-brought",
+  input: Schema.Struct({
+    account: Schema.String,
+    opening_id: Schema.optionalKey(Schema.String),
+    sign_in: Schema.String,
+    site: Schema.String,
+  }),
+  output: Schema.Struct({ connected: Schema.Boolean }),
+});
+
+/** web-sessions: the person's no to it, or nobody waits for it any more. */
+export const webDropBrought = defineFunction({
+  description: "Forgets a sign-in the person brought.",
+  id: "web-sessions::accounts::drop-brought",
+  input: Schema.Struct({
+    account: Schema.String,
+    sign_in: Schema.String,
+    site: Schema.String,
+  }),
+  output: Schema.Struct({ dropped: Schema.Boolean }),
 });
 
 /**

@@ -81,7 +81,11 @@ export const EndsList = ({
           {lines.slice(0, MOST).map((line) => (
             <li
               className="flex flex-wrap items-center justify-between gap-2"
-              key={JSON.stringify([line.account.service, line.account.account])}
+              key={JSON.stringify([
+                line.account.service,
+                line.account.account,
+                line.cures === undefined,
+              ])}
             >
               <div className="flex min-w-0 flex-1 basis-48 flex-col items-start gap-0.5 text-sm">
                 <p className="text-pretty wrap-anywhere">
@@ -105,7 +109,8 @@ export const EndsList = ({
               <LineButton
                 line={line}
                 onPress={() => {
-                  onRenew(line.account);
+                  // The sign-in comes after what is done on the page that opens.
+                  (line.cures === undefined ? onRenew : onShow)(line.account);
                 }}
               />
             </li>

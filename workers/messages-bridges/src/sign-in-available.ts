@@ -17,6 +17,7 @@ import type { BrowserSignIn } from "./networks/network.ts";
 import { note } from "./shared.ts";
 import { isLeft } from "./sign-in-left.ts";
 import { goesOn } from "./sign-in-registry.ts";
+import { allUnconfirmed } from "./sign-in-unconfirmed.ts";
 import { isWaiting } from "./sign-in-waiting.ts";
 import { CANNOT_START, ENDS } from "./sign-in-words.ts";
 import { bridgeForRow } from "./sign-in.ts";
@@ -173,7 +174,23 @@ export const availableLive = implement(available, ({ service }) =>
       cannot,
       network: bridge.network,
     });
+    const unconfirmed = yield* bounded(allUnconfirmed).pipe(
+      Effect.map(Option.getOrElse(() => []))
+    );
+    const waits = unconfirmed.filter((each) => each.service === service);
     const beside = {
+      ...(browserSignIn === undefined
+        ? undefined
+        : { brings: browserSignIn.origins.map((at) => new URL(at).hostname) }),
+      ...(waits.length === 0
+        ? undefined
+        : {
+            unconfirmed: waits.map(({ account, name, sign_in: signIn }) => ({
+              account,
+              name: name.slice(0, 200),
+              sign_in: signIn,
+            })),
+          }),
       ...(network.removing === undefined
         ? undefined
         : { removing: network.removing }),

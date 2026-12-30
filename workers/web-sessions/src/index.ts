@@ -9,9 +9,15 @@ import {
   checkLive,
   forgetLive,
   keepAlive,
+  renewEnding,
   listAccountsLive,
   signInLive,
 } from "./account-functions.ts";
+import {
+  bringSignInLive,
+  confirmBroughtLive,
+  dropBroughtLive,
+} from "./brought.ts";
 import { stockBrowser } from "./browser-stock.ts";
 import { downloadLive, jsonLive } from "./calls.ts";
 import { connectSessions } from "./connect-store.ts";
@@ -58,6 +64,9 @@ runMain(
       canSignInLive,
       continueSignInLive,
       endSignInLive,
+      bringSignInLive,
+      confirmBroughtLive,
+      dropBroughtLive,
       checkLive,
       forgetLive,
       discardLive,
@@ -71,6 +80,7 @@ runMain(
       handOverOnDoneLive
     ),
     keepAlive.layer,
+    renewEnding.layer,
     keptAtStart,
     movedToConnect
   ).pipe(

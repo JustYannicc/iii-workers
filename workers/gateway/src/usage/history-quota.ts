@@ -30,20 +30,28 @@ export const pruneHistoryToSize = (
   store: (
     command: "pruneToSize",
     targetBytes: number,
-    maxBytes: number
+    maxBytes: number,
+    fetched: readonly string[]
   ) => Effect.Effect<HistoryQuotaResult, HistoryReadFailure>,
   targetBytes: number,
   maxBytes: number,
+  fetched: readonly string[],
   summary: HistoryQuotaSummary
 ) =>
   Effect.gen(function* prune() {
-    const result = yield* store("pruneToSize", targetBytes, maxBytes);
+    const result = yield* store("pruneToSize", targetBytes, maxBytes, fetched);
     recordPrune(summary, result);
     if (result.unfinished !== undefined) {
       return yield* new HistoryReadFailure({ message: result.unfinished });
     }
     return result;
   });
+
+/** Sees to it that the file fits before and after a page: `targetBytes` now, `maxBytes` at most. */
+export type MakeRoom = (
+  targetBytes: number,
+  maxBytes: number
+) => Effect.Effect<unknown, HistoryReadFailure>;
 
 export const sayHistoryQuotaPrune = (summary: HistoryQuotaSummary) =>
   summary.rowsPruned === 0

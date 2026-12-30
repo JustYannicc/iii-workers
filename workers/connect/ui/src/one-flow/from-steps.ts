@@ -73,6 +73,9 @@ export const stepServiceFrom = (row: StepRow): Service => {
   if (row.note !== undefined) {
     service.note = row.note;
   }
+  if (row.own_hosts !== undefined) {
+    service.ownBrowser = row.own_hosts;
+  }
   return service;
 };
 

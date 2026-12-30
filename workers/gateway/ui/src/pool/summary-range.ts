@@ -28,6 +28,10 @@ export type RangeChoice =
 /** The approved mock opens on 90 days, where the forecast and a usual week both show. */
 export const defaultRange: RangeChoice = { kind: "days", days: 90 };
 
+/** Where a range ends: now, or where a history that is no longer fetched does. */
+export const untilWhen = (now: number, endedAt: string | undefined) =>
+  endedAt === undefined ? now : Math.min(now, Date.parse(endedAt));
+
 export const rangeKey = (choice: RangeChoice) =>
   choice.kind === "days" ? String(choice.days) : `since ${choice.first}`;
 

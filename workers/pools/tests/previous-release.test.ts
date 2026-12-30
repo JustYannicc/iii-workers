@@ -26,6 +26,7 @@ import {
   paidUsageAcross,
   paidUsageEndsBetween,
   seatAcross,
+  waitAcross,
   warningsAcross,
 } from "./previous-release/watch.ts";
 
@@ -108,6 +109,10 @@ describe.each([
 
 test("this release changes nothing of the database the previous one does not know", async () => {
   await sameSchema();
+});
+
+test("a start that waited for its first reading means nothing to the previous release", async () => {
+  await waitAcross(previous);
 });
 
 test("a database with recorded clean stops passes the restore check", async () => {

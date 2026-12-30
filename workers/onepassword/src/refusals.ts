@@ -64,13 +64,41 @@ export const PROBLEMS = {
     "KEYS_FORBIDDEN",
     "Only the connect worker may call this function.",
   ],
+  keeper_away: [
+    "KEEPER_AWAY",
+    "The program that keeps your logins did not answer. Type it yourself.",
+  ],
+  keeper_code_first: [
+    "CODE_BEFORE_PASSWORD",
+    "A one-time code only goes right after the password of the same login.",
+  ],
+  keeper_elsewhere: [
+    "LOGIN_FOR_OTHER_ADDRESS",
+    "There is a login for another address of this site, but none for this one. Type it yourself.",
+  ],
+  keeper_held_back: [
+    "LOGIN_HELD_BACK",
+    "There is a login for this page, but it is held back. Type it yourself.",
+  ],
+  keeper_stopped: [
+    "LOGINS_HELD_BACK",
+    "Logins for very many different sites were asked for within an hour, so iii holds back further ones for a while. Type it yourself.",
+  ],
   login_not_for_page: [
     "LOGIN_NOT_FOR_PAGE",
     "No login of the logins vault is at that id for that page.",
   ],
+  login_not_told: [
+    "LOGIN_NOT_TOLD",
+    "iii could not tell you about this sign-in first, so it did not use the login. Type it yourself.",
+  ],
   login_part_missing: [
     "LOGIN_PART_MISSING",
     "That login does not hold what was asked for.",
+  ],
+  logins_held_back: [
+    "LOGINS_HELD_BACK",
+    "Five other logins were used within the last hour, so iii holds back every further one for now. Wait a while, or type it yourself.",
   ],
   logins_forbidden: [
     "LOGINS_FORBIDDEN",
@@ -159,6 +187,8 @@ export const saidOf = (problem: Problem, { through }: ItemStore) => {
 
 export class Refused extends Data.TaggedError("Refused")<{
   readonly problem: Problem;
+  /** For the person, in the words of the program that keeps the logins. */
+  readonly words?: string | undefined;
 }> {}
 
 const BY_KIND: Readonly<Record<FailureKind, Problem>> = {

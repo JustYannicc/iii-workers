@@ -1,5 +1,5 @@
 import "iii-effect/private";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
@@ -13,6 +13,7 @@ import {
   statusLive,
   transcriptionMovedLive,
 } from "./handlers.ts";
+import { keyCommand } from "./key-command.ts";
 import { deviceListener } from "./listener.ts";
 import { responseStore } from "./response-store.ts";
 import { admission, settings } from "./settings.ts";
@@ -26,32 +27,45 @@ const worker = layer({
   name: manifest.name,
   version: manifest.version,
 });
-runMain(
-  Layer.mergeAll(
-    serve(
-      getLive,
-      listLive,
-      putLive,
-      savedLive,
-      searchLive,
-      statusLive,
-      transcribeLive,
-      transcriptionMovedLive
-    ),
-    consolePage(new URL("../ui/dist/", import.meta.url), {
-      modules: ["page-body.js"],
-    }),
-    deviceListener
-  ).pipe(
-    Layer.provide(transcriptionWorker),
-    Layer.provide(titleWorker),
-    Layer.provide(cleanupWorker),
-    Layer.provide(admission),
-    Layer.provide(settings.layer),
-    Layer.provide(
-      Layer.succeed(StoreBucket, process.env.CAPTURE_BUCKET ?? "files")
-    ),
-    Layer.provide(worker),
-    Layer.provide(responseStore)
-  )
-);
+const [command, ...args] = process.argv.slice(2);
+if (command === "keys") {
+  // A person in a terminal, beside the running worker: nothing here connects to the engine.
+  process.exitCode = await Effect.runPromise(
+    keyCommand(process.env, args, {
+      isTerminal: process.stdout.isTTY,
+      say: (text) => {
+        process.stdout.write(text);
+      },
+    })
+  );
+} else {
+  runMain(
+    Layer.mergeAll(
+      serve(
+        getLive,
+        listLive,
+        putLive,
+        savedLive,
+        searchLive,
+        statusLive,
+        transcribeLive,
+        transcriptionMovedLive
+      ),
+      consolePage(new URL("../ui/dist/", import.meta.url), {
+        modules: ["page-body.js"],
+      }),
+      deviceListener
+    ).pipe(
+      Layer.provide(transcriptionWorker),
+      Layer.provide(titleWorker),
+      Layer.provide(cleanupWorker),
+      Layer.provide(admission),
+      Layer.provide(settings.layer),
+      Layer.provide(
+        Layer.succeed(StoreBucket, process.env.CAPTURE_BUCKET ?? "files")
+      ),
+      Layer.provide(worker),
+      Layer.provide(responseStore)
+    )
+  );
+}

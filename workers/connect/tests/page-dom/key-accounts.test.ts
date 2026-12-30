@@ -268,3 +268,58 @@ test("another key for an account starts from the address it has, which its row s
   assert.equal(siteField().value, "code.example.com");
   assert.equal(dialog().querySelector("a")?.hostname, "code.example.com");
 });
+
+/** A service whose key goes with an email address, at an address of each company's own. */
+const DESK: ServiceEntry = {
+  ...service("desk", "Desk", "key"),
+  key_user: "Email address",
+  site: "Desk address",
+  site_example: "your-company",
+  site_kind: "label",
+};
+
+test("a key that goes with an email asks for it, and a slip beside the key leaves the key in its field", async () => {
+  const key = crypto.randomUUID();
+  const { container, press, sent } = await page(DESK, [], () =>
+    accountOf("desk", "ada", { site: "acme" })
+  );
+  await press("Add account for Desk");
+  assert.deepEqual(
+    [...dialog().querySelectorAll("label")].map(
+      ({ textContent }) => textContent
+    ),
+    ["Desk address", "Email address", "Key"]
+  );
+  const [site, user, secret, ...others] = fields();
+  assert.ok(site && user && secret);
+  assert.equal(others.length, 0);
+  assert.deepEqual([user.required, secret.type], [true, "password"]);
+  type(secret, key);
+  type(user, "ada@example.com");
+  type(site, "our company");
+  await send("Connect");
+  assert.match(dialog().textContent, /Paste the address as your browser/u);
+  type(site, "https://acme.desk.example.com/boards");
+  type(user, "   ");
+  await send("Connect");
+  assert.match(dialog().textContent, /Fill in Email address\./u);
+  assert.equal(secret.value, key);
+  assert.deepEqual(sent, []);
+  type(user, "ada@example.com");
+  await send("Connect");
+  assert.deepEqual(sent, [
+    {
+      key,
+      service: "desk",
+      site: "https://acme.desk.example.com/boards",
+      user: "ada@example.com",
+    },
+  ]);
+  await done();
+  await choose(container, "ada", "Sign in again");
+  const again = dialog().querySelector<HTMLInputElement>('input[name="user"]');
+  assert.deepEqual(
+    [again?.required, again?.placeholder],
+    [false, "Leave empty to keep it"]
+  );
+});

@@ -27,7 +27,12 @@ import {
 import type { ServicePhrase, StepService } from "./steps-records.ts";
 import { StepSignIns } from "./steps-sign-ins.ts";
 import type { Held } from "./steps-sign-ins.ts";
-import { fieldsShown, insteadShown, refusalWords } from "./steps-words.ts";
+import {
+  fieldsShown,
+  insteadShown,
+  plain,
+  refusalWords,
+} from "./steps-words.ts";
 import { workerSteps } from "./worker-steps.ts";
 import type { StepAnswer } from "./worker-steps.ts";
 
@@ -121,6 +126,41 @@ const drawn = (
     : { ...code, account, instead: insteadShown(instead, service) };
 };
 
+/** The worker refused: the sign-in is over, in its words where they are plain. */
+const refusedBy = (service: StepService, held: Held, given: string) =>
+  Effect.gen(function* refusing() {
+    yield* (yield* StepSignIns).release(held);
+    yield* held.progress.failed(saidOf("steps.refused", service));
+    // Whether the worker's own words were shown or connect's put in their place (they named an
+    // address, how it is built, or the worker): never the words themselves.
+    const words = refusalWords(given, service);
+    yield* rowAsksAnew(service);
+    const log = yield* EvlogLogger;
+    log.set({
+      connect: {
+        step: "refused",
+        step_words: words === given ? "worker" : "replaced",
+      },
+    });
+    return { refused: { why: words } };
+  });
+
+/** The worker keeps the sign-in for the person's answer, which needs none held here. */
+const asksWhose = (
+  service: StepService,
+  held: Held,
+  account: string,
+  name: string
+) =>
+  Effect.gen(function* asking() {
+    yield* (yield* StepSignIns).release(held);
+    yield* held.progress.failed(say("steps.ended"));
+    yield* rowAsksAnew(service);
+    const log = yield* EvlogLogger;
+    log.set({ connect: { step: "whose" } });
+    return { account, whose: { name: plain(name, service) ? name : "" } };
+  });
+
 /** What the worker's answer comes to on the page, holding on to the sign-in while it goes on. */
 const shownFor = (
   service: StepService,
@@ -153,19 +193,10 @@ const shownFor = (
       return result;
     }
     if ("refused" in answer) {
-      yield* signIns.release(held);
-      yield* held.progress.failed(saidOf("steps.refused", service));
-      // Whether the worker's own words were shown or connect's put in their place (they named an
-      // address, how it is built, or the worker): never the words themselves.
-      const words = refusalWords(answer.refused.why, service);
-      yield* rowAsksAnew(service);
-      log.set({
-        connect: {
-          step: "refused",
-          step_words: words === answer.refused.why ? "worker" : "replaced",
-        },
-      });
-      return { refused: { why: words } };
+      return yield* refusedBy(service, held, answer.refused.why);
+    }
+    if ("whose" in answer) {
+      return yield* asksWhose(service, held, account, answer.whose.name);
     }
     const still = yield* signIns.isHeld(held);
     if (

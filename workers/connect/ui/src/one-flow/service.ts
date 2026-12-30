@@ -114,6 +114,10 @@ export interface Service {
   readonly keepsApp?: true;
   /** Each account needs an app of its own: a new one never starts with an app that has accounts. */
   readonly appPerAccount?: true;
+  /** A sign-in from the person's own browser can be brought: the hosts whose cookies it takes. */
+  readonly ownBrowser?: readonly string[];
+  /** The one request to copy for it, where a page's own holds none of the sign-in. */
+  readonly ownLine?: { readonly host: string; readonly name: string };
   /** Nobody can add an app of their own. */
   readonly noNewApp?: true;
   /** The automatic app is all there is: its accounts have no other to change to. */
@@ -188,6 +192,8 @@ export interface Account {
   readonly status: Status;
   /** The day it ends, when that is known: one sentence. */
   readonly ends?: string;
+  /** The page of the service's that does away with that end. */
+  readonly cure?: { readonly button: string; readonly url: string };
   /** The limit its service refused it for, or that is nearly used up: one sentence. */
   readonly left?: string;
   /** Its website is being asked about a sign-in of it: another would take that one's place. */

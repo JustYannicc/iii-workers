@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import { present } from "../fields.ts";
 import type { HistoryStatus } from "../history-contract.ts";
 import { checkpointOf, progressOf } from "./history-db.ts";
 import { iso } from "./history-queries.ts";
@@ -26,7 +27,8 @@ const decodeMonths = Schema.decodeUnknownSync(
 export const readStatus = (
   db: DatabaseSync,
   source: string,
-  timeZone: string
+  timeZone: string,
+  isEnded = false
 ): HistoryStatus => {
   const progress = progressOf(db, source);
   const bounds = decodeBounds(
@@ -46,6 +48,9 @@ export const readStatus = (
   const rows = rowsByMonth.reduce((total, month) => total + month.rows, 0);
   const firstAt = timestamp(bounds.first);
   const lastAt = timestamp(bounds.last);
+  const isUnfinished = isEnded && (progress?.covered_to ?? null) === null;
+  const end =
+    timestamp(progress?.covered_to ?? checkpointOf(progress)?.to) ?? undefined;
   return {
     configured: true,
     timezone: timeZone,
@@ -53,6 +58,10 @@ export const readStatus = (
     lastAt,
     lastImportAt: timestamp(progress?.synced),
     lastError: progress?.error ?? null,
+    ...present({
+      endedAt: isEnded ? end : undefined,
+      unfinished: isUnfinished && end !== undefined ? true : undefined,
+    }),
     rowsByMonth,
     rows,
     importedRows: rows,

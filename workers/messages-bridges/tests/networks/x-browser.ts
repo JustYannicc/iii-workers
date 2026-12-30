@@ -43,9 +43,12 @@ import {
 } from "web-sessions/contracts";
 
 import { NextStep } from "../../../web-sessions/src/hand-over-contracts.ts";
-import { cancel, step } from "../../src/contracts.ts";
+import { bring, cancel, confirm, step } from "../../src/contracts.ts";
 import { Machine } from "../../src/machine.ts";
 import { settings } from "../../src/settings.ts";
+import { bringLive, dropBroughtLive } from "../../src/sign-in-bring.ts";
+import { confirmLive } from "../../src/sign-in-confirm.ts";
+import { unconfirmedAt } from "../../src/sign-in-unconfirmed.ts";
 import { cancelLive, stepLive } from "../../src/sign-in.ts";
 
 export const PREFIX = "fi.mau.twitter.login.";
@@ -263,6 +266,13 @@ export interface XBrowser {
   /** The secrets call that fails, while the others answer. */
   readonly secretsFail?: "secrets::get" | "secrets::delete";
 }
+
+const Stored = Schema.Struct({
+  expected: Schema.NullOr(Schema.String),
+  consumers: Schema.Array(Schema.String),
+  name: Schema.String,
+  value: Schema.String,
+});
 
 /** Where a sign-in from the person's own browser waits (src/sign-in-waiting.ts). */
 export const OWN = "MESSAGES_BRIDGES_TWITTER_SIGN_IN";
@@ -593,6 +603,9 @@ export const xBrowser = async ({
   };
   const worker = serve(
     stepLive,
+    bringLive,
+    dropBroughtLive,
+    confirmLive,
     cancelLive,
     ...standIns,
     implement(resolve, ({ ref }) =>
@@ -624,7 +637,6 @@ export const xBrowser = async ({
         reportMinutes: 60,
         retrySeconds: 15,
         stepWaitSeconds: 1,
-        ownSignInHours: 24,
         handOverHours: 24,
         sweepMinutes: 30,
         syncSeconds: 1,
@@ -659,6 +671,22 @@ export const xBrowser = async ({
                   }
                 : null
             );
+          }
+          // A worker's own secret, against what it read; a plain set is taken from no worker.
+          if (functionId === "secrets::compare-and-set") {
+            const given = Schema.decodeUnknownSync(Stored)(payload);
+            assert.equal(given.name, OWN);
+            assert.deepEqual(given.consumers, ["messages-bridges"]);
+            const now = Predicate.isString(held) ? held : null;
+            if (given.expected !== now) {
+              return Effect.succeed({ swapped: false });
+            }
+            held = given.value;
+            // A later time for each write, however fast they come.
+            heldSince = new Date(
+              Math.max(Date.now(), Date.parse(heldSince) + 1)
+            ).toISOString();
+            return Effect.succeed({ swapped: true });
           }
           if (functionId === "secrets::delete") {
             deleted.push(asked);
@@ -702,8 +730,26 @@ export const xBrowser = async ({
         Effect.provide(worker)
       )
     );
+  /** The person's answer to whose account it is, as connect passes it on. */
+  const waits = unconfirmedAt(row).pipe(Effect.map((each) => each?.sign_in));
+  /** The person's answer to the one that waits now, or to another they still have on screen. */
+  const answers = async (yes: boolean, seen?: string) =>
+    await Effect.runPromise(
+      Effect.gen(function* answering() {
+        const signIn = seen ?? (yield* waits) ?? "none waits";
+        return yield* call(confirm, { ...row, sign_in: signIn, yes });
+      }).pipe(Effect.provide(worker))
+    );
+  const brings = async (cookies: (typeof bring.input.Type)["secret_cookies"]) =>
+    await Effect.runPromise(
+      call(bring, { secret_cookies: cookies, service: row.service }).pipe(
+        Effect.provide(worker)
+      )
+    );
   return {
     advance,
+    answers,
+    brings,
     bridgeUrl,
     closeBridge,
     connected: () => connected,

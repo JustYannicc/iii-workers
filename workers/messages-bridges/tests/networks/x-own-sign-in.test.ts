@@ -2,12 +2,24 @@
 // bridge instead of a new sign-in on X's page. Stand-ins and their sources are in ./x-browser.ts.
 import assert from "node:assert/strict";
 
-import { eventText } from "iii-effect";
+import { Effect } from "effect";
+import { call, eventText } from "iii-effect";
 import { test } from "vitest";
 
 import { plain } from "../../../connect/src/steps-words.ts";
+import { dropBrought } from "../../src/contracts.ts";
+import { accountId } from "../../src/portals.ts";
+import { keptAccount } from "../../src/shared.ts";
+import {
+  heldInMemory,
+  letGoOfLeft,
+  prune,
+} from "../../src/sign-in-registry.ts";
+import { keptLogins } from "../../src/sign-in-state.ts";
+import { unconfirmedAt } from "../../src/sign-in-unconfirmed.ts";
 import { dropStale } from "../../src/sign-in-waiting.ts";
 import { ENDS, refusedWith } from "../../src/sign-in-words.ts";
+import { foundLogins } from "../../src/sweep.ts";
 import {
   COOKIE_MARKER,
   COOKIES,
@@ -25,39 +37,143 @@ const STEP = `/login/step/attempt/${PREFIX}enter_cookies/cookies`;
 const DELETED = [JSON.stringify({ name: OWN })];
 const own = JSON.stringify(COOKIES);
 
-test("a waiting sign-in goes to the bridge, no page of X's opens, and the PIN finishes it", async () => {
-  const x = await xBrowser({ own });
+const WHOSE = { whose: { name: "@example" } };
+const ACCOUNT = accountId("twitter", LOGIN);
+const LOGOUT = `/logout/${LOGIN}`;
+
+/** Signs in with what waits, its PIN typed: the bridge then has the login. */
+const signedIn = async (x: Awaited<ReturnType<typeof xBrowser>>) => {
   const asked = await x.advance(row);
   assert.ok("ask" in asked);
-  assert.deepEqual(asked.ask, [
-    { kind: "password", label: "4-digit X Chat PIN", name: "pin" },
-  ]);
-  assert.deepEqual(x.web.started, []);
+  return await x.advance({
+    ...row,
+    input: { pin: PIN },
+    sign_in_id: asked.sign_in_id,
+  });
+};
+
+/** Whether the account may be used here: what every read, write and event of this worker asks. */
+const isUsable = async (x: Awaited<ReturnType<typeof xBrowser>>) => {
+  const answer = await x.run(Effect.result(keptAccount(ACCOUNT)));
+  const kept = await x.run(keptLogins);
+  assert.equal(kept.has(`twitter/${LOGIN}`), answer._tag === "Success");
+  return answer._tag === "Success";
+};
+
+test("a waiting sign-in goes to the bridge, and after the PIN nobody uses the account before the person's yes", async () => {
+  const x = await xBrowser({ own });
+  assert.deepEqual(await signedIn(x), WHOSE);
+  assert.deepEqual(x.web.started, [], "no page of X's opens");
   assert.deepEqual(x.cookiesSent, [COOKIES]);
-  // It stays until the sign-in is done.
-  assert.deepEqual(x.deleted, []);
-  assert.deepEqual(
-    await x.advance({
-      ...row,
-      input: { pin: PIN },
-      sign_in_id: asked.sign_in_id,
-    }),
-    { done: { id: LOGIN, name: "@example" } }
-  );
   assert.deepEqual(x.deleted, DELETED);
+  assert.ok(x.connected(), "the bridge has it");
+  assert.equal(await isUsable(x), false);
+  assert.deepEqual(await x.answers(true), {
+    done: { id: LOGIN, name: "@example" },
+  });
+  assert.equal(await isUsable(x), true);
+  assert.deepEqual(await x.answers(false), { over: true });
+  assert.ok(x.connected(), "a no after the yes ends nothing");
   assert.ok(!eventText(x.events).includes(COOKIE_MARKER));
   assert.ok(!JSON.stringify(x.stateCalls).includes(COOKIE_MARKER));
 });
 
-test("a PIN prompt closed before it was answered costs nothing: the next start uses the same sign-in", async () => {
+test("without a PIN the person is asked all the same", async () => {
+  const x = await xBrowser({ afterCookies: "complete", own });
+  assert.deepEqual(await x.advance(row), WHOSE);
+  assert.equal(await isUsable(x), false);
+});
+
+test("a no signs it out at X, and only a no does", async () => {
+  const x = await xBrowser({ own });
+  assert.deepEqual(await signedIn(x), WHOSE);
+  // Asked for again, as after a reload or a restart: the same question, and nothing new at X.
+  assert.deepEqual(await x.advance(row), WHOSE);
+  await x.run(prune(Date.now() + 3_600_000));
+  await x.run(letGoOfLeft);
+  const found = await x.run(foundLogins(heldInMemory));
+  assert.equal(found.count, 0, "it is no found login either");
+  assert.ok(!x.paths.includes(LOGOUT));
+  assert.equal(await isUsable(x), false);
+  assert.deepEqual(await x.answers(false), { over: true });
+  assert.ok(x.paths.includes(LOGOUT));
+  assert.equal(x.connected(), false);
+  assert.deepEqual(await x.answers(true), { over: true }, "too late");
+  assert.equal(await isUsable(x), false);
+});
+
+const asList = (cookies: Readonly<Record<string, string>>) =>
+  Object.entries(cookies).map(([name, value]) => ({ name, value }));
+
+test("an answer from a page that still shows an older question counts for nobody", async () => {
+  const x = await xBrowser({ own });
+  assert.deepEqual(await signedIn(x), WHOSE);
+  const first = await x.run(unconfirmedAt(row));
+  assert.ok(first);
+  assert.deepEqual(await x.answers(false), { over: true });
+  x.send(own);
+  assert.deepEqual(await signedIn(x), WHOSE);
+  const ended = x.paths.filter((path) => path === LOGOUT).length;
+  assert.deepEqual(await x.answers(true, first.sign_in), { over: true });
+  assert.equal(await isUsable(x), false, "its yes keeps no other");
+  assert.deepEqual(await x.answers(false, first.sign_in), { over: true });
+  assert.equal(
+    x.paths.filter((path) => path === LOGOUT).length,
+    ended,
+    "its no signs no other out"
+  );
+  assert.ok("done" in (await x.answers(true)));
+  assert.equal(await isUsable(x), true);
+});
+
+test("one the person left before it was used is forgotten by its mark, and a newer one stays", async () => {
+  const x = await xBrowser();
+  const first = await x.brings(asList(COOKIES));
+  assert.ok("mark" in first && first.mark !== undefined);
+  const drop = call(dropBrought, { mark: first.mark, service: row.service });
+  const newer = { ...COOKIES, ct0: `${COOKIES.ct0}-newer` };
+  assert.ok("brought" in (await x.brings(asList(newer))), "in its place");
+  assert.deepEqual(await x.run(drop), { dropped: false });
+  assert.deepEqual(x.deleted, []);
+  const again = await x.brings(asList(COOKIES));
+  assert.ok("mark" in again && again.mark !== undefined);
+  assert.deepEqual(await x.run(drop), { dropped: false }, "the same cookies");
+  assert.deepEqual(x.deleted, []);
+  const last = call(dropBrought, { mark: again.mark, service: row.service });
+  assert.deepEqual(await x.run(last), { dropped: true });
+  assert.deepEqual(x.deleted, DELETED);
+});
+
+test("one brought while another waits for its yes is not left for the next sign-in", async () => {
+  const x = await xBrowser({ own });
+  assert.deepEqual(await signedIn(x), WHOSE);
+  x.send(own);
+  assert.deepEqual(await x.advance(row), WHOSE, "the open question again");
+  assert.deepEqual(x.deleted, [...DELETED, ...DELETED]);
+  assert.deepEqual(x.cookiesSent, [COOKIES], "it reached nobody");
+});
+
+test("what the page brings waits for the next sign-in, without what the bridge does not ask for", async () => {
+  const x = await xBrowser();
+  const cookies = asList(COOKIES);
+  assert.deepEqual(await x.brings(cookies.slice(1)), {
+    refused: { why: ENDS.ownIncomplete("X") },
+  });
+  assert.ok(
+    "brought" in
+      (await x.brings([...cookies, { name: "twid", value: "never kept" }]))
+  );
+  assert.deepEqual(await signedIn(x), WHOSE);
+  assert.deepEqual(x.cookiesSent, [COOKIES]);
+  assert.ok(!eventText(x.events).includes(COOKIE_MARKER));
+});
+
+test("a PIN prompt closed before it was answered takes the sign-in with it", async () => {
   const x = await xBrowser({ own });
   const first = await x.advance(row);
   assert.ok("ask" in first);
   await x.stop(first.sign_in_id);
-  assert.deepEqual(x.deleted, []);
-  assert.ok("ask" in (await x.advance(row)));
-  assert.deepEqual(x.cookiesSent, [COOKIES, COOKIES]);
-  assert.deepEqual(x.web.started, []);
+  assert.deepEqual(x.deleted, DELETED);
 });
 
 test("a sign-in sent again while an older one finishes is not deleted with it", async () => {
@@ -70,7 +186,7 @@ test("a sign-in sent again while an older one finishes is not deleted with it", 
     input: { pin: PIN },
     sign_in_id: asked.sign_in_id,
   });
-  assert.ok("done" in done);
+  assert.deepEqual(done, WHOSE);
   assert.deepEqual(x.deleted, []);
 });
 
@@ -104,7 +220,7 @@ for (const [secretsFail, tries] of [
   ["secrets::get", 3],
   ["secrets::delete", 2],
 ] as const) {
-  test(`X is connected all the same when ${secretsFail} fails, and the sweep goes on`, async () => {
+  test(`X signs in all the same when ${secretsFail} fails, and the sweep goes on`, async () => {
     const x = await xBrowser({ own, secretsFail });
     const asked = await x.advance(row);
     assert.ok("ask" in asked);
@@ -113,8 +229,8 @@ for (const [secretsFail, tries] of [
       input: { pin: PIN },
       sign_in_id: asked.sign_in_id,
     });
-    assert.ok("done" in done);
-    await x.run(dropStale("twitter", 24, Date.now() + 25 * 3_600_000));
+    assert.deepEqual(done, WHOSE);
+    await x.run(dropStale("twitter", Date.now() + 3_600_000));
     assert.deepEqual(x.deleted, []);
     const tried = x.secretCalls.filter((id) => id === secretsFail);
     assert.equal(tried.length, tries);
@@ -122,12 +238,12 @@ for (const [secretsFail, tries] of [
   });
 }
 
-test("the sweep deletes one nobody used within its hours, and only then", async () => {
+test("one nobody used is deleted after ten minutes, and not before", async () => {
   const x = await xBrowser({ own });
   const now = Date.now();
-  await x.run(dropStale("twitter", 24, now));
+  await x.run(dropStale("twitter", now + 9 * 60_000));
   assert.deepEqual(x.deleted, []);
-  await x.run(dropStale("twitter", 24, now + 25 * 3_600_000));
+  await x.run(dropStale("twitter", now + 11 * 60_000));
   assert.deepEqual(x.deleted, DELETED);
 });
 
@@ -171,7 +287,7 @@ const ends: readonly (readonly [string, XBrowser, string, boolean])[] = [
       own,
     },
     refusedWith("X", 429),
-    false,
+    true,
   ],
   [
     // v0.2609.0 answers it with 429.
@@ -184,7 +300,7 @@ const ends: readonly (readonly [string, XBrowser, string, boolean])[] = [
       own,
     },
     refusedWith("X", 429),
-    false,
+    true,
   ],
   [
     // v0.2612.0 (login.go, ErrLoginBlocked): X's security check, not a locked account.
@@ -197,13 +313,13 @@ const ends: readonly (readonly [string, XBrowser, string, boolean])[] = [
       own,
     },
     refusedWith("X", 429),
-    false,
+    true,
   ],
   [
     "X wants checked on its own page first",
     { afterCookies: "account_access", own },
     refusedWith("X", 403),
-    false,
+    true,
   ],
   [
     "of a suspended account",
@@ -233,19 +349,19 @@ const ends: readonly (readonly [string, XBrowser, string, boolean])[] = [
       own,
     },
     refusedWith("X", 403),
-    false,
+    true,
   ],
   [
     "the bridge refuses this worker's secret for",
     { cookiesFailure: { errcode: "M_UNKNOWN_TOKEN", status: 401 }, own },
     ENDS.setup("X"),
-    false,
+    true,
   ],
   [
     "the bridge fails on",
     { cookiesFailure: { errcode: "M_UNKNOWN", status: 503 }, own },
     refusedWith("X", 503),
-    false,
+    true,
   ],
   [
     "that cannot be read",

@@ -87,11 +87,13 @@ const run = async <A, E>(
   const worker = serve(...all).pipe(
     Layer.provide(
       settings.of({
+        binDays: 30,
         dailyFolder: "Daily",
         dailyFormat: "YYYY-MM-DD",
         excluded: ["Archive"],
         folder: root,
         agentName: "Agent",
+        agentsFolder: "",
         maxFileBytes: 1_000_000,
         searchLimit: 20,
         timeZone: "UTC",

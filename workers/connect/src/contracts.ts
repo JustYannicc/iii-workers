@@ -1201,6 +1201,26 @@ const Lasts = Schema.Struct({
   ),
 });
 
+/** An end of a sign-in the service gives while something is not set up there, which its person can end for good. */
+const EndsEarly = Schema.Struct({
+  at: Schema.String.annotate({
+    description:
+      "The HTTPS page where that is changed, on the host of its authorization_endpoint or the one connect knows that provider's settings on (console.cloud.google.com for Google); {project} stands for the number a client ID begins with, as Google's does.",
+  }),
+  because: Schema.String.annotate({
+    description:
+      "Why it ends, as the person is told, without a full stop. The same plain words as about.",
+  }),
+  days: Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+    description:
+      "The life the service says its refresh token has then, in days: one that says a longer one, or none, has no such cause.",
+  }),
+  fix: Schema.String.annotate({
+    description:
+      "What to do there and then here so that it no longer ends, without a full stop. The same plain words as about.",
+  }),
+});
+
 /**
  * A small read of the service's own API that proves a sign-in or key works, for a service nobody
  * can ask who is signed in: connect sends it itself, right after connecting and on its schedule.
@@ -1309,6 +1329,12 @@ export const Service = Schema.Struct({
     Lasts.annotate({
       description:
         "For a sign-in or key that stops for good after a time the service publishes, so connect tells the person before. Not for a token connect renews, nor for a life the service says in its token answer.",
+    })
+  ),
+  ends_early: Schema.optionalKey(
+    EndsEarly.annotate({
+      description:
+        "For a sign-in whose refresh token the service gives a short life while something is not set up there: Google's seven days for an app in Testing. The account then says why it ends and what ends that for good, from the first day on.",
     })
   ),
   api: Schema.Struct({
@@ -1519,6 +1545,12 @@ export const Service = Schema.Struct({
             "The field a person recognises the account by, such as email.",
         })
       ),
+      email: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "The field that holds the person's email, where name is another one, such as a login. The Connections page calls the account by it, and accounts::list says it.",
+        })
+      ),
       opaque_id: Schema.optionalKey(
         Schema.Literal(true).annotate({
           description:
@@ -1655,6 +1687,19 @@ export const Service = Schema.Struct({
     })
   ),
   connecting: Schema.optionalKey(Connecting),
+  git: Schema.optionalKey(
+    Schema.Struct({
+      user: Schema.String.check(
+        Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u)
+      ).annotate({
+        description:
+          "The user name Git signs in with over HTTPS beside the account's token, such as oauth2 for GitLab.",
+      }),
+    }).annotate({
+      description:
+        "For a service that hosts Git repositories at https://<its address>/<path>.git and takes the account's own token there: its worker may open a relay (connect::git-relay::open), through which Git fetches one repository without getting to know the token. Without it, none opens.",
+    })
+  ),
   vendor_reads: Schema.optionalKey(VendorReads),
   vendor_sites: Schema.optionalKey(VendorSites),
   vendor_site: Schema.optionalKey(
@@ -1804,9 +1849,21 @@ export const Ends = Schema.Struct({
       description: "With final: what the service takes from that day on.",
     })
   ),
+  for_good: Schema.optionalKey(
+    Schema.Struct({
+      at: Schema.String.annotate({ description: "The page to do it on." }),
+      because: Schema.String.annotate({ description: "Why it ends." }),
+      fix: Schema.String.annotate({
+        description: "What to do there, and then here.",
+      }),
+    }).annotate({
+      description:
+        "Where the person can keep it from ending at all, instead of signing in again each time: worth saying from the first day on, whether or not it is soon.",
+    })
+  ),
 }).annotate({
   description:
-    "When this sign-in or key ends and only its person can renew it. Absent when connect renews it itself, when it has no end, and when nobody says.",
+    "When this sign-in or key ends and only its person can renew it. Absent when connect renews it itself, when it has no end, and when nobody says. An account that needs a sign-in has it only where it stopped at an end its person can do away with (for_good).",
 });
 
 /** What shows that a connected account works (proof.ts). */
@@ -1912,7 +1969,16 @@ export const Account = Schema.Struct({
         "When the current access token runs out. Connect renews it; when the sign-in itself ends is ends.",
     })
   ),
-  identity: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  identity: Schema.Struct({
+    email: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The person's email there: as the service says it, or as they gave it beside their key. Absent where neither is known.",
+      })
+    ),
+    id: Schema.String,
+    name: Schema.String,
+  }),
   identity_unknown: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
@@ -2739,6 +2805,12 @@ export const listServices = defineFunction({
           }).annotate({
             description:
               "Labels for the two inputs to link-new-key when a client gets its own tokens. The client ID (user) is required on first link alongside the client secret (key). Omitted for ordinary keys.",
+          })
+        ),
+        key_user: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "For a key sent as basic auth: the label of the user it goes with, link-new-key's user, which the page asks for beside the key.",
           })
         ),
         saved_key: Schema.optionalKey(
@@ -3742,7 +3814,7 @@ export const clientsChanged = defineFunction({
 
 export const renameAccount = defineFunction({
   description:
-    "Changes the name an account is shown by (title). Its account stays, so everything set to use it goes on working, and is what this answers; giving that name again takes the title off. NameTaken when another account of the service has or shows the name, or it is one connect gives by itself, such as main-2. Calls may use the new name too, unless it was another account's before. ServiceUnavailable while the account is being removed.",
+    "Changes the name an account is shown by (title). Its account stays, so everything set to use it goes on working, and is what this answers; giving that name again takes the title off, and leaving `to` out calls it by who it is, as if nobody had named it. NameTaken when another account of the service has or shows the name, or it is one connect gives by itself, such as main-2. Calls may use the new name too, unless it was another account's before. ServiceUnavailable while the account is being removed.",
   error: Schema.Union([
     UnknownService,
     AccountNotFound,
@@ -3756,7 +3828,12 @@ export const renameAccount = defineFunction({
   input: Schema.Struct({
     account: AccountLabel,
     service: ServiceId,
-    to: AccountLabel.annotate({ description: "The new name." }),
+    to: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "The new name. Left out, nobody chose one: the account is called by its email, or who else the service says it is.",
+      })
+    ),
   }),
   output: Schema.Struct({ account: AccountLabel, service: ServiceId }),
 });
@@ -4069,6 +4146,12 @@ const madeAt = Schema.optional(
   })
 );
 
+/** Set on a client connect made itself, for one of iii's own chats (own-chat-keys.ts). */
+const ownChat = Schema.optionalKey(Schema.Literal(true)).annotate({
+  description:
+    "Made by connect itself for one of iii's own chats; absent for a client a person made.",
+});
+
 /** An exact function id a client may call, never a pattern. */
 const ClientFunction = Schema.String.check(
   Schema.isMaxLength(128),
@@ -4092,6 +4175,7 @@ export const KeptMcpClient = Schema.Struct({
   ...McpClient.fields,
   functions: Schema.optionalKey(Schema.Never),
   made: madeAt,
+  own: ownChat,
 });
 
 /**
@@ -4152,6 +4236,19 @@ export const mcpClientsRevoke = defineFunction({
     "The person, by a button on the Connections page, which no agent is",
   onBehalf: "deletes_for_good",
   output: Schema.Struct({ revoked: Schema.Boolean }),
+  visibility: ["app"],
+});
+
+/** `connect::mcp-clients::make-own`: a new key for one of iii's own chats whose last one was withdrawn. */
+export const mcpClientsMakeOwn = defineFunction({
+  callers: "app",
+  description:
+    "Makes a new key for one of iii's own chats after the person withdrew its last one. Only for a chat the operator named, and the key is never answered. For connect's own page.",
+  id: "connect::mcp-clients::make-own",
+  input: Schema.Struct({ label: McpClient.fields.label }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ made: Schema.Boolean }),
   visibility: ["app"],
 });
 
@@ -4428,6 +4525,7 @@ export const mcpClientsShown = defineFunction({
             "The only functions it may use; absent when it may use all.",
         }),
         made: madeAt,
+        own: ownChat,
       })
     ),
     create: Schema.Union([
@@ -4441,6 +4539,12 @@ export const mcpClientsShown = defineFunction({
         "The page of connect's own where a person makes a key, or why there is none: connect has no tailnet address, or the operator named nobody.",
     }),
     endpoint: McpDoorEndpoint,
+    withdrawn: Schema.optionalKey(
+      Schema.Array(McpClient.fields.label)
+    ).annotate({
+      description:
+        "iii's own chats whose key the person withdrew: each gets a new one only when they ask for it. Absent when there are none.",
+    }),
   }),
   readOnly: true,
   visibility: ["app"],
@@ -4798,10 +4902,13 @@ export const mcpAccountsSignOut = defineFunction({
 export const mcpAccountsRename = defineFunction({
   callers: "app",
   description:
-    "For connect's own page: keeps the name the page shows for an account connect added. Its label, its entry in mcp-client and its sign-in stay as they are. title_taken when another account of the service shows that name already, title_reserved for the service's own name, alone or with a number, unless it is this account's automatic one.",
+    "For connect's own page: keeps the name the page shows for an account connect added. Its label, its entry in mcp-client and its sign-in stay as they are. title_taken when another account of the service shows that name already, title_reserved for the service's own name, alone or with a number, unless it is this account's automatic one. Without a title it goes by its automatic one again.",
   error: Schema.Union([UnknownService, McpAccountRefused]),
   id: "connect::mcp-accounts::rename",
-  input: Schema.Struct({ ...McpAccountRef.fields, title: ShownTitle }),
+  input: Schema.Struct({
+    ...McpAccountRef.fields,
+    title: Schema.optionalKey(ShownTitle),
+  }),
   internal: true,
   // The person's own name for their own account, kept by connect; it reaches nobody else.
   onBehalf: "nobody_else",
@@ -5449,6 +5556,18 @@ const WebReadiness = {
     })
   ),
   homes: Schema.optionalKey(Schema.Array(Schema.String)),
+  own_hosts: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "The hosts whose cookies make up a sign-in the person can bring from their own browser. Left out where they cannot.",
+    })
+  ),
+  own_line: Schema.optionalKey(
+    Schema.Struct({ host: Schema.String, name: Schema.String }).annotate({
+      description:
+        "Which request of the site's pages to copy, by the last part of its path and its host, where a page's own holds none of the sign-in. Left out where any page's will do.",
+    })
+  ),
   apps: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -5551,6 +5670,135 @@ export const webSignInFn = defineFunction({
       })
     ),
   }),
+  visibility: ["app"],
+});
+
+/** A cookie of the person's own browser, as the page read it. Never kept, logged or answered. */
+export const OwnCookie = Schema.Struct({
+  domain: Schema.NonEmptyString,
+  expires: Schema.optionalKey(Schema.Finite),
+  host_only: Schema.Boolean,
+  http_only: Schema.optionalKey(Schema.Boolean),
+  name: Schema.NonEmptyString,
+  path: Schema.optionalKey(Schema.String),
+  same_site: Schema.optionalKey(Schema.String),
+  secure: Schema.optionalKey(Schema.Boolean),
+  value: Schema.String,
+});
+
+/** Why a sign-in the person brought was not taken, as a code the page has words for. */
+export const OwnSignInWhy = Schema.Literals([
+  "asks_more",
+  "no_cookies",
+  "not_checked",
+  "signed_out",
+]);
+
+/**
+ * `connect::accounts::own-sign-in`: takes over the sign-in the person has in their own browser, for a
+ * site that refuses a new one in iii's. web-sessions tries it once. Nothing is made, changed or ended
+ * before `connect::accounts::own-sign-in-yes`. The cookies pass through and are kept nowhere here.
+ */
+export const ownSignInFn = defineFunction({
+  callers: "app",
+  description:
+    "Tries a website sign-in the person brought from their own browser, from connect's page: the site is asked once, and the answer says whose account it is, for the person to confirm. Nothing is connected yet. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::own-sign-in",
+  input: Schema.Struct({
+    app_account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description: "The app account a new website account goes with.",
+      })
+    ),
+    account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "The account it is for: one that is there, or a new one's name. Left out only for a service's first account, never for its default.",
+      })
+    ),
+    // iii's SDK blanks a field with `secret` in its name wherever it does record inputs.
+    secret_cookies: Schema.Array(OwnCookie).check(Schema.isMaxLength(400)),
+    origin: Schema.optionalKey(Schema.String),
+    service: ServiceId,
+  }),
+  internal: true,
+  // A cookie works as a sign-in for as long as it lives.
+  observable: false,
+  // The person's own sign-in, into their own account here; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      account: AccountLabel,
+      before: Schema.Literals(["new", "same", "other", "unknown"]).annotate({
+        description:
+          "Whose the account was until now: new, never signed in; same or other, by the names the site gave; unknown, one of them is missing.",
+      }),
+      expires_at: Schema.String,
+      name: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Whose account it is, as the site itself says.",
+        })
+      ),
+      outcome: Schema.Literal("ask"),
+      sign_in: Schema.String.annotate({
+        description: "What own-sign-in-yes or own-sign-in-no answers.",
+      }),
+    }),
+    Schema.Struct({ outcome: Schema.Literal("refused"), why: OwnSignInWhy }),
+  ]),
+  visibility: ["app"],
+});
+
+const OwnAsked = {
+  account: AccountLabel,
+  service: ServiceId,
+  sign_in: Schema.NonEmptyString,
+};
+
+/** `connect::accounts::own-sign-in-yes`: the person says that a brought sign-in's account is theirs. */
+export const ownSignInYesFn = defineFunction({
+  callers: "app",
+  description:
+    "The person's yes to whose account a sign-in from their own browser is: the account is connected with it, and one it has open in a tab ends. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::own-sign-in-yes",
+  input: Schema.Struct({
+    ...OwnAsked,
+    app_account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description: "The app account to link a new website account to.",
+      })
+    ),
+    named: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description: "The new account's name was asked for, not connect's own.",
+      })
+    ),
+  }),
+  internal: true,
+  // The person's own sign-in, into their own account here; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    connected: Schema.Boolean.annotate({
+      description: "False when it no longer waits: bring it again.",
+    }),
+  }),
+  visibility: ["app"],
+});
+
+/** `connect::accounts::own-sign-in-no`: a no, or the page that asked is gone: it is forgotten. */
+export const ownSignInNoFn = defineFunction({
+  callers: "app",
+  description:
+    "The person's no to whose account a sign-in from their own browser is: it is forgotten, and everything stays as it was. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::own-sign-in-no",
+  input: Schema.Struct(OwnAsked),
+  internal: true,
+  // Forgets what the person just handed over; nothing of it was saved.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ dropped: Schema.Boolean }),
   visibility: ["app"],
 });
 
@@ -6100,6 +6348,74 @@ export const requestExact = defineFunction({
 });
 
 /**
+ * `connect::git-relay::open`: a port on this machine through which Git fetches one repository as one
+ * account. Whoever fetches made a secret, of which only the SHA-256 comes here, so no trace of a call
+ * can open the relay. For the service's own worker, which opens one once the person asked for that
+ * repository; an agent asks for a clone in its chat.
+ */
+export const openGitRelay = defineFunction({
+  callerBound: true,
+  description:
+    "Opens a port on 127.0.0.1 through which Git fetches one repository of a service as one of its accounts, without getting to know the account's token. Only for a service whose description says git, and only for its own worker, or one listed beside it as for connect::request. It takes the two requests of a fetch and none that changes anything. It closes with connect::git-relay::close, after two minutes of silence, once the account is not connected any more, and when connect ends. Not for agents.",
+  error: Schema.Union([
+    UnknownService,
+    AccountNotFound,
+    SignInRequired,
+    ServiceUnavailable,
+    RequestRefused,
+    NotOwner,
+  ]),
+  id: "connect::git-relay::open",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    host: Schema.String.check(Schema.isMaxLength(262)).annotate({
+      description:
+        "The host the repository is on. Refused unless it is the one the account is connected at.",
+    }),
+    path: Schema.String.check(Schema.isMaxLength(1024)).annotate({
+      description:
+        "The repository's path on that host as the service gives it, without .git: group/project, or group/subgroup/project.",
+    }),
+    secret_sha256: Schema.String.check(
+      Schema.isPattern(/^[0-9a-f]{64}$/u)
+    ).annotate({
+      description:
+        "The SHA-256 of the secret Git sends with each request, as 64 hexadecimal digits. The secret itself is not sent.",
+    }),
+    service: ServiceId,
+  }),
+  // Which repository a person fetches is for the worker that asked.
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    account: AccountLabel.annotate({
+      description: "The account it is fetched as.",
+    }),
+    id: Schema.String.annotate({
+      description: "For connect::git-relay::close.",
+    }),
+    port: Schema.Int.annotate({
+      description: "On 127.0.0.1 of the machine connect runs on.",
+    }),
+  }),
+});
+
+export const closeGitRelay = defineFunction({
+  callerBound: true,
+  description:
+    "Closes a relay of connect::git-relay::open. Once it answers, nothing listens any more. closed: false when it was closed before, or is another service's. Not for agents.",
+  error: Schema.Union([UnknownService, ServiceUnavailable, NotOwner]),
+  id: "connect::git-relay::close",
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isMaxLength(64)),
+    service: ServiceId,
+  }),
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ closed: Schema.Boolean }),
+});
+
+/**
  * `connect::request-secret`: `connect::request` for the answers a service's description names in
  * `api.secret_answers`, which hold key material (an Audible download's voucher). The engine lets no
  * observer see its input or output, it sends only those paths, and `connect::request` refuses
@@ -6463,6 +6779,18 @@ export const StepShown = Schema.Union([
     }),
   }),
   Schema.Struct({
+    account: AccountLabel,
+    whose: Schema.Struct({
+      name: Schema.String.annotate({
+        description:
+          "Whose account it is, as the network says it; empty when that could not be shown.",
+      }),
+    }),
+  }).annotate({
+    description:
+      "The network took the sign-in of the person's own browser. Nobody uses the account before connect::steps::confirm says that it is theirs.",
+  }),
+  Schema.Struct({
     ended: Schema.Struct({
       why: Why(
         "Why connect has no such sign-in for this page any more, in connect's words."
@@ -6537,6 +6865,26 @@ export const stepsList = defineFunction({
         }),
         id: ServiceId,
         name: Schema.String,
+        own_hosts: Schema.optionalKey(
+          Schema.Array(Schema.String).annotate({
+            description:
+              "The hosts whose cookies make up a sign-in the person can bring from their own browser. Left out where they cannot.",
+          })
+        ),
+        unconfirmed: Schema.optionalKey(
+          Schema.Array(
+            Schema.Struct({
+              account: AccountLabel,
+              name: Schema.String,
+              sign_in: Schema.String.annotate({
+                description: "Which one it is, for connect::steps::confirm.",
+              }),
+            })
+          ).annotate({
+            description:
+              "The accounts signed in from the person's own browser that wait for their yes. Nobody uses one before.",
+          })
+        ),
         note: Schema.optionalKey(
           Schema.String.annotate({
             description:
@@ -6567,6 +6915,100 @@ export const stepsList = defineFunction({
     ),
   }),
   readOnly: true,
+  visibility: ["app"],
+});
+
+/** What a step function answers where nothing came of it. */
+const NOTHING = [
+  Schema.Struct({ refused: Schema.Struct({ why: Schema.String }) }),
+  Schema.Struct({ unavailable: Schema.Struct({ why: Schema.String }) }),
+] as const;
+
+/** `connect::steps::bring`: the sign-in of the person's own browser, for the next step that starts one. */
+export const stepsBring = defineFunction({
+  callers: "app",
+  description:
+    "Hands a service's own worker the cookies of a sign-in the person has in their own browser, from connect's page: the next sign-in of the service uses them in place of a new one. For connect's own page.",
+  error: UnknownService,
+  id: "connect::steps::bring",
+  input: Schema.Struct({
+    // iii's SDK blanks a field with `secret` in its name wherever it does record inputs.
+    secret_cookies: Schema.Array(OwnCookie).check(Schema.isMaxLength(400)),
+    service: ServiceId,
+  }),
+  internal: true,
+  // A cookie works as a sign-in for as long as it lives.
+  observable: false,
+  // The person's own sign-in, on the machine; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      brought: Schema.Literal(true),
+      mark: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Which one it is, for connect::steps::drop-brought: a keyed fingerprint and when it was kept, nothing of the cookies.",
+        })
+      ),
+    }),
+    ...NOTHING,
+  ]),
+  visibility: ["app"],
+});
+
+/** `connect::steps::drop-brought`: a brought sign-in nobody waits for, before anything used it. */
+export const stepsDropBrought = defineFunction({
+  callers: "app",
+  description:
+    "Has a service's own worker forget the cookies connect::steps::bring gave it, when the person left before they were used. A newer one stays. For connect's own page.",
+  error: UnknownService,
+  id: "connect::steps::drop-brought",
+  input: Schema.Struct({
+    mark: Schema.NonEmptyString.annotate({
+      description: "What connect::steps::bring answered",
+    }),
+    service: ServiceId,
+  }),
+  internal: true,
+  keeps:
+    "Only this machine's unused copy goes: the person's own browser stays signed in, and they can hand it over again.",
+  // The person's own sign-in, on the machine; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ dropped: Schema.Boolean }),
+  visibility: ["app"],
+});
+
+/** `connect::steps::confirm`: whether an account brought from the person's own browser is theirs. */
+export const stepsConfirm = defineFunction({
+  callers: "app",
+  description:
+    "The person's answer to whose account a sign-in from their own browser is. A yes connects it. A no signs it out at the service, in the browser it came from too. For connect's own page.",
+  error: UnknownService,
+  id: "connect::steps::confirm",
+  input: Schema.Struct({
+    account: AccountLabel,
+    service: ServiceId,
+    sign_in: Schema.NonEmptyString.annotate({
+      description:
+        "Which one the person saw, from the list. An answer to one that waits no more is over and changes nothing.",
+    }),
+    yes: Schema.Boolean,
+  }),
+  internal: true,
+  // The person's own sign-in, on the machine; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      account: AccountLabel,
+      done: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
+    }),
+    Schema.Struct({
+      over: Schema.Literal(true).annotate({
+        description: "It waits no more: ended by the no, or gone before it.",
+      }),
+    }),
+    ...NOTHING,
+  ]),
   visibility: ["app"],
 });
 
@@ -6697,12 +7139,12 @@ export const stepsCheck = defineFunction({
 export const stepsRename = defineFunction({
   callers: "app",
   description:
-    "Gives an account whose worker signs it in the name the page shows for it. Only that name changes: the account, its sign-in and its worker are untouched, and the worker is not asked. renamed: false when no such account is kept. For connect's own page.",
+    "Gives an account whose worker signs it in the name the page shows for it. Only that name changes: the account, its sign-in and its worker are untouched, and the worker is not asked. Without a title it goes by who it is again. renamed: false when no such account is kept. For connect's own page.",
   id: "connect::steps::rename",
   input: Schema.Struct({
     account: AccountLabel,
     service: ServiceId,
-    title: ShownTitle,
+    title: Schema.optionalKey(ShownTitle),
   }),
   internal: true,
   // The person's own name for their own account, kept by connect; it reaches nobody else.

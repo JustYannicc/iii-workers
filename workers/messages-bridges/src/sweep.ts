@@ -14,6 +14,7 @@ import { Machine } from "./machine.ts";
 import { networkOf } from "./networks/index.ts";
 import { settings } from "./settings.ts";
 import { keptLogins } from "./sign-in-state.ts";
+import { allUnconfirmed } from "./sign-in-unconfirmed.ts";
 
 /** What the sign-ins in this worker's memory hold, which is not found. */
 export interface InMemory {
@@ -37,7 +38,15 @@ export const foundLogins = (held: InMemory) =>
   Effect.gen(function* finding() {
     const { bridges } = yield* Machine;
     const { foundSeconds } = yield* settings.get;
-    const kept = yield* keptLogins.pipe(
+    // One that waits for the person's yes has a row of its own, so it is not found either.
+    const kept = yield* Effect.all([keptLogins, allUnconfirmed]).pipe(
+      Effect.map(
+        ([logins, waiting]) =>
+          new Set([
+            ...logins,
+            ...waiting.map((each) => `${each.network}/${each.login}`),
+          ])
+      ),
       saidOnce("messages-bridges found", { say: "kind" })
     );
     if (Option.isNone(kept)) {

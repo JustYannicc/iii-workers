@@ -9,7 +9,7 @@
 //   the ref moves. A crash between moving main and following leaves the ref behind, and the next
 //   call finishes the follow; nothing in the folder is ever reset.
 import { existsSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { Effect } from "effect";
@@ -31,7 +31,8 @@ import {
   treeOf,
 } from "./repository.ts";
 import type { Author, Landing } from "./repository.ts";
-import { folderTree, keepBytes, keepsBytes } from "./staged.ts";
+import { folderTree, keepBytes, keepsBytes, stillKeepBytes } from "./staged.ts";
+import { replaceFile } from "./whole-file.ts";
 
 const MARK = "obsidian.vault";
 const SERVER: Author = {
@@ -81,14 +82,34 @@ const busy = (code: string, path?: string, landed?: string) => {
 const HAND = "Changes made in the folder";
 
 /**
+ * Lands the change a worker had recorded for the folder and was stopped before landing: also when
+ * the folder is back at what main has, so that the version in between stays in the history.
+ */
+const landRecorded = (dir: string) =>
+  Effect.gen(function* landRecordedEffect() {
+    const recorded = yield* refOf(dir, FOLDER);
+    const head = yield* headOf(dir);
+    if (
+      recorded !== undefined &&
+      head !== undefined &&
+      recorded !== head &&
+      !(yield* isAncestor(dir, recorded, head))
+    ) {
+      yield* landCommit(dir, recorded, SERVER);
+    }
+  });
+
+/**
  * Lands the folder's hand changes, as a commit that says `what`, and brings the folder to main. Run
  * it inside `exclusively`. Returns main's commit.
  */
 export const absorbFolder = (dir: string, what = HAND) =>
   Effect.gen(function* absorbFolderEffect() {
+    yield* stillKeepBytes(dir);
     let inTheWay: string | undefined;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const tree = yield* folderTree(dir);
+      yield* landRecorded(dir);
       const head = yield* headOf(dir);
       if (head === undefined) {
         const first = yield* commitTree(
@@ -110,6 +131,10 @@ export const absorbFolder = (dir: string, what = HAND) =>
       let from = base;
       if (tree !== (yield* treeOf(dir, base))) {
         from = yield* commitTree(dir, tree, [base], what, SERVER);
+        // Said before it lands: a worker stopped in between takes what changes next as made on it.
+        yield* git(dir, ["update-ref", FOLDER, from]);
+      }
+      if (!(yield* isAncestor(dir, from, head))) {
         yield* landCommit(dir, from, SERVER);
       }
       const now = yield* headOf(dir);
@@ -234,12 +259,10 @@ export const openRepository = (dir: string) =>
             yield* git(dir, ["config", key, value]);
           }
           // Hidden files and folders (.obsidian, .trash, .DS_Store) stay out of the vault.
-          yield* Effect.promise(async () => {
-            await writeFile(
-              nodePath.join(dir, ".git", "info", "exclude"),
-              ".*\n"
-            );
-          });
+          yield* replaceFile(
+            nodePath.join(dir, ".git", "info", "exclude"),
+            ".*\n"
+          );
           yield* git(dir, ["symbolic-ref", "HEAD", "refs/heads/main"]);
           yield* git(dir, ["config", MARK, "true"]);
         }

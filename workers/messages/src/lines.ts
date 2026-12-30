@@ -119,6 +119,7 @@ const sizeSaid = (bytes: number) => {
 
 interface Send extends InChat {
   readonly attachment?: {
+    readonly file: { readonly bucket: string; readonly key: string };
     readonly file_name: string;
     readonly mime_type: string;
     readonly size_bytes: number;
@@ -126,17 +127,71 @@ interface Send extends InChat {
   readonly reply_to?: string;
   readonly text?: string;
 }
+/** Where messages::attachments::get keeps a received file (files.ts): its name there says nothing. */
+const RECEIVED = /^attachments\/(?:[a-z]+\/)?[0-9a-f]{64}$/u;
+/** How much of a file's name in storage a line shows, and how much where room is shortest. */
+const NAME_START = /^.{0,40}/su;
+const SHORTEST_START = /^.{0,16}/su;
+const startOf = (name: string, most: RegExp) => {
+  const start = most.exec(name)?.[0] ?? "";
+  return start === name ? name : `${start}…`;
+};
+const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+const lettersOf = (name: string) =>
+  Array.from(characters.segment(name), ({ segment }) => segment);
+/** As much of `stored` as `most` takes, from where it differs when its start is the shown name's too. */
+const tellingPart = (stored: string, shown: string, most: RegExp) => {
+  const start = startOf(stored, most);
+  if (start === stored || !shown.startsWith(start.slice(0, -1))) {
+    return start;
+  }
+  const letters = lettersOf(stored);
+  const others = lettersOf(shown);
+  const at = letters.findIndex((letter, index) => letter !== others[index]);
+  // The shown name has all of it, and more behind it.
+  if (at === -1) {
+    return start;
+  }
+  return `…${startOf(letters.slice(at).join(""), most)}`;
+};
+/**
+ * Where a file lies in storage. The name it has there is said by itself where the call shows another
+ * one: that is what gives a wrong file away, and a place is cut at its end.
+ */
+const placeSaid = (
+  shown: string,
+  { bucket, key }: { readonly bucket: string; readonly key: string }
+) => {
+  // Of an odd key, such as one that ends with a slash, the last part that says something.
+  const stored =
+    key.split("/").findLast((part) => !["", ".", ".."].includes(part)) ?? key;
+  if (stored === shown || RECEIVED.test(key)) {
+    return line` from ${cutName(`${bucket}/${key}`)}`;
+  }
+  const place = `${bucket}/${key}`;
+  const folder = place.endsWith(`/${stored}`)
+    ? place.slice(0, -stored.length - 1)
+    : place;
+  const long = tellingPart(stored, shown, NAME_START);
+  return shorter(
+    line`, stored as ${exact(long)} in ${cutName(folder)}`,
+    line` from ${exact(`…/${long}`)}`,
+    line` from ${exact(`…/${tellingPart(stored, shown, SHORTEST_START)}`)}`
+  );
+};
+
 export const sendLine = (input: Send) => {
   const { attachment, reply_to, text = "" } = input;
   const caption =
     text === ""
-      ? own(" without a caption")
+      ? shorter(own(" without a caption"), own(", no caption"))
       : shorter(own(" with the caption "), own(", saying "));
-  // The hub compares its type and size with what storage holds; its name is the caller's to choose.
+  // The hub compares its type and size with what storage holds; its name is the caller's to choose, so
+  // the line also says where the file lies, which is not.
   const file =
     attachment === undefined
       ? nothing
-      : line`the file ${exact(attachment.file_name)} (${cutName(attachment.mime_type)}, ${sizeSaid(attachment.size_bytes)})${caption}`;
+      : line`the file ${exact(attachment.file_name)} (${cutName(attachment.mime_type)}, ${sizeSaid(attachment.size_bytes)})${placeSaid(attachment.file_name, attachment.file)}${caption}`;
   const answers =
     reply_to === undefined
       ? nothing
@@ -186,6 +241,10 @@ const HELD: Readonly<Record<MessageKind, Said>> = {
   voice: shorter(own(", with a voice note"), own(", a voice note")),
 };
 
+/** What a message says, in quotes: all of it, or how it begins. */
+const wordsSaid = (text: string) =>
+  line`${isStart(text) ? own("beginning ") : nothing}${cut(text.trim())}`;
+
 /**
  * One of the person's own messages, by how it begins and when it was sent, which the hub holds to
  * the message of that id (own-message.ts); the id says nothing to a person, and stands on the card.
@@ -203,10 +262,9 @@ const messageSaid = ({ message_kind, message_text, sent_at }: OwnMessage) => {
         : shorter(own("its text is not given here"), own("text not given"));
     return line`a message${sent} (${missing}),`;
   }
-  const text = message_text.trim();
-  return text === ""
+  return message_text.trim() === ""
     ? line`the message without text${sent},`
-    : line`the message ${isStart(message_text) ? own("beginning ") : nothing}${cut(text)}${sent},`;
+    : line`the message ${wordsSaid(message_text)}${sent},`;
 };
 
 export const editLine = (input: OwnMessage & { readonly text: string }) =>
@@ -223,12 +281,35 @@ export const removeWrong = (
     ? "here a message is deleted for everyone; the network's own app deletes it for the person alone"
     : tooLate("delete", input);
 
-export const reactLine = (
-  input: OnMessage & { readonly reaction: string; readonly remove?: boolean }
-) =>
-  input.remove === true
-    ? line`Take away the reaction ${exact(input.reaction)} from message ${idSaid(input.message)} ${inChat(input)}`
-    : line`React with ${exact(input.reaction)} to message ${idSaid(input.message)} ${inChat(input)}`;
+/** A message somebody may have sent, by its id and what it says, which the hub holds to it. */
+const anyMessageSaid = (message: string, text: string | undefined) => {
+  if (text === undefined) {
+    return line`message ${idSaid(message)}${shorter(own(" (its text is not given here)"), own(" (text not given)"))}`;
+  }
+  const says = text.trim() === "" ? own("without text") : wordsSaid(text);
+  return line`message ${bare(shortReference(message))} (${says})`;
+};
 
-export const markReadLine = (input: InChat & { readonly message?: string }) =>
-  line`Mark read, which the others may see, ${input.message === undefined ? own("up to the newest message") : line`up to message ${idSaid(input.message)}`} ${inChat(input)}`;
+export const reactLine = (
+  input: OnMessage & {
+    readonly message_text?: string;
+    readonly reaction: string;
+    readonly remove?: boolean;
+  }
+) => {
+  const message = anyMessageSaid(input.message, input.message_text);
+  return input.remove === true
+    ? line`Take away the reaction ${exact(input.reaction)} from ${message} ${inChat(input)}`
+    : line`React with ${exact(input.reaction)} to ${message} ${inChat(input)}`;
+};
+
+interface MarkRead extends InChat {
+  readonly message?: string;
+  readonly message_text?: string;
+}
+export const markReadLine = (input: MarkRead) =>
+  line`Mark read, which the others may see, up to ${input.message === undefined ? own("the newest message") : anyMessageSaid(input.message, input.message_text)} ${inChat(input)}`;
+export const markReadWrong = ({ message, message_text }: MarkRead) =>
+  message === undefined && message_text !== undefined
+    ? "message_text says what message reads, and no message is given"
+    : undefined;

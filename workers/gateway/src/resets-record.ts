@@ -9,7 +9,7 @@ import { stateGet, stateSwap } from "iii-effect/state";
 
 import { present } from "./fields.ts";
 
-const SCOPE = "gateway.resets";
+export const SCOPE = "gateway.resets";
 
 /** Longer than a request can still be on its way: the proxy gives a vendor 60 seconds. */
 export const HOLD_MS = 3 * 60_000;
