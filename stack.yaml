@@ -1,0 +1,13 @@
+namespace: default
+startup_timeout: 180s
+stop_timeout: 10s
+engine: { url: "ws://127.0.0.1:27630" }
+containers:
+  state: { worker: "package://state", version: "0.23.5" }
+  queue: { worker: "package://queue", version: "0.22.6" }
+  cron: { worker: "package://cron", version: "0.22.4" }
+  ide:
+    worker: package://ide
+    version: "0.13.15"
+    config_override: { fs: { host_roots: ["/"] } }
+  session-manager: { worker: "package://session-manager", version: "1.7.4", start_after: [state, queue, cron] }
