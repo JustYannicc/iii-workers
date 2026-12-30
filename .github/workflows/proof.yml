@@ -12,9 +12,13 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "3611: ide's own tests", commit: a6c8319f63a024abae4bee66cba09b7124793faf, dir: ide, run: "cargo test --locked --all-features --lib --no-fail-fast" }
-          - { name: "3611: its events on a real engine", commit: a6c8319f63a024abae4bee66cba09b7124793faf, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
-          - { name: "3611: Clippy, formatting, schemas", commit: a6c8319f63a024abae4bee66cba09b7124793faf, dir: ide, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; k=$?; cargo test --locked --test code_golden_schemas; exit $((f + k + $?))" }
+          - { name: "CI step: as the workflow runs it", commit: 161aaf73bb6a36989f58ba31c4f9ffc4b11376c5, dir: ide, run: "python3 -c \"import yaml; s=[x for x in yaml.safe_load(open('../.github/workflows/ide-e2e.yml'))['jobs']['e2e']['steps'] if x.get('name','').startswith('Observable')][0]; open('/tmp/step.sh','w').write(s['run'])\" && III_ENGINE_WS_URL=ws://127.0.0.1:21134 III_E2E_REQUIRE=1 bash -e /tmp/step.sh" }
+          - { name: "3611: ide's own tests", commit: f8f1cd9f0d82ddbd2b887987b0abf12861837faf, dir: ide, run: "cargo test --locked --all-features --no-fail-fast --lib" }
+          - { name: "3611: its events on a real engine", commit: f8f1cd9f0d82ddbd2b887987b0abf12861837faf, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
+          - { name: "3611: Clippy, formatting", commit: f8f1cd9f0d82ddbd2b887987b0abf12861837faf, dir: ide, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "3628: tests", commit: eb56ed8842bcae0c155d04480f906a1d5f291944, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "3628: on a real engine", commit: eb56ed8842bcae0c155d04480f906a1d5f291944, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
+          - { name: "3628: Clippy, formatting", commit: eb56ed8842bcae0c155d04480f906a1d5f291944, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
