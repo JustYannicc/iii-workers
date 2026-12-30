@@ -116,24 +116,27 @@ type Progress = Effect.Success<ReturnType<typeof claimProgress>>;
 
 // Under the admission lock. Only the opening slot can still take calls
 // after a takeover. A second restart there inherits its original owner.
-export const admitUsage = (
+// Answers with those the quarter takes. A closed or lost one takes none.
+export const admissible = (
   progress: Progress,
   bucket: number,
-  delivery: string
+  deliveries: readonly string[]
 ) =>
-  Effect.gen(function* recordAdmission() {
+  Effect.gen(function* recordAdmissions() {
     if (bucket < progress.opening) {
-      return yield* invalid;
+      return [];
     }
     if (bucket < progress.first) {
-      return;
+      return deliveries;
     }
     const sql = yield* SqlClient.SqlClient;
-    const inserted =
-      yield* sql`INSERT INTO gateway_usage_admissions(delivery,bucket)
-      SELECT ${delivery}::uuid, ${bucket}::bigint FROM gateway_usage_progress p
+    const taken = yield* sql<{
+      delivery: string;
+    }>`INSERT INTO gateway_usage_admissions(delivery,bucket)
+      SELECT given.id::uuid, ${bucket}::bigint FROM gateway_usage_progress p
+      CROSS JOIN jsonb_array_elements_text(${JSON.stringify(deliveries)}::jsonb) AS given(id)
       WHERE p.generation=${progress.generation} AND p.first_bucket=${progress.first}
-        AND NOT EXISTS (SELECT FROM ledger_attempts WHERE delivery=${delivery})
+        AND NOT EXISTS (SELECT FROM ledger_attempts WHERE delivery=given.id::uuid)
         AND ((p.next_bucket <= ${bucket} AND NOT EXISTS (
           SELECT FROM ledger_usage_losses WHERE bucket=${bucket})
           AND NOT EXISTS (SELECT FROM gateway_usage_ranges
@@ -143,7 +146,16 @@ export const admitUsage = (
           WHERE r.opening AND r.first_bucket=${bucket} AND l.bucket=${bucket}
           AND r.generation <= p.generation AND r.finalized_at IS NULL)))
       RETURNING delivery`;
-    if (inserted.length !== 1) {
+    return taken.map(({ delivery }) => delivery);
+  });
+
+export const admitUsage = (
+  progress: Progress,
+  bucket: number,
+  delivery: string
+) =>
+  Effect.gen(function* recordAdmission() {
+    if ((yield* admissible(progress, bucket, [delivery])).length !== 1) {
       return yield* invalid;
     }
   });
