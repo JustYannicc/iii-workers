@@ -39,7 +39,8 @@ export const doorBeside = (
   proxyPort: number,
   caps: readonly KeyCap[] = [],
   worker = testLayer(),
-  dictationCleanup = false
+  dictationCleanup = false,
+  notForChat?: readonly string[]
 ) =>
   Layer.mergeAll(
     Layer.succeed(AllowedDestinations)(
@@ -65,6 +66,7 @@ export const doorBeside = (
           url: "https://management.example.com",
         },
       ],
+      ...(notForChat && { notForChat }),
       listen: port === undefined ? "" : `127.0.0.1:${port}`,
       requestSeconds: 5,
       streamIdleSeconds: 60,
