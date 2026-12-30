@@ -1,58 +1,117 @@
-name: Proof of a public commit of the workers fork
+name: Proof of a public commit
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: "e948f7b9be48ae11f0956c4a672b833ce2387c2b"
+  III_TELEMETRY_ENABLED: "false"
 jobs:
-  prove:
-    name: ${{ matrix.name }}
+  rust:
+    name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 7
       matrix:
-        include:
-          - { name: "console checks, 3368 with main", commit: 1be82fdc89bf838fec7e335ee7989340f260cda3, dir: ade/web, run: "pnpm exec biome check src/components/chat/ChatView.always-allow.test.tsx src/components/chat/ChatView.approval.test.tsx src/components/chat/ChatView.tsx src/components/chat/FunctionCallMessage.stories.tsx src/components/function-call/FunctionCallCard.tsx src/components/function-call/waiting-row.test.tsx src/components/permissions/FunctionAllowlistTree.test.tsx src/components/permissions/FunctionAllowlistTree.tsx src/components/permissions/SaveNotices.tsx src/hooks/use-gate-lists.ts src/lib/backend/approval-gate-config.ts src/lib/backend/approval-gate-crossing.test.ts src/lib/backend/approval-gate-lists.test.ts src/lib/backend/approval-gate-lists.ts src/lib/backend/approval-gate-watch.test.ts src/lib/backend/approval-gate-watch.ts src/lib/backend/translate.test.ts src/lib/backend/translate.ts src/lib/backend/types.ts src/lib/functions-catalog.test.ts src/lib/functions-catalog.ts src/lib/functions.ts src/lib/save-notices.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/settings-search.test.ts src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/GateListDialog.tsx src/pages/Configuration/tabs/GateListRows.stories.tsx src/pages/Configuration/tabs/GateListRows.test.tsx src/pages/Configuration/tabs/GateListRows.tsx src/types/chat.ts src/types/iii-agent-event.ts; a=$?; pnpm typecheck; exit $((a + $?))" }
-          - { name: "console tests 1, 3368 with main", commit: 1be82fdc89bf838fec7e335ee7989340f260cda3, dir: ade/web, run: "pnpm exec vitest run --shard=1/2" }
-          - { name: "console tests 2, 3368 with main", commit: 1be82fdc89bf838fec7e335ee7989340f260cda3, dir: ade/web, run: "pnpm exec vitest run --shard=2/2" }
-          - { name: "gate, 3368 with main", commit: 1be82fdc89bf838fec7e335ee7989340f260cda3, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+        worker: [codex, email, eval, grok, http, image-resize, llm-router, memory, slack, storage, system, tailscale, tunnel, workflow]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
-          echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Install the packages and build the pages the worker embeds
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep zsh
+      - name: Build the pages of everything that is compiled
+        env:
+          FOLDER: ${{ matrix.worker }}
         run: |
-          if [ "${{ matrix.dir }}" = ade/web ]; then npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts; exit; fi
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir == 'approval-gate' && 'approval-gate state queue session-manager harness' || matrix.dir }}
-      - name: Get the engine the tests start
-        if: matrix.dir != 'ade/web'
+          need="$FOLDER"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
         run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine || '0.28.1' }}/iii-x86_64-unknown-linux-gnu
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Rust
-        if: matrix.dir != 'ade/web'
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - name: Build the State worker the gate's tests start beside the engine
-        if: matrix.dir == 'approval-gate'
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Formatting and Clippy
+        if: ${{ !cancelled() }}
+        working-directory: ${{ matrix.worker }}
         run: |
-          for w in state queue session-manager harness; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; test -x $w/target/debug/$w; done
-          test -x state/target/debug/state && echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
-      - name: Run it
-        working-directory: ${{ matrix.dir }}
-        shell: bash {0}
-        run: ${{ matrix.run }}
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: ${{ !cancelled() }}
+        working-directory: ${{ matrix.worker }}
+        run: |
+          set -o pipefail
+          cargo test --locked --all-features --no-fail-fast 2>&1 | tee out.txt
+          echo "the marks:"; grep -E '^test every_function_carries_exactly_its_mark \.\.\. ok$' out.txt
+          echo "tests that say they skip:"; grep -iE 'skipping:' out.txt || echo none
+  scripts:
+    name: control-plane, opencode, onboarding
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm install -g pnpm@11.13.1
+      - name: control-plane
+        if: ${{ !cancelled() }}
+        run: cd control-plane && pnpm install --frozen-lockfile --ignore-scripts && pnpm exec tsc --noEmit && pnpm test
+      - name: opencode
+        if: ${{ !cancelled() }}
+        run: cd opencode && pnpm install --frozen-lockfile --ignore-scripts && pnpm exec tsc --noEmit && pnpm test
+      - name: onboarding
+        if: ${{ !cancelled() }}
+        run: cd onboarding && pnpm install --frozen-lockfile --ignore-scripts && pnpm test
+  go:
+    name: whatsapp
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: whatsapp/go.mod
+          cache: false
+      - name: Build its page
+        run: |
+          [ -f whatsapp/ui/package.json ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir whatsapp/ui build
+      - name: Tests, vet and formatting
+        working-directory: whatsapp
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./... 2>&1 | tee out.txt; test "${PIPESTATUS[0]}" = 0
+          go test -count=1 -v -run '^TestOperationsCarryExactlyTheirMark$' . | tee marks.txt; test "${PIPESTATUS[0]}" = 0
+          grep -E '^--- PASS' marks.txt
