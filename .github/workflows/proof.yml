@@ -1,0 +1,124 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  sm:
+    name: "Old tool output, one pull request: session-manager, everything"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8cc7e71fc08db38c205b5f313d3d424e2a21f0f6 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" session-manager
+      - name: An engine for the tests that need one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: session-manager
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+
+  cm:
+    name: "Old tool output, one pull request: context-manager, everything"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8cc7e71fc08db38c205b5f313d3d424e2a21f0f6 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" context-manager
+      - name: An engine for the tests that need one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: context-manager
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+
+  ask:
+    name: "Old tool output, one pull request: harness, the question store, schemas and Clippy"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8cc7e71fc08db38c205b5f313d3d424e2a21f0f6 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib --no-fail-fast ask_store && cargo test --locked --all-features --test schemas
+
+  policy:
+    name: "Old tool output, one pull request: what reads iii-permissions.yaml"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8cc7e71fc08db38c205b5f313d3d424e2a21f0f6 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Tests that read iii-permissions.yaml
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+
+  page:
+    name: "Old tool output, one pull request: the note in the chat"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8cc7e71fc08db38c205b5f313d3d424e2a21f0f6 && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Tests, types and style of the changed files
+        working-directory: ade/web
+        run: |
+          pnpm exec vitest run src/components/function-call src/components/chat
+          pnpm exec tsc -p tsconfig.app.json --noEmit
+          pnpm exec biome check src/components/chat/FunctionCallMessage.stories.tsx src/components/function-call/FunctionCallCard.tsx src/components/function-call/RemovedOutputNote.tsx src/components/function-call/removed-output.test.tsx src/components/function-call/removed-output.ts src/components/function-call/renderer-registry.tsx
+
+  home:
+    name: "Old tool output, one pull request: Home's list of functions (only iii's six known browser lines may be missing)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8cc7e71fc08db38c205b5f313d3d424e2a21f0f6 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
+      - name: Write the list anew and compare
+        working-directory: home
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          UPDATE_GOLDENS=1 cargo test --locked --all-features every_function_of_the_repository | tee "$RUNNER_TEMP/t.txt"
+          grep -q "every_function_of_the_repository_has_its_line_written_down ... ok" "$RUNNER_TEMP/t.txt"
+          git diff -U0 tests/golden/lines.txt | grep -E '^[+-][a-z]' > "$RUNNER_TEMP/moved.txt" || true
+          cat "$RUNNER_TEMP/moved.txt"
+          if grep -vE '^[+]browser::(ask|field)::' "$RUNNER_TEMP/moved.txt"; then exit 1; fi
