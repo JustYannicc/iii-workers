@@ -28,6 +28,9 @@ jobs:
           - { name: "3611: ide's own tests", commit: f8f1cd9f0d82ddbd2b887987b0abf12861837faf, dir: ide, run: "cargo test --locked --all-features --no-fail-fast --lib" }
           - { name: "3611: its events on a real engine", commit: f8f1cd9f0d82ddbd2b887987b0abf12861837faf, dir: ide, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --test observe_engine -- --nocapture" }
           - { name: "3611: Clippy, formatting", commit: f8f1cd9f0d82ddbd2b887987b0abf12861837faf, dir: ide, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "3628: tests", commit: eb56ed8842bcae0c155d04480f906a1d5f291944, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "3628: on a real engine", commit: eb56ed8842bcae0c155d04480f906a1d5f291944, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
+          - { name: "3628: Clippy, formatting", commit: eb56ed8842bcae0c155d04480f906a1d5f291944, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
