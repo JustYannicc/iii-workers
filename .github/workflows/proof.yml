@@ -1,11 +1,11 @@
-name: The page for installing agents, with today's main
+name: The page for installing agents, with today's main: the console
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  SOURCE: 89ed56a100638702bbf4f35d7ab8de88517a3e3b
+  SOURCE: df3a6078ba0cb0f8aa505548ed2c42e7af5f5568
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -14,41 +14,12 @@ env:
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_ENGINE_URL: ws://127.0.0.1:9
 jobs:
-  rust:
-    name: ${{ matrix.of.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        of:
-          - {name: acp-client, dir: acp-client, only: ""}
-          - {name: harness library, dir: harness, only: "--lib"}
-          - {name: harness contracts, dir: harness, only: "--test schemas --test ext_turn_contract --test delegation_contract"}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.of.dir }}
-      - name: Format, lint, test
-        working-directory: ${{ matrix.of.dir }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          rustup component add clippy rustfmt
-          result=0
-          cargo fmt --all -- --check || result=1
-          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
-          cargo test --locked --all-features --no-fail-fast ${{ matrix.of.only }} || result=1
-          exit "$result"
   pages:
     name: pages, ${{ matrix.check }}
     strategy:
       fail-fast: false
       matrix:
-        check: [types, console, workers, browser]
+        check: [types, console]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
