@@ -23,19 +23,17 @@ jobs:
             run: cargo test --locked --all-features --lib --tests --no-fail-fast
           - name: clippy and format
             run: cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
-          - name: the three new cases fail without their change
+          - name: all tests of the page, style of the changed files
             run: |
-              fails() {
-                cargo test --locked --all-features --bin ide "$1" > /tmp/before.log 2>&1 && { echo "$1 passes without the change"; exit 1; }
-                grep -E "^test |test result|^error|panicked" /tmp/before.log; grep -q "test result: FAILED. 0 passed; 1 failed" /tmp/before.log; cp /tmp/turns.rs src/turns.rs
-              }
-              cp src/turns.rs /tmp/turns.rs
-              sed -i 's/now.is_some() \&\& now == file.said/now.is_some() \&\& now == file.after_revision/' src/turns.rs; ! cmp -s src/turns.rs /tmp/turns.rs
-              fails a_text_saved_right_after_the_turn_stays
-              sed -i 's/if after.mode == entry.mode \&\& entry.mode != LINK {/if !stale \&\& after.mode == entry.mode \&\& entry.mode != LINK {/' src/turns.rs; ! cmp -s src/turns.rs /tmp/turns.rs
-              fails undoing_a_text_leaves_the_permission_alone
-              git checkout -q HEAD~1 -- src/turns/disk.rs
-              fails a_file_with_a_long_name_comes_back
+              pnpm --dir ui exec vitest run
+              cd .. && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+              for f in $(git diff --name-only --diff-filter=AM FETCH_HEAD HEAD -- ide/ui/src); do
+                if npx --yes @biomejs/biome@2.4.10 ci "$f" > /tmp/biome.log 2>&1; then echo "ok $f"; continue; fi
+                # A file iii's main has unclean already is not this branch's.
+                git cat-file -e "FETCH_HEAD:$f" && git checkout -q FETCH_HEAD -- "$f" || { cat /tmp/biome.log; exit 1; }
+                if npx --yes @biomejs/biome@2.4.10 ci "$f" > /dev/null 2>&1; then echo "unclean only here: $f"; cat /tmp/biome.log; exit 1; fi
+                echo "unclean on main too: $f"; git checkout -q HEAD -- "$f"
+              done
     name: ${{ matrix.name }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -50,7 +48,7 @@ jobs:
         shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git a3fc1acdf5c68db991db9e5feb6eb8a72a191c98 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 95d1015f8116f01d571b0311d6bbf93aa49031b1 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the worker's page
