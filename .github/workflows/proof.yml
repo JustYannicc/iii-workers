@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
   actions: read
-env: { WRITING: d42a369627eced1a0be9bcf1103b9b729fe4c4f4 }
+env: { WRITING: f67a90e4febd7ec7c07a5e84e0d25722b02327ef }
 jobs:
   page:
     name: page, ${{ matrix.half }}
@@ -15,12 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { half: diffs, sha: 4b3cf4c96e8c98e433ab552af88680f63c8fd8e9 }
-          - { half: reading, sha: 039243adecbca85bed9967547703c0353eae5ff1 }
-          - { half: doing, sha: 9f34446ea2671ec3603db69f78d2d960d8338f6d }
-          - { half: settings, sha: 9f5c1b73a6a293454370af1ab8ef895aaea4f81a }
-          - { half: writing help, sha: d42a369627eced1a0be9bcf1103b9b729fe4c4f4 }
-          - { half: covered details, sha: de8f13f1fb52f1a1e6e20f3b37728f4f3ba7b7b4 }
+          - { half: diffs, sha: 0b014ff95a100e9618a1e4d5001967d5a1af6303 }
+          - { half: reading, sha: f156e52cfb0db4c99498f9a55bf51c28e7984a71 }
+          - { half: doing, sha: bb5204192312e64d92d6873a333bd5bed0cc087a }
+          - { half: settings, sha: 15e1a659ec53979397c5b579950537dc0473be19 }
+          - { half: writing help, sha: f67a90e4febd7ec7c07a5e84e0d25722b02327ef }
+          - { half: covered details, sha: 1bb80b036c10c74d9e33376f57bfdd82204be142 }
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -29,7 +29,7 @@ jobs:
         working-directory: ade/web
       - name: style
         if: always()
-        run: pnpm exec biome check $(ls -d src/pages/Items src/components/writing 2>/dev/null) src/lib/markdown.tsx src/components/chat/ChatContextPanel.tsx $(ls e2e/items-*.ts 2>/dev/null) && pnpm lint:design
+        run: pnpm exec biome check $(ls -d src/pages/Items src/components/writing 2>/dev/null) src/lib/markdown.tsx src/components/chat/ChatContextPanel.tsx src/Standalone.tsx src/components/engine/EngineHost.tsx src/components/engine/EngineList.tsx src/pages/Configuration/index.tsx $(ls e2e/items-*.ts 2>/dev/null) && pnpm lint:design
         working-directory: ade/web
       - name: words
         if: always()
@@ -49,7 +49,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
   ade:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -63,29 +64,25 @@ jobs:
   try:
     name: in a running console
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { CARGO_PROFILE_DEV_DEBUG: "0" }
+    timeout-minutes: 90
     steps:
-      - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $WRITING && git checkout -q FETCH_HEAD
-      # Every program but the console's as run 52033723629 built it.
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, path: got, run-id: "52033723629", github-token: "${{ github.token }}" }
-      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got bin/ade && chmod +x bin/*
-      - name: The console of this commit
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $WRITING && git checkout -q FETCH_HEAD
+      - name: iii
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && pnpm exec playwright install --with-deps chromium)
-          (cd ade && cargo build --locked --bin ade > ../ade.log 2>&1) || { tail -60 ade.log; exit 1; }
-          cp "$(find ade/target target -maxdepth 2 -path '*debug/ade' -type f 2>/dev/null | head -1)" bin/ade; ls ade/web/dist | head -3
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
+          echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      # As iii's own CI builds it, all of it from this commit.
+      - uses: ./.github/actions/harness-stack
+        with: { profile: ci, bin-dir: target/harness-stack-bin, compile-cache: "false" }
+      - run: ls target/harness-stack-bin; pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps chromium
       - name: Try
         working-directory: ade/web
         run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false; mkdir -p $TRY_PICS
+          B=$GITHUB_WORKSPACE/target/harness-stack-bin
+          export HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e III_TELEMETRY_ENABLED=false
           pnpm exec playwright test $(ls e2e/items-*.spec.ts) --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pics, path: "pics/\ntarget/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
+        if: failure()
+        with: { name: pics, path: "target/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
