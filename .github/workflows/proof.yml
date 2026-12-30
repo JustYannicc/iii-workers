@@ -14,7 +14,7 @@ jobs:
       max-parallel: 3
       matrix:
         part:
-          - { name: size, commit: ac594e9ecde2b40fdf963f4b645e3367bc9247e6 }
+          - { name: size, commit: ae69e4e7847af3a563f766db03fdec2cc5a850ba, spec: theme-switch.spec.ts }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -55,3 +55,42 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           pnpm exec tsc -p tsconfig.e2e.json
           pnpm exec playwright test "e2e/$SPEC" --workers=1
+  recording:
+    name: recording, ${{ matrix.when.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        when:
+          - { name: before, commit: ac594e9ecde2b40fdf963f4b645e3367bc9247e6 }
+          - { name: after, commit: ae69e4e7847af3a563f766db03fdec2cc5a850ba }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: proof
+          persist-credentials: false
+      - name: Get the commit
+        env:
+          COMMIT: ${{ matrix.when.commit }}
+        run: git init -q console && cd console && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          package_json_file: console/package.json
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: console
+        run: |
+          pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+          cd ade/web && pnpm exec playwright install --with-deps chromium
+      - name: Record the switch
+        working-directory: console/ade/web
+        run: |
+          cp ../../../proof/recording/*.ts* e2e/
+          OUT="$RUNNER_TEMP/out" pnpm exec playwright test e2e/record.spec.ts --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: recording-${{ matrix.when.name }}
+          path: ${{ runner.temp }}/out
