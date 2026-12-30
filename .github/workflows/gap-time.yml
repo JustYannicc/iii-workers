@@ -28,3 +28,10 @@ jobs:
           cp examples/pool-runtime/managed/tests/release_linux/weeks.mjs workers/watch/tests/try-weeks.mjs
       - working-directory: workers/watch
         run: node --max-old-space-size=8192 tests/try-plan.ts
+      - name: The same with the source before the change
+        working-directory: workers/watch
+        run: |
+          git rm -rq --cached src && rm -r src
+          git checkout 05ecfa85ca -- src
+          test ! -e src/short-gaps.ts
+          node --max-old-space-size=8192 tests/try-plan.ts

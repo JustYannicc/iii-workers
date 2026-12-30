@@ -115,10 +115,12 @@ const one = { ...whole, history: whole.history.filter((r) => r.at !== first) };
 console.log("lost", ((first ?? 0) - lostAt) / minute, "minutes after ten");
 ask("lost", one);
 const stop = end - 2 * day + 600 * minute;
-ask("stop", {
-  ...one,
-  counters: one.counters.filter((row) => row.bucket !== stop),
-  history: one.history.filter(
+const stopped = (input: typeof whole) => ({
+  ...input,
+  counters: input.counters.filter((row) => row.bucket !== stop),
+  history: input.history.filter(
     (row) => row.at <= stop + 5 * minute || row.at >= stop + 8 * minute
   ),
 });
+ask("stop", stopped(one));
+ask("stop alone", stopped(whole));
