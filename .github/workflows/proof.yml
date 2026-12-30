@@ -14,7 +14,7 @@ jobs:
       max-parallel: 3
       matrix:
         part:
-          - { name: size, commit: ae69e4e7847af3a563f766db03fdec2cc5a850ba, spec: theme-switch.spec.ts }
+          - { name: size, commit: 53b7635ba3232408b80bb132b4e2f2d2608e6b8f, spec: theme-switch.spec.ts }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -62,7 +62,7 @@ jobs:
       matrix:
         when:
           - { name: before, commit: ac594e9ecde2b40fdf963f4b645e3367bc9247e6 }
-          - { name: after, commit: ae69e4e7847af3a563f766db03fdec2cc5a850ba }
+          - { name: after, commit: 53b7635ba3232408b80bb132b4e2f2d2608e6b8f }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
