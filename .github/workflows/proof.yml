@@ -14,10 +14,10 @@ jobs:
       max-parallel: 3
       matrix:
         part:
-          - { name: size, commit: 8762772afdbe5e353be97380ed9d0bca7d07d455, spec: theme-switch.spec.ts, since: 53b7635ba3232408b80bb132b4e2f2d2608e6b8f }
-          - { name: themes, commit: 78668e57c60ff565c9d1d2389413022cfbc18abc, spec: theme-switch.spec.ts chat-picture.spec.ts, since: 467f839723752c725430420977fb5e34fa4b63d9 }
-          - { name: maths, commit: 13812239743c6cb0c21be54c618e1f50869dd546, since: 7f5a0a18669d1554795886fc7b06937b47ffe7ec }
-          - { name: text-direction, commit: 816841d647347edde6c9e3ea2723bff8a37b7190, since: d7ec096c6b1d6cbdba41cdf4d67e499a13b4465d }
+          - { name: size, commit: 0135b03a98335c178c6bb28e0504633b25b5bad9, spec: theme-switch.spec.ts, since: 53b7635ba3232408b80bb132b4e2f2d2608e6b8f }
+          - { name: themes, commit: b12f5ba44fbf6d856be228e5cf2fee6ba0c9b71c, spec: theme-switch.spec.ts chat-picture.spec.ts, since: 467f839723752c725430420977fb5e34fa4b63d9 }
+          - { name: maths, commit: d16a90a48251e40e52f97420dd2acacbd6d17922, since: 7f5a0a18669d1554795886fc7b06937b47ffe7ec }
+          - { name: text-direction, commit: b570b4496c83624ddb648b29095ba117875f8e23, since: d7ec096c6b1d6cbdba41cdf4d67e499a13b4465d }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -68,8 +68,8 @@ jobs:
       max-parallel: 3
       matrix:
         shot:
-          - { part: maths, commit: 13812239743c6cb0c21be54c618e1f50869dd546 }
-          - { part: text-direction, commit: 816841d647347edde6c9e3ea2723bff8a37b7190, before: ea21885890c1b3df562394b620a72c7cf10d399a }
+          - { part: maths, commit: d16a90a48251e40e52f97420dd2acacbd6d17922 }
+          - { part: text-direction, commit: b570b4496c83624ddb648b29095ba117875f8e23, before: ea21885890c1b3df562394b620a72c7cf10d399a }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -119,7 +119,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       matrix:
-        commit: ["78668e57c60ff565c9d1d2389413022cfbc18abc"]
+        commit: ["b12f5ba44fbf6d856be228e5cf2fee6ba0c9b71c"]
     steps:
       - name: Get the commit
         env:
