@@ -1,27 +1,36 @@
-name: A file in a linked folder gets one card (#3508)
+name: A message says that it is from a chat (#2798)
 on:
   push:
-    branches: ["proof/linked-files-2"]
+    branches: ["proof/says-from-a-chat-2"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never, III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+env: { III_TELEMETRY_ENABLED: "false", STORYBOOK_DISABLE_TELEMETRY: "1", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
 jobs:
-  provider-claude-code:
+  console:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
-      - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git abe8f8e08c2ff7956e81d94ea269d9883b286532 && git checkout -q FETCH_HEAD
+      - name: The pull request with the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8a72e6f7c53cbc595bb62df550a8558c3c8c651a && git checkout -q FETCH_HEAD
+          for f in stories.mjs Sent.stories.tsx; do curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/$f" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$f"; done
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - name: Pages
+      - name: Packages
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" provider-claude-code
-      - name: Format and Clippy
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cd provider-claude-code && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Tests
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+      - name: Types and style
+        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check src/components/chat/chat-name/SentByChatMessage.tsx src/components/chat/chat-name/SentByChatMessage.test.tsx src/components/chat/chat-name/FoldedMessageHeader.tsx && pnpm lint:design
+      - name: All tests of the console
         if: ${{ !cancelled() }}
-        run: cd provider-claude-code && cargo test --locked --all-features --no-fail-fast
+        run: cd ade/web && pnpm exec vitest run
+      - name: Pictures
+        if: ${{ !cancelled() }}
+        run: |
+          cp "$RUNNER_TEMP/Sent.stories.tsx" ade/web/src/components/chat/Sent.stories.tsx
+          cd ade/web && pnpm exec playwright install --with-deps chromium && pnpm exec storybook build -o "$RUNNER_TEMP/static" --disable-telemetry
+          node "$RUNNER_TEMP/stories.mjs" "$RUNNER_TEMP/static" "$RUNNER_TEMP/pictures" rows=proof-sent-by-a-chat--rows
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
