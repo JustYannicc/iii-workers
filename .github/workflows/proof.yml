@@ -1,48 +1,27 @@
-name: A chat is found by its pull request or branch, with iii's new search (#2738)
+name: A file in a linked folder gets one card (#3508)
 on:
   push:
-    branches: ["proof/search-pr-branch"]
+    branches: ["proof/linked-files-2"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never, III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never, III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
 jobs:
-  rust:
-    name: ${{ matrix.worker }}
-    strategy:
-      fail-fast: false
-      matrix: { worker: [session-manager, harness-tui] }
+  provider-claude-code:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - &code
-        name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c5b799a277e94bc31227f8d67dea9a4b158a3117 && git checkout -q FETCH_HEAD
-      - &node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - name: The pull request
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git abe8f8e08c2ff7956e81d94ea269d9883b286532 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+          bash "$RUNNER_TEMP/pages.sh" provider-claude-code
       - name: Format and Clippy
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          cd provider-claude-code && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Tests
         if: ${{ !cancelled() }}
-        run: cd ${{ matrix.worker }} && cargo test --locked --all-features --no-fail-fast
-  console:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - *code
-      - *node
-      - name: Packages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs
-      - name: Types and style
-        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/palette/chat-search.ts src/lib/palette/chat-search.test.ts src/lib/sessions/api.ts
-      - name: Tests
-        if: ${{ !cancelled() }}
-        run: cd ade/web && pnpm exec vitest run src/lib/palette src/lib/sessions
+        run: cd provider-claude-code && cargo test --locked --all-features --no-fail-fast
