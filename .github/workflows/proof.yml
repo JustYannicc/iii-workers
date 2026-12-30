@@ -1,0 +1,41 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  types:
+    name: "what is typed, pasted and dropped goes in as it is: types and style"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 3359aa645bf64a8850a28ee7f6a42edb298a8d7b
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work/ade/web; set +e
+          npx tsc --noEmit -p tsconfig.app.json; y=$?; pnpm exec biome check --diagnostic-level=error src/components/chat/Composer.drop-folder.test.tsx src/components/chat/Composer.tsx src/components/chat/Composer.undo-file.test.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/FileMentionsPlugin.tsx src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/composer-markdown.test.ts src/components/chat/lexical/composer-markdown.ts src/components/chat/lexical/diff-lines.ts src/components/chat/lexical/fence.ts src/components/chat/lexical/paste-prompt.ts src/components/chat/lexical/pasted-trigger.ts src/components/chat/use-file-drop.ts src/lib/attachments/draft-attachments.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/from-files.ts; b=$?; npx eslint --quiet $(echo src/components/chat/Composer.drop-folder.test.tsx src/components/chat/Composer.tsx src/components/chat/Composer.undo-file.test.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/FileMentionsPlugin.tsx src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/composer-markdown.test.ts src/components/chat/lexical/composer-markdown.ts src/components/chat/lexical/diff-lines.ts src/components/chat/lexical/fence.ts src/components/chat/lexical/paste-prompt.ts src/components/chat/lexical/pasted-trigger.ts src/components/chat/use-file-drop.ts src/lib/attachments/draft-attachments.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/from-files.ts | tr ' ' '\n' | grep -v test); e=$?
+          echo "types $y biome $b eslint $e"; [ $((y + b + e)) = 0 ]
+  tests:
+    name: "what is typed, pasted and dropped goes in as it is: the tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 3359aa645bf64a8850a28ee7f6a42edb298a8d7b
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work/ade/web && npx vitest run src/components/chat src/components/sidebar src/lib src/hooks
