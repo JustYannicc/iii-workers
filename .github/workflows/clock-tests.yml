@@ -1,0 +1,63 @@
+name: Tests of the writer's report on a clock that is set
+on:
+  push:
+    branches: ["proof/release-pass-clock-step-1"]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["gateway:1/3", "gateway:2/3", "gateway:3/3", "pools:1/1"]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - run: pnpm --filter "${PART%%:*}" --fail-if-no-match run test --shard="${PART##*:}"
+        env:
+          PART: ${{ matrix.part }}
+  clock:
+    name: Each part of the rule taken out, and the real programs on a clock that is set
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: The writer, the checker and the supervisor's evidence, 40 seconds
+        run: python3 -B examples/pool-runtime/clock-proof/live.py "$PWD"
+      - name: Every part of the rule is held by a test
+        if: always()
+        run: python3 -B examples/pool-runtime/clock-proof/breaks.py "$PWD" HEAD~2
+  supervisor:
+    name: The managed supervisor
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - run: pip install --quiet pyyaml && python3 -B -m unittest discover -s examples/pool-runtime -p 'test_managed_*.py'
