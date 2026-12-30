@@ -2,7 +2,15 @@
 // live-ledger-pause.ts shows the same with a PostgreSQL that restarts.
 import assert from "node:assert/strict";
 
-import { Clock, Effect, Layer, Stream } from "effect";
+import {
+  Clock,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  References,
+  Stream,
+} from "effect";
 import { Reactivity } from "effect/reactivity";
 import { SqlClient, SqlError, Statement } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -44,9 +52,31 @@ interface Now {
   readonly healthy: () => boolean;
   /** What the writer says is wrong with its records, each time it says so. */
   readonly told: (UsageTrouble | undefined)[];
+  /** How writing the refused requests ends. */
+  refusals: Pass;
+  /** How many refusals got no record since the last pass. */
+  lost: number;
+  /** What the writer's log says about them. */
+  readonly logged: unknown[];
   /** How the close of the oldest quarter ends. */
   certify: Effect.Effect<boolean, Failure>;
 }
+
+/** A client whose every statement ends as `execute` says. */
+const sqlOver = (execute: () => Answer) =>
+  SqlClient.make({
+    acquirer: Effect.succeed({
+      execute,
+      executeRaw: execute,
+      executeUnprepared: execute,
+      executeValues: () => Effect.die("not used"),
+      executeValuesUnprepared: () => Effect.die("not used"),
+      executeStream: () => Stream.die("not used"),
+    }),
+    compiler: Statement.makeCompilerSqlite(),
+    driver: "pg",
+    spanAttributes: [],
+  });
 
 /** A tick whose database and passes do what the case says. */
 const ticking = async (body: (now: Now) => Effect.Effect<void>) => {
@@ -59,25 +89,16 @@ const ticking = async (body: (now: Now) => Effect.Effect<void>) => {
       healthy: () => ledger.healthy,
       told: [],
       certify: Effect.succeed(false),
+      refusals: Effect.succeed(0),
+      lost: 0,
+      logged: [],
     };
     const execute = () =>
       Effect.gen(function* answer() {
         now.asked.push(yield* Clock.currentTimeMillis);
         return yield* now.database;
       });
-    const sql = yield* SqlClient.make({
-      acquirer: Effect.succeed({
-        execute,
-        executeRaw: execute,
-        executeUnprepared: execute,
-        executeValues: () => Effect.die("not used"),
-        executeValuesUnprepared: () => Effect.die("not used"),
-        executeStream: () => Stream.die("not used"),
-      }),
-      compiler: Statement.makeCompilerSqlite(),
-      driver: "pg",
-      spanAttributes: [],
-    });
+    const sql = yield* sqlOver(execute);
     const outbox = {
       flush: Effect.gen(function* flush() {
         now.passes.push(yield* Clock.currentTimeMillis);
@@ -87,11 +108,24 @@ const ticking = async (body: (now: Now) => Effect.Effect<void>) => {
       expiredPending: Effect.undefined,
       flushWeeks: Effect.succeed({ delivered: 0, conflict: false }),
       tools: null,
+      writeRefusals: Effect.suspend(() => now.refusals),
+      lostRefusals: () => {
+        const { lost } = now;
+        now.lost = 0;
+        return lost;
+      },
     };
     const { ledger, tick } = usageMaintenance(
       outbox,
       undefined,
-      undefined,
+      new Set([
+        Logger.make(({ fiber, message }) => {
+          now.logged.push([
+            message,
+            fiber.getRef(References.CurrentLogAnnotations),
+          ]);
+        }),
+      ]),
       undefined,
       (trouble) => {
         now.told.push(trouble);
@@ -364,3 +398,140 @@ test.each([
     })
   );
 });
+
+test("refusals that cannot be written close the pool only after five passes in a row", async () => {
+  await ticking((now) =>
+    Effect.gen(function* fiveInARow() {
+      const fails: Pass = Effect.fail(
+        new PrivateSqlError({ reason: "invalid", outcome: "rolled_back" })
+      );
+      now.refusals = fails;
+      yield* TestClock.adjust(4000);
+      assert.equal(now.healthy(), true);
+      // One that goes well starts the count anew.
+      now.refusals = Effect.succeed(0);
+      yield* TestClock.adjust(1000);
+      now.refusals = fails;
+      yield* TestClock.adjust(4000);
+      assert.equal(now.healthy(), true);
+      assert.deepEqual(now.told.filter(Boolean), []);
+      yield* TestClock.adjust(1000);
+      assert.equal(now.healthy(), false);
+      assert.equal(now.told.at(-1), "usage_database");
+    })
+  );
+});
+
+test("the log says once a pass how many refusals got no record, also while nothing can be written", async () => {
+  await ticking((now) =>
+    Effect.gen(function* sayHowMany() {
+      now.refusals = Effect.fail(
+        new PrivateSqlError({ reason: "invalid", outcome: "rolled_back" })
+      );
+      // Failing to write alone loses nothing yet.
+      yield* TestClock.adjust(1000);
+      assert.deepEqual(now.logged, []);
+      now.lost = 300;
+      yield* TestClock.adjust(1000);
+      now.lost = 7;
+      yield* TestClock.adjust(2000);
+      assert.deepEqual(now.logged, [
+        [["denial_record_failed"], { lost: 300 }],
+        [["denial_record_failed"], { lost: 7 }],
+      ]);
+    })
+  );
+});
+
+test("refusals that come faster than they are written keep nothing else waiting", async () => {
+  await ticking((now) =>
+    Effect.gen(function* neverEmpty() {
+      let writes = 0;
+      now.refusals = Effect.sync(() => {
+        writes += 1;
+        return 64;
+      });
+      yield* TestClock.adjust(1000);
+      assert.equal(now.passes.length, 2);
+      assert.equal(writes, 64);
+      assert.equal(now.healthy(), true);
+    })
+  );
+});
+
+test("passes that write some refusals before one fails never add up to a fault", async () => {
+  await ticking((now) =>
+    Effect.gen(function* someEachTime() {
+      let writes = 0;
+      now.refusals = Effect.suspend(() => {
+        writes += 1;
+        return writes % 3 === 0
+          ? Effect.fail(
+              new PrivateSqlError({
+                reason: "conflict",
+                outcome: "rolled_back",
+              })
+            )
+          : Effect.succeed(64);
+      });
+      yield* TestClock.adjust(20_000);
+      assert.ok(writes > 45, String(writes));
+      assert.equal(now.healthy(), true);
+    })
+  );
+});
+
+test.each([
+  ["a write that fails twice", 2, 0],
+  ["one that never succeeds", Number.POSITIVE_INFINITY, 40],
+])(
+  "a planned stop with %s ends well and says what is lost",
+  async (_what, failures, lost) => {
+    const logged: unknown[] = [];
+    let left = 40;
+    let tries = 0;
+    const outbox = {
+      certify: Effect.succeed(false),
+      expiredPending: Effect.undefined,
+      flush: Effect.succeed(0),
+      flushWeeks: Effect.succeed({ delivered: 0, conflict: false }),
+      lostRefusals: (ending: boolean) => (ending ? left : 0),
+      tools: null,
+      writeRefusals: Effect.suspend(() => {
+        tries += 1;
+        if (tries <= failures) {
+          return Effect.fail(
+            new PrivateSqlError({ reason: "unavailable", outcome: "uncertain" })
+          );
+        }
+        const written = left;
+        left = 0;
+        return Effect.succeed(written);
+      }),
+    };
+    await Effect.gen(function* stopNow() {
+      const { drain } = usageMaintenance(
+        outbox,
+        undefined,
+        new Set([
+          Logger.make(({ fiber }) => {
+            logged.push(fiber.getRef(References.CurrentLogAnnotations));
+          }),
+        ])
+      );
+      const ending = yield* Effect.forkChild(drain);
+      yield* TestClock.adjust(2000);
+      yield* Fiber.join(ending);
+    }).pipe(
+      Effect.provideServiceEffect(
+        SqlClient.SqlClient,
+        sqlOver(() => answers)
+      ),
+      Effect.provide(Layer.merge(TestClock.layer(), Reactivity.layer)),
+      Effect.runPromise
+    );
+    // Two fail, one writes, and it looks again until nothing is left. Or all five fail.
+    assert.equal(tries, 5);
+    assert.deepEqual(logged, lost > 0 ? [{ lost }] : []);
+  }
+);
