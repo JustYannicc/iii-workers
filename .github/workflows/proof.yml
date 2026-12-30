@@ -1,99 +1,34 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/pages-15"]
+    branches: ["proof/look-4"]
 permissions:
   contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
 jobs:
-  harness:
+  green:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 10
       matrix:
         include:
-          - name: "page kanban"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "sizes() { for f in kanban/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir kanban/ui exec tsc --noEmit || { echo \"RED types kanban\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint kanban/ui/build.mjs kanban/ui/page-body.tsx kanban/ui/page.tsx kanban/ui/src/board.tsx kanban/ui/src/board/board-column.tsx kanban/ui/src/board/ticket-card.tsx kanban/ui/src/filter-bar.tsx kanban/ui/src/hub.tsx kanban/ui/src/links.ts kanban/ui/src/list.tsx kanban/ui/src/list/bulk-bar.tsx kanban/ui/src/live-board.ts kanban/ui/src/overlays.tsx kanban/ui/src/page-state.ts kanban/ui/src/pages.test.tsx kanban/ui/src/plan-dialogs.tsx kanban/ui/src/plan/parts.tsx kanban/ui/src/projects.tsx kanban/ui/src/releases.tsx kanban/ui/src/shared.tsx kanban/ui/src/subtasks.tsx kanban/ui/src/swimlanes.tsx kanban/ui/src/team/boards.tsx kanban/ui/src/team/inbox.tsx kanban/ui/src/team/join-dialog.tsx kanban/ui/src/team/share-dialog.tsx kanban/ui/src/team/team-dialog.tsx kanban/ui/src/ticket.tsx kanban/ui/src/ticket/label-adder.tsx kanban/ui/src/tree/tree-view.tsx kanban/ui/src/tree/use-agent-sessions.ts kanban/ui/src/tree/use-camera.ts kanban/ui/src/ui/option-menu.tsx kanban/ui/src/ui/search-picker.tsx || echo \"style hints kanban\"; pnpm --dir kanban/ui exec vitest run --passWithNoTests || { echo \"RED tests kanban\"; code=1; }; pnpm --dir kanban/ui run --if-present test || { echo \"RED own tests kanban\"; code=1; }; pnpm --dir kanban/ui build && sizes after || { echo \"RED build kanban\"; code=1; }; bash scripts/check-terminology.sh kanban || { echo \"RED words kanban\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf kanban/ui/dist; pnpm --dir kanban/ui build >/dev/null && sizes before; exit $code"
-          - name: "page github"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "sizes() { for f in github/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir github/ui exec tsc --noEmit || { echo \"RED types github\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint github/ui/page.tsx github/ui/src/page/GitGraph.test.tsx github/ui/src/page/GitGraph.tsx github/ui/src/page/GithubPage.test.tsx github/ui/src/page/WebhookSetup.tsx github/ui/src/page/events.ts || echo \"style hints github\"; pnpm --dir github/ui exec vitest run --passWithNoTests || { echo \"RED tests github\"; code=1; }; pnpm --dir github/ui run --if-present test || { echo \"RED own tests github\"; code=1; }; pnpm --dir github/ui build && sizes after || { echo \"RED build github\"; code=1; }; bash scripts/check-terminology.sh github || { echo \"RED words github\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf github/ui/dist; pnpm --dir github/ui build >/dev/null && sizes before; exit $code"
-          - name: "page browser"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "sizes() { for f in browser/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir browser/ui exec tsc --noEmit || { echo \"RED types browser\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint browser/ui/build.mjs browser/ui/page-body.tsx browser/ui/page.tsx browser/ui/src/function-call-message/BrowserViews.tsx browser/ui/src/function-call-message/parsers.ts browser/ui/src/function-call-message/scrapling/index.test.tsx browser/ui/src/function-call-message/scrapling/parsers.ts browser/ui/src/lib/browser.ts browser/ui/src/lib/errors.tsx browser/ui/src/lib/handoffs.ts browser/ui/src/page/PageMenu.tsx browser/ui/src/page/SessionView.tsx browser/ui/src/page/TabStrip.tsx browser/ui/src/page/annotations-store.ts browser/ui/src/page/index.tsx browser/ui/src/page/page-load.test.tsx browser/ui/src/page/useBrowserSessionsLive.ts || echo \"style hints browser\"; pnpm --dir browser/ui exec vitest run --passWithNoTests || { echo \"RED tests browser\"; code=1; }; pnpm --dir browser/ui run --if-present test || { echo \"RED own tests browser\"; code=1; }; pnpm --dir browser/ui build && sizes after || { echo \"RED build browser\"; code=1; }; bash scripts/check-terminology.sh browser || { echo \"RED words browser\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf browser/ui/dist; pnpm --dir browser/ui build >/dev/null && sizes before; exit $code"
-          - name: "page iii-cloud"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "sizes() { for f in iii-cloud/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir iii-cloud/ui exec tsc --noEmit || { echo \"RED types iii-cloud\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint iii-cloud/ui/build.mjs iii-cloud/ui/page-body.tsx iii-cloud/ui/page.tsx iii-cloud/ui/src/AlertOverlay.tsx iii-cloud/ui/src/CheckStage.tsx iii-cloud/ui/src/FailureCard.tsx iii-cloud/ui/src/ProductionCards.tsx iii-cloud/ui/src/ProposeCard.tsx iii-cloud/ui/src/Sidebar.tsx iii-cloud/ui/src/__tests__/mocks.setup.ts iii-cloud/ui/src/__tests__/page-body.test.tsx iii-cloud/ui/src/bell.ts iii-cloud/ui/src/cardParts.tsx iii-cloud/ui/src/cards.tsx iii-cloud/ui/src/hub.ts iii-cloud/ui/src/model.ts iii-cloud/ui/src/openDeploy.ts iii-cloud/ui/src/pageState.ts iii-cloud/ui/src/parts.tsx || echo \"style hints iii-cloud\"; pnpm --dir iii-cloud/ui exec vitest run --passWithNoTests || { echo \"RED tests iii-cloud\"; code=1; }; pnpm --dir iii-cloud/ui run --if-present test || { echo \"RED own tests iii-cloud\"; code=1; }; pnpm --dir iii-cloud/ui build && sizes after || { echo \"RED build iii-cloud\"; code=1; }; bash scripts/check-terminology.sh iii-cloud || { echo \"RED words iii-cloud\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf iii-cloud/ui/dist; pnpm --dir iii-cloud/ui build >/dev/null && sizes before; exit $code"
-          - name: "page memory"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "sizes() { for f in memory/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir memory/ui exec tsc --noEmit || { echo \"RED types memory\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint memory/ui/build.mjs memory/ui/page-body.tsx memory/ui/page.tsx memory/ui/src/page/BankRail.tsx memory/ui/src/page/MemoriesPanel.tsx memory/ui/src/page/MemoryGraph.tsx memory/ui/src/page/RulesPanel.tsx memory/ui/src/page/index.tsx memory/ui/src/page/memory-data.ts memory/ui/src/page/memory-lists.ts memory/ui/src/page/palette.ts memory/ui/src/page/useMemoryLive.ts memory/ui/tests/resume.test.tsx memory/ui/tests/setup.test.tsx || echo \"style hints memory\"; pnpm --dir memory/ui exec vitest run --passWithNoTests || { echo \"RED tests memory\"; code=1; }; pnpm --dir memory/ui run --if-present test || { echo \"RED own tests memory\"; code=1; }; pnpm --dir memory/ui build && sizes after || { echo \"RED build memory\"; code=1; }; bash scripts/check-terminology.sh memory || { echo \"RED words memory\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf memory/ui/dist; pnpm --dir memory/ui build >/dev/null && sizes before; exit $code"
-          - name: "page voice"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "sizes() { for f in voice/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir voice/ui exec tsc --noEmit || { echo \"RED types voice\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint voice/ui/page.tsx voice/ui/src/configuration/index.tsx voice/ui/src/lib/VoicePicker.tsx voice/ui/src/lib/choices.test.ts voice/ui/src/lib/choices.ts voice/ui/src/lib/progress.ts voice/ui/src/page/ChoiceSection.tsx voice/ui/src/page/CustomModelsSection.tsx voice/ui/src/page/DictateSection.tsx voice/ui/src/page/ModelsSection.tsx voice/ui/src/page/Overview.tsx voice/ui/src/page/ReadAloudSection.tsx voice/ui/src/page/SetupSection.tsx voice/ui/src/page/TranscribeSection.tsx voice/ui/src/page/index.test.tsx voice/ui/src/page/index.tsx voice/ui/src/page/shared.tsx voice/ui/src/page/use-voice-data.ts || echo \"style hints voice\"; pnpm --dir voice/ui exec vitest run --passWithNoTests || { echo \"RED tests voice\"; code=1; }; pnpm --dir voice/ui run --if-present test || { echo \"RED own tests voice\"; code=1; }; pnpm --dir voice/ui build && sizes after || { echo \"RED build voice\"; code=1; }; bash scripts/check-terminology.sh voice || { echo \"RED words voice\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf voice/ui/dist; pnpm --dir voice/ui build >/dev/null && sizes before; exit $code"
-          - name: "page ide"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "sizes() { for f in ide/ui/dist/*.js; do echo \"SIZE $1 $f $(wc -c < $f) gzip $(gzip -c $f | wc -c)\"; done; }; code=0; pnpm --dir ide/ui exec tsc --noEmit || { echo \"RED types ide\"; code=1; }; npx --yes @biomejs/biome@2.4.10 lint ide/ui/build.mjs ide/ui/page-body.tsx ide/ui/page.tsx ide/ui/src/page/BranchChangesView.tsx ide/ui/src/page/GitCompareFiles.tsx ide/ui/src/page/GitCompareTab.tsx ide/ui/src/page/GitLogTab.tsx ide/ui/src/page/GitToolWindow.tsx ide/ui/src/page/TurnReviewBridge.tsx ide/ui/src/page/WorktreeSwitcher.tsx ide/ui/src/page/__tests__/git-log-focus-commit.test.ts ide/ui/src/page/__tests__/git-log-history.test.ts ide/ui/src/page/__tests__/terminal-router-lifecycle.test.ts ide/ui/src/page/__tests__/use-git-log.test.ts ide/ui/src/page/__tests__/working-diff.test.ts ide/ui/src/page/editor-cache.ts ide/ui/src/page/index.tsx ide/ui/src/page/live.ts ide/ui/src/page/new-worker.ts ide/ui/src/page/page-services.ts ide/ui/src/page/terminal-output-router.ts ide/ui/src/page/use-git-log.ts || echo \"style hints ide\"; pnpm --dir ide/ui exec vitest run --passWithNoTests || { echo \"RED tests ide\"; code=1; }; pnpm --dir ide/ui run --if-present test || { echo \"RED own tests ide\"; code=1; }; pnpm --dir ide/ui build && sizes after || { echo \"RED build ide\"; code=1; }; bash scripts/check-terminology.sh ide || { echo \"RED words ide\"; code=1; }; git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git checkout -q -f FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts >/dev/null 2>&1; rm -rf ide/ui/dist; pnpm --dir ide/ui build >/dev/null && sizes before; exit $code"
-          - name: "rust kanban"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: kanban
-            run: "cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib ui"
-          - name: "rust browser"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: browser
-            run: "cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib ui"
-          - name: "rust iii-cloud"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: iii-cloud
-            run: "cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib ui"
-          - name: "rust ide"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: ide
-            run: "cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib ui"
-          - name: "console types"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "cd ade/web && pnpm exec tsc -b"
-          - name: "console tests 1"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run --shard=1/3"
-          - name: "console tests 2"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run --shard=2/3"
-          - name: "console tests 3"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "cd ade/web && pnpm exec vitest run --shard=3/3"
-          - name: "words"
-            commit: 2c9dfc0ccab5dab2912e2e67e61d6b53752944ce
-            dir: .
-            run: "bash scripts/check-terminology.sh"
+          - { name: "look: many on main", cold: true, at: 2e0e0c39d1b932d878405330c32cdee09111919b, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: many with 3691", cold: true, at: 198d4a530bfcf4ebf1eabfe1505c16d52231f56e, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Build the worker's pages
+      - name: Build the worker's pages, if it has any
         run: |
-          more=; [ "${{ matrix.dir }}" != approval-gate ] || more="state queue session-manager"
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && if [ "${{ matrix.dir }}" = . ]; then command -v pnpm || npm install -g pnpm@11.13.1 >/dev/null; pnpm install --frozen-lockfile --ignore-scripts > /tmp/i.log 2>&1 || { tail -20 /tmp/i.log; exit 1; }; else bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}; fi
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -102,13 +37,20 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ matrix.dir }}
+      - name: The ADE and a browser
+        if: matrix.cold
         run: |
-          command -v rg >/dev/null || sudo apt-get install -y ripgrep >/dev/null
-          [ "${{ matrix.dir }}" = . ] || rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update; rustup default 1.97.1 || true
+          pnpm --dir ade/web build && (cd ade/web && pnpm exec playwright install --with-deps chromium)
+          cd ade && (rustup show active-toolchain || rustup toolchain install) && SKIP_WEB_BUILD=1 cargo build --locked
+          echo "COLD_START_ADE_BIN=$PWD/target/debug/ade" >> "$GITHUB_ENV"
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml
+          echo "COLD_START_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-      - name: Keep what was made
-        if: always() && startsWith(matrix.name, 'go ')
+      - name: Keep what was seen
+        if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with: { name: made, path: made.tgz, retention-days: 2, if-no-files-found: ignore }
+        with: { name: "look-${{ strategy.job-index }}", path: "${{ runner.temp }}/look", retention-days: 2, if-no-files-found: ignore }
