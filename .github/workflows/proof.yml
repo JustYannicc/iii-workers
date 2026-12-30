@@ -1,12 +1,12 @@
-name: Move and split tabs
+name: Move and split tabs, everything together
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 07705b292cdd427148182e6c915bf8332c346835
-  BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+  COMMIT: c5b52c19bee456f012e43a0deee6106da5b1d16b
+  BASE: 723934caa8dfab1b3f6fd5f755a11df81e97b96c
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -25,7 +25,7 @@ jobs:
           - { name: page tests 4, run: "pnpm exec vitest run --shard=4/5" }
           - { name: page tests 5, run: "pnpm exec vitest run --shard=5/5" }
           - { name: types and the page itself, run: "pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && node --run build" }
-          - { name: style and words, run: "pnpm exec biome check $(git diff --name-only --relative --diff-filter=d $BASE $COMMIT -- . | grep -E '\\.(tsx?|css)$') && node --run lint:design && sudo apt-get install -y ripgrep && cd ../.. && scripts/check-terminology.sh" }
+          - { name: style and words, run: "a=0; pnpm exec biome check $(git diff --name-only --relative --diff-filter=d $BASE $COMMIT -- . | grep -E '\\.(tsx?|css)$') || a=1; node --run lint:design || a=1; sudo apt-get install -y ripgrep; cd ../..; scripts/check-terminology.sh || a=1; exit $a" }
     steps:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 20 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git cat-file -e $BASE && git log --oneline -1
