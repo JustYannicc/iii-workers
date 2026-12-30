@@ -80,13 +80,16 @@ const open = async () => {
   };
   const companion = async (name: string) =>
     word(await readFile(`${file}.${name}`, "utf-8"));
-  const written = async (now: number): Promise<void> => {
+  const written = async (
+    key: "at" | "state",
+    value: number | string
+  ): Promise<void> => {
     await turn();
     const outside = existsSync(`${file}.outside`)
       ? await companion("outside")
       : undefined;
-    if (outside?.at !== now) {
-      await written(now);
+    if (outside?.[key] !== value) {
+      await written(key, value);
     }
   };
   return {
@@ -96,13 +99,19 @@ const open = async () => {
     step: (ms: number) => {
       vi.setSystemTime(Date.now() + ms);
     },
+    // A report is due at once, while no time passes at all.
+    look: async () => {
+      signals.outside("address_check");
+      await written("state", "address_check");
+      return await read();
+    },
     // The file about the outside is written with every report, also while the
     // report itself is silent, and bears the time of the monotonic clock. Once
     // it is new, the report is too. vi.waitFor would move the made-up clocks.
     pass: async (ms: number) => {
       vi.advanceTimersByTime(ms);
       const now = Number(process.hrtime.bigint() / 1_000_000n);
-      await written(now);
+      await written("at", now);
       return await read();
     },
   };
@@ -111,7 +120,7 @@ const open = async () => {
 test.each([1, 3000, 10 * minute])(
   "a clock set back by %i ms silences the report until it has caught up",
   async (back) => {
-    const { signals, pass, step } = await open();
+    const { signals, look, pass, step } = await open();
     signals.record("scheduled_inventory_available");
     signals.declare(Date.now() + 25_000);
     const before = await pass(beat);
@@ -119,6 +128,7 @@ test.each([1, 3000, 10 * minute])(
     step(-back);
     // The writer looks at the clock while it is behind.
     signals.record("usage_coverage_gap");
+    assert.deepEqual(await look(), before);
     if (back > beat) {
       assert.deepEqual(await pass(back - beat), before);
     }
@@ -184,6 +194,18 @@ test("a reading older than the start can tell is not told at all", async () => {
     ({ code }) => code === "scheduled_inventory_available"
   );
   assert.equal(inventory?.observedAt, Date.now() - beat);
+});
+
+test("a reading from while the clock is before the start is not told", async () => {
+  const { signals, pass, step } = await open();
+  await pass(minute);
+  step(-10 * minute);
+  signals.record("scheduled_inventory_available");
+  const after = await pass(10 * minute);
+  assert.deepEqual(after.rows, []);
+  signals.record("scheduled_inventory_available");
+  const next = await pass(beat);
+  assert.equal(next.rows[0]?.observedAt, Date.now() - beat);
 });
 
 test("what happens while the clock is behind keeps its order", async () => {
@@ -297,15 +319,33 @@ test("a team verdict from before a step is not told after it", async () => {
   assert.equal(reason, "candidate");
 });
 
+test("a team verdict told before a step is not told again after it", async () => {
+  const { signals, pass, step, companion } = await open();
+  await pass(minute);
+  signals.record("scheduled_inventory_available");
+  signals.declare(Date.now() + 25_000);
+  signals.beginAvailability?.(() => true)({
+    reason: "candidate",
+    until: Date.now() + minute,
+  });
+  const before = await pass(beat);
+  step(-3000);
+  signals.declare(Date.now() + 25_000);
+  const after = await pass(beat);
+  assert.notEqual(after.freshnessDeadlineAt, null);
+  const { checkedAt } = await companion("availability");
+  assert.equal(checkedAt, before.checkedAt);
+});
+
 test("a clock set back by a moment right before the end costs no last report", async () => {
   const { signals, pass, step, read } = await open();
   const before = await pass(beat);
-  step(-60);
+  step(-10);
   signals.fault("freshness_expired");
   const closing = signals.close();
   // The writer waits for the clock by now. Nothing else would move it.
   await turn();
-  vi.advanceTimersByTime(61);
+  vi.advanceTimersByTime(11);
   await closing;
   const { firstFault } = await read();
   assert.deepEqual(firstFault, {
