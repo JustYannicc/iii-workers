@@ -176,6 +176,10 @@ const run = async <A, E>(
         readOnlyOnly: [],
         reads: ["stock::read", "tasks::draft"],
         reviewedWorkers: ["tasks"],
+        personAnyHarness: [],
+        personChats: [],
+        personHarnesses: [],
+        personTurns: [],
         trustedMcpServers: [],
       })
     ),

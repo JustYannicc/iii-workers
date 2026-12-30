@@ -126,6 +126,8 @@ test("the default limits judge::evaluate, and only it", () => {
 
 // --- Through the hook ---------------------------------------------------------------------------
 
+const NONE_HELD = { caller: "harness", calls: [] } as const;
+
 const hookRun = async (
   rateLimits: readonly {
     readonly functions: string;
@@ -133,7 +135,12 @@ const hookRun = async (
     readonly perDay?: number;
   }[],
   functionIds: readonly string[],
-  failState: boolean
+  failState: boolean,
+  /** Who asks, and which of the calls are a held one's second look. */
+  again: {
+    readonly caller: string;
+    readonly calls: readonly number[];
+  } = NONE_HELD
 ) => {
   const registry = Ref.makeUnsafe<Registry | undefined>(undefined);
   const classes = Ref.makeUnsafe<ReadonlyMap<string, Choice>>(new Map());
@@ -149,6 +156,10 @@ const hookRun = async (
         readOnlyOnly: [],
         reads: [],
         reviewedWorkers: [],
+        personAnyHarness: [],
+        personChats: [],
+        personHarnesses: [],
+        personTurns: [],
         trustedMcpServers: [],
       })
     ),
@@ -165,16 +176,20 @@ const hookRun = async (
                 })
               )
             : proceed,
+        caller: { worker: again.caller },
         name: manifest.name,
       })
     )
   );
   return await Effect.runPromise(
     Effect.all(
-      functionIds.map((function_id) =>
+      functionIds.map((function_id, index) =>
         call(preCall, {
           call: { function_id, namespace: "default" },
           session_id: "s-1",
+          ...(again.calls.includes(index) && {
+            resume_after: "approval::gate",
+          }),
         })
       )
     ).pipe(Effect.provide(worker))
@@ -191,6 +206,27 @@ test("through the hook: past its limit an agent's call is refused, and other fun
   assert.equal(answers[1]?.decision, "deny");
   assert.match(answers[1]?.reason ?? "", /limit of 1 calls a day/u);
   assert.deepEqual(answers[2], { decision: "continue" });
+});
+
+test("through the hook: a held call's second look isn't counted again, and only the harness has one", async () => {
+  const limits = [{ functions: "judge::evaluate", perDay: 1 }];
+  const twice = ["judge::evaluate", "judge::evaluate"];
+  const held = await hookRun(limits, twice, false, {
+    calls: [1],
+    caller: "harness",
+  });
+  assert.deepEqual(held, [{ decision: "continue" }, { decision: "continue" }]);
+  // It took nothing: the one call the limit allows is still there.
+  const first = await hookRun(limits, twice, false, {
+    calls: [0],
+    caller: "harness",
+  });
+  assert.deepEqual(first, [{ decision: "continue" }, { decision: "continue" }]);
+  const other = await hookRun(limits, twice, false, {
+    calls: [1],
+    caller: "mcp-server",
+  });
+  assert.equal(other[1]?.decision, "deny");
 });
 
 test("through the hook: when the count cannot be read the limited call is refused, an unlimited one goes on", async () => {

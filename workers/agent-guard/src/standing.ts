@@ -4,7 +4,7 @@ import { Clock, Config, Duration, Effect, Option, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 
 const PRE_CALL = "harness::hook::on-pre-call";
-const HARNESS = "harness";
+export const HARNESS = "harness";
 const GATE = "approval::gate";
 const DEFAULT_NAMESPACE = "default";
 
@@ -38,8 +38,12 @@ const listObservers = defineFunction({
   output: Schema.Struct({ observers: Schema.Array(Schema.Unknown) }),
 });
 
-/** Every call the engine must answer here, well within the 3 seconds the guard's own hook has. */
-const timeout = Duration.seconds(1);
+/**
+ * How long the engine may take to answer here, both questions being asked at once: a quarter of the
+ * 8 seconds the guard's own hook has. A busy machine answers late, and a gate that is there must not
+ * look away for it. No answer by then still counts as away.
+ */
+const timeout = Duration.millis(1900);
 
 /** The harness's pre-call hooks, as the engine has them now. */
 export const hooksNow = call(

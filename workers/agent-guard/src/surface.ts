@@ -14,6 +14,7 @@ import {
   decideRegistered,
   decideUnlisted,
   keyOf,
+  onlyForPersonChats,
   releaseOf,
   SEVERAL_VERSIONS,
 } from "./decide.ts";
@@ -64,6 +65,10 @@ const standingOf = (
   const classified = classOf(known, fn);
   if (classified !== undefined) {
     return { decidedBy: classified.basis, standing: classified.cls };
+  }
+  // Opened by its own list, to a person's chats alone: the row says that beside.
+  if (onlyForPersonChats(known, fn)) {
+    return { decidedBy: "definition", standing: "reads" };
   }
   const verdict = decideRegistered(known, fn);
   if (verdict.basis === "reviewed_mark") {
@@ -135,6 +140,9 @@ const rowOf = (
     };
     if (fn.version !== undefined) {
       shown = { ...shown, version: fn.version };
+    }
+    if (onlyForPersonChats(known, fn)) {
+      shown = { ...shown, only_in_persons_chats: true };
     }
     // Only an `asks` depends on the gate: the row says whether it holds it now.
     if (standing === "asks") {

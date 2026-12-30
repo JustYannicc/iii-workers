@@ -120,6 +120,10 @@ const run = async <A, E>(
         trustedMcpServers: trustedMcpServers ?? [],
         reads: [],
         reviewedWorkers: [],
+        personAnyHarness: [],
+        personChats: [],
+        personHarnesses: [],
+        personTurns: [],
       })
     ),
     Layer.provide(store),
@@ -457,6 +461,10 @@ test("failure-detail is hard-denied with an old stored list and a reviewed read-
     reads: [],
     registry,
     reviewedWorkers: ["reviewed-worker@1.0.0"],
+    personAnyHarness: [],
+    personChats: [],
+    personHarnesses: [],
+    personTurns: [],
   } satisfies Omit<Known, "mode">;
 
   for (const mode of ["list", "default_deny"] as const) {
@@ -480,7 +488,7 @@ test("reads the list at each call: a call off the default list is denied when th
   assert.equal(result.success.decision, "deny");
 });
 
-test("registers one pre-call hook for every function, fail closed, reading the id, namespaces and only the session fields of the arguments", async () => {
+test("registers one pre-call hook for every function, fail closed, reading the id, namespaces, whose chat it is and only the session fields of the arguments", async () => {
   const { observers, result } = await run(call(status, {}));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.hooked, true);
@@ -496,6 +504,9 @@ test("registers one pre-call hook for every function, fail closed, reading the i
     "call.implicit_namespace",
     "call.arguments.session_id",
     "call.arguments.attachment_id",
+    "harness",
+    "by_person",
+    "resume_after",
   ]);
   assert.equal(source.args.sessions, undefined);
 });

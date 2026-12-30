@@ -5,6 +5,8 @@
 // worker this deployment reviewed. A function nobody classified is denied the moment it registers.
 import { firstMatch } from "./globs.ts";
 import { accountsEntry, wholeServiceNamed } from "./mcp-names.ts";
+import { lacking, UNSAID } from "./person-chats.ts";
+import type { Origin, PersonChats } from "./person-chats.ts";
 
 /** What a person (or the definition, for reviewed stock functions) decided for a function. */
 export type Class = "reads" | "asks" | "never";
@@ -67,7 +69,7 @@ export type Registry = ReadonlyMap<string, Registered>;
 export const keyOf = (namespace: string, functionId: string): string =>
   `${namespace}/${functionId}`;
 
-export interface Known {
+export interface Known extends PersonChats {
   readonly mode: "list" | "default_deny";
   readonly deny: readonly string[];
   /**
@@ -90,6 +92,8 @@ export interface Known {
 export interface Call {
   readonly functionId: string;
   readonly namespace: string | undefined;
+  /** Where the harness says the call comes from; left out, nothing is known of it. */
+  readonly from?: Origin;
 }
 
 /** Why a call went on or was refused, for the wide event and agent-guard::functions. */
@@ -102,6 +106,9 @@ export type Basis =
   | "called_by"
   | "reviewed_mark"
   | "reviewed_unmarked"
+  | "persons_chat"
+  | "not_persons_chat"
+  | "not_persons_turn"
   | "unclassified";
 
 export type Verdict =
@@ -235,6 +242,48 @@ const isListedChange = (
     (entry) => entry === fn.worker || entry.startsWith(`${fn.worker}@`)
   );
 
+/** Whether a function runs only from a person's chat, whatever else is said of it. */
+export const onlyForPersonChats = (known: Known, fn: Registered): boolean =>
+  namedExactly(known.personChats, fn) || namedExactly(known.personTurns, fn);
+
+/**
+ * The verdict for a function that runs only from a person's chat. A condition on top of the rest: an
+ * `asks` of it still asks, and no `reads`, not the person's own either, opens it to other chats.
+ */
+const decideByOrigin = (
+  known: Known,
+  fn: Registered,
+  classified: ReturnType<typeof classOf>,
+  from: Origin
+): Verdict => {
+  const missing = lacking(
+    known,
+    {
+      anyHarness: namedExactly(known.personAnyHarness, fn),
+      turn: namedExactly(known.personTurns, fn),
+    },
+    from
+  );
+  if (missing !== undefined) {
+    return {
+      basis: missing === "chat" ? "not_persons_chat" : "not_persons_turn",
+      decision: "deny",
+      worker: fn.worker,
+    };
+  }
+  const asks = classified?.cls === "asks";
+  return {
+    asks,
+    basis: "persons_chat",
+    changes: true,
+    decision: "continue",
+    ...(asks && { asksByName: true }),
+    ...(classified?.onlyMarked !== undefined && {
+      onlyMarked: classified.onlyMarked,
+    }),
+  };
+};
+
 /** The refusal, in every mode, of a function whose worker says who calls it. */
 const calledByAnother = (fn: Registered): Verdict => ({
   basis: "called_by",
@@ -243,13 +292,20 @@ const calledByAnother = (fn: Registered): Verdict => ({
 });
 
 /** What a registered function's own registration lets through, in mode `default_deny`. */
-export const decideRegistered = (known: Known, fn: Registered): Verdict => {
+export const decideRegistered = (
+  known: Known,
+  fn: Registered,
+  from: Origin = UNSAID
+): Verdict => {
   // Before anyone's choice: the worker asks no approval of its own, so a yes given anywhere else, to
   // the gate or by the person's class for it, would run it for an agent.
   if (fn.marks.calledBy) {
     return calledByAnother(fn);
   }
   const classified = classOf(known, fn);
+  if (classified?.cls !== "never" && onlyForPersonChats(known, fn)) {
+    return decideByOrigin(known, fn, classified, from);
+  }
   if (classified !== undefined) {
     return classified.cls === "never"
       ? { basis: classified.basis, decision: "deny", worker: fn.worker }
@@ -335,7 +391,9 @@ export const decide = (known: Known, call: Call): Verdict => {
   if (listed !== undefined) {
     return { basis: "list", decision: "deny", matched: listed };
   }
-  const verdicts = candidates.map((fn) => decideRegistered(known, fn));
+  const verdicts = candidates.map((fn) =>
+    decideRegistered(known, fn, call.from)
+  );
   const refused = verdicts.find((v) => v.decision === "deny");
   if (refused !== undefined) {
     return refused;

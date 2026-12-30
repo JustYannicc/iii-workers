@@ -117,6 +117,10 @@ const known = (overrides: Partial<Known> = {}): Known => ({
     fn("tool::x", "two", {}, "default")
   ),
   reviewedWorkers: ["todoist", "messages", "notify", "aws"],
+  personAnyHarness: [],
+  personChats: [],
+  personHarnesses: [],
+  personTurns: [],
   ...overrides,
 });
 
@@ -743,6 +747,10 @@ const runWorker = async <A, E>(
         trustedMcpServers: [],
         reads: [],
         reviewedWorkers: ["todoist"],
+        personAnyHarness: [],
+        personChats: [],
+        personHarnesses: [],
+        personTurns: [],
       })
     ),
     Layer.provide(store),
