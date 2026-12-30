@@ -17,6 +17,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: "#2943: ide, format, Clippy, every test"
+            commit: 9751922deace74c53edd8a40ee19f13e3681a682
+            dir: ide
+            run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - name: "#2943: harness, format, Clippy, every test"
+            commit: 9751922deace74c53edd8a40ee19f13e3681a682
+            dir: harness
+            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
+          - name: "#2943: tmux, format, Clippy, every test"
+            commit: 9751922deace74c53edd8a40ee19f13e3681a682
+            dir: tmux
+            run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - name: "#2943: processes and calling-chat, format, Clippy, every test, the scan"
+            commit: 9751922deace74c53edd8a40ee19f13e3681a682
+            dir: crates/processes
+            run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && cargo run --locked --release --example scan && cd ../calling-chat && cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - name: "#2943: code-runner, format, Clippy, every test"
+            commit: 9751922deace74c53edd8a40ee19f13e3681a682
+            dir: code-runner
+            run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - name: "#2943: home, every test"
+            commit: 9751922deace74c53edd8a40ee19f13e3681a682
+            dir: home
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: "#2943: permissions: fp, approval-gate, workflow, opengantry; retired words"
+            commit: 9751922deace74c53edd8a40ee19f13e3681a682
+            dir: .
+            run: policy
           - name: "#3003: harness, format, Clippy, every test"
             commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
             dir: harness
@@ -42,11 +70,13 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      - name: Tools some tests start
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zsh ripgrep tmux
       - name: Pages
         if: matrix.dir != '.'
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" harness ${{ matrix.dir }}
+          bash "$RUNNER_TEMP/pages.sh" $(echo "harness ${{ matrix.dir }}" | sed "s#crates/processes##")
       - name: Engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -99,19 +129,19 @@ jobs:
             commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
             run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
           - name: "#3035 the pull request button: types"
-            commit: cb1eaf4cabd1a344c59951dad990303c0cbf83be
+            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
             run: pnpm typecheck
           - name: "#3035 the pull request button: style of the changed files"
-            commit: cb1eaf4cabd1a344c59951dad990303c0cbf83be
+            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
             run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; pnpm exec biome check --write $F >/dev/null 2>&1; echo "== what biome would change"; git -C ../.. diff; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
           - name: "#3035 the pull request button: tests, sidebar"
-            commit: cb1eaf4cabd1a344c59951dad990303c0cbf83be
+            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
             run: pnpm exec vitest run src/components/sidebar
           - name: "#3035 the pull request button: tests, the chat"
-            commit: cb1eaf4cabd1a344c59951dad990303c0cbf83be
+            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
             run: pnpm exec vitest run src/components/chat
           - name: "#3035 the pull request button: tests, everything else"
-            commit: cb1eaf4cabd1a344c59951dad990303c0cbf83be
+            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
             run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
           - name: "#3044 running servers in the panel: types"
             commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
@@ -143,3 +173,36 @@ jobs:
         run: |
           set +e
           ${{ matrix.run }}
+  mac:
+    name: "#2943: macOS, servers, jobs and processes"
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" 9751922deace74c53edd8a40ee19f13e3681a682 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Tools some tests start
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zsh ripgrep tmux
+      - name: Build the workers' pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ide $([ ide = ide ] && echo tmux) $([ ide = code-runner ] && echo fp approval-gate harness); do
+            for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done
+          done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          t=x86_64-unknown-linux-gnu; [ "$RUNNER_OS" = Linux ] || t=aarch64-apple-darwin
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-$t
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | shasum -a 256 -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ide
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-fail-fast --lib --bins -- servers:: jobs:: exec_bg job_guard; a=$?; cd ../crates/processes && cargo test --locked --all-features --no-fail-fast; b=$?; exit $((a + b))
