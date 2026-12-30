@@ -33,7 +33,12 @@ export const pollBackoff = '{"source":"gateway","error":"slow_down"}';
 
 // Only the writer may return a single-field JSON refusal. A lost reply
 // cannot tell the caller whether the writer already applied the change.
-export const refuse = (res: ServerResponse, status: number, json?: string) => {
+export const refuse = (
+  res: ServerResponse,
+  status: number,
+  json?: string,
+  waitSeconds?: number
+) => {
   if (res.headersSent || res.destroyed) {
     res.destroy();
     return;
@@ -44,8 +49,8 @@ export const refuse = (res: ServerResponse, status: number, json?: string) => {
   if (json === unavailable) {
     res.setHeader("retry-after", retrySeconds);
   }
-  if (json === refusedShare) {
-    res.setHeader("retry-after", tooMany.retryAfterSeconds);
+  if (waitSeconds !== undefined) {
+    res.setHeader("retry-after", waitSeconds);
   }
   const body =
     json ?? (status >= 500 ? unconfirmed : "Gateway refused the request.");
