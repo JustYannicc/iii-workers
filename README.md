@@ -52,7 +52,6 @@ Layers and tools beside iii's own workers.
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
 | [github-runner](workers/github-runner) | Runs the GitHub Actions jobs of your private repositories on your own machine, each in a fresh virtual machine. |
 | [health](workers/health) | Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since. |
-| [home](workers/home) | One place for a home whatever runs it (areas, devices, states, actions, history, change events, scenes, media, vacuums, appliances), with backends such as home-assistant behind it. |
 | [inbox](workers/inbox) | Questions for a person and what waits across agent sessions. |
 | [ledger](workers/ledger) | Record private pooled model usage and compare it with historical API prices. |
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
@@ -73,6 +72,7 @@ Layers and tools beside iii's own workers.
 | [provider-sherpa](workers/provider-sherpa) | Local text-to-speech and speech-to-text on sherpa-onnx behind the model router. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
+| [smart-home](workers/smart-home) | One place for a home whatever runs it (areas, devices, states, actions, history, change events, scenes, media, vacuums, appliances), with backends such as home-assistant behind it. |
 | [swiss-open-data](workers/swiss-open-data) | Switzerland's public data as functions, from open-data catalogues and public transport in real time to weather warnings, addresses, holidays and waste collection. |
 | [watch](workers/watch) | Track shared model capacity, forecast shortfalls and report incidents. |
 | [watching](workers/watching) | One place for everything a person watches across services, with their lists, subscriptions, what is new, progress and a watch history of their own. |
