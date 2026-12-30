@@ -28,7 +28,22 @@ jobs:
           done
           echo "ready after $((SECONDS - t)) s"; docker exec try id; docker port try
           J=$(curl -fsS http://127.0.0.1:18113/ | grep -oE 'assets/[A-Za-z0-9_.-]+\.js' | head -1); test "$(curl -fsS "http://127.0.0.1:18113/$J" | wc -c)" -gt 10000 && echo "the page loads"
-      - name: Stop it and start it again
+      - name: Stop it and start it again, and look inside when the page doesn't answer
         run: |
-          time docker stop -t 60 try; docker rm try; docker run -d --name try -p 127.0.0.1:18113:18113 -v iii-try:/iii/.try iii-try; t=$SECONDS
-          until docker logs try 2>&1 | grep -q '^Ready: '; do [ $((SECONDS - t)) -lt 300 ] || { docker logs --tail 40 try; exit 1; }; sleep 1; done; echo "again after $((SECONDS - t)) s"
+          look() {
+            echo "---- processes"; docker exec try ps -eo pid,ppid,etimes,stat,args | cut -c1-160
+            echo "---- open ports (hex)"; docker exec try sh -c 'cat /proc/net/tcp /proc/net/tcp6' | awk '$4=="0A"{print $2}' | sort -u
+            echo "---- the page from inside"; docker exec try curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18113/ 2>&1 || true
+            echo "---- the page from outside"; curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18113/ 2>&1 || true
+            echo "---- numbers written down"; docker exec try sh -c 'head -3 .try/*.pid'
+            echo "---- what the console keeps about its address"; docker exec try sh -c 'grep -rlE "http_host|http_port" .try/run .try/data .try/home 2>/dev/null | head; grep -rhoE "http_(host|port)[^,}]{0,40}" .try/run .try/data .try/home 2>/dev/null | sort | uniq -c | head -20'
+            echo "---- the stack's log"; docker exec try sh -c 'grep -nE "ade|ERROR|WARN|exit|stopp" .try/compose.log | tail -50'
+          }
+          ready() { local t=$SECONDS; until docker logs try 2>&1 | grep -c '^Ready: ' | grep -qx "$1"; do [ $((SECONDS - t)) -lt 45 ] || { echo "NOT READY after 45 s"; look; return 1; }; sleep 1; done; echo "READY after $((SECONDS - t)) s"; }
+          look > /dev/null 2>&1 || true
+          echo "######## A: the same container, stopped and started"; docker stop -t 60 try; docker start try; ready 2 || true
+          for n in 1 2; do
+            echo "######## B$n: a new container on the same volume"; docker stop -t 60 try || true; docker logs --tail 5 try 2>&1 || true; docker rm -f try
+            docker run -d --name try -p 127.0.0.1:18113:18113 -v iii-try:/iii/.try iii-try; ready 1 && last=ok || last=no
+          done
+          [ $last = ok ]
