@@ -16,7 +16,7 @@ jobs:
     steps:
       - &code
         name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7f7a486768360b5fe2a167e9a6b57d07a37070f && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3bf5489c83008ff66fef1a4339a42157549c58ec && git checkout -q FETCH_HEAD && git log --oneline -1
       - &packages
         name: Packages
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs)
