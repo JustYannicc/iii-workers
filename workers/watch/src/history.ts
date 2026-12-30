@@ -5,6 +5,7 @@ import { boundaryUsage } from "./boundary-usage.ts";
 import type { BoundaryUsage } from "./boundary-usage.ts";
 import { cycleStart, dateStart } from "./calendar.ts";
 import {
+  asStored,
   compactFresh,
   compactWindows,
   providersOf,
@@ -344,6 +345,14 @@ const weekRanges = (
   }
   return { current: { from: currentStart, to: currentEnd }, completed };
 };
+
+/** The last full weeks before now, oldest first. */
+export const completedWeeks = (
+  now: number,
+  count: number,
+  timezone: string,
+  weekStartsOn: number
+) => weekRanges(now, count, timezone, weekStartsOn).completed;
 
 const finiteInteger = (value: number): boolean => Number.isSafeInteger(value);
 
@@ -974,7 +983,7 @@ const deferredBy = ({ deferred = nobody }: AggregateHistoryOptions) => deferred;
 
 const collectDeltas = (
   weeks: readonly EpochRange[],
-  readings: readonly Reading[],
+  all: readonly Reading[],
   providers: readonly string[],
   maxSampleGapMs: number,
   sinceLastGap: boolean,
@@ -983,6 +992,8 @@ const collectDeltas = (
 ) => {
   const boundaries = new Map<string, BoundaryUsage[]>();
   const cutoff = weeks.at(-1)?.to ?? 0;
+  // A minute that the plan filled holds nothing of any other provider.
+  const readings = asStored(all);
   const crossings = crossingIndices(weeks, readings);
   const samples: Samples = new Map();
   const deltasByProvider = new Map<string, ReturnType<typeof deltaHistory>>();
@@ -1970,14 +1981,16 @@ const aggregate = (
     const providerRows: Record<string, ProviderPeriod> = {};
     let allProvidersCovered = true;
     for (const provider of providers) {
-      const providerReadings = readings.filter(
+      // Whoever has a gap that the plan didn't fill gets it as it is.
+      const own = asStored(readings, provider);
+      const providerReadings = own.filter(
         (reading) =>
           reading.at >= range.from &&
           reading.at < range.to &&
           includesProvider(reading, provider)
       );
       const covered = routeCoverage(
-        readings,
+        own,
         provider,
         range.from,
         range.to,
@@ -1994,7 +2007,7 @@ const aggregate = (
       }
       const inventory = currentInventory(
         facts,
-        readings.filter((reading) => reading.at < range.to),
+        own.filter((reading) => reading.at < range.to),
         provider,
         range.to - 1,
         maxSampleGapMs
@@ -2003,7 +2016,7 @@ const aggregate = (
       const metrics = measure(
         provider,
         range,
-        readings,
+        own,
         deltas.deltasByProvider.get(provider)?.within(range, debitCutoff) ?? [],
         facts,
         burn,

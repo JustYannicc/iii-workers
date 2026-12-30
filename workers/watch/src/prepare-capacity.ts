@@ -1,5 +1,6 @@
 import { keepApart, seatShare } from "./apart-accounts.ts";
 import {
+  asStored,
   includesProvider,
   patternOf,
   withoutAccounts,
@@ -11,6 +12,7 @@ import { punctualCodex } from "./codex-dates.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import {
   aggregateHistory,
+  completedWeeks,
   currentHistory,
   operationHasBlocked,
 } from "./history.ts";
@@ -29,6 +31,7 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 import { makeReplay } from "./replay.ts";
 import { settleBalances } from "./settled-balances.ts";
+import { fillShortGaps } from "./short-gaps.ts";
 import { totalsOnly, unbrokenRuns } from "./unbroken-runs.ts";
 import type { UnbrokenRun } from "./unbroken-runs.ts";
 import {
@@ -143,16 +146,24 @@ export const prepareCapacity = (
   const { rows: settled } = settleBalances(captured);
   const { rows: balances } = keepApart(settled);
   // Where each limit is counted by itself, every period already has one date.
-  const history = countsCodex ? balances : punctualCodex(balances);
+  const balanced = countsCodex ? balances : punctualCodex(balances);
   // Percentages of different ceilings share no amount. The plan counts each of
   // these limits by itself.
   const counted = new Set<string>();
-  if (history.some((row) => patternOf(row)?.providers.has("claude") === true)) {
+  if (
+    balanced.some((row) => patternOf(row)?.providers.has("claude") === true)
+  ) {
     counted.add("claude");
   }
   if (countsCodex) {
     counted.add("codex");
   }
+  // Only a lost minute or two that the readings around it account for.
+  const history = fillShortGaps(balanced, {
+    counted,
+    reserve: policy.reserve,
+    weeks: completedWeeks(now, 4, policy.zone, policy.weekStartsOn),
+  });
   const options = {
     deferred: counted,
     now,
@@ -240,7 +251,7 @@ export const prepareCapacity = (
       };
     }
     const provider = { ...current, periods: prior.periods };
-    const replaySamples = view.closed.filter(
+    const replaySamples = asStored(view.closed, name).filter(
       (row) => row.at >= start && row.at < to
     );
     const template = referenceFor(latest, name, equivalent(name, latest));
