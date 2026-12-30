@@ -1,0 +1,40 @@
+name: Proof of the fixes for commit, push and branches in the IDE
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "six fixes together: types, build, all tests", commit: cfdd2b56855b545aaf28b076648364b8a3327e9c, base: "", tests: "" }
+          - { name: "diffs, two fixes together: types, build, all tests", commit: 8a658281936101d2b56d3f8d886dfc88603972a4, base: "", tests: "" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: { III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the page's packages
+        run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
+      - name: A git that speaks German
+        run: |
+          sudo locale-gen en_US.UTF-8 de_DE.UTF-8
+          speaks() { LC_ALL=en_US.UTF-8 LANGUAGE=de git -C / status 2>&1 | grep -q Kein; }
+          speaks || { sudo apt-get update -qq; sudo rm -f /etc/dpkg/dpkg.cfg.d/excludes; sudo apt-get install -y -qq --reinstall git; }
+          speaks && git --version
+      - name: Types, build and all tests
+        if: matrix.base == ''
+        working-directory: ide/ui
+        run: |
+          pnpm run build
+          pnpm exec vitest run 2>&1 | tee "$RUNNER_TEMP/out"; [ "${PIPESTATUS[0]}" = 0 ]
+          ! grep -qE 'Tests .*skipped' "$RUNNER_TEMP/out"
