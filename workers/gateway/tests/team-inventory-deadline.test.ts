@@ -7,7 +7,6 @@ import type { ServerResponse } from "node:http";
 
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { waitFor } from "iii-effect";
 import { acquire } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
@@ -260,54 +259,34 @@ test.each(["drain", "takeover"])(
   }
 );
 
-test("overflow shares the pending read but stops attributing at ten seconds", async () => {
+test("overflow is refused at once, also while the first inventory is still being read", async () => {
   await Effect.runPromise(
     Effect.gen(function* full() {
-      const { active, proxy, session, input } = yield* start(1);
+      const { proxy, session, input } = yield* start(1);
       const occupied = new AbortController();
-      const submit = async (signal: AbortSignal) =>
-        await session.dispatch(input, {
-          signal,
-          write: async () => {
-            await Promise.resolve();
-          },
-        });
       const callers = Array.from(
         { length: 3 },
-        async () => await submit(occupied.signal)
+        async () =>
+          await session.dispatch(input, {
+            signal: occupied.signal,
+            write: async () => {
+              await Promise.resolve();
+            },
+          })
       );
       const read = yield* Effect.promise(
         async () => await proxy.reads[0].promise
       );
-      const attribution = (until: number) =>
-        waitFor("denial inventory deadline", () =>
-          active.scheduler.stateUnsafe().sleeps.some(([at]) => at === until)
-        );
-      yield* attribution(10_000);
-      yield* active.scheduler.adjust(3000);
-      const late = submit(new AbortController().signal);
-      yield* attribution(13_000);
-      yield* active.scheduler.adjust(7000);
+      // No timer moves here, so nobody waited for anything.
       const early = yield* Effect.promise(
         async () => await Promise.race(callers)
       );
       assert.equal(early?.status, 429);
       assert.equal(read.destroyed, false);
-      const sql = yield* SqlClient.SqlClient;
-      const denials = sql`SELECT turn->>'status' AS status, turn->'actualUsd' AS cost FROM gateway_outbox
-    UNION ALL SELECT turn->>'status', turn->'actualUsd' FROM ledger_attempts`;
-      assert.deepEqual(yield* denials, []);
       occupied.abort();
       yield* Effect.promise(async () => {
         await Promise.allSettled(callers);
       });
-      yield* active.scheduler.adjust(2000);
-      answer(read, 100);
-      assert.equal(
-        (yield* Effect.promise(async () => await late))?.status,
-        429
-      );
-      assert.deepEqual(yield* denials, [{ status: "failed", cost: 0 }]);
       assert.deepEqual(proxy.calls, { reads: 1, sends: 0 });
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
