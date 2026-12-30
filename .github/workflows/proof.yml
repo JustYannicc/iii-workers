@@ -1,36 +1,48 @@
-name: A message says that it is from a chat (#2798)
+name: A chat is found by its pull request or branch, with iii's new search (#2738)
 on:
   push:
-    branches: ["proof/says-from-a-chat"]
+    branches: ["proof/search-pr-branch"]
 permissions:
   contents: read
-env: { III_TELEMETRY_ENABLED: "false", STORYBOOK_DISABLE_TELEMETRY: "1", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never, III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
 jobs:
+  rust:
+    name: ${{ matrix.worker }}
+    strategy:
+      fail-fast: false
+      matrix: { worker: [session-manager, harness-tui] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - &code
+        name: The pull request
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c5b799a277e94bc31227f8d67dea9a4b158a3117 && git checkout -q FETCH_HEAD
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - name: Format and Clippy
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cd ${{ matrix.worker }} && cargo test --locked --all-features --no-fail-fast
   console:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 45
     steps:
-      - name: The pull request with the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d1044162d3fde7f8cef0609ad5066a2363ce2f47 && git checkout -q FETCH_HEAD
-          for f in stories.mjs Sent.stories.tsx; do curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/$f" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$f"; done
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
+      - *code
+      - *node
       - name: Packages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && node scripts/generate-vendor-shims.mjs
       - name: Types and style
-        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check src/components/chat/chat-name/SentByChatMessage.tsx src/components/chat/chat-name/SentByChatMessage.test.tsx && pnpm lint:design
-      - name: All tests of the console
+        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/palette/chat-search.ts src/lib/palette/chat-search.test.ts src/lib/sessions/api.ts
+      - name: Tests
         if: ${{ !cancelled() }}
-        run: cd ade/web && pnpm exec vitest run
-      - name: Pictures
-        if: ${{ !cancelled() }}
-        run: |
-          cp "$RUNNER_TEMP/Sent.stories.tsx" ade/web/src/components/chat/Sent.stories.tsx
-          cd ade/web && pnpm exec playwright install --with-deps chromium && pnpm exec storybook build -o "$RUNNER_TEMP/static" --disable-telemetry
-          node "$RUNNER_TEMP/stories.mjs" "$RUNNER_TEMP/static" "$RUNNER_TEMP/pictures" rows=proof-sent-by-a-chat--rows
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
+        run: cd ade/web && pnpm exec vitest run src/lib/palette src/lib/sessions
