@@ -28,7 +28,6 @@ export { SiteNotFound } from "atlassian";
 export {
   ChangedSince,
   ChoiceNotFound,
-  CommentMayBePublic,
   CommentNotAdded,
   CommentNotChanged,
   Failure,

@@ -1,6 +1,6 @@
 // What an issue and what hangs on it are called at Jira now: its title, its subtasks, its fields,
 // a comment, a logged time, a file, a link, the status a transition leads to.
-import { fromAdf, one, several, textsAt, valueAt } from "atlassian";
+import { fromAdf, one, several, textsAt } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
@@ -12,6 +12,7 @@ import {
   EVERYONE,
   INTERNAL,
   internalToo,
+  ON_A_REQUEST,
   readBy,
   Visibility,
 } from "../visibility.ts";
@@ -168,7 +169,7 @@ export const CUSTOMER_READS = new Map([
 ]);
 
 /** Whether an issue is a service desk's request; undefined when Jira does not say, or names a type nobody knows. */
-export const isRequest = (at: Site, issue: string) =>
+const isRequest = (at: Site, issue: string) =>
   Effect.gen(function* isRequestOf() {
     const { fields } = yield* at
       .send({
@@ -204,9 +205,6 @@ export const isRequest = (at: Site, issue: string) =>
     return CUSTOMER_READS.get(known(projectTypeKey) ?? "");
   });
 
-/** What makes a public or an internal comment on a request, and says which itself. */
-const ON_A_REQUEST = "jira-service-management::comments::create";
-
 /** Who reads a new comment; undefined when Jira does not say what it is made on. */
 export const newReaders = (request: boolean | undefined) => {
   if (request === undefined) {
@@ -229,15 +227,11 @@ export const commentReadBy = (
     when,
   });
 
-/** The same for a comment whose call can say `internal` instead, as it has to on a request. */
-export const newCommentReadBy: Reads = one({
-  description: `Who will read the comment: "${EVERYONE}". Left out on a service desk's request, in a project of the type service_desk (jira::projects::list), where internal says it. A type besides software, business, product_discovery and service_desk is refused: nothing says who reads a comment there.`,
-  instead: ON_A_REQUEST,
-  of: [],
-  read: (given, at) =>
-    isRequest(at, issueOf(given)).pipe(Effect.map(newReaders)),
-  when: (given) => valueAt(given, "internal") === undefined,
-});
+/** The same for the function that comments on every issue but a request. */
+export const newCommentReadBy: Reads = {
+  ...commentReadBy(),
+  description: `Who will read the comment: always "${EVERYONE}". In a project of the type service_desk (jira::projects::list) the comment goes through ${ON_A_REQUEST} instead. A type besides software, business and product_discovery is refused: nothing says who reads a comment there.`,
+};
 
 /** Whose a comment is, and what it says now: what a change or a deletion takes away. */
 export const commentAuthor: Reads = one({

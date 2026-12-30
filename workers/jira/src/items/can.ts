@@ -1,3 +1,4 @@
+import { given } from "connect/service";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
 // What this account can do with an issue now, by what Jira says it may and what the issue's screens have.
@@ -103,46 +104,43 @@ const edits = (subject: Subject): readonly Action[] => {
   ];
 };
 
-/** Asked for on a service desk's request, with nothing chosen beforehand. */
-const WHO_READS = need("internal", "Who reads it", {
+/** On a request nothing is chosen beforehand: what is sent to a customer cannot be taken back. */
+const WHO_READS = need("public", "Who reads it", {
   of: "boolean",
   values: [
-    { id: true, name: "Internal note" },
-    { id: false, name: "Reply to the customer" },
+    { id: false, name: "Internal note" },
+    { id: true, name: "Reply to the customer" },
   ],
 });
 
+/** A customer's request is commented on by the service desk's own function, which says who reads it. */
+const commenting = ({ readers: known, thing, title }: Subject): Action => {
+  const text = need("text", "Comment");
+  if (known.isRequest === true) {
+    return act(
+      "comment_on_request",
+      { ...thing, names: { request: title } },
+      { needs: [text, WHO_READS] }
+    );
+  }
+  const seenBy = readersOf(known);
+  return act(
+    "comment",
+    { ...thing, names: { issue: title, ...given({ seenBy }) } },
+    {
+      needs: [text],
+      why:
+        seenBy === undefined
+          ? whyUnsaid(known, "Write it in Jira.")
+          : undefined,
+    }
+  );
+};
+
 export const canDo = (subject: Subject): readonly Action[] => {
-  const { isDone, may, moves, thing, title } = subject;
-  const { isRequest } = subject.readers;
-  const readers = readersOf(subject.readers);
+  const { isDone, may, moves, thing } = subject;
   return [
-    ...(may.has("ADD_COMMENTS")
-      ? [
-          act(
-            "comment",
-            {
-              ...thing,
-              names: {
-                issue: title,
-                // On a request `internal` says it.
-                ...(isRequest === false &&
-                  readers !== undefined && { seenBy: readers }),
-              },
-            },
-            {
-              needs: [
-                need("text", "Comment"),
-                ...(isRequest === true ? [WHO_READS] : []),
-              ],
-              why:
-                readers === undefined
-                  ? whyUnsaid(subject.readers, "Write it in Jira.")
-                  : undefined,
-            }
-          ),
-        ]
-      : []),
+    ...(may.has("ADD_COMMENTS") ? [commenting(subject)] : []),
     ...(may.has("TRANSITION_ISSUES") && moves.length > 0
       ? [
           act("move", thing, {

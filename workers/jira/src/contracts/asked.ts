@@ -18,7 +18,6 @@ import {
   account,
   adf,
   ChangedSince,
-  CommentMayBePublic,
   CommentNotAdded,
   CommentNotChanged,
   Failure,
@@ -246,17 +245,11 @@ export const describeTransitionIssue = transitionIssueAsked.line;
 export const createCommentAsked = askedByHand(
   {
     description:
-      "Adds a comment to a Jira issue, in the person's name. On a service desk's request internal has to say whether the customer reads it.",
-    error: Schema.Union([Failure, CommentMayBePublic, CommentNotAdded]),
+      "Adds a comment to a Jira issue, in the person's name. Not to a customer's request, an issue in a project of the type service_desk: jira-service-management::comments::create does that, and says whether the customer reads it.",
+    error: Schema.Union([Failure, CommentNotAdded]),
     id: "jira::comments::create",
     input: openInput({
       account,
-      internal: Schema.optionalKey(
-        Schema.Boolean.annotate({
-          description:
-            "On a service desk's request, in a project of the type service_desk (jira::projects::list), and only there: true for an internal note, which the customer does not read, false for a reply to the customer.",
-        })
-      ),
       key: IssueKey,
       site,
       text: text("Plain text; blank lines part paragraphs.").check(

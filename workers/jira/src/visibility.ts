@@ -2,8 +2,8 @@
 // Who sees it is read first and goes back with the change (filled.ts), and the person reads who that
 // is. On a service desk's request a comment is also either public, which the customer reads, or an
 // internal note. Atlassian: `jsdPublic` "defaults to true
-// when comments are created in the Jira Cloud Platform". One sent with the mark of an internal note
-// (comment-visibility.ts) is one, which Atlassian does not document: the answer is held to it.
+// when comments are created in the Jira Cloud Platform", and only the service desk's own API makes
+// an internal one.
 import { textAt, valueAt, whole } from "atlassian";
 import type { Given } from "atlassian";
 import { Schema } from "effect";
@@ -42,35 +42,20 @@ export const readBy = (visibility: typeof Visibility.Type | undefined) =>
 export const toCustomer = (given: Given, what = "THIS") =>
   seenBy(given) === CUSTOMER ? `THE CUSTOMER READS ${what}. ` : "";
 
-/** What a new comment on a service desk's request has to say, for whoever left it out. */
-export const SAY_INTERNAL =
-  "on a service desk's request internal has to say who reads the comment, true for an internal note and false for a reply to the customer, and names.seenBy is left out";
+/** What makes a public or an internal comment on a request, and says which itself. */
+export const ON_A_REQUEST = "jira-service-management::comments::create";
+/** Why a comment is not added to a request here. */
+export const GOES_TO_DESK = `This is a customer's request: use ${ON_A_REQUEST}, where you say whether the customer reads it.`;
 
-/** Ahead of the line of a new comment: which of the two it is on a service desk's request. */
-export const toWhom = (given: Given) => {
-  const isInternal = valueAt(given, "internal");
-  if (isInternal === undefined) {
-    return "";
-  }
-  return isInternal === true
-    ? "INTERNAL NOTE, the customer does not read it. "
-    : "THE CUSTOMER READS THIS. ";
-};
-
-/** Why a new comment is refused: `internal` or `names.seenBy` says who reads it, never both. */
-export const unsaidReaders = (given: Given): string | undefined => {
+/** Why a new comment is refused that is not for everyone who sees the issue: a request's goes elsewhere. */
+export const notForEveryone = (given: Given): string | undefined => {
   const readers = seenBy(given);
-  if (valueAt(given, "internal") !== undefined) {
-    return readers === undefined
-      ? undefined
-      : "names.seenBy is not taken beside internal, which says who reads the comment";
-  }
   if (readers === CUSTOMER) {
-    return SAY_INTERNAL;
+    return GOES_TO_DESK;
   }
   return readers === undefined || readers === EVERYONE
     ? undefined
-    : `names.seenBy has to be "${EVERYONE}"; ${SAY_INTERNAL}`;
+    : `names.seenBy has to be "${EVERYONE}"`;
 };
 
 /** A comment as a change of it names it: whose it is, and who reads it now. */
@@ -117,7 +102,7 @@ export const halfVisible =
       return `${path} needs both its type, role or group, and its value`;
     }
     return [CUSTOMER, INTERNAL].includes(seenBy(given) ?? "")
-      ? `${path} is not taken on a service desk's request: nothing says whether the customer reads a comment kept to a role. jira-service-management::comments::create makes an internal note`
+      ? `${path} is not taken on a service desk's request: nothing says whether the customer reads a comment kept to a role. ${ON_A_REQUEST} makes an internal note`
       : undefined;
   };
 
