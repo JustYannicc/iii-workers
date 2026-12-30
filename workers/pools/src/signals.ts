@@ -15,7 +15,7 @@ import type {
 
 import { signalPublisher } from "./signal-publisher.ts";
 import { usageHistory } from "./usage-shape.ts";
-import { writerClock } from "./writer-clock.ts";
+import { toleranceMs, writerClock } from "./writer-clock.ts";
 
 interface Supervision {
   readonly runSequence: number;
@@ -477,6 +477,12 @@ export const writerSignals = (
         );
         observation = increment(observation);
         sample = undefined;
+        if (startedAt - time() > toleranceMs) {
+          // Dated at the start, this reading would soon look younger than it
+          // is. The step has taken the one before it out already.
+          changed();
+          return;
+        }
       }
       const at = stamp();
       row.observedAt = at;

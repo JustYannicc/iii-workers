@@ -1,5 +1,5 @@
 // Both clocks are read at once. Anything beyond this is a clock that was set.
-const toleranceMs = 1000;
+export const toleranceMs = 1000;
 
 /**
  * Wall time, and word of every step in it. Only the monotonic clock can tell a
