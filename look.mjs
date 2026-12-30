@@ -112,7 +112,7 @@ try {
     // Whose settings count.
     before = prompts().length
     await dialog.getByRole('combobox', { name: 'Whose settings count' }).click(); await shot('9-window-places')
-    await page.getByRole('option', { name: new RegExp(place) }).click(); await press('Generate'); await becomes('Meeting moved to 3 pm').catch(() => {})
+    await (phone ? page.locator('label').filter({ hasText: place }) : page.getByRole('option', { name: new RegExp(place) })).first().click(); await press('Generate'); await becomes('Meeting moved to 3 pm').catch(() => {})
     await check('model: got the style of the chosen place and no earlier text', async () => { const asked = prompts().slice(before); is(asked.length === 1, `${asked.length} calls`); is(asked[0].includes(`only lowercase in ${form}`), 'without the style'); is(!asked[0].includes('My own words'), 'with the earlier text') })
     await press('It answers somebody'); await dialog.getByLabel('The text it answers').fill('Can we meet at 2?'); await shot('10-window-answer')
     await check('window: it still fits', inside(dialog))
