@@ -1,0 +1,130 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: f27ecaded7fedbef4849f3d79b2526235f824153
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - &get
+        name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - uses: taiki-e/install-action@82cd3e7658a6f96c86c0234aeeda1748937cb0a1 # v2.85.13
+        with: { tool: cargo-audit@0.22.2, fallback: none }
+      - name: Every lock file of the repository, as the weekly audit does
+        run: |
+          cd code; status=0; n=0
+          while read -r f; do
+            ignore=(); i=$(dirname "$f")/.cargo/audit-ignore
+            if [ -f "$i" ]; then while read -r id; do ignore+=(--ignore "$id"); done < <(grep -oE '^RUSTSEC-[0-9]{4}-[0-9]{4}' "$i"); fi
+            n=$((n+1)); cargo audit --file "$f" "${ignore[@]}" > /tmp/out.txt 2>&1 && echo "ok $f" || { status=1; echo "RED $f"; cat /tmp/out.txt; }
+          done < <(git ls-files '*Cargo.lock')
+          echo "$n files"; [ "$n" -ge 109 ] && exit $status
+      - name: Cargo takes every lock file as it is
+        if: always()
+        run: |
+          cd code; status=0
+          for f in $(git ls-files '*Cargo.lock'); do cargo metadata --locked --format-version 1 --manifest-path "$(dirname "$f")/Cargo.toml" > /dev/null 2> /tmp/err.txt || { status=1; echo "RED $f"; tail -5 /tmp/err.txt; }; done
+          exit $status
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { worker: [http, slack, rbac-proxy] } }
+    steps:
+      - *get
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Its page
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - name: Build, and its unit tests
+        run: cd code/${{ matrix.worker }} && cargo build --locked && SKIP_UI_BUILD=1 cargo test --locked --lib
+  document:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *get
+      - *node
+      - name: Its page
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" document
+      - name: Tests
+        run: cd code/document && cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        run: cd code/document && cargo clippy --locked --all-targets --all-features -- -D warnings
+  computer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy: { fail-fast: false, matrix: { commit: [f27ecaded7fedbef4849f3d79b2526235f824153, a2602e532a19a31d5ab18f08d15f3ce55d36c3f9] } }
+    env: { COMMIT: "${{ matrix.commit }}" }
+    steps:
+      - *get
+      - *node
+      - name: Its page
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" computer
+      - name: Tests
+        run: cd code/computer && cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        run: cd code/computer && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The vendored xa11y-linux
+        if: always()
+        run: cd code/computer && cargo test --locked --manifest-path vendor/xa11y-linux/Cargo.toml --lib
+      - name: A real D-Bus, AT-SPI and X, as ci.yml does
+        if: always()
+        timeout-minutes: 25
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb dbus at-spi2-core libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
+          cd code/computer && cargo build --locked --manifest-path tests/fixture/Cargo.toml && COMPUTER_A11Y_FIXTURE_LOG_DIR="$RUNNER_TEMP" tests/run-linux-live.sh
+      - name: Pure-Rust Linux build (musl)
+        if: always()
+        run: sudo apt-get install -y musl-tools && rustup target add x86_64-unknown-linux-musl && cd code/computer && cargo build --locked --target x86_64-unknown-linux-musl
+  simulators:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { COMMIT: d7ab987bd167aa5886befc8219b84eca05b15722 }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the page
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ios-simulator session-manager
+      - name: Tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          cd code/ios-simulator && cargo test --locked --all-features --no-fail-fast
+      - name: Two chats on one simulator, with a real engine
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version
+          cd code/ios-simulator
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml --bin session-manager
+          export III_ENGINE_BIN=$(command -v iii) III_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager
+          cargo test --locked --all-features --test simctl -- --ignored
+      - name: Format and Clippy
+        if: always()
+        run: cd code/ios-simulator && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: What reads iii-permissions.yaml
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
