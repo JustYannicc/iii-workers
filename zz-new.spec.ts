@@ -444,6 +444,17 @@ test.describe('key', () => {
       await expect(headline(page)).toContainText('What should we build in')
       await picture('4-in-shop')
     })
+    await step('a new chat in this project, by its key', async () => {
+      const box = page.getByLabel('message composer').first()
+      await box.click()
+      await page.keyboard.insertText('half a thought')
+      await expect(box).toContainText('half a thought')
+      await page.keyboard.press('Alt+Shift+G')
+      await expect(box).toHaveText('')
+      await expect(headline(page)).toContainText(/What should we build in shop/i)
+      await expect(page.getByRole('option')).toHaveCount(0)
+      await picture('4b-here')
+    })
     await step('the key does what the link does', async () => {
       await page.keyboard.press('Alt+Shift+N')
       await expect(headline(page)).toHaveText(/What should we work on\?/)
