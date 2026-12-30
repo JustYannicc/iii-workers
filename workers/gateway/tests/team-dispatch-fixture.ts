@@ -97,6 +97,8 @@ export const fixture = (
   }
 ) => {
   let stopped = stop === "before";
+  // The models of refused requests, as the usage records would get them.
+  const noted: (string | undefined)[] = [];
   const calls: (string | Refusal)[] = [];
   const record = async (step: string | Refusal) => {
     calls.push(step);
@@ -155,12 +157,7 @@ export const fixture = (
   };
   const store = replayStore(options);
   const router = routerWithStore(options, store);
-  const checks = [
-    "authorize",
-    "admission",
-    refused?.kind === "denial" ? "denial verification" : "relay",
-    "readmission",
-  ];
+  const checks = ["authorize", "admission", "relay", "readmission"];
   const authorize = authorization({
     ...(controls?.asked && { asked: controls.asked }),
     fresh: () => controls?.fresh(calls) ?? true,
@@ -248,6 +245,11 @@ export const fixture = (
           admitted = true;
           calls.push("begin");
         }),
+      refuse: ({ denied, target }) =>
+        Effect.sync(() => {
+          calls.push(denied ? "denied" : "failed");
+          noted.push(target === "no_model" ? target : target?.model);
+        }),
       finish: (_id, status, _usage, stage, owner) =>
         Effect.gen(function* finish() {
           controls?.onSettlement?.(owner);
@@ -293,6 +295,7 @@ export const fixture = (
     run: async (task, signal) => await run(task, signal, environment),
   });
   return {
+    noted,
     authorize,
     state: async () => await Effect.runPromise(store.current),
     calls,

@@ -130,6 +130,7 @@ const prove = Effect.gen(function* dispatchUsage() {
         },
         outbox: {
           begin: writer.begin,
+          refuse: writer.refuse,
           finish: (id, status, usage, stage, owner) => {
             owners.push(owner);
             // Simulate a lost owner on the third successful settlement.
@@ -173,9 +174,11 @@ const prove = Effect.gen(function* dispatchUsage() {
           code: "inventory_unavailable",
           retryAfterSeconds: 5,
         });
-        assert.deepEqual(owners, [undefined]);
+        // Nobody who was refused can count as a witness.
+        assert.deepEqual(owners, []);
       }
     }
+    assert.equal(yield* writer.writeRefusals, scenario === "denied" ? 2 : 0);
     assert.equal(yield* writer.flush, 3);
     if (scenario === "denied") {
       const rows = yield* sql`SELECT turn->>'status' AS status,
