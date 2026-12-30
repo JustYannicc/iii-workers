@@ -19,3 +19,35 @@ jobs:
         run: cargo test --locked --all-features --no-fail-fast
       - if: ${{ !cancelled() }}
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  others:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: home, dir: home }
+          - { name: sentinel, dir: sentinel }
+          - { name: security-scan, dir: security-scan }
+          - { name: what reads iii-permissions.yaml, dir: "" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 87e15487037f70e1a8dd81eb5cea0cc6d9324203 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - if: matrix.dir != ''
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
+      - if: matrix.dir != ''
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - if: matrix.dir != ''
+        working-directory: ${{ matrix.dir }}
+        run: cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast
+      - if: matrix.dir == ''
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
