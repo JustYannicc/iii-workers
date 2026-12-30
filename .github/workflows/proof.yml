@@ -129,19 +129,19 @@ jobs:
             commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
             run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
           - name: "#3035 the pull request button: types"
-            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
+            commit: 3a2e2e50d1d0b6c925fc6e23ebc2518006c3b54d
             run: pnpm typecheck
           - name: "#3035 the pull request button: style of the changed files"
-            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
+            commit: 3a2e2e50d1d0b6c925fc6e23ebc2518006c3b54d
             run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; pnpm exec biome check --write $F >/dev/null 2>&1; echo "== what biome would change"; git -C ../.. diff; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
           - name: "#3035 the pull request button: tests, sidebar"
-            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
+            commit: 3a2e2e50d1d0b6c925fc6e23ebc2518006c3b54d
             run: pnpm exec vitest run src/components/sidebar
           - name: "#3035 the pull request button: tests, the chat"
-            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
+            commit: 3a2e2e50d1d0b6c925fc6e23ebc2518006c3b54d
             run: pnpm exec vitest run src/components/chat
           - name: "#3035 the pull request button: tests, everything else"
-            commit: 9309808f8dcf268a52bf8ed32e25eea2bbce4ead
+            commit: 3a2e2e50d1d0b6c925fc6e23ebc2518006c3b54d
             run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
           - name: "#3044 running servers in the panel: types"
             commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
