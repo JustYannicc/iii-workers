@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 5d85594748295d44432d92207c06d70f9efb5ee1
+  COMMIT: "8b54697bb3b3424a0b2bc5d3a1162e25cea70241"
 jobs:
   look:
     name: Settings before and after, and what a click does
@@ -17,7 +17,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
-          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs; git show "$GITHUB_SHA:time.mjs" > ade/web/time.mjs; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs;  mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: iii's engine and its released workers
@@ -40,32 +40,74 @@ jobs:
       - name: Look
         working-directory: ade/web
         run: timeout 900 node look.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
-      - name: The key card's time, here and on iii's main
-        if: always()
-        working-directory: ade/web
-        run: |
-          timeout 240 node time.mjs released http://127.0.0.1:27631/ || true
-          timeout 240 node time.mjs this-commit http://127.0.0.1:27633/ || true
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 70c07ea107f964148425210c6118b0e78ab7a749 && git checkout -q FETCH_HEAD -- src
-          III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27634 --strictPort > "$RUNNER_TEMP/vite-main.log" 2>&1 &
-          sleep 15; timeout 240 node time.mjs iii-main http://127.0.0.1:27634/ || tail -20 "$RUNNER_TEMP/vite-main.log"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
-  tests:
-    name: Every console test, and the types
+  types:
+    name: Types
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec tsc -b --noEmit
+  tests:
+    name: Console tests, part ${{ matrix.part }} of 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
     steps:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Types
+      - run: III_URL=ws://127.0.0.1:9 III_ENGINE_WS_URL=ws://127.0.0.1:9 pnpm exec vitest run --shard=${{ matrix.part }}/3
         working-directory: ade/web
-        run: pnpm exec tsc -b --noEmit
-      - name: Tests
+  worker:
+    name: The ADE worker of this commit, and two browsers that follow each other
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The two scripts of the look
+        run: |
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git show "$GITHUB_SHA:sounds.mjs" > ade/web/sounds.mjs; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+      - name: Rust and the worker's page
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: cargo fmt --all -- --check
+        working-directory: ade
+      - run: cargo build --locked
+        working-directory: ade
+      - name: iii's engine, its released workers, and this ADE worker
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"
+          BIN=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path ade/Cargo.toml | node -e 'const m=JSON.parse(require("fs").readFileSync(0));console.log(m.target_directory+"/debug/"+m.packages.find(p=>p.manifest_path.endsWith("/ade/Cargo.toml")).targets.find(t=>t.kind.includes("bin")).name)')
+          cd "$RUNNER_TEMP/stack" && mkdir -p workers/ade && cp "$BIN" workers/ade/ade
+          perl -0pi -e 's{(\n  ade:\n    worker: )package://\S+\n    version: \S+\n}{$1path://./workers/ade\n    working_dir: .\n    scripts:\n      run: workers/ade/ade\n}' worker-compose.yaml && grep -A5 '^  ade:' worker-compose.yaml && grep -q 'path://./workers/ade' worker-compose.yaml
+          nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: The console from this commit's source, and the look
+        working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
+          for i in $(seq 120); do $III call --engine ws://127.0.0.1:27630 configuration::get --json '{"id":"console-sounds"}' > /dev/null 2>&1 && break; sleep 2; done
+          III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && break; sleep 1; done
+          timeout 400 node sounds.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/vite.log"; grep -iE 'ade|sound|preference' "$RUNNER_TEMP/stack/compose.log" | tail -40; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
-        working-directory: ade/web
-        run: III_URL=ws://127.0.0.1:9 III_ENGINE_WS_URL=ws://127.0.0.1:9 pnpm exec vitest run
+        with: { name: sounds, path: "${{ runner.temp }}/pictures", retention-days: 3 }
+      - name: The ADE worker's own tests of its configuration, and clippy
+        if: always()
+        working-directory: ade
+        run: III_URL=ws://127.0.0.1:9 III_ENGINE_WS_URL=ws://127.0.0.1:9 cargo test --locked configuration && cargo clippy --locked --all-targets --all-features -- -D warnings
