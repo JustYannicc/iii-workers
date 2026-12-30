@@ -40,7 +40,7 @@ jobs:
             cd ade/web
             step types pnpm typecheck
             step design pnpm lint:design
-            step style pnpm exec biome check $N src/components/chat/Composer.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/conversation-design.css
+            step style pnpm exec biome check $N src/components/chat/Composer.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/conversation-design.css src/components/chat/composer-height.ts
             step near pnpm exec vitest run $N ;;
           tests-1) cd ade/web; step tests pnpm exec vitest run --shard=1/2 ;;
           tests-2) cd ade/web; step tests pnpm exec vitest run --shard=2/2 ;;
@@ -80,25 +80,3 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
-  harness:
-    name: The harness, a failed model rests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - run: |
-          git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git 699ce0dc59a09102e5f7820e1899edfde13fce6c && git checkout -q FETCH_HEAD
-          curl -fsSL --retry 6 --retry-all-errors -o /tmp/rest.patch "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/rest.patch"
-          git apply --index /tmp/rest.patch && git diff --cached --stat
-      - *node
-      - run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
-          sudo apt-get install -y -q ripgrep > /dev/null; scripts/check-terminology.sh
-      - working-directory: harness
-        shell: bash
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --all -- --check
-          cargo test --locked --lib titles:: 2>&1 | tee /tmp/tests.log
-          grep -q "a_failed_model_rests_before_any_chat_asks_it_again ... ok" /tmp/tests.log
-          cargo clippy --locked --lib --tests -- -D warnings

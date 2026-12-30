@@ -29,6 +29,25 @@ index 5901be64b7..80049b8721 100644
          className={cn(
            'composer-card relative',
            composerCardClass,
+diff --git a/ade/web/src/components/chat/composer-height.ts b/ade/web/src/components/chat/composer-height.ts
+index 0f5b004909..0c31473268 100644
+--- a/ade/web/src/components/chat/composer-height.ts
++++ b/ade/web/src/components/chat/composer-height.ts
+@@ -111,6 +111,14 @@ export function animateComposerHeight(
+     childList: true,
+     subtree: true,
+   })
++  // A suggestion takes its room and gives it back without a change of the text.
++  const card = editor.closest('.composer-card')
++  if (card) {
++    mutationObserver.observe(card, {
++      attributes: true,
++      attributeFilter: ['data-suggestion-room'],
++    })
++  }
+ 
+   const frameObserver = new ResizeObserver(() => {
+     const rect = frame.getBoundingClientRect()
 diff --git a/ade/web/src/components/chat/composer/next-prompt/NextPromptHint.tsx b/ade/web/src/components/chat/composer/next-prompt/NextPromptHint.tsx
 index 94740ee0b0..db9dbac475 100644
 --- a/ade/web/src/components/chat/composer/next-prompt/NextPromptHint.tsx

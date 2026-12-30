@@ -63,7 +63,12 @@ for (const choice of ['rich', 'classic']) for (const late of [false, true]) {
       // The counter-check: without the mark it is as it was before the change.
       await card.evaluate((el) => el.removeAttribute('data-suggestion-room'))
       const without = await height()
-      is('without the change it would have shrunk', without < shown, `${without} px`)
+      is('without the mark it shrinks to one line', without < shown, `${without} px`)
+      await card.evaluate((el) => el.setAttribute('data-suggestion-room', 'true'))
+      await page.keyboard.press('Backspace'); await hint.waitFor()
+      const again = await height()
+      await page.keyboard.press('Escape'); await hint.waitFor({ state: 'detached' })
+      is('put away with Escape, the box is back at one line', again === shown && (await height()) === without, `${again} px, then ${await height()} px`)
     }
   } catch (e) { failed++; console.log(`FAILED ${name}: ${e.message.split('\n').slice(0, 6).join('\n   ')}`); await shot('failed').catch(() => {}) }
   await context.close()
