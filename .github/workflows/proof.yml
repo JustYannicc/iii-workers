@@ -1,21 +1,82 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/mac-memory-4"]
+    branches: ["proof/machine-and-settings-joined"]
 permissions:
   contents: read
 env:
-  COMMIT: 0343043c7c4505ff49aba79f9fad9504aead297a
-  III_ENGINE_WS_URL: ws://127.0.0.1:9
-  III_URL: ws://127.0.0.1:9
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  phone-page:
+  console:
+    name: ${{ matrix.pr.name }} console ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [test, typecheck, style]
+        pr:
+          - { name: settings, commit: c3c672c9c5ca288c470288c0261b45d3e5c886be, files: "src/components/chat/ProviderConfigurationPanel.test.tsx src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/lib/schema/secret.test.ts src/pages/Configuration/lib/schema/secret.ts src/pages/Configuration/tabs/WorkersTab/ConflictNotice.tsx src/pages/Configuration/tabs/WorkersTab/SaveBar.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/api.ts src/pages/Configuration/tabs/WorkersTab/errors.ts src/pages/Configuration/tabs/WorkersTab/hooks.test.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/tabs/WorkersTab/merge.test.ts src/pages/Configuration/tabs/WorkersTab/merge.ts src/pages/Workers/components/WorkerConfigurationPanel.test.tsx " }
+          - { name: machine, commit: c56d9b743510de449dfe1aa0d68f3cbae689043a, files: "src/components/workspace/MachineTroubleNotice.test.tsx src/components/workspace/MachineTroubleNotice.tsx src/components/workspace/WorkspaceHeader.tsx src/hooks/use-machine-trouble.ts src/lib/machine-trouble.test.ts src/lib/machine-trouble.ts " }
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.pr.commit }} && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: cd system/native-ui && pnpm test && pnpm typecheck && pnpm build
-      - run: npx --yes @biomejs/biome@2.4.10 ci system/native-ui
+      - if: matrix.what != 'style'
+        run: pnpm --filter chat-app ${{ matrix.what }}
+      - if: matrix.what == 'style'
+        run: |
+          f=0; pnpm --filter chat-app lint:design || f=1
+          (cd ade/web && pnpm exec biome check ${{ matrix.pr.files }}) || f=1
+          sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh || f=1
+          exit $f
+  worker:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c56d9b743510de449dfe1aa0d68f3cbae689043a && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The worker's pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" system
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: system
+      - name: Format and clippy
+        working-directory: system
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Unit tests
+        working-directory: system
+        run: cargo test --locked --all-features --lib --bins
+      - name: The other tests on an engine of their own
+        if: runner.os == 'Linux'
+        working-directory: system
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          E=$RUNNER_TEMP/engine; mkdir -p "$E"; curl -fsSL --retry 3 -o "$E/a.tar.gz" $at.tar.gz; curl -fsSL --retry 3 -o "$E/sum" $at.sha256
+          echo "$(cut -d' ' -f1 "$E/sum")  $E/a.tar.gz" | sha256sum -c -
+          tar xzf "$E/a.tar.gz" -C "$E"; I=$(find "$E" -name iii -type f | head -1); chmod +x "$I"
+          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 29555\n' > "$E/engine.yaml"
+          cargo test --locked --all-features --no-run
+          "$I" --config "$E/engine.yaml" --no-update-check > "$E/log" 2>&1 &
+          for _ in $(seq 60); do "$I" call --engine ws://127.0.0.1:29555 engine::workers::list --json '{}' >/dev/null 2>&1 && break; sleep 1; done
+          III_ENGINE_WS_URL=ws://127.0.0.1:29555 III_URL=ws://127.0.0.1:29555 III_E2E_REQUIRE=1 cargo test --locked --all-features --tests --no-fail-fast || { tail -n 60 "$E/log"; exit 1; }
+  permissions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c56d9b743510de449dfe1aa0d68f3cbae689043a && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - name: The tests that read iii-permissions.yaml
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
