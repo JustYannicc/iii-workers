@@ -165,8 +165,8 @@ test("a change that takes nothing out for good runs without asking", async () =>
   for (const [content, input] of [
     [TWO, { subject: "New" }],
     [TWO, { to: ["cy@example.com"] }],
-    [TWO, { body: "New" }],
-    [TWO, { html: "<p>New</p>" }],
+    [TWO, { body: "New: example.com/a" }],
+    [TWO, { html: '<a href="https://example.com/a">New</a>' }],
     [PLAIN, { attachments: [] }],
     [PLAIN, { attachments: [NEW] }],
     [inviting("text/calendar"), { attachments: [INVITATION] }],
@@ -310,7 +310,8 @@ test("where nobody can say what goes nothing does, not even with an approval", a
 
 const TWICE = [SHOWN, SHOWN];
 test("the draft is looked at last of all, with everything else there already", async () => {
-  const asked = { body: "New", forward_message_id: "m1", id: "r1" };
+  const body = "New: https://example.com/a";
+  const asked = { body, forward_message_id: "m1", id: "r1" };
   const written = gmailWith(draftOf(TWO));
   const { failure, sent } = await runs(updateDraft, asked, written);
   assert.equal(failure, undefined);

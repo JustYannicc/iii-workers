@@ -1,6 +1,5 @@
 // A signature, a quoted mail, links and the like leave a draft for good only once the person approved
-// exactly that, and only while it is still what they read. A new text in place of plain lines asks
-// nobody.
+// exactly that, and only while it is still what they read.
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
@@ -16,7 +15,7 @@ import {
   updateAnyDraft,
   updateDraft,
 } from "../src/contracts.ts";
-import { formattingIn } from "../src/formatting.ts";
+import { kindsIn, kindsSaid } from "../src/formatting.ts";
 import {
   allowed,
   denied,
@@ -92,7 +91,7 @@ test("a new text that takes formatting out is left to the person's yes, and says
   );
   assert.ok(failure instanceof FormattingGoes, String(failure));
   assert.deepEqual([failure.goes, failure.files], [GOES, []]);
-  assert.match(failure.message, /html too.*gmail::drafts::update-any/u);
+  assert.match(failure.message, /in html where.*gmail::drafts::update-any/u);
   assert.deepEqual(changes, []);
 
   const asked = { body: "New", id: "r1", ...(await goingOf(gmail, failure)) };
@@ -110,7 +109,7 @@ test("a new text that takes formatting out is left to the person's yes, and says
   assert.equal(done.result.success.before.html, SIGNED);
   assert.equal(
     await lineOf(describeUpdateAnyDraft, asked),
-    'Take out of the draft "Re: Plans" FOR GOOD: its formatting ("a signature", "a link"). Also changed: text. As default account'
+    'Take out of the draft "Re: Plans" FOR GOOD: parts of its text ("a signature", "a link"). Also changed: text. As default account'
   );
 });
 
@@ -120,7 +119,10 @@ test("files, pictures and formatting go in one call, which names them all", asyn
   const { changes, failure } = await runs(updateDraft, change, gmail);
   assert.ok(failure instanceof FormattingGoes, String(failure));
   assert.deepEqual(failure.files, [1, 2]);
-  assert.match(failure.message, /its files number 1, 2\. Give html/u);
+  assert.match(
+    failure.message,
+    /its files number 1, 2\. Give what should stay/u
+  );
   assert.doesNotMatch(failure.message, /pdf|png/u);
   assert.deepEqual(changes, []);
 
@@ -132,7 +134,7 @@ test("files, pictures and formatting go in one call, which names them all", asyn
   );
   assert.equal(
     await lineOf(describeUpdateAnyDraft, asked),
-    `Take out of the draft "Re: Plans" FOR GOOD: "${PLANS}" and 1 picture in its text ("${SHOWN}") and its formatting ("a signature", "a link", "a picture"). Files then: none. Also changed: text. As default account`
+    `Take out of the draft "Re: Plans" FOR GOOD: "${PLANS}" and 1 picture in its text ("${SHOWN}") and parts of its text ("a signature", "a link", "a picture"). Files then: none. Also changed: text. As default account`
   );
   const done = await allowed(updateAnyDraft, asked, gmail);
   assert.equal(done.failure, undefined);
@@ -152,7 +154,8 @@ test("files, pictures and formatting go in one call, which names them all", asyn
   }
 });
 
-/** One of each kind that formattingIn tells apart. */
+const formattingIn = (html: string) => kindsSaid(kindsIn(html));
+/** One of each kind that kindsIn tells apart. */
 const EACH = [
   '<div class="gmail_signature">Bo</div>',
   '<div class="gmail_quote">Ada wrote</div>',
@@ -187,7 +190,7 @@ test("the line names every kind of formatting whole, beside a long name and a lo
     assert.ok(line.length <= 256, line);
     assert.ok(
       line.includes(
-        `its formatting (${all[at]?.map((each) => `"${each}"`).join(", ")})`
+        `parts of its text (${all[at]?.map((each) => `"${each}"`).join(", ")})`
       ),
       line
     );
@@ -202,13 +205,12 @@ test("a call whose formatting has no room, or that does not say what goes, is re
   const { formatting_gone: ___, ...unnamed } = READ;
   const files_gone = [`${"plan ".repeat(40)}.pdf (5 bytes)`];
   for (const [input, why] of [
-    [{ ...READ, files_gone }, /no room.*or keep it with html/u],
+    [{ ...READ, files_gone }, /no room.*or keep it in the new text/u],
     [
       { ...READ, formatting_gone: formattingIn(EACH.join("").repeat(2)) },
-      /no room.*or keep it with html/u,
+      /no room.*or keep it in the new text/u,
     ],
-    [textless, /formatting goes only with body and no html/u],
-    [{ ...READ, html: "<p>New</p>" }, /formatting goes only with body/u],
+    [textless, /formatting goes only with body or html/u],
     [undropped, /drop_formatting: true/u],
     [{ ...READ, drop_formatting: false }, /drop_formatting: true/u],
     [unnamed, /all that goes in formatting_gone/u],

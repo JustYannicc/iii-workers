@@ -33,7 +33,7 @@ const AnyChange = Schema.Struct({
   drop_formatting: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "With body and no html: true lets the formatting of the text there now go, its signature, quoted mail and pictures included, all of it named in formatting_gone.",
+        "With body or html: true lets go what the text there now has and the new one does not, such as its signature, a quoted mail, links and pictures, and with body alone its formatting, all of it named in formatting_gone.",
     })
   ),
   files_gone: Schema.Array(Schema.NonEmptyString).annotate({
@@ -41,7 +41,7 @@ const AnyChange = Schema.Struct({
   }),
   formatting_gone: Schema.optionalKey(
     Schema.Array(Schema.NonEmptyString).annotate({
-      description: `With drop_formatting: all the formatting that goes, each as goes of the FormattingGoes that gmail::drafts::update fails with has it, such as a signature or 2 links. ${HELD}`,
+      description: `With drop_formatting: all that goes out of the text, each as goes of the FormattingGoes that gmail::drafts::update fails with has it, such as a signature or 2 links. ${HELD}`,
     })
   ),
   message_id: Schema.String.annotate({
@@ -136,7 +136,7 @@ const changeLine = (input: AnyInput) => {
         ]),
     ...(formatting_gone.length === 0
       ? []
-      : [line`its formatting (${exactList(formatting_gone)})`]),
+      : [line`parts of its text (${exactList(formatting_gone)})`]),
   ];
   const draft =
     subject_now === null ? own("without a subject") : cutSized(subject_now);
@@ -159,12 +159,12 @@ const readable = asked(AnyChange, changeLine);
 const anyChange = asked(AnyChange, changeLine, (input) => {
   const { formatting_gone = [] } = input;
   const isNamed = formatting_gone.length > 0;
-  const isTextAlone = input.body !== undefined && input.html === undefined;
+  const isTextGiven = input.body !== undefined || input.html !== undefined;
   if (
     isNamed !== (input.drop_formatting === true) ||
-    (isNamed && !isTextAlone)
+    (isNamed && !isTextGiven)
   ) {
-    return "formatting goes only with body and no html, drop_formatting: true, and all that goes in formatting_gone";
+    return "formatting goes only with body or html, drop_formatting: true, and all that goes in formatting_gone";
   }
   if (!isNamed && input.files_gone.length + input.pictures_gone.length === 0) {
     return "it names nothing that goes: gmail::drafts::update makes such a change";
@@ -174,7 +174,7 @@ const anyChange = asked(AnyChange, changeLine, (input) => {
     return;
   }
   return isNamed
-    ? `${NO_ROOM}, the formatting in one of its own, or keep it with html`
+    ? `${NO_ROOM}, the formatting in one of its own, or keep it in the new text`
     : NO_ROOM;
 });
 
@@ -182,7 +182,7 @@ export const updateAnyDraft = defineFunction({
   ...writes,
   ...ANY,
   approvalDescribe: describeId(ANY),
-  description: `Changes a draft of a Gmail account as gmail::drafts::update does, where that takes a file, a picture or formatting out of it for good: Gmail keeps no old version of a draft, and before gives only the names of its files. ${ASKS} Read the draft with ${DRAFT_GET}, and name in files_gone and pictures_gone all that the change takes out, no more: goes of the AsksFirst that gmail::drafts::update fails with says which. Where body alone takes formatting out, such as a signature, a quoted mail or links, give drop_formatting: true and, in formatting_gone, goes of the FormattingGoes it fails with, whose files says which files and pictures go too. What has no room in the line the person reads goes in several calls, formatting in one of its own. NotWhatWasApproved: nothing was changed, since something else would go or the draft was another already. NotHandedBack: nor was it, since the draft was changed while this was on its way.`,
+  description: `Changes a draft of a Gmail account as gmail::drafts::update does, where that takes a file, a picture or formatting out of it for good: Gmail keeps no old version of a draft, and before gives only the names of its files. ${ASKS} Read the draft with ${DRAFT_GET}, and name in files_gone and pictures_gone all that the change takes out, no more: goes of the AsksFirst that gmail::drafts::update fails with says which. Where body or html takes a signature, a quoted mail, links or formatting out, give drop_formatting: true and, in formatting_gone, goes of the FormattingGoes it fails with, whose files says which files and pictures go too. What has no room in the line the person reads goes in several calls, formatting in one of its own. NotWhatWasApproved: nothing was changed, since something else would go or the draft was another already. NotHandedBack: nor was it, since the draft was changed while this was on its way.`,
   error: Schema.Union([ChangeFailure, SendFailure]),
   input: anyChange.input,
   onBehalf: "deletes_for_good",

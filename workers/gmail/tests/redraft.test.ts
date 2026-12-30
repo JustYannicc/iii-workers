@@ -209,7 +209,7 @@ test("a new text alone is refused where it would take more than lines out, and n
     const dropped = await changed(html(inner), { body: "New" });
     assert.equal(readOf(leaves(dropped.tree)[1]), '<div dir="ltr">New</div>');
     assert.match(dropped.before.html ?? "", /Hi|<li>|<td>/u);
-    // With its own HTML, or another subject alone, a call says all there is to say.
+    // With its own HTML it is held to what is in the text, and another subject takes nothing out.
     // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
     await changed(html(inner), { body: "New", html: "<p>New</p>" });
     // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
