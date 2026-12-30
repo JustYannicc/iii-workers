@@ -1,47 +1,30 @@
-name: A chat's panels reach every window
+name: A chat's own window starts as its chat
 on:
   push:
-    branches: ["proof/panels-in-every-window"]
+    branches: ["proof/chat-window-start"]
 permissions:
   contents: read
 jobs:
   web:
-    name: web (${{ matrix.what }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: this change, commit: 81ddefebd7cb4eefaca06ec429b7c9efa38e6344, new: src/lib/panel-events.test.ts }
-          - { what: the base alone, commit: cdebcabf43072dbfa01f5e1eda00ef36d0fb4b1a, new: "" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run ${{ matrix.new }} src/App src/lib/window- src/lib/layout- src/lib/panel- src/lib/chat-panels src/lib/workspace- src/lib/traces-ask src/hooks/use-workspace-tabs src/hooks/use-page-owners src/hooks/lib src/components/workspace
-  checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 81ddefebd7cb4eefaca06ec429b7c9efa38e6344 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9a1f763c2522a1a2a274f4a50bf6aa2df74666c0 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
+      - name: Types and format
+        working-directory: ade/web
         run: |
           node scripts/generate-vendor-shims.mjs
-          pnpm exec biome check src/lib/panel-events.ts src/lib/panel-events.test.ts src/lib/window-layout.ts src/lib/layout-merge.ts src/hooks/use-page-owners.ts src/hooks/use-workspace-tabs.chat-panels.test.tsx
+          pnpm exec biome check src/lib/window-layout.ts
           pnpm typecheck
-  rust:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 81ddefebd7cb4eefaca06ec429b7c9efa38e6344 && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
-      - run: rustup show active-toolchain || rustup toolchain install
-      - working-directory: ade
+      - name: The tests around it
+        if: always()
+        working-directory: ade/web
+        run: pnpm exec vitest run src/lib/window- src/lib/chat-window src/lib/workspace- src/lib/layout- src/hooks/use-workspace-tabs src/hooks/lib src/App.chat-window
+      - name: Without the repair the three new tests that need it are red
+        if: always()
+        working-directory: ade/web
         run: |
-          rustfmt --edition 2024 --check src/functions/workspace.rs src/functions/chat_panels.rs
-          cargo test --locked --lib -- functions::
+          git show HEAD~1:ade/web/src/lib/window-layout.ts > src/lib/window-layout.ts
+          if NO_COLOR=1 pnpm exec vitest run src/lib/window-layout.test.ts > /tmp/red.log 2>&1; then echo "::error::green without the repair"; exit 1; fi
+          grep -E "FAIL|Tests " /tmp/red.log; [ "$(grep -c "FAIL .*a chat's own window" /tmp/red.log)" -ge 3 ]
