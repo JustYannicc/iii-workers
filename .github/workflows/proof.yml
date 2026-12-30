@@ -1,64 +1,33 @@
-name: Names of new folders
+name: Add project in our console
 on:
   push:
-    branches: ["proof/own-folder-words"]
+    branches: ["proof/**"]
 permissions:
   contents: read
-  actions: read
+env:
+  COMMIT: 949bb458a4fe4e3289bd2bda660f0705f470730a
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
 jobs:
-  test:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 4
       matrix:
-        include:
-          - { name: "harness: scratch", folder: harness, commit: c53ce819a79c1dd747626dc492c41917f616506a, also: "", engine: "0.28.0", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib scratch" }
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: ${{ matrix.commit }}
-      FOLDER: ${{ matrix.folder }}
-      ALSO: ${{ matrix.also }}
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+        part:
+          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: style of the changed files, run: "pnpm exec biome check --diagnostic-level=error src/App.tsx src/components/CommandPalette.page.test.tsx src/components/CommandPalette.tsx src/components/PaletteHost.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.tsx src/components/chat/DirectoryPicker.focus.test.tsx src/components/chat/DirectoryPicker.tsx src/components/projects/ProjectDialog.tsx src/components/projects/add-project/AddProjectPage.sources.test.tsx src/components/projects/add-project/AddProjectPage.stories.tsx src/components/projects/add-project/AddProjectPage.test.tsx src/components/projects/add-project/AddProjectPage.tsx src/components/projects/add-project/CommandPaletteAddProject.tsx src/components/projects/add-project/CommandPaletteContent.tsx src/components/projects/add-project/add-folder-project.ts src/components/projects/add-project/add-project-groups.tsx src/components/projects/add-project/add-project-test-engine.ts src/components/projects/add-project/add-project-test-world.tsx src/components/projects/add-project/clone-project.ts src/components/projects/add-project/clone-url.test.ts src/components/projects/add-project/clone-url.ts src/components/projects/add-project/failure-message.ts src/components/projects/add-project/filesystem.ts src/components/projects/add-project/folder-listing.ts src/components/projects/add-project/installable-workers.test.ts src/components/projects/add-project/installable-workers.ts src/components/projects/add-project/new-project.ts src/components/projects/add-project/operations.ts src/components/projects/add-project/palette-logic.ts src/components/projects/add-project/paths.test.ts src/components/projects/add-project/paths.ts src/components/projects/add-project/sources.test.ts src/components/projects/add-project/sources.ts src/components/projects/add-project/typed-text.ts src/components/projects/add-project/use-add-project-host.test.tsx src/components/projects/add-project/use-add-project-host.ts src/components/projects/add-project/use-add-project-views.ts src/components/projects/add-project/use-add-project.ts src/components/projects/add-project/use-browse-folders.ts src/components/projects/add-project/use-project-sources.ts src/components/projects/add-project/use-repository-lists.ts src/components/shadcn/dialog.tsx src/components/sidebar/ChatProjects.stories.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ConversationSidebar.project-count.test.tsx src/components/sidebar/ConversationSidebar.top-row.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.worst.stories.tsx src/components/ui/Toast.stories.tsx src/components/ui/Toast.test.tsx src/components/ui/Toast.tsx src/components/ui/toast-body.tsx src/components/ui/toast-helpers.ts src/components/ui/toast-layout.ts src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/lib/backend/project-clone-status.test.ts src/lib/backend/project-clone-status.ts src/lib/backend/project-clones.ts src/lib/backend/projects.ts src/lib/backend/repositories.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/chat-requests.ts src/lib/keybindings/registry.ts src/lib/logos/index.ts src/lib/logos/t3.ts src/lib/new-chat-draft.ts src/lib/palette/open-request.test.ts src/lib/palette/open-request.ts src/lib/palette/sources.ts src/lib/project-clones.ts src/lib/viewport-breakpoint-conformance.test.ts src/lib/working-dir.ts src/main.test.ts src/main.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/use-general-search-fields.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ProjectsFolderRow.test.tsx src/pages/Configuration/tabs/ProjectsFolderRow.tsx " }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/5" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/5" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/5" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/5" }
+          - { name: tests 5, run: "pnpm exec vitest run --shard=5/5" }
+          - { name: "built as our server builds it", run: "node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -2 && grep -F '<meta name=\"ade-engine-switcher\" content=\"off\"' dist/index.html && grep -F '<meta name=\"ade-composer\" content=\"rich\"' dist/index.html" }
+    name: ${{ matrix.part.name }}
     steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the pages of everything that is compiled
-        run: |
-          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
-          need="$FOLDER $ALSO"; seen=
-          while set -- $need; [ $# -gt 0 ]; do
-            w=$1; shift; need="$*"
-            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
-            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
-          done
-          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
-          echo "compiled:$seen"; echo "pages: $pages"
-          [ -n "$pages$(echo "$FOLDER" | grep web)" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine }}/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Build the programs the tests start
-        if: env.ALSO != ''
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
