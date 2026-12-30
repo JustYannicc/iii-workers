@@ -60,6 +60,7 @@ try {
     const name = page.getByPlaceholder('owner/name')
     await name.fill('no repository'); await page.getByRole('button', { name: 'Add', exact: true }).click()
     await check('settings: a wrong name says what to type', page.getByText('Type its name, such as owner/name.').waitFor({ timeout: 5000 }))
+    if (!phone) await check('settings: adding a place takes one row', async () => { const tops = await Promise.all([name, page.getByRole('button', { name: 'Add', exact: true })].map(async (one) => { const b = await one.boundingBox(); return b.y + b.height / 2 })); is(Math.abs(tops[0] - tops[1]) < 6, `the middles are ${tops}`) })
     await shot('2-settings-wrong')
     await name.fill(`https://github.com/${place}.git`); await name.press('Enter')
     const card = page.getByRole('button', { name: new RegExp(`^${place}`) }).first()

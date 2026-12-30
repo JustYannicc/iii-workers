@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: e9573f47c7f5913d6854ce118b87abd5b9fe97f9
+  COMMIT: 8bc6f4f6ebe3bb1a02373b5e106bc83189f7f1c4
 jobs:
   look:
     name: Desktop and phone, light and dark, with a made-up model
@@ -30,6 +30,7 @@ jobs:
       - name: The writing worker, from this commit's source
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" writing
+          pnpm --dir writing/ui test
           cd writing && cargo build --locked && test -x target/debug/writing
       - name: Packages, a browser
         run: |
