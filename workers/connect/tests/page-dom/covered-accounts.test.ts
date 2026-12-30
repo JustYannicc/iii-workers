@@ -498,9 +498,19 @@ test("a login is covered beside an email the person gave as the name", async () 
 test("so it is at a phone's account, in Needs you, its dialogs and what is said", async () => {
   const { container, said } = await showLive({
     phones: [
-      { account: "main", name: "ada-dev", status: "connected" },
-      { account: "main-2", ...NEEDY, name: "bo-dev" },
-    ].map((each) => ({ ...each, title: `${each.name}@example.com` })),
+      {
+        account: "main",
+        name: "ada-dev",
+        status: "connected",
+        title: "ada-dev@example.com",
+      },
+      {
+        account: "main-2",
+        ...NEEDY,
+        name: "bo-dev",
+        title: "bo-dev@example.com",
+      },
+    ],
   });
   const holdsNone = (where: string) => {
     const [found] =
