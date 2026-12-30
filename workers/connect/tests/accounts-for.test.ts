@@ -20,6 +20,9 @@ const provider = await startProvider();
 const KEY = "one-token-for-all-0123456789";
 provider.keys.set(KEY, { email: "ada@example.com", id: "u-token" });
 
+/** What connect calls the token's account: it names a new one for whom the key is. */
+const TOKEN_ACCOUNT = "ada-example-com";
+
 const SUITE = { id: "office", name: "Office" };
 const member = (id: string, more: Partial<Service> = {}): Service => ({
   ...provider.service,
@@ -57,11 +60,7 @@ const both = Effect.gen(function* connected() {
   provider.person = { email: "bo@example.com", id: "u-bo" };
   yield* connect(provider, "signed-in", issues);
   yield* services.set(TOKEN.id, TOKEN);
-  yield* linkNewKeyLive.handler({
-    account: "token",
-    key: KEY,
-    service: TOKEN.id,
-  });
+  yield* linkNewKeyLive.handler({ key: KEY, service: TOKEN.id });
 });
 
 /** What the list answers for a service: each account, and what else it is for. */
@@ -118,17 +117,17 @@ test("an account kept for another service is among those of each service that us
       };
     }).pipe(owned)
   );
-  const token = ["token", ["issues", "pages"]];
+  const token = [TOKEN_ACCOUNT, ["issues", "pages"]];
   const signedIn = ["signed-in", undefined];
-  assert.deepEqual(sorted(seen.issues), [signedIn, token]);
+  assert.deepEqual(sorted(seen.issues), [token, signedIn]);
   assert.deepEqual(seen.pages, [token]);
   assert.deepEqual(seen.token, [token]);
   // Who asks for the suite means the suite: a worker reads its own accounts so.
   assert.deepEqual(seen.suite, [signedIn]);
-  assert.deepEqual(sorted(seen.all), [signedIn, token]);
+  assert.deepEqual(sorted(seen.all), [token, signedIn]);
   assert.deepEqual(seen.said, [
     ["issues", ["signed-in"], [TOKEN.id]],
-    [TOKEN.id, ["token"], undefined],
+    [TOKEN.id, [TOKEN_ACCOUNT], undefined],
     ["pages", [], [TOKEN.id]],
   ]);
 });
@@ -140,7 +139,7 @@ test("a description alone puts no account in a list: its worker has to be one th
       return { pages: yield* listed("pages"), token: yield* listed(TOKEN.id) };
     }).pipe(owned)
   );
-  assert.deepEqual(seen, { pages: [], token: [["token", ["issues"]]] });
+  assert.deepEqual(seen, { pages: [], token: [[TOKEN_ACCOUNT, ["issues"]]] });
 });
 
 test("the service that keeps the accounts cannot put them into another's list", async () => {
