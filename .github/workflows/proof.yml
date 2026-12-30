@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/look-2"]
+    branches: ["proof/pages-14"]
 permissions:
   contents: read
 env:
@@ -16,14 +16,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "look: main", cold: true, at: 43c8f0bb74351370aede2b0bfc907774ad8cb9fa, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
-          - { name: "look: with the fix", cold: true, at: 2c8ead354dc449a719adf588f8beee815258f5dc, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
-          - { name: "fix: types", at: 2fa4d2ce9e2ed31cd36282ebc5ec6e4db6eafaf8, folder: ade, run: "(cd web && pnpm exec tsc -b)" }
-          - { name: "fix: style", at: 2fa4d2ce9e2ed31cd36282ebc5ec6e4db6eafaf8, folder: ade, run: "(cd web && pnpm exec biome check src/App.tsx src/components/shadcn/dialog.tsx src/components/shadcn/dialog.test.tsx src/components/ui/DotMatrix.tsx src/components/ui/DotMatrix.test.tsx src/components/ui/dot-frames.ts src/components/ui/dot-matrix.css src/index.css src/pages/Workers/components/WorkerSidebar.tsx)" }
-          - { name: "fix: page tests 1", at: 2fa4d2ce9e2ed31cd36282ebc5ec6e4db6eafaf8, folder: ade, run: "(cd web && pnpm exec vitest run --shard=1/3)" }
-          - { name: "fix: page tests 2", at: 2fa4d2ce9e2ed31cd36282ebc5ec6e4db6eafaf8, folder: ade, run: "(cd web && pnpm exec vitest run --shard=2/3)" }
-          - { name: "fix: page tests 3", at: 2fa4d2ce9e2ed31cd36282ebc5ec6e4db6eafaf8, folder: ade, run: "(cd web && pnpm exec vitest run --shard=3/3)" }
-          - { name: "fix: traces package", at: 2fa4d2ce9e2ed31cd36282ebc5ec6e4db6eafaf8, folder: ade, run: "(cd ../packages/traces-ui && pnpm exec tsc --noEmit && pnpm exec biome check src/ui/FactCard.tsx)" }
+          - { name: "2870: types", at: 6480b7e935f25ebf7a7bdd26474d3db34a4b3034, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json)" }
+          - { name: "2870: style", at: 6480b7e935f25ebf7a7bdd26474d3db34a4b3034, folder: ade, run: "(cd web && pnpm exec biome check src/components/EngineDisconnectOverlay.test.tsx src/components/EngineDisconnectOverlay.tsx src/components/chat/AgentProfilePicker.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/onboarding/use-onboarding.ts src/hooks/lib/serialized-config-writer.test.ts src/hooks/lib/serialized-config-writer.ts src/hooks/use-approval-settings.test.tsx src/hooks/use-approval-settings.ts src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.skip.test.tsx src/hooks/use-chat-settings.ts src/hooks/use-conversations.draft-break.test.tsx src/hooks/use-conversations.meta.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-after-break.ts src/hooks/use-folder-changes.ts src/hooks/use-functions-catalog.ts src/hooks/use-model-picker-source.ts src/hooks/use-workers-changed.ts src/lib/attachments/documents.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/shared.ts src/lib/attachments/store.ts src/lib/backend/approval-events-live.ts src/lib/backend/claude-accounts.ts src/lib/backend/context-items.ts src/lib/backend/harness-send.ts src/lib/backend/real-stream-after-a-break.test.ts src/lib/backend/real-watch-approvals.test.ts src/lib/backend/real.has-message.test.ts src/lib/backend/real.ts src/lib/chat-capabilities.ts src/lib/chat-went-on.test.ts src/lib/chat-went-on.ts src/lib/draft-after-break.test.ts src/lib/draft-after-break.ts src/lib/draft-replaced.ts src/lib/engine-return.readers.test.tsx src/lib/engine-return.test.ts src/lib/engine-return.ts src/lib/functions-catalog.ts src/lib/harnesses.test.ts src/lib/harnesses.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/onboarding/api.ts src/lib/panel-context.ts src/lib/queued-messages.ts src/lib/reload-hold.ts src/lib/sessions/delete-tree.test.ts src/lib/sessions/delete-tree.ts src/lib/slash-commands.ts src/lib/ui-loader.test.tsx src/lib/ui-loader.tsx src/main.tsx src/pages/Workers/components/worker-configuration-reference.test.ts src/pages/Workers/container.tsx src/pages/Workers/follow-operation.test.ts src/pages/Workers/follow-operation.ts src/pages/Workers/index.tsx)" }
+          - { name: "2870: page tests 1", at: 6480b7e935f25ebf7a7bdd26474d3db34a4b3034, folder: ade, run: "(cd web && pnpm exec vitest run --shard=1/3)" }
+          - { name: "2870: page tests 2", at: 6480b7e935f25ebf7a7bdd26474d3db34a4b3034, folder: ade, run: "(cd web && pnpm exec vitest run --shard=2/3)" }
+          - { name: "2870: page tests 3", at: 6480b7e935f25ebf7a7bdd26474d3db34a4b3034, folder: ade, run: "(cd web && pnpm exec vitest run --shard=3/3)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -56,7 +53,3 @@ jobs:
         run: |
           [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-      - name: Keep what was seen
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with: { name: "look-${{ strategy.job-index }}", path: "${{ runner.temp }}/look", retention-days: 2, if-no-files-found: ignore }
