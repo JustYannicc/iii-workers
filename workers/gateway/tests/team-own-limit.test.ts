@@ -89,7 +89,7 @@ const told = ({ ownLimit, reason, retryAfterSeconds }: RoutingError) => ({
   reason,
   retryAfterSeconds,
 });
-const over = { ownLimit: true, reason: "capacity", retryAfterSeconds: 5 };
+const over = { ownLimit: true, reason: "capacity", retryAfterSeconds: 1 };
 
 test("at the limit neither Access nor the database is asked, until an answer ends", async () => {
   const { ask, router: make, used } = setUp();
@@ -189,7 +189,7 @@ test("such a refusal is counted for its key and leaves no record", async () => {
   const calls = sample.calls.length;
   assert.deepEqual(await authorized.dispatch(request, output), {
     code: "rate_limited",
-    retryAfterSeconds: 5,
+    retryAfterSeconds: 1,
     status: 429,
   });
   assert.deepEqual(keys, ["credential"]);
