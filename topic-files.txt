@@ -248,6 +248,7 @@ src/lib/live-drafts.test.tsx
 src/lib/live-drafts.ts
 src/lib/logos/index.ts
 src/lib/logos/t3.ts
+src/lib/new-chat-draft.test.ts
 src/lib/new-chat-draft.ts
 src/lib/new-chat-keys.test.ts
 src/lib/new-chat-keys.ts
