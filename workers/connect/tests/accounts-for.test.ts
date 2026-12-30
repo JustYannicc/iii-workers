@@ -9,7 +9,7 @@ import { services } from "../src/accounts.ts";
 import { isServiceAccount } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
-import { link } from "../src/keys.ts";
+import { linkNewKeyLive } from "../src/keys.ts";
 import { PinnedOwners } from "../src/service-owners.ts";
 import { listServicesLive } from "../src/services.ts";
 import { connect, makeWorld, open } from "./harness.ts";
@@ -42,9 +42,7 @@ const pages = member("pages", { accounts_in: [TOKEN.id] });
 const OWNERS = { issues: "issues", "office-token": "issues", pages: "pages" };
 
 const world = (options: WorldOptions = {}) => {
-  const made = makeWorld(options);
-  made.secrets.set("OFFICE_TOKEN", KEY);
-  const { close, run } = open(made);
+  const { close, run } = open(makeWorld(options));
   onTestFinished(close);
   return async <A, E>(effect: Parameters<typeof run<A, E>>[0]): Promise<A> => {
     const exit = await run(effect);
@@ -59,9 +57,9 @@ const both = Effect.gen(function* connected() {
   provider.person = { email: "bo@example.com", id: "u-bo" };
   yield* connect(provider, "signed-in", issues);
   yield* services.set(TOKEN.id, TOKEN);
-  yield* link({
+  yield* linkNewKeyLive.handler({
     account: "token",
-    secret: "secret://OFFICE_TOKEN",
+    key: KEY,
     service: TOKEN.id,
   });
 });
