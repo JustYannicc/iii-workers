@@ -1,0 +1,29 @@
+name: Proof of a public commit
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+jobs:
+  rust:
+    name: ${{ matrix.worker }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { worker: github, test: "cargo test --locked --all-features --no-fail-fast" }
+          - { worker: harness, test: "cargo test --locked --no-fail-fast --lib context_items" }
+          - { worker: security-scan, test: "cargo test --locked --no-fail-fast --test action" }
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    defaults: { run: { shell: bash, working-directory: "${{ matrix.worker }}" } }
+    steps:
+      - working-directory: .
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 21b139913d0e37704ae4be0047f6e0eac19fb6a6 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - working-directory: .
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - run: cargo fmt --all -- --check
+      - if: ${{ !cancelled() }}
+        run: ${{ matrix.test }}
+      - if: ${{ !cancelled() && matrix.worker == 'github' }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
