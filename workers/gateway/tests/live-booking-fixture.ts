@@ -279,6 +279,7 @@ export const site = (server: Server, port: number) =>
           },
         },
         outbox: {
+          refuse: outbox.refuse,
           begin: (ticket, ...rest) =>
             outbox.begin(ticket, ...rest).pipe(
               Effect.andThen(() => {

@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { AccessVerificationError } from "access/client";
-import { Effect, Result as Attempt } from "effect";
+import { Clock, Effect, Result as Attempt } from "effect";
 import type { SqlClient } from "effect/sql";
 
 import { outlast } from "../routing/outage.ts";
@@ -57,100 +56,30 @@ const confirm = (services: Services, external?: AbortSignal) =>
     }).pipe(Effect.orElseSucceed(() => false));
   });
 
-const recordDenial = (
-  services: Services,
-  request: Request,
-  queued: number,
-  error: RoutingError
-) => {
-  if (error.reason !== "capacity" && error.reason !== "queue_full") {
-    return Effect.void;
-  }
-  let writing = false;
-  return Effect.gen(function* denied() {
-    const { router, outbox } = services;
-    const check = leaseCheck(services);
-    if (!(yield* confirm(services, request.signal))) {
-      return;
-    }
-    const principal = yield* request.verify;
-    // A denied request only needs a label. Keep its shorter wait even
-    // when it joins a longer read already in progress for admission.
-    const target = yield* router
-      .resolveAuthorized(
-        principal,
-        request.model,
-        error.inventory ? "quota" : undefined
-      )
-      .pipe(Effect.timeout(10_000));
-    // An owner stopped while the target was resolved opens no transaction.
-    if (services.stopped()) {
-      return yield* Effect.fail(unavailable());
-    }
-    if (!(yield* confirm(services, request.signal))) {
-      return yield* Effect.fail(unavailable());
-    }
-    const id = randomUUID();
-    // The denial's delivery may commit without this process knowing, as a
-    // settlement may: it is watched the same way. Cut off before COMMIT, it is
-    // written again under the same id.
-    writing = true;
-    yield* watched(
-      services.fault,
-      "settlement_deadline",
-      "settlement_failed",
-      (time) =>
-        outlast(
-          time,
-          Effect.gen(function* writeDenial() {
-            yield* check;
-            // Checked after the lease check too, which can wait.
-            if (services.stopped()) {
-              return yield* Effect.fail(unavailable());
-            }
-            yield* outbox.begin(
-              { ...target, id, peakStreams: 0 },
-              principal.team,
-              principal.caller,
-              performance.now() - queued,
-              evidence.get(principal)
-            );
-            // A fault while the delivery began rolls the denial back.
-            if (services.stopped()) {
-              return yield* Effect.fail(unavailable());
-            }
-            yield* error.accountLimit
-              ? outbox.finish(id, "denied")
-              : outbox.finish(id, "failed", "never_dispatched");
-            yield* check;
-            // A stop during the write or the last lease check rolls it back.
-            if (services.stopped()) {
-              return yield* Effect.fail(unavailable());
-            }
-          })
-        )
-    );
-  }).pipe(
-    // Missing labels cannot create usage. Never suggest retrying an uncertain write.
-    Effect.catchCause(() =>
-      writing && error.inventory
-        ? Effect.fail(unavailable())
-        : Effect.logWarning("denial_record_failed")
-    )
-  );
-};
-
-// A person's own limit says nothing about the pool or a provider, so it is no
-// usage. It is only counted, and asks neither Access nor the database.
+// A refusal is only noted here. The next pass over the usage records writes it
+// together with others, so it costs no transaction and can never end the writer.
+// A person's own limit says nothing about the pool or a provider: that one is no
+// usage and only counted.
 const denied = (
-  services: Services,
+  { outbox, ownRefusal, router }: Services,
   request: Request,
   queued: number,
   error: RoutingError
 ) =>
-  error.ownLimit
-    ? Effect.sync(() => services.ownRefusal?.(request.principal.credential))
-    : recordDenial(services, request, queued, error);
+  Effect.gen(function* noteDenial() {
+    const { caller, credential, team } = request.principal;
+    if (error.ownLimit) {
+      ownRefusal?.(credential);
+    } else if (error.reason === "capacity" || error.reason === "queue_full") {
+      yield* outbox.refuse({
+        caller,
+        team,
+        denied: error.accountLimit === true,
+        target: router.label(request, yield* Clock.currentTimeMillis),
+        waitMs: performance.now() - queued,
+      });
+    }
+  });
 
 type Attempted = Effect.Success<ReturnType<typeof send>>;
 

@@ -148,6 +148,7 @@ const proveDispatch = Effect.gen(function* exercise() {
         assert.ok(!JSON.stringify(args).includes(principal.credential));
         return outbox.begin(...args);
       },
+      refuse: outbox.refuse,
       finish: (...args) => {
         const [, status, , stage, owner] = args;
         settlements.push([status, stage, owner]);
@@ -307,6 +308,8 @@ const proveDispatch = Effect.gen(function* exercise() {
   assert.equal(requests.length, 3);
   assert.equal((yield* submit)?.status, 429);
   assert.equal(requests.length, 3);
+  // The refusal was only noted. The next pass writes it.
+  assert.equal(yield* outbox.writeRefusals, 1);
   assert.equal(yield* outbox.flush, 2);
   const [blocked] = yield* sql<{
     turn: Turn;
