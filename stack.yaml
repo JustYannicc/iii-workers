@@ -8,19 +8,19 @@ containers:
   cron: { worker: "package://cron", version: "0.23.6" }
   iii-directory:
     worker: package://iii-directory
-    version: "1.5.5"
+    version: "1.5.6"
     config_override: { skills_folder: data/skills, agents_folder: agents, claude_skills_folder: "", registry_search: false, auto_download: false }
   ade:
     worker: package://ade
-    version: "1.18.4"
+    version: "1.18.5"
     start_after: [state, queue, cron, iii-directory]
     config_override: { http_host: 127.0.0.1, http_port: 27631, http_port_up_to: 27631 }
     environment: { III_CONSOLE_ONBOARDING_AUTO_OPEN: "false", III_TELEMETRY_ENABLED: "false" }
-  fp: { worker: "package://fp", version: "0.4.21" }
-  ide: { worker: "package://ide", version: "0.13.23" }
+  fp: { worker: "package://fp", version: "0.4.22" }
+  ide: { worker: "package://ide", version: "0.13.24" }
   document: { worker: "package://document", version: "0.2.5" }
   judge: { worker: "package://judge", version: "0.3.12" }
-  session-manager: { worker: "package://session-manager", version: "1.7.6" }
+  session-manager: { worker: "package://session-manager", version: "1.7.7" }
   llm-router:
     worker: package://llm-router
     version: "1.8.0"
@@ -30,5 +30,5 @@ containers:
   provider-anthropic: { worker: "package://provider-anthropic", version: "1.4.7", start_after: [llm-router, state] }
   harness:
     worker: package://harness
-    version: "1.29.2"
+    version: "1.29.4"
     start_after: [ade, context-manager, cron, document, fp, ide, iii-directory, judge, llm-router, provider-anthropic, queue, session-manager, state]

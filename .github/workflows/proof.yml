@@ -1,4 +1,4 @@
-name: Two pictures in one sentence, in iii's released console
+name: Two pictures in one sentence, in iii's newest released console
 on:
   push:
     branches: ["proof/**"]
