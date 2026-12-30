@@ -1,0 +1,130 @@
+name: Proof of a public commit
+on:
+  push:
+    branches:
+      - proof/**
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  suites:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "#3003: harness, format, Clippy, every test"
+            commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
+            dir: harness
+            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
+          - name: "#3044: harness, format, Clippy, every test"
+            commit: 1edb084c7fb0399fdcf027e076ae23a70fc10b3f
+            dir: harness
+            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
+          - name: "#3044: harness-tui, format, Clippy, every test"
+            commit: 1edb084c7fb0399fdcf027e076ae23a70fc10b3f
+            dir: harness-tui
+            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
+          - name: "#3003: home, every test"
+            commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
+            dir: home
+            run: cargo test --locked --all-features --no-fail-fast
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Pages
+        if: matrix.dir != '.'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness ${{ matrix.dir }}
+      - name: Engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          if [ "${{ matrix.run }}" = policy ]; then curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"; exit $?; fi
+          ${{ matrix.run }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+  page:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "#2808 linked items on the page: types"
+            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            run: pnpm typecheck
+          - name: "#2808 linked items on the page: style of the changed files"
+            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; pnpm exec biome check --write $F >/dev/null 2>&1; echo "== what biome would change"; git -C ../.. diff; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
+          - name: "#2808 linked items on the page: tests, sidebar"
+            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            run: pnpm exec vitest run src/components/sidebar
+          - name: "#2808 linked items on the page: tests, the chat"
+            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            run: pnpm exec vitest run src/components/chat
+          - name: "#2808 linked items on the page: tests, everything else"
+            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
+          - name: "#3003 what the side panel shows: types"
+            commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
+            run: pnpm typecheck
+          - name: "#3003 what the side panel shows: style of the changed files"
+            commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
+            run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; pnpm exec biome check --write $F >/dev/null 2>&1; echo "== what biome would change"; git -C ../.. diff; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
+          - name: "#3003 what the side panel shows: tests, sidebar"
+            commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
+            run: pnpm exec vitest run src/components/sidebar
+          - name: "#3003 what the side panel shows: tests, the chat"
+            commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
+            run: pnpm exec vitest run src/components/chat
+          - name: "#3003 what the side panel shows: tests, everything else"
+            commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
+            run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
+          - name: "#3044 running servers in the panel: types"
+            commit: 1edb084c7fb0399fdcf027e076ae23a70fc10b3f
+            run: pnpm typecheck
+          - name: "#3044 running servers in the panel: style of the changed files"
+            commit: 1edb084c7fb0399fdcf027e076ae23a70fc10b3f
+            run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; pnpm exec biome check --write $F >/dev/null 2>&1; echo "== what biome would change"; git -C ../.. diff; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
+          - name: "#3044 running servers in the panel: tests, sidebar"
+            commit: 1edb084c7fb0399fdcf027e076ae23a70fc10b3f
+            run: pnpm exec vitest run src/components/sidebar
+          - name: "#3044 running servers in the panel: tests, the chat"
+            commit: 1edb084c7fb0399fdcf027e076ae23a70fc10b3f
+            run: pnpm exec vitest run src/components/chat
+          - name: "#3044 running servers in the panel: tests, everything else"
+            commit: 1edb084c7fb0399fdcf027e076ae23a70fc10b3f
+            run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: sudo apt-get install -y ripgrep >/dev/null; npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        run: |
+          set +e
+          ${{ matrix.run }}
