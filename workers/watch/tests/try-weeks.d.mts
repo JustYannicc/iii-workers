@@ -7,7 +7,10 @@ export const debits: (start: number) => Map<number, string>;
 export const observations: (
   start: number,
   loads: Map<number, string>
-) => Iterable<{ at: number; routes: readonly Route[] }>;
+) => Iterable<{
+  at: number;
+  routes: readonly (Route & { restriction: null })[];
+}>;
 export const bookings: (
   at: number,
   loads: Map<number, string>

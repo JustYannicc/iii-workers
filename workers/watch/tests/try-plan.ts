@@ -18,8 +18,11 @@ const minute = 60_000;
 const day = 1440 * minute;
 const end = start + 28 * day;
 const loads = debits(start);
-const store = (at: number, routes: readonly Route[]) => {
-  const rows = routes.map((route) => ({
+const store = (
+  at: number,
+  routes: readonly (Route & { restriction?: null })[]
+) => {
+  const rows = routes.map(({ restriction: _r, ...route }) => ({
     ...route,
     streams: 0,
     ...(!current(route, at) && { healthy: false, unavailable: true as const }),
