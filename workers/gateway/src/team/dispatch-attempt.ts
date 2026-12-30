@@ -65,7 +65,7 @@ export interface Services {
   readonly router: Router;
   readonly outbox: Pick<
     Effect.Success<ReturnType<typeof openOutbox>>,
-    "begin" | "finish"
+    "begin" | "finish" | "refuse"
   >;
   readonly restored: Effect.Effect<boolean>;
   readonly check: Effect.Effect<void, unknown, SqlClient.SqlClient>;

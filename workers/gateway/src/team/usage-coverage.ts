@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { bucketTime, quarter } from "ledger/contracts";
-import type { Delivery } from "ledger/contracts";
+import type { Delivery, Turn } from "ledger/contracts";
 import { retentionTime, usageDay } from "ledger/ingest";
 
 import { Contributions, dayContributions } from "./contributions.ts";
@@ -11,6 +11,8 @@ const confirmationMs = 100;
 class Interval {
   certifiedDayStart: number | undefined;
   pending = 0;
+  // Refused requests of this quarter that still wait to be written.
+  expected = 0;
   recheckAt: number | undefined;
   lost = false;
   readonly deliveries = new Set<string>();
@@ -35,6 +37,8 @@ class Interval {
 export const coverage = (first: number) => {
   const intervals = new Map<number, Interval>();
   let next = first;
+  const expects = (bucket: number) =>
+    (intervals.get(bucket)?.expected ?? 0) > 0;
   let closedBefore = first;
   let completeFrom = first;
   let day: ReturnType<typeof dayContributions> | undefined;
@@ -150,6 +154,10 @@ export const coverage = (first: number) => {
       }
       current.deliveries.add(id);
       current.pending -= 1;
+      // Without evidence there is no witness to confirm, so no clock to ask.
+      if (!directory) {
+        return Effect.void;
+      }
       return whileOpen(bucket, (witnesses) => {
         if (witnesses.admit(delivery, caller, directory) && !day) {
           const range = usageDay(bucket);
@@ -173,6 +181,26 @@ export const coverage = (first: number) => {
     },
     get next() {
       return next;
+    },
+    /** A quarter is not closed while refused requests of it wait to be written. */
+    expects,
+    openFrom: (bucket: number) =>
+      bucket >= first && bucket < next ? next : bucket,
+    expect(turn: Pick<Turn, "bucket" | "model" | "provider" | "team">) {
+      const { bucket } = turn;
+      if (bucket >= next) {
+        const current = interval(bucket);
+        current.expected += 1;
+        if (bucket >= closedBefore) {
+          current.witnesses?.populate(turn);
+        }
+      }
+    },
+    arrived(bucket: number) {
+      const current = intervals.get(bucket);
+      if (current && current.expected > 0) {
+        current.expected -= 1;
+      }
     },
     lose(bucket: number) {
       if (bucket >= next) {
