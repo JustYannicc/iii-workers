@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: The pull request with the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0f07cbf3926d9fd8c7336701760f632ed4bc39db && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3a3e0cf51fec296c321959f724efc5a0d355a675 && git checkout -q FETCH_HEAD
           for f in stories.mjs Sent.stories.tsx; do curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/$f" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$f"; done
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
