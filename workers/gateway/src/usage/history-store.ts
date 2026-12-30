@@ -103,6 +103,7 @@ const commands = {
   status: read(historyReads.status),
   overview: read(historyReads.overview),
   series: read(historyReads.series),
+  utcDays: read(historyReads.utcDays),
   forecast: read(historyReads.forecast),
   accounts: read(historyReads.accounts),
 };

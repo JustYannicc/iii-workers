@@ -8,6 +8,7 @@ import type { Mutable } from "effect/Types";
 import type { MemoryState } from "iii-effect";
 import type { TestContext } from "vitest";
 
+import type { settings } from "../src/settings.ts";
 import { historyDefaults } from "../src/usage/history-settings.ts";
 import type { ManagerRow } from "../src/usage/manager-event.ts";
 import { accountList, claudeActive, FIXTURE_NOW } from "./fixtures.ts";
@@ -121,6 +122,7 @@ export const historyHarness = (
     managerOrigin?: string;
     state?: MemoryState;
     caller?: string | null;
+    covers?: NonNullable<(typeof settings.schema.Type)["usageCovers"]>;
   }
 ) => {
   const directory =
@@ -169,6 +171,7 @@ export const historyHarness = (
       options.maxFileBytes ?? historyDefaults.historyMaxFileBytes,
     historyRetentionDays: options.retentionDays ?? 400,
     historyStaleMinutes: options.staleMinutes ?? 10,
+    ...(options.covers && { usageCovers: options.covers }),
   };
   const stub = harness(
     { "auth-files": { body: accountList } },

@@ -26,6 +26,7 @@ rules:
   - "!gateway::usage::series"
   - "!gateway::usage::forecast"
   - "!gateway::usage::accounts"
+  - "!gateway::usage::source"
   - "!gateway::history::status"
   - "!gateway::accounts::set-enabled"
   - "!gateway::accounts::remove"
