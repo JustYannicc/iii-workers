@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/pages-12"]
+    branches: ["proof/look-1"]
 permissions:
   contents: read
 env:
@@ -14,15 +14,12 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 10
       matrix:
         include:
-          - { name: "traffic: an open chat keeps its limits, three times", cold: true, at: 88b01015a073a36cd1005f4965f21bfab580149f, folder: ade, run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
-          - { name: "traffic: everything the cold start step runs", cold: true, at: 88b01015a073a36cd1005f4965f21bfab580149f, folder: ade, run: "(cd web && pnpm test:cold-start)" }
-          - { name: "3435 and 3550: types", at: 88b01015a073a36cd1005f4965f21bfab580149f, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json)" }
-          - { name: "3435 and 3550: page tests 1", at: 88b01015a073a36cd1005f4965f21bfab580149f, folder: ade, run: "(cd web && pnpm exec vitest run --shard=1/3)" }
-          - { name: "3435 and 3550: page tests 2", at: 88b01015a073a36cd1005f4965f21bfab580149f, folder: ade, run: "(cd web && pnpm exec vitest run --shard=2/3)" }
-          - { name: "3435 and 3550: page tests 3", at: 88b01015a073a36cd1005f4965f21bfab580149f, folder: ade, run: "(cd web && pnpm exec vitest run --shard=3/3)" }
+          - { name: "look: main", cold: true, at: 8e88525a5da2b5e0b71caa27945c7785d465fe4b, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: main with 2781", cold: true, at: dedf5f5dfc8a2e5114ab94054c34d8ad380c9f8d, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: everything open", cold: true, at: 96f3d04aa56a3674d48f931d0ea1e37a4046dedd, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: main, little memory", cold: true, at: c8f166ad9f05b1f225a9f892162fc6c919f51fcd, folder: ade, run: "(cd web && LOOK_ARGS='--force-gpu-mem-available-mb=256' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -55,3 +52,7 @@ jobs:
         run: |
           [ ! -f Cargo.toml ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+      - name: Keep what was seen
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: "look-${{ strategy.job-index }}", path: "${{ runner.temp }}/look", retention-days: 2, if-no-files-found: ignore }
