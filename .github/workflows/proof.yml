@@ -30,10 +30,11 @@ jobs:
               for f in $(git diff --name-only --diff-filter=AM FETCH_HEAD HEAD -- ide/ui/src); do
                 if npx --yes @biomejs/biome@2.4.10 ci "$f" > /tmp/biome.log 2>&1; then echo "ok $f"; continue; fi
                 # A file iii's main has unclean already is not this branch's.
-                git cat-file -e "FETCH_HEAD:$f" && git checkout -q FETCH_HEAD -- "$f" || { cat /tmp/biome.log; exit 1; }
-                if npx --yes @biomejs/biome@2.4.10 ci "$f" > /dev/null 2>&1; then echo "unclean only here: $f"; cat /tmp/biome.log; exit 1; fi
-                echo "unclean on main too: $f"; git checkout -q HEAD -- "$f"
+                git cat-file -e "FETCH_HEAD:$f" && git checkout -q FETCH_HEAD -- "$f" || { cat /tmp/biome.log; bad=1; continue; }
+                if npx --yes @biomejs/biome@2.4.10 ci "$f" > /dev/null 2>&1; then echo "unclean only here: $f"; cat /tmp/biome.log; bad=1; fi
+                git checkout -q HEAD -- "$f"; echo "compared with main: $f"
               done
+              [ -z "${bad:-}" ]
     name: ${{ matrix.name }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -48,7 +49,7 @@ jobs:
         shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 95d1015f8116f01d571b0311d6bbf93aa49031b1 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git de9d83366f213ab205e7cf4ae44b115a477fe582 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the worker's page
