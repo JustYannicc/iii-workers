@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: "the shared terminal", sha: b4cb5703eb4e0e6583f02665c26e85493f15c91b }
-          - { name: "a terminal in every chat", sha: 316dbd91f823a11d7b26c66b09925668e1e5e795 }
-          - { name: "the other terminals", sha: 587b3b9564182468c64578e563742661deb8c512 }
+          - { name: "the shared terminal", sha: 3f5d61e83fa8276bc72f1e4092522f6b3ae7e251 }
+          - { name: "a terminal in every chat", sha: dea4c82b95e7d9eeb00b3bcb6bc116b6365f7c0a }
+          - { name: "the other terminals", sha: 1a84a3ff5dd8d240393731577d22d381071c1408 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -51,8 +51,8 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: "the shared terminal", sha: b4cb5703eb4e0e6583f02665c26e85493f15c91b }
-          - { name: "with all three", sha: 587b3b9564182468c64578e563742661deb8c512 }
+          - { name: "the shared terminal", sha: 3f5d61e83fa8276bc72f1e4092522f6b3ae7e251 }
+          - { name: "with all three", sha: 1a84a3ff5dd8d240393731577d22d381071c1408 }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
@@ -75,7 +75,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 587b3b9564182468c64578e563742661deb8c512 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1a84a3ff5dd8d240393731577d22d381071c1408 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
