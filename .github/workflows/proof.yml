@@ -57,3 +57,20 @@ jobs:
         run: |
           cd work/harness && rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt > /dev/null 2>&1; rustup override set 1.97.1
           cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib mention && cargo test --locked --all-features --test schemas
+  policy:
+    name: "the tests that read iii-permissions.yaml"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: d59fccf744a5b784445cc7de065457c92259d107
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Rust
+        run: rustup toolchain install 1.97.1 --profile minimal > /dev/null 2>&1 && rustup default 1.97.1
+      - name: The tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
