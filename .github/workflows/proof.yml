@@ -9,32 +9,95 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  harness:
-    name: harness, ${{ matrix.what }}, all tests, Clippy
+  writing:
+    name: the writing worker and its page, tests, Clippy, a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1a903fc2beaffbb5d3ce3966867787e9a3989392 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" writing state
+      - name: The engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: The page
+        working-directory: writing/ui
+        run: pnpm exec tsc --noEmit && pnpm test
+      - name: The worker
+        working-directory: writing
+        shell: bash {0}
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast; b=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          echo "formatting $a, tests $b, Clippy $c"
+          exit $((a + b + c))
+      - name: On a real engine, with a made-up model
+        run: writing/tests/e2e/run-tests.sh
+      - name: The repository's own checks of its list of workers
+        run: pip install -q pytest pyyaml jsonschema && python3 -m pytest -q .github/scripts/tests/test_worker_compose.py .github/scripts/tests/test_rust_ci_workflows.py
+  policy:
+    name: the policy's tests with the writing worker in it
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1a903fc2beaffbb5d3ce3966867787e9a3989392 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  rust:
+    name: ${{ matrix.worker }} with the chat titles, all tests, Clippy
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { what: a goal with the turns of the settings, commit: 178c56f4e271176fb280d773fe89569a48276bdf, test: a_goal_runs_as_many_turns_as_the_settings_say }
+      matrix: { worker: [harness, session-manager, harness-tui, provider-claude-code, home] }
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b11721288acbdf6e12a005a5cd970892bacf2e1f && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
       - name: The engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - working-directory: harness
+      - working-directory: ${{ matrix.worker }}
         shell: bash {0}
         run: |
           rustup show active-toolchain || rustup toolchain install
           cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.log"; b=${PIPESTATUS[0]}
+          cargo test --locked --all-features --no-fail-fast; b=$?
           cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          grep -q "${{ matrix.test }} ... ok" "$RUNNER_TEMP/tests.log" || { echo "the new test did not run"; b=1; }
           echo "formatting $a, tests $b, Clippy $c"
           exit $((a + b + c))
+  console:
+    name: ade/web with the chat titles, tests ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b11721288acbdf6e12a005a5cd970892bacf2e1f && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec vitest run --shard=${{ matrix.part }}/4
+      - name: types and style, also after a red test
+        if: always() && matrix.part == 1
+        working-directory: ade/web
+        shell: bash {0}
+        run: |
+          pnpm typecheck; a=$?
+          pnpm exec biome check src/App.tsx src/components/PaletteHost.tsx src/components/TitleNotice.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/ConversationDetailsDialog.autocompact.test.tsx src/components/chat/ConversationDetailsDialog.stories.tsx src/components/chat/ConversationDetailsDialog.test.tsx src/components/chat/ConversationDetailsDialog.tsx src/components/chat/side-chats.tsx src/components/sidebar/ChatProjects.stories.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ConversationSidebar.stories.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.worst.stories.tsx src/components/sidebar/RowTitle.tsx src/components/sidebar/conversation-tree.css src/components/ui/ActivityShimmerOverlay.tsx src/components/ui/activity-shimmer.css src/hooks/use-conversations.heading.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.projects.test.ts src/hooks/use-conversations.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/chat-handoff.ts src/lib/conversation-details.test.ts src/lib/conversation-details.ts src/lib/sessions/entry-mapper.ts src/lib/title-regeneration.test.tsx src/lib/title-regeneration.ts src/lib/visible-animation.ts src/pages/Configuration/index.test.tsx src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts ; b=$?
+          echo "types $a, style $b"; exit $((a + b))
