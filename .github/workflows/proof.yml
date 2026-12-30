@@ -1,0 +1,62 @@
+# The template for proof-runs.md. Change COMMIT, FOLDER and the lines under "run".
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        run:
+          - cargo test --locked -p iii --no-fail-fast --lib --bins
+          - cargo test --locked -p iii --no-fail-fast --test '*'
+          # Clippy, held against the commit this one builds on: newer lints already report a few lines there.
+          - |
+            set -o pipefail
+            lint() { cargo clippy --locked -p iii --lib --tests --no-deps --message-format json | jq -r 'select(.reason == "compiler-message" and .message.code != null) | .message | "\(.level) \(.code.code) \(.spans[0].file_name) \(.message)"' | sort > "$1"; }
+            lint "$RUNNER_TEMP/this"
+            git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BASE" && git checkout -q FETCH_HEAD && git log --oneline -1
+            lint "$RUNNER_TEMP/base"
+            echo "findings here: $(wc -l < "$RUNNER_TEMP/this"), at the base: $(wc -l < "$RUNNER_TEMP/base")"; cat "$RUNNER_TEMP/base"
+            comm -23 "$RUNNER_TEMP/this" "$RUNNER_TEMP/base" > "$RUNNER_TEMP/new"; echo "only here:"; cat "$RUNNER_TEMP/new"
+            [ ! -s "$RUNNER_TEMP/new" ]
+          - cargo fmt --all -- --check && cargo test --locked -p iii-sdk --all-features --lib --test observe_mock --test observe_fixtures --no-fail-fast && cargo clippy --locked -p iii-sdk --all-targets --all-features -- -D warnings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/iii
+      COMMIT: ec72084a24a8d09e5c1208d759047e45845c9ccd
+      BASE: 9a806ab03780c889a30562945076545c5eecedb0
+      FOLDER: "."
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=engine/src/workers/observability/ui
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
