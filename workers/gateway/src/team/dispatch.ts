@@ -322,7 +322,7 @@ const dispatch = (
       let ticket = yield* router
         .admit(request, begin(admission), persistence(admission))
         .pipe(
-          Effect.ensuring(Effect.sync(() => output.decided?.())),
+          Effect.tap(() => Effect.sync(() => output.decided?.())),
           close(fault, admission, "admission_unknown", () => admission.writing),
           Effect.mapError((error) =>
             error.inventory && (admission.writing || services.stopped())
