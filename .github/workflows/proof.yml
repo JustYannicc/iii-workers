@@ -1,12 +1,12 @@
-name: A chat's folder in your own editor
+name: Find a file, take it with you, show it to the agent
 on:
   push:
-    branches: ["proof/editor-topic-1"]
+    branches: ["proof/find-topic-1"]
 permissions:
   contents: read
   actions: read
 env:
-  COMMIT: 760ad0ab0a9c6b43598dd0a87278d8b19df64832
+  COMMIT: 8b0c700cb1956e61a97e10e23a6a11813be7a298
 jobs:
   types:
     name: types, style and words
@@ -16,7 +16,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-      - run: cd ade/web && { pnpm exec biome check src/App.tsx src/Standalone.tsx src/components/EditorSettingsDialog.test.tsx src/components/EditorSettingsDialog.tsx src/components/PaletteHost.tsx src/components/chat/ChatContextPanel.test.tsx src/components/chat/ChatContextPanel.tsx src/components/chat/ChatView.open-in-editor.test.tsx src/components/chat/ChatView.tsx src/components/chat/OpenInEditor.test.tsx src/components/chat/OpenInEditor.tsx src/components/chat/coder/OpenInEditorButton.tsx src/hooks/use-media-query.ts src/lib/editor-links.test.ts src/lib/editor-links.ts src/lib/editor-settings-request.ts src/lib/engine-storage.ts src/lib/engines.ts src/lib/follow-link.test.ts src/lib/follow-link.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/open-in-editor.test.ts src/lib/open-in-editor.ts src/lib/own-editor.test.ts src/lib/own-editor.ts src/lib/page-commands.ts src/lib/preferred-editor.test.tsx src/lib/preferred-editor.ts src/lib/ssh-host.test.ts src/lib/ssh-host.ts src/main.test.ts src/main.tsx || { pnpm exec biome check --write src/App.tsx src/Standalone.tsx src/components/EditorSettingsDialog.test.tsx src/components/EditorSettingsDialog.tsx src/components/PaletteHost.tsx src/components/chat/ChatContextPanel.test.tsx src/components/chat/ChatContextPanel.tsx src/components/chat/ChatView.open-in-editor.test.tsx src/components/chat/ChatView.tsx src/components/chat/OpenInEditor.test.tsx src/components/chat/OpenInEditor.tsx src/components/chat/coder/OpenInEditorButton.tsx src/hooks/use-media-query.ts src/lib/editor-links.test.ts src/lib/editor-links.ts src/lib/editor-settings-request.ts src/lib/engine-storage.ts src/lib/engines.ts src/lib/follow-link.test.ts src/lib/follow-link.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/open-in-editor.test.ts src/lib/open-in-editor.ts src/lib/own-editor.test.ts src/lib/own-editor.ts src/lib/page-commands.ts src/lib/preferred-editor.test.tsx src/lib/preferred-editor.ts src/lib/ssh-host.test.ts src/lib/ssh-host.ts src/main.test.ts src/main.tsx >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+      - run: cd ade/web && { pnpm exec biome check src/components/chat/Composer.replace.test.tsx src/components/chat/Composer.tsx src/components/chat/lexical/AttachmentNode.tsx src/lib/attachments/copies.test.ts src/lib/attachments/copies.ts src/lib/attachments/prompt-clipboard.test.ts src/lib/composer-insert.ts src/lib/export-session.test.ts src/lib/mention-search.test.ts src/lib/mention-search.ts src/lib/ui-loader.tsx src/types/chat.ts src/types/injectable-ui.ts || { pnpm exec biome check --write src/components/chat/Composer.replace.test.tsx src/components/chat/Composer.tsx src/components/chat/lexical/AttachmentNode.tsx src/lib/attachments/copies.test.ts src/lib/attachments/copies.ts src/lib/attachments/prompt-clipboard.test.ts src/lib/composer-insert.ts src/lib/export-session.test.ts src/lib/mention-search.test.ts src/lib/mention-search.ts src/lib/ui-loader.tsx src/types/chat.ts src/types/injectable-ui.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
   web:
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
     name: the console's tests ${{ matrix.part }}/3
@@ -37,11 +37,26 @@ jobs:
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ide/ui test && pnpm --dir ide/ui build
       - run: pnpm --dir ade/ui test && pnpm --dir ade/ui build
+  worker:
+    name: the ide worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cd ide && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+      - run: cd ide && cargo test --locked
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
+          - { name: ide, workers: "ide" }
           - { name: console, workers: "ade" }
     name: build ${{ matrix.name }}
     runs-on: ubuntu-24.04
