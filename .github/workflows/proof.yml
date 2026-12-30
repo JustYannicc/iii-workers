@@ -1,0 +1,70 @@
+name: Grok Build (Cursor), with today's main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: ab6d6c7929d803a0ad7ba3a5ad0dd53001b209ae
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  worker:
+    name: acp-client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Format, lint, test
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          result=0
+          cargo fmt --all -- --check || result=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          cargo test --locked --all-features --no-fail-fast || result=1
+          exit "$result"
+  mac:
+    name: the registry on a Mac
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
+      - name: Tests
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-fail-fast --lib registry
+          cargo test --locked --all-features --no-fail-fast --test registry_install
+  adapter:
+    name: the adapter and the build scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The adapter
+        working-directory: acp-client/cursor
+        run: pnpm exec tsc --noEmit && pnpm test
+      - name: The build scripts
+        if: always()
+        run: pip install --quiet pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_worker_compose.py
