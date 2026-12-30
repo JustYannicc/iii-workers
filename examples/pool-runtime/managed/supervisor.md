@@ -113,7 +113,7 @@ The pool waits only while everything else is in order. Every look, about five se
 - **With `POOL_DB_PAUSE_MS=0`** the pool does not wait. It stops at the first failed check. Ended accesses alone are no such failure there: it stays up, answers requests with 503 and says that it is ready.
 - **During every wait** sign-outs, members’ sign-ins and changes to their keys are refused too, until the pool is ready again.
 - **A route node that is signed out of Tailscale, or a route daemon that hangs without ending,** looks like a route that is down. If the office line works and the message stays, check the node’s sign-in first. Otherwise stop the pool and start it again.
-- **The host’s clock is set** during the wait: the wait goes on and its end is recorded. As at any other time, the writer’s report ends if the clock goes back, the host record can pause until the clock has caught up, and the pool is not replaced automatically. Let the time service slew the clock.
+- **The host’s clock is set** during the wait: the wait goes on and its end is recorded. As at any other time, [the writer’s report is silent](README.md#when-the-hosts-clock-is-set) until a clock that was set back has caught up, and so can the host record be. Automatic replacement reliably survives only a step of a few milliseconds. After a larger one, in either direction, count on it only again after the next restart. Let the time service slew the clock.
 
 ### Wait for the usage records
 

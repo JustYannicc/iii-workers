@@ -23,8 +23,8 @@ const json = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
 );
 
-// A closing writer gives its last files 200 ms and publishes nothing once the
-// clock went back. Here both stand still, so a slow machine loses no file.
+// A closing writer gives its last files 200 ms and publishes nothing while the
+// clock is behind. Here both stand still, so a slow machine loses no file.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
 });

@@ -96,7 +96,7 @@ test("an answer nobody renewed for forty seconds is not repeated", async () => {
   assert.equal(state, "clear");
 });
 
-test("a clock that is set back ends the snapshot and not this file", async () => {
+test("a clock that is set back silences the snapshot and not this file", async () => {
   const { file, signals, written } = await open();
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 3000 });
   signals.outside("office_route");
