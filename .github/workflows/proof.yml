@@ -1,0 +1,83 @@
+name: Quiet replies, with today's main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: b3961c07ca956cb5ff911f43a816a121ad2a4010
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  page:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [types, console, claude-code]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      III_URL: ws://127.0.0.1:9
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_ENGINE_URL: ws://127.0.0.1:9
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          npm install -g pnpm@11.13.1
+      - name: The console's packages
+        if: matrix.check != 'claude-code'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types
+        if: matrix.check == 'types'
+        run: pnpm --filter chat-app typecheck && pnpm --filter chat-app typecheck:e2e
+      - name: The console
+        if: matrix.check == 'console'
+        run: pnpm --filter chat-app test
+      - name: The claude-code worker
+        if: matrix.check == 'claude-code'
+        working-directory: claude-code
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else (cd .. && pnpm install --frozen-lockfile); fi
+          npx tsc --noEmit
+          npm test
+  rust:
+    name: ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: ids of the harness, dir: harness, test: "--lib ids::"}
+          - {name: session-manager on a real engine, dir: session-manager, test: "--test bdd"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.of.dir }}
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Test
+        working-directory: ${{ matrix.of.dir }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add rustfmt
+          cargo fmt --all -- --check
+          cargo test --locked --all-features --no-run ${{ matrix.of.test }}
+          engine=$(mktemp -d); printf 'workers: []\n' > "$engine/config.yaml"
+          (cd "$engine" && exec "$III" --config config.yaml --no-update-check > engine.log 2>&1) &
+          for _ in $(seq 60); do (exec 3<>/dev/tcp/127.0.0.1/49134) 2>/dev/null && break; sleep 1; done
+          export III_ENGINE_WS_URL=ws://127.0.0.1:49134 III_E2E_REQUIRE=1
+          cargo test --locked --all-features ${{ matrix.of.test }} 2>&1 | tee "$RUNNER_TEMP/out"
+          ! grep -q "^\[skip\]" "$RUNNER_TEMP/out" || { tail -20 "$engine/engine.log"; exit 1; }
