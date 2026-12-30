@@ -1,7 +1,7 @@
-name: Related chats in one list (one pull request)
+name: An iii agent starts a sub-agent in Codex (one pull request)
 on:
   push:
-    branches: ["proof/related-chats-group"]
+    branches: ["proof/helpers-in-codex-group"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never }
@@ -10,12 +10,12 @@ jobs:
     name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { worker: [harness] }
+      matrix: { worker: [acp-client, harness, harness-tui] }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0cffc8e016deec092f3ea338bd57464489538c66 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f5b300adb7e3aa4a0f9c67fc468d10b5671a09ff && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -44,7 +44,7 @@ jobs:
     steps:
       - name: The pull request with the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0cffc8e016deec092f3ea338bd57464489538c66 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f5b300adb7e3aa4a0f9c67fc468d10b5671a09ff && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Packages
@@ -52,7 +52,7 @@ jobs:
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && node scripts/generate-vendor-shims.mjs
       - name: Types and style
-        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check e2e/side-chat.spec.ts src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/ChatAside.tsx src/components/chat/ChatContextPanel.context-items.test.tsx src/components/chat/ChatContextPanel.test.tsx src/components/chat/ChatContextPanel.tsx src/components/chat/ChatView.tsx src/components/chat/chat-name/ChatName.test.tsx src/components/chat/context-items-rows.tsx src/components/chat/lineage/AgentElapsed.test.tsx src/components/chat/lineage/AgentElapsed.tsx src/components/chat/lineage/LineageRow.test.tsx src/components/chat/lineage/LineageRow.tsx src/components/chat/lineage/SubagentTooltipContent.tsx src/components/chat/lineage/ThreadHoverCard.tsx src/components/chat/lineage/ThreadRelationshipIcon.tsx src/components/chat/lineage/ThreadRelationshipRow.stories.tsx src/components/chat/lineage/ThreadRelationshipRow.test.tsx src/components/chat/lineage/ThreadRelationshipRow.tsx src/components/chat/lineage/ThreadRelationshipsControl.test.tsx src/components/chat/lineage/ThreadRelationshipsControl.tsx src/components/chat/lineage/last-words.ts src/components/chat/lineage/lineage-threads.test.ts src/components/chat/lineage/lineage-threads.ts src/components/chat/lineage/lineage-tree.ts src/components/chat/lineage/places.test.ts src/components/chat/lineage/places.ts src/components/chat/lineage/related-chats-not-loaded.test.tsx src/components/chat/lineage/sideThread.ts src/components/chat/lineage/subagentDisplay.test.ts src/components/chat/lineage/subagentDisplay.ts src/components/chat/lineage/threadDetailsPanelStyles.ts src/components/chat/lineage/threadRelationships.test.ts src/components/chat/lineage/threadRelationships.ts src/components/chat/lineage/use-held-places.ts src/components/chat/lineage/use-related-chat-count.test.ts src/components/chat/lineage/use-related-chat-count.ts src/components/chat/lineage/use-stop-subagent.ts src/components/chat/lineage/use-thread-title.ts src/hooks/use-conversations.loading.test.tsx src/hooks/use-conversations.ts src/lib/backend/context-items.test.ts src/lib/backend/context-items.ts src/lib/chat-aside.test.ts src/lib/chat-aside.ts src/lib/context-groups.test.ts src/lib/context-groups.ts src/lib/mentions/views.ts src/lib/ui-slots.ts src/types/chat.ts && pnpm lint:design
+        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check src/components/chat/AskedBy.test.tsx src/components/chat/AskedBy.tsx src/components/chat/ChatLink.tsx src/components/chat/ChatSettingsSheet.tsx src/components/chat/ChatView.agent-options.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.tsx src/components/chat/FunctionCallMessage.stories.tsx src/components/chat/Message.tsx src/components/chat/MessageList.tsx src/components/chat/ModelPicker.tsx src/components/chat/ReadOnlyNote.stories.tsx src/components/chat/ReadOnlyNote.test.tsx src/components/chat/ReadOnlyNote.tsx src/components/chat/active-subagents.ts src/components/chat/agent-options/AgentOptionsMenu.stories.tsx src/components/chat/agent-options/AgentOptionsMenu.test.tsx src/components/chat/agent-options/AgentOptionsMenu.tsx src/components/chat/agent-options/AgentOptionsPanel.test.tsx src/components/chat/agent-options/AgentOptionsPanel.tsx src/components/chat/agent-options/use-agent-options.test.tsx src/components/chat/agent-options/use-agent-options.ts src/components/chat/conversation-design.css src/components/function-call/FunctionCallCard.tsx src/components/permissions/PermissionModePicker.tsx src/components/ui/Select.tsx src/lib/backend/acp-options.test.ts src/lib/backend/acp-options.ts src/lib/conversations-context.tsx && pnpm lint:design
       - name: All tests of the console
         if: ${{ !cancelled() }}
         run: cd ade/web && pnpm exec vitest run
