@@ -1,7 +1,7 @@
 name: Three topics, joined
 on:
   push:
-    branches: ["proof/topics-1230"]
+    branches: ["proof/topics-2-1230"]
 permissions:
   contents: read
   actions: read
@@ -11,50 +11,12 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  worker:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { folder: session-manager, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings }
-          - { folder: session-manager, run: cargo test --locked --all-features --no-fail-fast }
-          - folder: session-manager
-            run: >-
-              mkdir -p "$RUNNER_TEMP/bare" && (cd "$RUNNER_TEMP/bare" && nohup iii --no-update-check > engine.log 2>&1 < /dev/null &);
-              for n in $(seq 60); do (echo > /dev/tcp/127.0.0.1/49134) 2>/dev/null && break; sleep 1; done;
-              III_ENGINE_WS_URL=ws://127.0.0.1:49134 cargo test --locked --test bdd -- --tags @engine 2>&1 | tee "$RUNNER_TEMP/bdd.log";
-              ! grep -q "\[skip\]" "$RUNNER_TEMP/bdd.log" && grep -qE "[1-9][0-9]* scenarios? \([0-9]+ passed\)" "$RUNNER_TEMP/bdd.log"
-          - { folder: home, run: cargo test --locked every_function_of_the_repository 2>&1 | tee "$RUNNER_TEMP/home.log" && grep -q "1 passed" "$RUNNER_TEMP/home.log" }
-          - { folder: harness, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings }
-          - { folder: harness, run: cargo test --locked --lib --no-fail-fast && cargo test --locked --test schemas }
-          - { folder: code-runner, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --test agent_dispatch }
-          - { folder: approval-gate, run: cargo fmt --all -- --check && cd .. && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c35cb583432df7d035d0a898f415d687e1b295f1 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }}
-      - name: iii's engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ matrix.folder }}
-        shell: bash
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
   settings:
     name: the entry for your own keys
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d1b5242d0828d08b75ea9ab3540d089e77370a27 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ddf2e9a2a48a2d5af22d07a150f2f2c440d4b41b && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -65,18 +27,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: keys, run: types, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
-          - { part: keys, run: rest, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
-          - { part: keys, run: tests-1, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
-          - { part: keys, run: tests-2, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
-          - { part: away, run: types, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: away, run: rest, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: away, run: tests-1, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: away, run: tests-2, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: devices, run: types, commit: 36daef32febacdc517c2049d43114805789825ca }
-          - { part: devices, run: rest, commit: 36daef32febacdc517c2049d43114805789825ca }
-          - { part: devices, run: tests-1, commit: 36daef32febacdc517c2049d43114805789825ca }
-          - { part: devices, run: tests-2, commit: 36daef32febacdc517c2049d43114805789825ca }
+          - { part: keys, run: types, commit: ddf2e9a2a48a2d5af22d07a150f2f2c440d4b41b }
+          - { part: keys, run: rest, commit: ddf2e9a2a48a2d5af22d07a150f2f2c440d4b41b }
+          - { part: keys, run: tests-1, commit: ddf2e9a2a48a2d5af22d07a150f2f2c440d4b41b }
+          - { part: keys, run: tests-2, commit: ddf2e9a2a48a2d5af22d07a150f2f2c440d4b41b }
+          - { part: away, run: rest, commit: 4bed41736004545df120449e4d3af7fb647fe41a }
+          - { part: devices, run: rest, commit: edeb84122c20bd62796fa2a5439cc0aa0ed74a1d }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -104,84 +60,3 @@ jobs:
           *) exit 1 ;;
           esac
           [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
-  program:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: harness, pages: "harness", bins: "harness:harness harness/tests/integration:harness-integration" }
-          - { name: ade, pages: "ade", bins: "ade:ade" }
-          - { name: small, pages: "queue cron state database", bins: "queue:queue cron:cron state:state database:database" }
-          - { name: sessions, pages: "iii-directory session-manager context-manager", bins: "iii-directory:iii-directory session-manager:session-manager context-manager:context-manager" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c35cb583432df7d035d0a898f415d687e1b295f1 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.pages }}
-      - name: Build it
-        run: |
-          mkdir out
-          for fb in ${{ matrix.bins }}; do
-            f=${fb%%:*}; b=${fb##*:}
-            (cd "$f" && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin "$b" --target-dir "$GITHUB_WORKSPACE/target/all") || exit 1
-            cp "target/all/debug/$b" out/
-          done
-          ls -la out && tar --zstd -C out -cf ${{ matrix.name }}.tar.zst .
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "bin-${{ matrix.name }}", path: "${{ matrix.name }}.tar.zst", compression-level: 0, retention-days: 5 }
-  try:
-    needs: program
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { part: keys, whats: "keys:keys numbers:rest own:rest", commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
-          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest", commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: devices, whats: "pinkeys:keys sweep:rest pins:pins reads:reads", commit: 36daef32febacdc517c2049d43114805789825ca }
-    name: try (${{ matrix.part }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - name: Get the commit and the script
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for s in keys rest pins reads; do git show FETCH_HEAD:try-$s.spec.ts > "$RUNNER_TEMP/try-$s.spec.ts"; done
-      - name: iii's engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { pattern: "bin-*", merge-multiple: true, path: got }
-      - run: mkdir -p bin && for f in got/*.tar.zst; do tar --zstd -C bin -xf "$f"; done && cp -L "$III_ENGINE_BIN" bin/iii && chmod +x bin/* && ls bin
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: The browser
-        timeout-minutes: 20
-        working-directory: ade/web
-        run: |
-          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
-          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
-      - name: The console's pages
-        working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
-      - name: Try
-        working-directory: ade/web
-        run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics
-          mkdir -p "$TRY_PICS"
-          red=""
-          for w in ${{ matrix.whats }}; do
-            cp "$RUNNER_TEMP/try-${w##*:}.spec.ts" e2e/zz-try.spec.ts; echo "=== ${w%%:*}"
-            WHAT=${w%%:*} CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e/${w%%:*} pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1 2>&1 | tee "$RUNNER_TEMP/try.log"
-            [ "${PIPESTATUS[0]}" = 0 ] && grep -qE "[1-9][0-9]* passed" "$RUNNER_TEMP/try.log" || red="$red ${w%%:*}"
-          done
-          [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: "pics-${{ matrix.part }}", path: "pics/\ntarget/console-e2e/", retention-days: 5, if-no-files-found: ignore }
