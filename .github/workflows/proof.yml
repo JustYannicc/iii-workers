@@ -16,8 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "look: many on main", cold: true, at: 2e0e0c39d1b932d878405330c32cdee09111919b, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
-          - { name: "look: many with 3691", cold: true, at: 198d4a530bfcf4ebf1eabfe1505c16d52231f56e, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: many on main", cold: true, at: af1e7a403a971ff4d5ae30f1c2184c99ec34f6fb, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: many with 3691", cold: true, at: 26d4dfe960bc6e567126da00290d7bbe59389ded, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "fix: guard test", at: b03cebf1d891243c6f83643d38f45d697cc4fab2, folder: ade, run: "(cd web && pnpm exec tsc -b && pnpm exec biome check src/components/ui/endless-motion.test.ts && pnpm exec vitest run src/components/ui)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
