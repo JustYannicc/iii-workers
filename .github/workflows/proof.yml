@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2, COMMIT: 8cdb6f98c9fb2127d6090bc47b63ec3c635256c4, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
+env: { BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2, COMMIT: cb713bab1f5b021c68758eb3455a9942f3ed8c3e, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
 jobs:
   prove:
     name: ${{ matrix.name }}
