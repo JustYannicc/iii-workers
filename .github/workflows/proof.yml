@@ -1,4 +1,4 @@
-name: The harness decides what the person is told, together
+name: Putting chats away, the workers together
 on:
   push:
     branches: ["proof/**"]
@@ -15,10 +15,11 @@ jobs:
           - { what: "harness: clippy", page: "harness", run: "cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { what: "session-manager: tests", page: "", run: "cd session-manager && cargo test --locked --all-features" }
           - { what: "session-manager: clippy", page: "", run: "cd session-manager && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "the lock files of approval-gate and eval fit", page: "", run: "cargo metadata --locked --format-version 1 --manifest-path approval-gate/Cargo.toml > /dev/null && cargo metadata --locked --format-version 1 --manifest-path eval/Cargo.toml > /dev/null" }
+          - { what: "code-runner: tests and clippy", page: "", run: "cd code-runner && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
+          - { what: "harness: the scenarios are counted right", page: harness, run: "cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration" }
           - { what: "home: every line but the six browser ones main itself lacks", page: "", run: 'cd home && (UPDATE_GOLDENS=1 cargo test --locked every_function_of_the_repository || true) && git diff -U0 -- tests/golden/lines.txt | grep -E ''^[-+][^-+]'' > /tmp/d; cat /tmp/d; test "$(grep -c ''^+browser::'' /tmp/d)" = 6 && test "$(wc -l < /tmp/d)" = 6 && cargo test --locked' }
           - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
-    name: "notices: ${{ matrix.what }}"
+    name: "away: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -30,7 +31,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0abb78699ad144e5cac4d9d606fb64cd9a8c402d && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5d94decf345213b2015900372287c7eb51338b48 && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
