@@ -17,9 +17,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2641 with main", worker: acp-client, commit: d3f4a3a46d4e510ec0280cf03dc3cc16f0d152bf }
-          - { what: "2691 with main", worker: acp-client, commit: 9d36750de32d7c118bed2519b960fb94979d09b6 }
-          - { what: "2692 with main", worker: acp-client, commit: 8952f6813129515aa12eda69dda3058c0d6bec53 }
+          - { what: "2986 with main, and a chat goes on after a command", worker: acp-client, commit: b54ef97e4b1c7944bdf97125364905e792434753 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -39,19 +37,19 @@ jobs:
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
   page:
-    name: 2692 with main, the console's tests and types
+    name: 2986 with main, the console's tests and types
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       SKIP_UI_BUILD: "0"
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8952f6813129515aa12eda69dda3058c0d6bec53 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b54ef97e4b1c7944bdf97125364905e792434753 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Tests, types and style
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web
-          t=0; pnpm exec vitest run src/hooks/use-approval-settings.test.tsx src/components/chat/agent-options src/components/permissions src/lib/backend/acp-options.test.ts || t=1
+          t=0; pnpm exec vitest run src/components/chat/agent-options src/components/chat/ChatView.agent-options.test.tsx src/components/permissions src/lib/backend/acp-options.test.ts || t=1
           y=0; pnpm exec tsc -b || y=1
-          b=0; pnpm exec biome check src/hooks/use-approval-settings.ts || b=1
+          b=0; pnpm exec biome check src/components/chat/agent-options src/lib/backend/acp-options.ts || b=1
           echo "tests $t types $y style $b"; [ "$t$y$b" = 000 ]
