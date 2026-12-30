@@ -31,6 +31,9 @@ jobs:
           - { name: "3628: tests", commit: eb56ed8842bcae0c155d04480f906a1d5f291944, dir: mcp-client, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "3628: on a real engine", commit: eb56ed8842bcae0c155d04480f906a1d5f291944, dir: mcp-client, run: "bash \"$RUNNER_TEMP/with-engine.sh\" cargo test --locked --all-features --test engine -- --nocapture" }
           - { name: "3628: Clippy, formatting", commit: eb56ed8842bcae0c155d04480f906a1d5f291944, dir: mcp-client, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((f + $?))" }
+          - { name: "2894: the scripts' tests", commit: e9a8add8ec80c2d659abc808ab8be7ce215b3d02, dir: ade/web, run: "cd ../..; pip install --quiet --break-system-packages pytest pytest-xdist pyyaml; pytest -n auto .github/scripts/tests/" }
+          - { name: "2894: the console's own rules, types, design rules", commit: e9a8add8ec80c2d659abc808ab8be7ce215b3d02, dir: ade/web, run: "pnpm exec vitest run eslint-rules scripts/check-new.test.mjs; a=$?; pnpm run typecheck; b=$?; pnpm run lint:design; exit $((a + b + $?))" }
+          - { name: "2894: each check as ci.yml runs it", commit: e9a8add8ec80c2d659abc808ab8be7ce215b3d02, dir: ade/web, run: "cd ../..; python3 .github/scripts/file_size.py --base HEAD^1 --over warn --growth warn | tail -n 15; a=${PIPESTATUS[0]}; pnpm --filter chat-app lint:new --base HEAD^1 --warn | tail -n 15; b=${PIPESTATUS[0]}; python3 .github/scripts/unused_code.py --base HEAD^1 | tail -n 15; exit $((a + b + ${PIPESTATUS[0]}))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
