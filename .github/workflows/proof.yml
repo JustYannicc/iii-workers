@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 64dc7263379807ab4f0f715fdac2fe7ac9bad207
+      COMMIT: c25afd8753bb821cfe4a50e47db26e05e3321928
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -21,14 +21,14 @@ jobs:
       - name: Run
         run: |
           cd work/ade/web; set +e
-          npx tsc --noEmit -p tsconfig.app.json; y=$?; pnpm exec biome check --diagnostic-level=error src/components/chat/Composer.drop-folder.test.tsx src/components/chat/Composer.tsx src/components/chat/Composer.undo-file.test.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/FileMentionsPlugin.tsx src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/composer-markdown.test.ts src/components/chat/lexical/composer-markdown.ts src/components/chat/lexical/diff-lines.ts src/components/chat/lexical/fence.ts src/components/chat/lexical/paste-prompt.ts src/components/chat/lexical/pasted-trigger.ts src/components/chat/use-file-drop.ts src/lib/attachments/draft-attachments.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/from-files.ts; b=$?; npx eslint --quiet $(echo src/components/chat/Composer.drop-folder.test.tsx src/components/chat/Composer.tsx src/components/chat/Composer.undo-file.test.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/FileMentionsPlugin.tsx src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/composer-markdown.test.ts src/components/chat/lexical/composer-markdown.ts src/components/chat/lexical/diff-lines.ts src/components/chat/lexical/fence.ts src/components/chat/lexical/paste-prompt.ts src/components/chat/lexical/pasted-trigger.ts src/components/chat/use-file-drop.ts src/lib/attachments/draft-attachments.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/from-files.ts | tr ' ' '\n' | grep -v test); e=$?
+          npx tsc --noEmit -p tsconfig.app.json; y=$?; pnpm exec biome check --diagnostic-level=error src/components/chat/Composer.drop-folder.test.tsx src/components/chat/Composer.tsx src/components/chat/Composer.undo-file.test.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/FileMentionsPlugin.tsx src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/composer-markdown.test.ts src/components/chat/lexical/composer-markdown.ts src/components/chat/lexical/diff-lines.ts src/components/chat/lexical/fence.ts src/components/chat/lexical/paste-prompt.ts src/components/chat/lexical/pasted-trigger.ts src/components/chat/use-file-drop.ts src/lib/attachments/draft-attachments.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/from-files.test.ts src/lib/attachments/from-files.ts; b=$?; npx eslint --quiet $(echo src/components/chat/Composer.drop-folder.test.tsx src/components/chat/Composer.tsx src/components/chat/Composer.undo-file.test.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/FileMentionsPlugin.tsx src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/composer-markdown.test.ts src/components/chat/lexical/composer-markdown.ts src/components/chat/lexical/diff-lines.ts src/components/chat/lexical/fence.ts src/components/chat/lexical/paste-prompt.ts src/components/chat/lexical/pasted-trigger.ts src/components/chat/use-file-drop.ts src/lib/attachments/draft-attachments.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/from-files.test.ts src/lib/attachments/from-files.ts | tr ' ' '\n' | grep -v test); e=$?
           echo "types $y biome $b eslint $e"; [ $((y + b + e)) = 0 ]
   tests:
     name: "what is typed, pasted and dropped goes in as it is: the tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 64dc7263379807ab4f0f715fdac2fe7ac9bad207
+      COMMIT: c25afd8753bb821cfe4a50e47db26e05e3321928
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
