@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: "8b54697bb3b3424a0b2bc5d3a1162e25cea70241"
+  COMMIT: "650a7c999538941583d55d984854e62df2d7f7df"
 jobs:
   look:
     name: Settings before and after, and what a click does
@@ -83,8 +83,6 @@ jobs:
         run: |
           rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
-      - run: cargo fmt --all -- --check
-        working-directory: ade
       - run: cargo build --locked
         working-directory: ade
       - name: iii's engine, its released workers, and this ADE worker
@@ -111,3 +109,6 @@ jobs:
         if: always()
         working-directory: ade
         run: III_URL=ws://127.0.0.1:9 III_ENGINE_WS_URL=ws://127.0.0.1:9 cargo test --locked configuration && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo fmt --all -- --check
+        if: always()
+        working-directory: ade
