@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2, COMMIT: 50d42a04b9f1d2e04d867d0a0884af8ea7507918, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
+env: { BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2, COMMIT: ab7252010548a0a45090a2ce7ac297f3764307cc, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
 jobs:
   prove:
     name: ${{ matrix.name }}
@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - { name: "iii's main: the reading proved, and 80 runs counted (red ones are expected, see the log)", what: before }
-          - { name: "With the change: 80 runs, all green", what: after }
+          - { name: "With the change: 80 runs all green, and red once the worker replays nothing", what: after }
           - { name: "With the change: workflow's every test, Clippy and format", what: suite }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -50,6 +50,16 @@ jobs:
         if: matrix.what == 'after'
         working-directory: workflow
         run: bash "$RUNNER_TEMP/count.sh" after
+      - name: It still finds the fault it is there for
+        if: matrix.what == 'after'
+        working-directory: workflow
+        run: |
+          test "$(grep -c 'tokio::spawn(replay(deps, obs, run_id));' src/events.rs)" = 1
+          sed -i 's/tokio::spawn(replay(deps, obs, run_id));/drop((deps, obs, run_id));/' src/events.rs
+          cargo test --locked --all-features --test run_completed --no-run
+          red=0; for i in 1 2 3; do cargo test --locked --all-features --test run_completed -- --exact a_run_that_ends_while_its_observer_is_added_reaches_it_once > "$RUNNER_TEMP/fault-$i.txt" 2>&1 || red=$((red+1)); done
+          grep -h "panicked at" -A1 "$RUNNER_TEMP"/fault-*.txt | cut -c1-200
+          echo "COUNT without the replay: $red of 3 red"; test $red = 3
       - name: Every test, Clippy and format
         if: matrix.what == 'suite'
         working-directory: workflow
