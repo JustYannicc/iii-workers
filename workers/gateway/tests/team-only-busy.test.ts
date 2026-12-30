@@ -283,3 +283,37 @@ test("a request whose caller left before it began is over as well", async () => 
     .catch(() => {});
   assert.equal(progress.now(), "idle");
 });
+
+test.each([
+  ["the pool stops", "readiness", "version", 503, true],
+  ["there is no such model", undefined, "unheard-of", 404, false],
+] as const)(
+  "a request that ends because %s says whether it was in vain",
+  async (_what, stop, model, status, vain) => {
+    const said: boolean[] = [];
+    const sample = fixture(stop, undefined, {
+      asked:
+        () =>
+        (failed = false) => {
+          said.push(failed);
+        },
+      fresh: yes,
+    });
+    const { signal } = new AbortController();
+    const authorized = await sample.authorize("key", signal);
+    const request = parseInference(
+      "/v1/responses",
+      Buffer.from(JSON.stringify({ model })),
+      false
+    );
+    assert.ok(request);
+    const refused = await authorized.dispatch(request, {
+      signal,
+      write: async () => {
+        await Promise.resolve();
+      },
+    });
+    assert.equal(refused?.status, status);
+    assert.deepEqual(said, [vain]);
+  }
+);

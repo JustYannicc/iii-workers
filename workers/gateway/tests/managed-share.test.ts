@@ -2,27 +2,17 @@
 // writer, and the writer hears how many that were.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer, request } from "node:http";
+import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { onTestFinished, test, vi } from "vitest";
+import { test, vi } from "vitest";
 import { WebSocket } from "ws";
 
 import { queueShare } from "../src/queue-share.ts";
 import { teamDoor } from "../src/team/transport.ts";
-import { fixture } from "./managed-fixture.ts";
+import { begin, fixture, init } from "./managed-fixture.ts";
 
 const alone = 75;
-const init = (key: string, headers = {}) => ({
-  method: "POST",
-  headers: {
-    authorization: `Bearer ${key}`,
-    "content-type": "application/json",
-    ...headers,
-  },
-  body: '{"model":"alias"}',
-});
-
 const unused = async () => {
   await Promise.reject(new Error("not used here"));
 };
@@ -86,32 +76,6 @@ test("beyond the share nothing connects to the writer", async () => {
   answerAll();
   await Promise.all([...sent, other.answer]);
 });
-
-interface Answered {
-  status: number | undefined;
-}
-
-/** Begins a request and leaves its content open. Undefined until it is answered. */
-const begin = (port: number, key: string, headers = {}) => {
-  const answer: Answered = { status: undefined };
-  const sending = request({
-    port,
-    host: "127.0.0.1",
-    method: "POST",
-    path: "/v1/responses",
-    agent: false,
-    headers: { ...init(key).headers, ...headers },
-  });
-  sending.on("response", (res) => {
-    answer.status = res.statusCode;
-    res.resume();
-  });
-  sending.on("error", () => {});
-  onTestFinished(() => {
-    sending.destroy();
-  });
-  return { answer, sending };
-};
 
 test("a caller who asks before sending the content gets no more places for that", async () => {
   const { gate } = await holding();
