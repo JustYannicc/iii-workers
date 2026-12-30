@@ -96,7 +96,11 @@ const binding = (
     )
     .digest("hex");
 
-const cellKey = ({ team, provider, model }: Turn) =>
+const cellKey = ({
+  team,
+  provider,
+  model,
+}: Pick<Turn, "model" | "provider" | "team">) =>
   JSON.stringify([team, provider, model]);
 export class Contributions {
   readonly #bucket: number;
@@ -113,7 +117,7 @@ export class Contributions {
     this.#bucket = bucket;
   }
 
-  populate(turn: Turn) {
+  populate(turn: Pick<Turn, "bucket" | "model" | "provider" | "team">) {
     const { bucket, team, provider, model } = turn;
     if (bucket !== this.#bucket) {
       return false;
