@@ -56,3 +56,8 @@ jobs:
       - name: All tests of the console
         if: ${{ !cancelled() }}
         run: cd ade/web && pnpm exec vitest run
+      - name: The harness's and the console's own pages
+        if: ${{ !cancelled() }}
+        run: |
+          (cd harness/ui && pnpm run build && pnpm test)
+          (cd ade/ui && pnpm run build && pnpm test)
