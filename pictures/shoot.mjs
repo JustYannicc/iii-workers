@@ -26,7 +26,7 @@ await Promise.all(['light', 'dark'].flatMap((theme) => [['desktop', 1280], ['pho
     const body = files.get(path)
     return body === undefined ? route.fulfill({ status: 404 }) : route.fulfill({ contentType: types[path.split('.').pop()] ?? 'application/octet-stream', body: typeof body === 'string' ? body : Buffer.from(body) })
   })
-  await page.goto('http://ade.test/'); await page.waitForSelector('[data-part]', { timeout: 20000 }); await page.waitForTimeout(600)
+  await page.goto('http://ade.test/'); await page.waitForSelector('[data-part]', { state: 'attached', timeout: 20000 }); await page.waitForTimeout(600)
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   const over = await page.evaluate(() => [...document.querySelectorAll('[data-part]')].filter((part) => { const right = (part.firstElementChild ?? part).getBoundingClientRect().right; return [...part.querySelectorAll('*')].some((e) => { const range = document.createRange(); range.selectNodeContents(e); return !e.closest('.sr-only') && range.getBoundingClientRect().right > Math.max(right, part.getBoundingClientRect().right) + 1 }) }).map((part) => part.dataset.part))
   console.log(theme, name, 'too wide:', over.join(' ') || 'none')
