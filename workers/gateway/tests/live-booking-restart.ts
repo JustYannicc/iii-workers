@@ -124,16 +124,19 @@ const everyPoint = ({ next, open }: Site) =>
     assert.deepEqual([sent.length, yield* booked], [count, before]);
     console.log("PASS a refusal after a proven rollback stops nothing");
 
-    const begun = now.begun.length;
-    next.strike = { at: "terminal", point: "inside" };
+    const denials = sql`SELECT count(*)::int AS n FROM gateway_outbox
+      WHERE turn->>'status'='denied' AND ready`;
+    yield* now.outbox.writeRefusals;
+    const [earlier] = yield* denials;
     next.remaining = 0;
     const { reply } = yield* now.ask();
+    next.remaining = plenty;
     assert.deepEqual([reply?.status, now.faults], [429, []]);
-    assert.deepEqual(
-      yield* sql`SELECT turn->>'status' AS status, ready FROM gateway_outbox
-        WHERE delivery IN ${sql.in(now.begun.slice(begun))}`,
-      [{ status: "denied", ready: true }]
-    );
+    // It costs no transaction until the next pass writes it.
+    assert.deepEqual((yield* denials)[0], earlier);
+    assert.equal(yield* now.outbox.writeRefusals, 1);
+    assert.equal(yield* now.outbox.writeRefusals, 0);
+    assert.equal((yield* denials)[0]?.n, Number(earlier?.n) + 1);
     console.log("PASS a refused request is recorded once");
   });
 

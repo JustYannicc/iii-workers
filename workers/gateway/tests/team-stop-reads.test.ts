@@ -96,44 +96,21 @@ const refusal = async (kind: Refused["kind"], stop?: Stop) => {
   }
 };
 
-const denial = [
-  ...admission,
-  "initial inventory",
-  "denial verification",
-  "initial inventory",
-  "transaction",
-];
-const written = [...denial, "lease", "begin", "failed"];
 const capacity = { code: "capacity", status: 429, retryAfterSeconds: 1 };
 const begin = "database::beginTransaction";
 const write = "database::transactionExecute";
 const commit = "database::commitTransaction";
 const rollback = "database::rollbackTransaction";
-const denied = {
-  calls: [
-    ...written,
-    "lease",
-    { code: "inventory_unavailable", status: 503, retryAfterSeconds: 5 },
-  ],
-  committed: ["failed"],
-  transactions: [begin, write, commit],
-};
-
-test("a stop while opening a denial transaction prevents its first lease read and rolls back", async () => {
-  assert.deepEqual(await refusal("denial"), denied);
-  assert.deepEqual(await refusal("denial", "transaction"), {
-    calls: [...denial, "stop", "settlement_failed", unavailable],
+test("a refusal is only noted, without a second check, a lease read or a transaction", async () => {
+  assert.deepEqual(await refusal("denial"), {
+    calls: [
+      ...admission,
+      "initial inventory",
+      "failed",
+      { code: "inventory_unavailable", status: 503, retryAfterSeconds: 5 },
+    ],
     committed: [],
-    transactions: [begin, rollback],
-  });
-});
-
-test("a stop while finishing a denial prevents its final lease read and rolls back the write", async () => {
-  assert.deepEqual(await refusal("denial"), denied);
-  assert.deepEqual(await refusal("denial", "failed"), {
-    calls: [...written, "stop", "settlement_failed", unavailable],
-    committed: [],
-    transactions: [begin, write, rollback],
+    transactions: [],
   });
 });
 
