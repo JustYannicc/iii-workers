@@ -74,6 +74,10 @@ const asMine = async (
         readOnlyOnly: [],
         reads: [],
         reviewedWorkers: [],
+        personAnyHarness: [],
+        personChats: [],
+        personHarnesses: [],
+        personTurns: [],
         trustedMcpServers: [],
       })
     ),
@@ -234,6 +238,10 @@ test("status reports the ownSessionReads the guard runs with, so verify compares
         readOnlyOnly: [],
         reads: [],
         reviewedWorkers: [],
+        personAnyHarness: [],
+        personChats: [],
+        personHarnesses: [],
+        personTurns: [],
         trustedMcpServers: [],
       })
     ),

@@ -56,6 +56,15 @@ export const settings = defineSettings({
       title: "Rules for default_deny mode",
       fields: ["reviewedWorkers", "reads", "asks"],
     },
+    {
+      title: "Only in chats a person started",
+      fields: [
+        "personChats",
+        "personTurns",
+        "personHarnesses",
+        "personAnyHarness",
+      ],
+    },
     { title: "Chats' own files and messages", fields: ["ownSessionReads"] },
     { title: "Without the approval gate", fields: ["changesNeedGate"] },
   ],
@@ -148,6 +157,22 @@ export const settings = defineSettings({
     asks: ids(
       "Functions that need approval",
       "In default_deny mode, run these functions only once you approve the call or choose Approve always in that chat, and block them while the approval gate does not ask for them."
+    ),
+    personChats: ids(
+      "Functions for chats a person started",
+      "In default_deny mode, let agents call these functions only in a chat a person started, each written as a function ID or namespace/ID."
+    ),
+    personTurns: ids(
+      "Functions that also need a person's turn",
+      "In default_deny mode, let agents call these functions only in a chat a person started and only while nothing from outside, such as an email, began or joined the current turn."
+    ),
+    personHarnesses: ids(
+      "Harnesses whose chats count",
+      "Count only chats that run in the harnesses named here, such as claude-code, as chats a person started, with an empty list counting none."
+    ),
+    personAnyHarness: ids(
+      "Functions open in every harness",
+      "For these of the functions above, count chats in any harness, going by who began the turn alone in iii’s own chats, each written as a function ID or namespace/ID."
     ),
   }),
 });

@@ -71,6 +71,10 @@ const at = (rules: Rules, registered: Registered, namespace = "default") =>
       reads: [],
       registry: registryOf(registered),
       reviewedWorkers: [],
+      personAnyHarness: [],
+      personChats: [],
+      personHarnesses: [],
+      personTurns: [],
       ...rules,
     },
     { functionId: registered.function_id, namespace }
@@ -159,6 +163,10 @@ test("a call that may reach two registrations takes the stricter of what opens t
       reads: [READS],
       registry: twice,
       reviewedWorkers: [],
+      personAnyHarness: [],
+      personChats: [],
+      personHarnesses: [],
+      personTurns: [],
     },
     { functionId: FIND, namespace: undefined }
   );
@@ -345,6 +353,10 @@ const run = async <A, E>(
         readOnlyOnly: deployment.readOnlyOnly ?? ["mcp::*"],
         reads: deployment.reads ?? [],
         reviewedWorkers: deployment.reviewed ?? [],
+        personAnyHarness: [],
+        personChats: [],
+        personHarnesses: [],
+        personTurns: [],
         trustedMcpServers: deployment.trusted ?? ["sentry-*"],
       })
     ),
@@ -630,6 +642,10 @@ test("a reviewed worker's marks come after a whole service on asks", () => {
       reads: [],
       registry: registryOf(read),
       reviewedWorkers: ["mcp-client"],
+      personAnyHarness: [],
+      personChats: [],
+      personHarnesses: [],
+      personTurns: [],
     },
     { functionId: MOVE, namespace: "default" }
   );

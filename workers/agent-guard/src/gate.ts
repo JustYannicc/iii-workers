@@ -290,6 +290,12 @@ const approvedAlways = (functionId: string, where: Where, session: string) => {
 };
 
 /**
+ * How long the gate may take to say it. It reads the chat's mode first, for which it gives itself up
+ * to three seconds on a busy machine: without its answer the guard refuses what should have asked.
+ */
+const HOLDS_WITHIN = Duration.seconds(4);
+
+/**
  * Whether a call of this function goes on only by the person's yes in `session`. The gate's floor
  * must put it in always_ask, which no allow rule lifts (the probe sees no arguments, so an allow
  * rule constrained on them could let the real call through where the probe held it), and its
@@ -307,7 +313,7 @@ export const gateHolds = (
   Effect.all(
     [
       call(evaluate, probeOf(functionId, where, session), {
-        timeout: Duration.seconds(2),
+        timeout: HOLDS_WITHIN,
       }).pipe(
         Effect.flatMap(({ verdict }) =>
           verdict === "allow"
@@ -323,7 +329,7 @@ export const gateHolds = (
       ([probe, floored]) =>
         probe && floored(functionId, where.namespace ?? where.implicit)
     ),
-    Effect.timeout(Duration.seconds(2)),
+    Effect.timeout(HOLDS_WITHIN),
     Effect.orElseSucceed(() => false)
   );
 

@@ -1,10 +1,11 @@
 // The guard: the harness asks it before every function an agent calls, in every session. In mode
 // `list` it denies a function on its list; in mode `default_deny` it also denies every function
 // nobody classified for agents (src/decide.ts). It reads the function's id and namespaces, and of
-// the call's arguments only `session_id` and `attachment_id` (src/own-session.ts): the hook is
-// registered asking for those fields, so nothing else of a call's arguments reaches this worker.
-import { Clock, Effect, Layer, Ref } from "effect";
-import { EvlogLogger, implement, observe } from "iii-effect";
+// the call's arguments only `session_id` and `attachment_id` (src/own-session.ts), and whose chat and
+// turn it is, as the harness says it (src/person-chats.ts): the hook is registered asking for those fields, so nothing else of a call's arguments reaches this worker.
+import { Clock, Duration, Effect, Layer, Option, Ref } from "effect";
+import type { Schema } from "effect";
+import { EvlogLogger, implement, knownCaller, observe } from "iii-effect";
 
 import type { ClassesRef } from "./classes.ts";
 import { preCall, status } from "./contracts.ts";
@@ -15,10 +16,12 @@ import { firstMatch, inventoryMatcher } from "./globs.ts";
 import { markOfFunction } from "./marks.ts";
 import { holdsFile, otherSession, scopeOf, unchecked } from "./own-session.ts";
 import type { CallArguments } from "./own-session.ts";
+import { originOf, UNSAID } from "./person-chats.ts";
+import type { Origin } from "./person-chats.ts";
 import { admit } from "./rates.ts";
 import type { RegistryRef } from "./registry.ts";
 import { settings } from "./settings.ts";
-import { gateStanding, hooksNow } from "./standing.ts";
+import { gateStanding, HARNESS, hooksNow } from "./standing.ts";
 
 /** What the guard knows now: its settings, the engine's functions and the person's choices. */
 export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
@@ -29,6 +32,10 @@ export const knownNow = (registry: RegistryRef, classes: ClassesRef) =>
       classes: yield* Ref.get(classes),
       deny: current.deny,
       mode: current.mode,
+      personAnyHarness: current.personAnyHarness,
+      personChats: current.personChats,
+      personHarnesses: current.personHarnesses,
+      personTurns: current.personTurns,
       reads: current.reads,
       registry: yield* Ref.get(registry),
       reviewedWorkers: current.reviewedWorkers,
@@ -53,8 +60,13 @@ const REFUSED: Readonly<
     `${id} is not for agents on this engine (agent-guard: ${matched}). ${FOR_THE_PERSON}`,
   not_registered: (id) =>
     `${id} is not a function agent-guard knows on this engine, so it is refused. Check the id with engine::functions::list.`,
+  not_persons_chat: (id, by) =>
+    `${id}${by} did not run. It is only for chats the person started, in the harnesses this engine names for it, and this call is not known to come from one (agent-guard). Tell the person at once and don't look for another way: they can do it themselves, or ask for it in a chat they start.`,
+  not_persons_turn: (id, by) =>
+    `${id}${by} did not run. This chat can't do that now, because something in this turn came from outside (agent-guard). Tell the person at once and don't look for another way: their next message here makes it possible again.`,
   person: (id, by) =>
     `${id}${by} is never for agents on this engine (agent-guard). ${FOR_THE_PERSON}`,
+  persons_chat: (id, by) => `${id}${by} is refused (agent-guard).`,
   reviewed_mark: (id, by) => `${id}${by} is refused (agent-guard).`,
   reviewed_unmarked: (id, by) =>
     `${id}${by} is a write without a mark saying who it reaches, so it is not for agents. ${FOR_THE_PERSON}`,
@@ -120,6 +132,65 @@ const lacksGate = (verdict: Verdict) =>
     return gate !== "standing";
   });
 
+/** What decides by where the call comes from: the wide event says what the harness said of it. */
+const BY_ORIGIN: ReadonlySet<Basis> = new Set([
+  "persons_chat",
+  "not_persons_chat",
+  "not_persons_turn",
+]);
+
+/**
+ * How long the engine may take to say who called, of the eight seconds the harness gives the hook:
+ * asked once per connection, before the question whether the gate stands (src/standing.ts).
+ */
+const CALLER_WITHIN = Duration.seconds(1);
+
+/** Whether the harness itself asks, as the engine has it. Not known in time is no. */
+const asksAsHarness = knownCaller.pipe(
+  Effect.map(
+    ({ name, recognition }) => recognition === "recognised" && name === HARNESS
+  ),
+  // Inside the hook's own time, so the agent hears a reason and not that the hook was late.
+  Effect.timeoutOption(CALLER_WITHIN),
+  Effect.map(Option.getOrElse(() => false))
+);
+
+/**
+ * What the call says of where it comes from: the guard takes this from the harness's own call.
+ */
+const originFrom = (
+  { personChats, personTurns }: Known,
+  functionId: string,
+  said: () => Origin
+) =>
+  [...personChats, ...personTurns].some(
+    (entry) => entry === functionId || entry.endsWith(`/${functionId}`)
+  )
+    ? asksAsHarness.pipe(Effect.map((harness) => (harness ? said() : UNSAID)))
+    : Effect.succeed(UNSAID);
+
+const noteOrigin = ({ basis }: Verdict, from: Origin) =>
+  Effect.gen(function* note() {
+    if (BY_ORIGIN.has(basis)) {
+      const log = yield* EvlogLogger;
+      log.set({ guard: { from } });
+    }
+  });
+
+/**
+ * Whether the harness asks about a held call once more, as it runs. A limit counted it when it was
+ * held: a yes given since must not meet the limit the call already took.
+ */
+const isSecondLook = (resumeAfter: Schema.Json | undefined) =>
+  Effect.gen(function* second() {
+    const again = resumeAfter !== undefined && (yield* asksAsHarness);
+    if (again) {
+      const log = yield* EvlogLogger;
+      log.set({ guard: { again } });
+    }
+    return again;
+  });
+
 const reasonOf = (functionId: string, verdict: Verdict): string =>
   verdict.decision === "continue"
     ? ""
@@ -150,137 +221,146 @@ export const markRule = (
 };
 
 export const preCallLive = (registry: RegistryRef, classes: ClassesRef) =>
-  implement(preCall, ({ call: request, session_id }) =>
-    Effect.gen(function* guard() {
-      const log = yield* EvlogLogger;
-      const loaded = yield* settings.loaded;
-      const known = yield* knownNow(registry, classes);
-      const namespace =
-        request.namespace ?? request.implicit_namespace ?? undefined;
-      const verdict: Verdict = loaded
-        ? decide(known, { functionId: request.function_id, namespace })
-        : { basis: "starting", decision: "deny" };
-      // A session read kept to its own session: another session's is refused (src/own-session.ts).
-      const elsewhere = yield* sessionRefusal(
-        request.function_id,
-        session_id,
-        request.arguments,
-        verdict
-      );
-      if (elsewhere !== undefined) {
-        log.set({
-          guard: {
-            decision: "deny",
-            function: request.function_id,
-            mode: known.mode,
-          },
-        });
-        return { decision: "deny" as const, reason: elsewhere };
-      }
-      if (yield* lacksGate(verdict)) {
+  implement(
+    preCall,
+    ({ by_person, call: request, harness, resume_after, session_id }) =>
+      Effect.gen(function* guard() {
+        const log = yield* EvlogLogger;
+        const loaded = yield* settings.loaded;
+        const known = yield* knownNow(registry, classes);
+        const namespace =
+          request.namespace ?? request.implicit_namespace ?? undefined;
+        const from = yield* originFrom(known, request.function_id, () =>
+          originOf(harness, by_person)
+        );
+        const verdict: Verdict = loaded
+          ? decide(known, { from, functionId: request.function_id, namespace })
+          : { basis: "starting", decision: "deny" };
+        yield* noteOrigin(verdict, from);
+        // A session read kept to its own session: another session's is refused (src/own-session.ts).
+        const elsewhere = yield* sessionRefusal(
+          request.function_id,
+          session_id,
+          request.arguments,
+          verdict
+        );
+        if (elsewhere !== undefined) {
+          log.set({
+            guard: {
+              decision: "deny",
+              function: request.function_id,
+              mode: known.mode,
+            },
+          });
+          return { decision: "deny" as const, reason: elsewhere };
+        }
+        if (yield* lacksGate(verdict)) {
+          log.set({
+            guard: {
+              basis: verdict.basis,
+              decision: "deny",
+              function: request.function_id,
+              mode: known.mode,
+            },
+          });
+          return { decision: "deny" as const, reason: GATE_AWAY };
+        }
+        // A function classified `asks` goes on only while the gate holds it for the person, or while
+        // they approved it for this chat.
+        const held =
+          verdict.decision === "continue" && verdict.asks
+            ? yield* gateHolds(
+                request.function_id,
+                {
+                  implicit: request.implicit_namespace ?? undefined,
+                  namespace: request.namespace ?? undefined,
+                },
+                session_id ?? PAGE_SESSION
+              )
+            : true;
         log.set({
           guard: {
             basis: verdict.basis,
-            decision: "deny",
+            decision: held ? verdict.decision : "deny",
             function: request.function_id,
             mode: known.mode,
           },
         });
-        return { decision: "deny" as const, reason: GATE_AWAY };
-      }
-      // A function classified `asks` goes on only while the gate holds it for the person, or while
-      // they approved it for this chat.
-      const held =
-        verdict.decision === "continue" && verdict.asks
-          ? yield* gateHolds(
-              request.function_id,
-              {
-                implicit: request.implicit_namespace ?? undefined,
-                namespace: request.namespace ?? undefined,
-              },
-              session_id ?? PAGE_SESSION
+        if (verdict.decision === "deny" && verdict.matched !== undefined) {
+          log.set({ guard: { matched: verdict.matched } });
+        }
+        if (!held) {
+          log.set({ guard: { gate_holds: false } });
+        }
+        if (session_id !== undefined) {
+          log.set({ guard: { session: session_id } });
+        }
+        if (!held) {
+          return {
+            decision: "deny" as const,
+            reason: `${request.function_id} may be used by agents only with the person's approval of each call, and approval-gate would not hold it now, so it is refused.`,
+          };
+        }
+        if (verdict.decision === "deny") {
+          return {
+            decision: "deny" as const,
+            reason: reasonOf(request.function_id, verdict),
+          };
+        }
+        // A function judged by its mark (an MCP server's tools): open only when it says it reads,
+        // as the engine has it now. In mode default_deny this only ever refuses.
+        const { rateLimits, readOnlyOnly, trustedMcpServers } =
+          yield* settings.get;
+        // A call that would go on counts against its limit, if one names it (src/rates.ts). A count
+        // that cannot be read refuses the call.
+        const admitted = Effect.gen(function* count() {
+          if (yield* isSecondLook(resume_after)) {
+            return { decision: "continue" as const };
+          }
+          const now = new Date(yield* Clock.currentTimeMillis);
+          const why = yield* admit(
+            rateLimits,
+            request.function_id,
+            namespace,
+            now
+          ).pipe(
+            Effect.catch(() =>
+              Effect.succeed(
+                `${request.function_id} is refused: agent-guard could not read how often agents called it (rateLimits), and refuses until it can.`
+              )
             )
-          : true;
-      log.set({
-        guard: {
-          basis: verdict.basis,
-          decision: held ? verdict.decision : "deny",
-          function: request.function_id,
-          mode: known.mode,
-        },
-      });
-      if (verdict.decision === "deny" && verdict.matched !== undefined) {
-        log.set({ guard: { matched: verdict.matched } });
-      }
-      if (!held) {
-        log.set({ guard: { gate_holds: false } });
-      }
-      if (session_id !== undefined) {
-        log.set({ guard: { session: session_id } });
-      }
-      if (!held) {
-        return {
-          decision: "deny" as const,
-          reason: `${request.function_id} may be used by agents only with the person's approval of each call, and approval-gate would not hold it now, so it is refused.`,
-        };
-      }
-      if (verdict.decision === "deny") {
-        return {
-          decision: "deny" as const,
-          reason: reasonOf(request.function_id, verdict),
-        };
-      }
-      // A function judged by its mark (an MCP server's tools): open only when it says it reads,
-      // as the engine has it now. In mode default_deny this only ever refuses.
-      const { rateLimits, readOnlyOnly, trustedMcpServers } =
-        yield* settings.get;
-      // A call that would go on counts against its limit, if one names it (src/rates.ts). A count
-      // that cannot be read refuses the call.
-      const admitted = Effect.gen(function* count() {
-        const now = new Date(yield* Clock.currentTimeMillis);
-        const why = yield* admit(
-          rateLimits,
+          );
+          if (why === undefined) {
+            return { decision: "continue" as const };
+          }
+          log.set({ guard: { decision: "deny", rate_limited: true } });
+          return { decision: "deny" as const, reason: why };
+        });
+        const byMark = markRule(
+          verdict,
+          readOnlyOnly,
+          request.function_id,
+          namespace
+        );
+        if (byMark === undefined) {
+          return yield* admitted;
+        }
+        const mark = yield* markOfFunction(
           request.function_id,
           namespace,
-          now
-        ).pipe(
-          Effect.catch(() =>
-            Effect.succeed(
-              `${request.function_id} is refused: agent-guard could not read how often agents called it (rateLimits), and refuses until it can.`
-            )
-          )
+          trustedMcpServers,
+          verdict.onlyMarked !== undefined
         );
-        if (why === undefined) {
-          return { decision: "continue" as const };
+        log.set({ guard: { mark: mark.kind, matched: byMark } });
+        if (mark.kind === "read-only") {
+          return yield* admitted;
         }
-        log.set({ guard: { decision: "deny", rate_limited: true } });
-        return { decision: "deny" as const, reason: why };
-      });
-      const byMark = markRule(
-        verdict,
-        readOnlyOnly,
-        request.function_id,
-        namespace
-      );
-      if (byMark === undefined) {
-        return yield* admitted;
-      }
-      const mark = yield* markOfFunction(
-        request.function_id,
-        namespace,
-        trustedMcpServers,
-        verdict.onlyMarked !== undefined
-      );
-      log.set({ guard: { mark: mark.kind, matched: byMark } });
-      if (mark.kind === "read-only") {
-        return yield* admitted;
-      }
-      log.set({ guard: { decision: "deny" } });
-      return {
-        decision: "deny" as const,
-        reason: `${request.function_id} is not for agents on this engine (agent-guard: ${byMark} is open only when marked read-only, and ${mark.why}). ${FOR_THE_PERSON}`,
-      };
-    })
+        log.set({ guard: { decision: "deny" } });
+        return {
+          decision: "deny" as const,
+          reason: `${request.function_id} is not for agents on this engine (agent-guard: ${byMark} is open only when marked read-only, and ${mark.why}). ${FOR_THE_PERSON}`,
+        };
+      })
   );
 
 /**
@@ -319,6 +399,10 @@ export const statusLive = (
       const {
         changesNeedGate,
         ownSessionReads,
+        personAnyHarness,
+        personChats,
+        personHarnesses,
+        personTurns,
         readOnlyOnly,
         trustedMcpServers,
       } = yield* settings.get;
@@ -341,6 +425,10 @@ export const statusLive = (
         readOnlyOnly: [...readOnlyOnly],
         trustedMcpServers: [...trustedMcpServers],
         ownSessionReads: [...ownSessionReads],
+        personAnyHarness: [...personAnyHarness],
+        personChats: [...personChats],
+        personHarnesses: [...personHarnesses],
+        personTurns: [...personTurns],
         registry_loaded: known.registry !== undefined,
         unclassified: unclassifiedCount(known),
       };
@@ -367,11 +455,17 @@ export const hook = (hooked: Ref.Ref<boolean>) =>
               // For keeping a session's reads to that session, and nothing else of the arguments.
               "call.arguments.session_id",
               "call.arguments.attachment_id",
+              // Whose chat and whose turn it is (src/person-chats.ts). An older harness has neither.
+              "harness",
+              "by_person",
+              // There when a held call is looked at again as it runs.
+              "resume_after",
             ],
             on_error: "fail_closed",
             // Before any other pre-call hook, so a deny here is not preceded by a rewrite.
             priority: -1000,
-            timeout_ms: 3000,
+            // All it may wait for one after the other: who calls, whether the gate stands, whether it holds.
+            timeout_ms: 8000,
           },
           function_id: "harness::hook::on-pre-call",
         },

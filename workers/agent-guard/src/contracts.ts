@@ -17,9 +17,23 @@ export const PreCallInput = Schema.Struct({
   }),
   session_id: Schema.optionalKey(Schema.String),
   agent_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /**
+   * Which harness the chat runs in, and whether the chat and this turn go back to a person
+   * (`{ chat, turn }`). Taken from the harness's own call, as any JSON: what it doesn't say plainly
+   * is no (src/person-chats.ts).
+   */
+  harness: Schema.optionalKey(Schema.Json),
+  by_person: Schema.optionalKey(Schema.Json),
+  /**
+   * There when the harness asks a second time, as a call that was held for the person really runs. The
+   * same rules decide, with what holds then; only a limit doesn't count the call again.
+   */
+  resume_after: Schema.optionalKey(Schema.Json),
 });
 
 export const preCall = defineFunction({
+  // Takes who started a chat from the harness's own call, and waits for that at most eight seconds.
+  callerBound: true,
   description:
     "The agent harness's pre-call hook: denies a call to a function on the guard's list, and in mode default_deny every function nobody classified for agents, for every agent session. Run by the harness; not for agents.",
   id: "agent-guard::pre-call",
@@ -52,6 +66,13 @@ export const status = defineFunction({
     trustedMcpServers: Schema.Array(Schema.String),
     /** Session reads the guard keeps to the chat they are called from (ownSessionReads), as it runs now. */
     ownSessionReads: Schema.Array(Schema.String),
+    /** Functions only a chat a person started may call, and those that also need a turn of theirs. */
+    personChats: Schema.optionalKey(Schema.Array(Schema.String)),
+    personTurns: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** The harnesses whose chats count for both. */
+    personHarnesses: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** Of these functions, those for which every harness's chats count. */
+    personAnyHarness: Schema.optionalKey(Schema.Array(Schema.String)),
     mode: Mode,
     /**
      * Whether approval-gate's hook asks about every call: `standing`, `settling` for its first
@@ -138,6 +159,8 @@ export const FunctionRow = Schema.Struct({
    * and refuses the call without it.
    */
   needs_read_only_mark: Schema.optionalKey(Schema.Boolean),
+  /** True: in mode default_deny only a chat a person started may call it, whatever its standing. */
+  only_in_persons_chats: Schema.optionalKey(Schema.Boolean),
   /** A reads or asks the person chose for another worker or version of it, which no longer holds. */
   earlier_choice: Schema.optionalKey(
     Schema.Struct({

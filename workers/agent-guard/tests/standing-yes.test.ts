@@ -141,6 +141,10 @@ const click = async (gate: Gate, chat: Chat = IN_CHAT) => {
         readOnlyOnly: [],
         reads: [],
         reviewedWorkers: [],
+        personAnyHarness: [],
+        personChats: [],
+        personHarnesses: [],
+        personTurns: [],
         trustedMcpServers: [],
       })
     ),
