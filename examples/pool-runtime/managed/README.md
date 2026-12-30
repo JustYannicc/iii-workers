@@ -55,10 +55,10 @@ The provider-specific reconciliation rows are reserved for the writer's account 
 
 - **Set back:** the writer publishes no snapshot until the clock has passed the last time it told. Then it goes on by itself. A step of a few seconds costs at most one or two of the five-second reports. A step of ten minutes silences it for ten minutes. After several steps the highest time told counts. Until then the checker says `future_snapshot`, and it can name no renewals, accounts or team availability. The outside reader sends no message about this silence.
 - **Times after a step back of more than one second:** the rows, `since` in `secretStore` and `at` in `missedInventory` move back with the clock, so their ages stay right. `since` in `outside` does not move. The same event can therefore carry an earlier time than in the report before. Do not take it for a new one. None moves before `startedAt`: what is older is dated there and looks younger than it is. Only an inventory from before is left out until the next one, and its `count` starts again. `startedAt` and `firstFault` never move.
-- **Set forwards,** which is also what a host looks like that was suspended: the snapshot goes on at once. Its rows look as old as the new clock makes them, until the next reading.
+- **Set forwards,** which is also what a host looks like that was suspended: the snapshot goes on at once. Its rows look as old as the new clock makes them, until the next reading. If the clock is then set back again, what was recorded before both steps looks too old or is left out: rows until the next reading, `since` and `at` until they next change.
 - **Automatic replacement** reliably survives only a step back of a few milliseconds. After a larger step, in either direction, the supervisor may refuse it until the next restart, although the report is back.
 
-Once the clock has caught up, the last file from before the step looks recent until the next report replaces it, which takes up to five seconds. If the writer hangs, that lasts up to 30 seconds. The `sequence` does not rise in that time.
+Once the clock has caught up, the last file from before the step looks recent until the next report replaces it, which usually takes up to five seconds. If the writer hangs, that lasts up to 30 seconds. The `sequence` does not rise in that time.
 
 ## Select the profile
 
