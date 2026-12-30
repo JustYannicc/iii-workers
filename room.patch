@@ -157,3 +157,17 @@ index d40dc24a68..29952de4ec 100644
      min-height: 72px;
    }
  
+diff --git a/ade/web/src/index.css b/ade/web/src/index.css
+index 5794066a00..397622d8c1 100644
+--- a/ade/web/src/index.css
++++ b/ade/web/src/index.css
+@@ -2298,7 +2298,8 @@
+ /* viewport: phone chrome — the phone composer */
+ @media (max-width: 639px) {
+   .composer-editor[data-composer-height-ready] {
+-    transition-property: height, min-height, padding-bottom;
++    /* Never min-height: `composer-height.ts` would measure it on its way. */
++    transition-property: height, padding-bottom;
+   }
+ 
+   /* In a conversation the field rests at one line (focused or not, so

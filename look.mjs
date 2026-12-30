@@ -6,9 +6,9 @@ const E = 'ws://127.0.0.1:27630', U = 'http://127.0.0.1:27633/', OUT = process.a
 const WORDS = 'Now run all the tests again on a phone and then commit the change.'
 mkdirSync(OUT, { recursive: true })
 const call = (f, d) => JSON.parse(execFileSync(process.env.III, ['call', '--engine', E, f, '--json', JSON.stringify(d)], { encoding: 'utf8', timeout: 30000 }))
-const browser = await chromium.launch()
+const browser = await chromium.launch(), before = process.env.WHAT === 'before'
 let failed = 0
-for (const choice of ['rich', 'classic']) for (const late of [false, true]) {
+for (const choice of ['rich', 'classic']) for (const late of before ? [false] : [false, true]) {
   const name = `${choice}${late ? ', a late suggestion' : ''}`, title = `Pears ${choice} ${late ? 'late' : 'soon'}`
   const is = (what, ok, saw) => { if (!ok) failed++; console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}: ${what} (${saw})`) }
   const { session_id } = call('session::create', { title, kind: 'user', metadata: { surface: 'console', title_manual: true } })
@@ -59,6 +59,12 @@ for (const choice of ['rich', 'classic']) for (const late of [false, true]) {
       const shown = await height(); await shot('1-shown')
       await composer.tap(); await page.keyboard.type('O')
       const over = await height(); await shot('2-typed-over')
+      if (before) {
+        await page.keyboard.type('k')
+        const two = await height()
+        is('BEFORE the change it shrinks while somebody types', Math.min(over, two) < shown, `${shown} px, one letter ${over} px, two letters ${two} px`)
+        await context.close(); continue
+      }
       is('typed over, the box keeps its height', over === shown && (await hint.count()) === 0, `${shown} px, then ${over} px`)
       // The counter-check: without the mark it is as it was before the change.
       await card.evaluate((el) => el.removeAttribute('data-suggestion-room'))

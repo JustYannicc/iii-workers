@@ -47,12 +47,18 @@ jobs:
           esac
           [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
   look:
-    name: In a running console, on a phone's width
+    name: In a running console, on a phone's width (${{ matrix.what }})
+    strategy:
+      fail-fast: false
+      matrix: { what: [after, before] }
+    env: { WHAT: "${{ matrix.what }}" }
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - *commit
       - *node
+      - if: matrix.what == 'before'
+        run: git apply -R --index /tmp/room.patch && git status --short | head -3
       - name: iii's engine and its released workers
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -80,3 +86,25 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
+  harness:
+    name: The harness, a failed model rests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: |
+          git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git 699ce0dc59a09102e5f7820e1899edfde13fce6c && git checkout -q FETCH_HEAD
+          curl -fsSL --retry 6 --retry-all-errors -o /tmp/rest.patch "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/rest.patch"
+          git apply --index /tmp/rest.patch && git diff --cached --stat
+      - *node
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+          sudo apt-get install -y -q ripgrep > /dev/null; scripts/check-terminology.sh
+      - working-directory: harness
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check
+          cargo test --locked --lib titles:: 2>&1 | tee /tmp/tests.log
+          grep -q "a_failed_model_rests_before_any_chat_asks_it_again ... ok" /tmp/tests.log
+          cargo clippy --locked --lib --tests -- -D warnings

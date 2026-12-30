@@ -22,7 +22,7 @@ index 5df2ccd3e5..bed62ace26 100644
  **Chat settings.** `harness::chat-settings::get {}` answers `{ descriptions:
  { agent_writes }, autocompact: { mode, tokens?, instructions? },
 diff --git a/harness/src/titles/next_prompt.rs b/harness/src/titles/next_prompt.rs
-index ff39e41878..b68b2e97da 100644
+index ff39e41878..873dc09569 100644
 --- a/harness/src/titles/next_prompt.rs
 +++ b/harness/src/titles/next_prompt.rs
 @@ -10,6 +10,7 @@
@@ -87,13 +87,17 @@ index ff39e41878..b68b2e97da 100644
      let mut payload = json!({ "kind": KIND, "text": text });
      if let Some(scope) = super::scope(summary) {
          payload["scope"] = scope;
-@@ -199,9 +217,17 @@ async fn ask(deps: &Deps, summary: &SessionSummary, text: &str) -> Result<String
+@@ -199,9 +217,21 @@ async fn ask(deps: &Deps, summary: &SessionSummary, text: &str) -> Result<String
          }
          // Never its message, which may quote the conversation.
          Err(iii_sdk::errors::Error::Remote { code, .. }) => {
-+            // Without the worker no model was asked, and it can be back any
-+            // moment. `writing/no_model` is also what a slow model ends in.
-+            if code != "function_not_found" {
++            // Without the worker, or before it knows this kind of text, no
++            // model failed, and it can be ready any moment.
++            // `writing/no_model` is also what a slow model ends in.
++            if !matches!(
++                code.as_str(),
++                "function_not_found" | "invocation_stopped" | "writing/unknown_kind"
++            ) {
 +                deps.next_prompts.rest();
 +            }
              return Err(format!("{DRAFT_ID}: {code}"));
@@ -107,10 +111,10 @@ index ff39e41878..b68b2e97da 100644
      if let (Some(model), Ok(usage)) = (
          answer["model"].as_str(),
 diff --git a/harness/src/titles/next_prompt_tests.rs b/harness/src/titles/next_prompt_tests.rs
-index b76a549c32..b61fa76fe1 100644
+index b76a549c32..5d3591ef7a 100644
 --- a/harness/src/titles/next_prompt_tests.rs
 +++ b/harness/src/titles/next_prompt_tests.rs
-@@ -156,13 +156,12 @@ async fn one_reply_is_asked_about_once_for_every_client() {
+@@ -156,14 +156,15 @@ async fn one_reply_is_asked_about_once_for_every_client() {
      assert_eq!(fake.calls_to("writing::draft").len(), 2);
  }
  
@@ -124,9 +128,12 @@ index b76a549c32..b61fa76fe1 100644
          (Err("writing/bad_answer".to_string()), 1),
 -        (Err("writing/no_model".to_string()), 2),
          (Err("function_not_found".to_string()), 2),
++        (Err("invocation_stopped".to_string()), 2),
++        (Err("writing/unknown_kind".to_string()), 2),
      ] {
          let fake = fake(answer.clone()).await;
-@@ -173,6 +172,25 @@ async fn no_idea_is_kept_and_no_model_is_asked_again() {
+         for _ in 0..2 {
+@@ -173,6 +174,25 @@ async fn no_idea_is_kept_and_no_model_is_asked_again() {
      }
  }
  
