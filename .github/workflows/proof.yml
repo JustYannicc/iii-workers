@@ -1,7 +1,7 @@
-name: A file in a linked folder gets one card (#3508)
+name: Claude Code's questions, stops and starts (#3288, #3509, #3553)
 on:
   push:
-    branches: ["proof/linked-files-2"]
+    branches: ["proof/claude-questions-group"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never, III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git abe8f8e08c2ff7956e81d94ea269d9883b286532 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3c770522b4dc7e515f20fefbead4f412c5f2723a && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
