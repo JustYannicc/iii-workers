@@ -25,6 +25,9 @@ export const tooMany = {
 /** How many requests with this key the Gateway refused since the last one it let
  * through. It drops every header of this kind that a caller sends. */
 export const refusedHeader = "x-pool-refused";
+/** On the writer's refusal: the key's owner has too many, and how many seconds
+ * to wait. A full pool never says this. The Gateway does not pass it on. */
+export const ownLimitHeader = "x-pool-own-limit";
 const most = 100_000;
 export const refusedBefore = ({ headers }: IncomingMessage) => {
   const count = Number(headers[refusedHeader] ?? 0);
@@ -40,15 +43,12 @@ interface Person {
 }
 interface Key {
   open: number;
-  refused: number;
   credential?: string;
   person: Person;
 }
 
 /** One request on its way to its turn. */
 export interface Visit {
-  /** How many of this key were refused here since the last one let in. */
-  readonly refused: number;
   /** Whose key it is, once Access has answered. Without that each key counts as
    * a person of its own. */
   readonly known: (who: {
@@ -86,23 +86,18 @@ export const queueShare = (
       const id = createHmac("sha256", secret).update(text).digest("base64");
       const key: Key = keys.get(id) ?? {
         open: 0,
-        refused: 0,
         person: { open: 0, queued: 0 },
       };
       if (tooManyOf(key.person.open)) {
-        key.refused += 1;
         onRefusal?.(key.credential);
         return;
       }
       keys.set(id, key);
-      const { refused } = key;
-      key.refused = 0;
       key.open += 1;
       key.person.open += 1;
       let waiting = false;
       let left = false;
       return {
-        refused,
         known: ({ caller, credential }) => {
           if (key.credential !== undefined || left) {
             return;
