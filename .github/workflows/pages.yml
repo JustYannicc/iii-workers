@@ -32,3 +32,20 @@ jobs:
         run: pnpm exec biome check src/lib/attachments/recording.ts src/lib/attachments/recording.test.ts src/lib/attachments/from-files.ts src/components/chat/AttachmentChip.tsx src/components/chat/AttachmentChip.test.tsx
       - if: always()
         run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh
+  dictating:
+    name: the dictating group before 2868, page and console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 76495bb671e6315aed8b1332c17fc18c5bd8d1cd && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - if: always()
+        run: pnpm --dir voice/ui test
+      - if: always()
+        run: pnpm --dir ade/web typecheck
+      - if: always()
+        run: pnpm --dir ade/web exec vitest run src/components/chat/Composer src/lib/ui-slots src/components/chat/LexicalShell
+      - if: always()
+        working-directory: ade/web
+        run: pnpm exec biome check src/components/chat/Composer.tsx
