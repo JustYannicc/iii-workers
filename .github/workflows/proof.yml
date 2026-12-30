@@ -31,14 +31,14 @@ jobs:
           - { part: keys, run: rest, commit: 8492bf6e398cb9179fe076150d9c6e553ce5728f }
           - { part: keys, run: tests-1, commit: 8492bf6e398cb9179fe076150d9c6e553ce5728f }
           - { part: keys, run: tests-2, commit: 8492bf6e398cb9179fe076150d9c6e553ce5728f }
-          - { part: away, run: types, commit: d0f9da60b2cf174658e2a62f267bfc00a20e291d }
-          - { part: away, run: rest, commit: d0f9da60b2cf174658e2a62f267bfc00a20e291d }
-          - { part: away, run: tests-1, commit: d0f9da60b2cf174658e2a62f267bfc00a20e291d }
-          - { part: away, run: tests-2, commit: d0f9da60b2cf174658e2a62f267bfc00a20e291d }
-          - { part: devices, run: types, commit: 2726718a01692fdec249e8060abe4b1d4549e666 }
-          - { part: devices, run: rest, commit: 2726718a01692fdec249e8060abe4b1d4549e666 }
-          - { part: devices, run: tests-1, commit: 2726718a01692fdec249e8060abe4b1d4549e666 }
-          - { part: devices, run: tests-2, commit: 2726718a01692fdec249e8060abe4b1d4549e666 }
+          - { part: away, run: types, commit: 24b761f3656e804b315629797c8d4639bf5e6101 }
+          - { part: away, run: rest, commit: 24b761f3656e804b315629797c8d4639bf5e6101 }
+          - { part: away, run: tests-1, commit: 24b761f3656e804b315629797c8d4639bf5e6101 }
+          - { part: away, run: tests-2, commit: 24b761f3656e804b315629797c8d4639bf5e6101 }
+          - { part: devices, run: types, commit: f3d6093b729d66b3f968a2887758e7acb113f21a }
+          - { part: devices, run: rest, commit: f3d6093b729d66b3f968a2887758e7acb113f21a }
+          - { part: devices, run: tests-1, commit: f3d6093b729d66b3f968a2887758e7acb113f21a }
+          - { part: devices, run: tests-2, commit: f3d6093b729d66b3f968a2887758e7acb113f21a }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -72,8 +72,8 @@ jobs:
       matrix:
         include:
           - { part: keys, whats: "keys:keys numbers:rest own:rest", commit: 8492bf6e398cb9179fe076150d9c6e553ce5728f }
-          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest", commit: d0f9da60b2cf174658e2a62f267bfc00a20e291d }
-          - { part: devices, whats: "pinkeys:keys sweep:rest pins:pins reads:reads", commit: 2726718a01692fdec249e8060abe4b1d4549e666 }
+          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest", commit: 24b761f3656e804b315629797c8d4639bf5e6101 }
+          - { part: devices, whats: "pinkeys:keys sweep:rest pins:pins reads:reads", commit: f3d6093b729d66b3f968a2887758e7acb113f21a }
     name: try (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
