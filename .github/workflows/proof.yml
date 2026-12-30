@@ -14,7 +14,10 @@ jobs:
       max-parallel: 3
       matrix:
         part:
-          - { name: size, commit: 53b7635ba3232408b80bb132b4e2f2d2608e6b8f, spec: theme-switch.spec.ts }
+          - { name: size, commit: 8762772afdbe5e353be97380ed9d0bca7d07d455, spec: theme-switch.spec.ts, since: 53b7635ba3232408b80bb132b4e2f2d2608e6b8f }
+          - { name: themes, commit: 78668e57c60ff565c9d1d2389413022cfbc18abc, spec: theme-switch.spec.ts chat-picture.spec.ts, since: 467f839723752c725430420977fb5e34fa4b63d9 }
+          - { name: maths, commit: 13812239743c6cb0c21be54c618e1f50869dd546, since: 7f5a0a18669d1554795886fc7b06937b47ffe7ec }
+          - { name: text-direction, commit: 816841d647347edde6c9e3ea2723bff8a37b7190, since: d7ec096c6b1d6cbdba41cdf4d67e499a13b4465d }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -33,8 +36,11 @@ jobs:
       - name: Formatter and linter, on the changed files
         if: always()
         working-directory: ade/web
+        env:
+          SINCE: ${{ matrix.part.since }}
         run: |
-          mapfile -t changed < <(git diff --name-only --diff-filter=d --relative HEAD~1 HEAD -- . | grep -E '\.(ts|tsx|css|json)$')
+          since=HEAD~1; if [ -n "$SINCE" ]; then git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$SINCE"; since=$SINCE; fi
+          mapfile -t changed < <(git diff --name-only --diff-filter=d --relative "$since" HEAD -- . | grep -E '\.(ts|tsx|css|json)$')
           echo "${#changed[@]} files"; [ "${#changed[@]}" -gt 0 ]
           pnpm exec biome check "${changed[@]}"
       - name: Design rules
@@ -54,26 +60,30 @@ jobs:
         run: |
           pnpm exec playwright install --with-deps chromium
           pnpm exec tsc -p tsconfig.e2e.json
-          pnpm exec playwright test "e2e/$SPEC" --workers=1
-  recording:
-    name: recording, ${{ matrix.when.name }}
+          pnpm exec playwright test $(printf 'e2e/%s ' $SPEC) --workers=1
+  pictures:
+    name: pictures, ${{ matrix.shot.part }}
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        when:
-          - { name: before, commit: ac594e9ecde2b40fdf963f4b645e3367bc9247e6 }
-          - { name: after, commit: 53b7635ba3232408b80bb132b4e2f2d2608e6b8f }
+        shot:
+          - { part: maths, commit: 13812239743c6cb0c21be54c618e1f50869dd546 }
+          - { part: text-direction, commit: 816841d647347edde6c9e3ea2723bff8a37b7190, before: ea21885890c1b3df562394b620a72c7cf10d399a }
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      PART: ${{ matrix.shot.part }}
+      COMMIT: ${{ matrix.shot.commit }}
+      BEFORE: ${{ matrix.shot.before }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           path: proof
           persist-credentials: false
       - name: Get the commit
-        env:
-          COMMIT: ${{ matrix.when.commit }}
-        run: git init -q console && cd console && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: |
+          git init -q console && cd console && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
         with:
           package_json_file: console/package.json
@@ -84,13 +94,53 @@ jobs:
         working-directory: console
         run: |
           pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
-          cd ade/web && pnpm exec playwright install --with-deps chromium
-      - name: Record the switch
+          pnpm --filter chat-app exec playwright install --with-deps chromium
+      - name: Take the pictures
         working-directory: console/ade/web
         run: |
-          cp ../../../proof/recording/*.ts* e2e/
-          OUT="$RUNNER_TEMP/out" pnpm exec playwright test e2e/record.spec.ts --workers=1
+          cp ../../../proof/pictures/*.ts* e2e/
+          OUT="$RUNNER_TEMP/out/after" pnpm exec playwright test e2e/shots.spec.ts --workers=1
+      - name: The same before the change, and are the English ones the same to the pixel?
+        if: matrix.shot.before
+        working-directory: console
+        run: |
+          git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BEFORE" && git checkout -q -f FETCH_HEAD && git log --oneline -1
+          (cd ade/web && OUT="$RUNNER_TEMP/out/before" pnpm exec playwright test e2e/shots.spec.ts --workers=1)
+          cd "$RUNNER_TEMP/out" && for f in after/*-english-*.png; do cmp "$f" "before/$(basename "$f")" && echo "same: $f"; done
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
         with:
-          name: recording-${{ matrix.when.name }}
+          name: pictures-${{ matrix.shot.part }}
           path: ${{ runner.temp }}/out
+          retention-days: 7
+  rust:
+    name: rust, themes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        commit: ["78668e57c60ff565c9d1d2389413022cfbc18abc"]
+    steps:
+      - name: Get the commit
+        env:
+          COMMIT: ${{ matrix.commit }}
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: The pages the worker carries
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - name: Rust
+        run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - name: Format
+        working-directory: ade
+        run: cargo fmt --check
+      - name: Clippy
+        if: always()
+        working-directory: ade
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        if: always()
+        working-directory: ade
+        run: cargo test --locked
