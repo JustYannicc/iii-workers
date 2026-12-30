@@ -16,8 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "look: main", cold: true, at: ff00c17ef0675ce5403bb38cc2ec6d4b3eac1c6b, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
-          - { name: "look: with the fix, final", cold: true, at: b8a153383f52ce2a5dafcdcba33a8c142b65f707, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: main", cold: true, at: 9cd782ada52b733bfce2c2e679420dc838c7f3ef, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: with the fix, final", cold: true, at: e07dc6bd6f76c8039b435d7966987504bf4ee3ee, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: main with 3482", cold: true, at: 8559e20e76e3d865d77cb14088b6154a4aec61d7, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: 2666 and its group", cold: true, at: 422e182fe4b3ac0e367cd0b5048b8c226e41595b, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
           - { name: "fix: types", at: 578e6c597c4f0d683ab33203805d1c8eca9174aa, folder: ade, run: "(cd web && pnpm exec tsc -b)" }
           - { name: "fix: style", at: 578e6c597c4f0d683ab33203805d1c8eca9174aa, folder: ade, run: "(cd web && pnpm exec biome check src/App.notices.test.ts src/App.tsx src/components/shadcn/dialog.test.tsx src/components/shadcn/dialog.tsx src/components/ui/DotMatrix.test.tsx src/components/ui/DotMatrix.tsx src/components/ui/dot-frames.ts src/components/ui/dot-matrix.css src/index.css src/lib/logos/logo-conformance.test.tsx src/pages/Workers/components/WorkerSidebar.tsx src/styles/ui-recipes.css )" }
           - { name: "fix: page tests 1", at: 578e6c597c4f0d683ab33203805d1c8eca9174aa, folder: ade, run: "(cd web && pnpm exec vitest run --shard=1/3)" }
