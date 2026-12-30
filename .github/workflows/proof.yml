@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: f32ce473e5028d6d3056665623408397f5a5fda7
+  SOURCE: db130bd54f09b413a0f77a50d07516dc75415cde
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -44,7 +44,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
-          mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
+          mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css && mkdir -p acp-client/cursor/dist && touch acp-client/cursor/dist/adapter.mjs
       - name: Tests
         working-directory: acp-client
         run: |
