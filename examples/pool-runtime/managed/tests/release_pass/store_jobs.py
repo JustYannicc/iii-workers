@@ -1,0 +1,44 @@
+"""Every job of the pool of fourteen accounts, and what runs it. The packaged 1Password worker, everything outside is made up."""
+from importlib import import_module
+
+# The job, its module and function, and what that function is told beside the usual.
+STATES = ("limited", "unreachable", "silent", "late30", "late60", "paced", "refused", "odd")
+JOBS = {
+    **{job: ("store_states", "exercise", {"job": job}) for job in STATES},
+    **{job: ("store_states", "ended", {"job": job}) for job in ("ended", "endedwrites", "endedreplaced")},
+    "start": ("store_start", "exercise", {}),
+    "slow": ("store_start", "exercise", {"only_slow": (400, 1000, 2000)}),
+    "commit": ("store_commit", "exercise", {}),
+    "token": ("store_token", "exercise", {}),
+    "hour": ("store_size", "hour", {}),
+    "size": ("store_size", "size", {}),
+    "unused": ("store_size", "size", {"job": "unused"}),
+    "dial": ("store_dial", "exercise", {}),
+    "waits": ("store_waits", "exercise", {}),
+    "load": ("store_load", "exercise", {}),
+    "agents": ("store_agents", "exercise", {}),
+    "low": ("store_low", "exercise", {"job": "low"}),
+    "lowlong": ("store_low", "exercise", {"job": "lowlong"}),
+    "family": ("store_family", "exercise", {}),
+    "burst": ("store_burst", "exercise", {}),
+    "steady": ("store_burst", "steady_load", {}),
+    "busy-restarts": ("store_restarts", "exercise", {}),
+    "records": ("store_records", "exercise", {}),
+    "writer-time": ("store_time", "exercise", {}),
+    # The same job twice, so that it runs on two machines.
+    "busy": ("store_busy", "exercise", {}),
+    "busy-again": ("store_busy", "exercise", {}),
+    "greedy": ("store_greedy", "exercise", {}),
+    "greedy-wide": ("store_greedy", "wide", {}),
+    "greedy-wide-again": ("store_greedy", "wide", {}),
+}
+BUILD, HOST = "--build-store-", "--host-store-"
+
+
+def modes():
+    return {BUILD + job: HOST + job for job in JOBS}
+
+
+def run(mode, *usual):
+    module, function, more = JOBS[mode.removeprefix(HOST)]
+    getattr(import_module(module), function)(*usual, **more)
