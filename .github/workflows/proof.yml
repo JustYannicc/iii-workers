@@ -126,7 +126,7 @@ jobs:
     timeout-minutes: 50
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
     steps:
-      - run: git init -q . && git fetch -q --depth 60 https://github.com/JustYannicc/workers.git 2f43a94b54aacf80711211d8338a56bfaee5b5bf && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 60 https://github.com/JustYannicc/workers.git 34d92da44a43f5f407bad159ec230f1ccf33075a && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
