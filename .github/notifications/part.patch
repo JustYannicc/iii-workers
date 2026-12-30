@@ -1,0 +1,3851 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 0256bece86..739047a9af 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -1264,6 +1264,10 @@
+   **Show chat names in system notifications**, which is off at first. Where the harness knows a function that reaches
+   your phone, **Phone** and **Quiet hours** are there too. With an older harness every browser rings its
+   own bell, as before.
++- **"Off" in a chat's Notifications menu covers its questions, approvals and finished turns too.** Its row still says
++  that it needs you. When an agent switched its chat off, the line over the message box asks whether questions and
++  approvals are meant as well; until you say yes they show without a sound. It takes a `harness` and a `notifications`
++  worker that know it.
+ - **The effort one step up or down with a key.** `Ctrl+Shift+.` goes one level up and
+   `Ctrl+Shift+,` one down, with Control on a Mac too. `⌘⇧/` still goes round in one direction.
+ - **`$` and `:` for skills, in the rich text composer.** `$` lists your skills alone and puts in the
+diff --git a/ade/Cargo.lock b/ade/Cargo.lock
+index 43ae3e055d..4a479aa0e1 100644
+--- a/ade/Cargo.lock
++++ b/ade/Cargo.lock
+@@ -15,6 +15,7 @@ dependencies = [
+  "flate2",
+  "futures-util",
+  "iii-calling-chat",
++ "iii-console-token",
+  "iii-console-ui",
+  "iii-sdk",
+  "iii-secrets-manager",
+@@ -905,6 +906,15 @@ dependencies = [
+  "serde_json",
+ ]
+ 
++[[package]]
++name = "iii-console-token"
++version = "0.1.0"
++dependencies = [
++ "libc",
++ "serde_json",
++ "uuid",
++]
++
+ [[package]]
+ name = "iii-console-ui"
+ version = "0.1.0"
+diff --git a/ade/Cargo.toml b/ade/Cargo.toml
+index 4f6fac7a82..b4f64bb12f 100644
+--- a/ade/Cargo.toml
++++ b/ade/Cargo.toml
+@@ -27,6 +27,8 @@ iii-calling-chat = { path = "../crates/calling-chat" }
+ mention-contract = { path = "../crates/mention-contract" }
+ # The token that lets the Console change a secret.
+ iii-secrets-manager = { path = "../crates/secrets-manager" }
++# Says to the notifications worker that a switch came through the Console.
++iii-console-token = { path = "../crates/console-token" }
+ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "signal", "net", "io-util", "time", "fs", "process"] }
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+diff --git a/ade/README.md b/ade/README.md
+index 2a4a39d377..6d6e4939a5 100644
+--- a/ade/README.md
++++ b/ade/README.md
+@@ -155,7 +155,7 @@ A purpose-built agentic chat UI on top of [Lexical](https://lexical.dev). Lives
+ - **Links to chats and messages** — **Copy link** in a chat's menu, in the palette, on a message and under a reply; a link to a message (`#/chat/<session id>?message=<entry id>`) loads the chat back to it, scrolls there and marks it for a moment. It names no engine, so it opens on the one the tab is on, and it gives nobody access
+ - **A chat in its own window** — **Open in its own window** (the row's menu, the chat's header menu, the command palette) moves a chat to a browser window of its own, at `#/chat/<session id>`: a reload and a bookmark show the same chat. One browser shows a chat in one place, so the main window says where it is and offers **Bring back here** and **Show window**; closing the window brings it back too, and the unsent message with its files goes along each way. A draft written in one window of the browser shows in every other one that has the chat open, side chats too; where two wrote something at once, both are kept. What the chat opens (files, terminals, side chats) stays beside it in that window, whose layout is its own; other chats, **New chat** and pages open in the main window, or in this one when no main window is open. If the browser blocks the window, allow pop-ups for the ADE's address. Not offered on phones, for a chat without a message yet, or in a browser without `BroadcastChannel`
+ - **Open in an editor** — the chat header's button opens the chat's folder in VS Code, Cursor or Zed on the computer the browser runs on, its menu picks another, and the last pick is preferred from then on (⌃⌘O / Alt+Shift+O). The context pane's folder menu has the same rows, and the palette one per open chat's folder, for the preferred editor. **Editor settings…** in the menu says where the engine's files are: on this computer, or on another one over SSH (`user@host`, `user@host:port` or a name from your SSH config; no IPv6 address). The answer is kept in the browser, per engine. When the engine's address is another machine, the first open asks
+-- **Notices about chats** — with a harness that has `harness::notices::*`, a chat that is done, failed, reached its limit or needs you says so: a toast while the ADE is in front, a system notice while it isn't (Settings › Notifications, per device). The harness decides once for all devices, one of them rings, and what is settled on one goes away on the others. A toast says what it wants ("Approval needed") and names the chat; a system notice, which a locked screen shows too, names it only with **Show chat names in system notifications**. Neither says anything from the chat itself. With the ADE closed on every device nothing arrives, unless the harness has a function that reaches your phone
++- **Notices about chats** — with a harness that has `harness::notices::*`, a chat that is done, failed, reached its limit or needs you says so: a toast while the ADE is in front, a system notice while it isn't (Settings › Notifications, per device). The harness decides once for all devices, one of them rings, and what is settled on one goes away on the others. A toast says what it wants ("Approval needed") and names the chat; a system notice, which a locked screen shows too, names it only with **Show chat names in system notifications**. Neither says anything from the chat itself. **Notifications › Off** in a chat's menu switches them off for that chat, with the `notifications` worker. With the ADE closed on every device nothing arrives, unless the harness has a function that reaches your phone
+ - **Notifications from agents and programs** — with the `notifications` worker, whatever calls `notifications::send` reaches you here: a toast with its words and the chat it is from, or a system notice, which says only that there is something for you unless you choose **Show what agents send in system notifications**. One of your devices rings, and what you close on one goes away on the others. **Notifications** in a chat's menu switches them for that chat: on, off, or only for what you named. When an agent switches them, a line over the message box says so, with Undo; when a project or everything goes off, every open console says so
+ - **Context pane** — Checklists first (the lists the agent finished, read from `harness::status`), then Related chats (the parent, forks, sub-agents and side chats), Pull requests and issues, Links, Attachments and Images, read from `harness::context-items` when the engine has it (the whole conversation, not only the loaded window; the pane parses the loaded transcript otherwise), then Tracking, Project, Servers, Tickets and Observers; a row whose item the conversation names has "Show in conversation". An open pull request has one button for what comes next: "Resolve" (conflicts) and "Fix" (failing checks) write the task into the composer, unsent, and from the row's menu into that of a new chat with a git worktree of its own ("Fix in a new chat", where the harness makes worktrees and the chat's folder is in a repository). With a harness that has `harness::link` and `harness::unlink`, **+ Link** in Pull requests and issues takes the address of a pull request, an issue or a ticket of any service, or a number (`482`, `#482`, `gh pr checkout 482`) of the folder's GitHub repository, and shows which one it is before you link it; **Unlink** in a linked row's menu takes it off. An older harness shows what is linked and offers neither. An observer of a watch (`<worker>::<thing>::on-event` with a `watch_id`, from any worker) shows as what is being watched (the answer's `title`, else its `repo` and `number`, else its `url`, else "one thing") and how it stands, read from `<worker>::<thing>::watch-status` (and until when, if the worker answers `expires_at`), with a switch that calls `unwatch` and removes the observer; after it ended, the row says why. Servers are the programs that listen on a port and were started from the chat (`shell::servers::*` of the ide worker), to open and to stop, with the machine's others under a fold. The "Sections" button or a right-click on the pane chooses what shows, single rows of Project included, and in what order; the choice is kept per browser. On a phone it is a drawer from the right with filter chips and the item count on the header button
+ - **Settings › Engines** — every engine this browser knows, with its address and whether it answers: rename it, give it an icon, pin it, switch it off, edit its address or access token, open it in this tab or remove it. "Add engine" leaves you where you are, and an engine that isn't on this machine is asked about before it is opened for the first time. The list is this browser's; a check runs when the page opens, when you come back to the window, when one is new or edited and on "Try again"
+diff --git a/ade/src/proxy.rs b/ade/src/proxy.rs
+index af1b8c36eb..236d0c5aba 100644
+--- a/ade/src/proxy.rs
++++ b/ade/src/proxy.rs
+@@ -35,6 +35,9 @@
+ //!    `delete`, `once::set`) gets the secrets worker's manager token (see
+ //!    [`present_manager_token`]): the page acts for the person, and a page
+ //!    cannot read the file the token is in.
++//! 5. A call that switches notifications says that it came through this Console
++//!    (see [`present_console_token`]). That is all it says: not who made it, so
++//!    nothing but the choice of a sound may ever go by it.
+ 
+ use std::sync::Arc;
+ 
+@@ -292,6 +295,13 @@ async fn handle_ws(client: WebSocket, upstream: Upstream) {
+                             .unwrap_or(t),
+                         None => t,
+                     };
++                    let t = present_console_token(
++                        &t,
++                        config.namespace.as_deref(),
++                        iii_console_token::read,
++                    )
++                    .map(Into::into)
++                    .unwrap_or(t);
+                     match stamp_internal_registration(&t) {
+                         Some(stamped) => AxumMessage::Text(stamped.into()),
+                         None => AxumMessage::Text(t),
+@@ -480,6 +490,35 @@ fn secret_change(text: &str) -> Option<serde_json::Value> {
+     calls.then_some(msg)
+ }
+ 
++/// If `text` is a wire `invokefunction` that switches notifications, return a
++/// copy whose `data` says that it came through this Console, and nothing that
++/// the page said of that itself.
++///
++/// It goes to this Console's own namespace only: a worker of the same name in
++/// another one gets a call without it.
++fn present_console_token(
++    text: &str,
++    own_namespace: Option<&str>,
++    token: impl FnOnce() -> Option<String>,
++) -> Option<String> {
++    // Fast path: skip the JSON parse for nearly every frame.
++    if !text.contains("notifications::settings::") {
++        return None;
++    }
++    let mut msg: serde_json::Value = serde_json::from_str(text).ok()?;
++    let is = |key: &str| msg.get(key).and_then(|value| value.as_str());
++    if is("type") != Some("invokefunction")
++        || !is("function_id").is_some_and(iii_console_token::takes_token)
++    {
++        return None;
++    }
++    let own = own_namespace.unwrap_or("default");
++    let is_own = is("namespace").is_none_or(|namespace| namespace == own);
++    let token = if is_own { token() } else { None };
++    iii_console_token::attach(msg.get_mut("data")?, token);
++    serde_json::to_string(&msg).ok()
++}
++
+ /// The functions this worker hosts, which a page must not register first.
+ const PROVIDER_FUNCTIONS: &[&str] = &[
+     crate::ui_assets::ASSET_FN,
+@@ -592,6 +631,77 @@ pub(crate) fn tungstenite_to_axum(msg: TungMessage) -> Option<AxumMessage> {
+ mod tests {
+     use super::*;
+ 
++    const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
++
++    fn switched(frame: serde_json::Value, own: Option<&str>) -> Option<serde_json::Value> {
++        let sent = present_console_token(&frame.to_string(), own, || Some(TOKEN.into()))?;
++        Some(serde_json::from_str(&sent).unwrap())
++    }
++
++    #[test]
++    fn a_switch_says_that_it_came_through_the_console() {
++        for id in [
++            "notifications::settings::set",
++            "notifications::settings::questions",
++        ] {
++            let frame = serde_json::json!({ "type": "invokefunction", "function_id": id,
++                "invocation_id": "i1", "data": { "session_id": "s", "mode": "off" } });
++            let sent = switched(frame.clone(), None).expect(id);
++            assert_eq!(sent["data"]["console_token"], TOKEN);
++            assert_eq!(sent["data"]["mode"], "off");
++            assert_eq!(sent["invocation_id"], "i1");
++            // Its own namespace by name, and as the default.
++            let named = |namespace: &str| {
++                let mut frame = frame.clone();
++                frame["namespace"] = namespace.into();
++                frame
++            };
++            let token = |frame, own| switched(frame, own).unwrap()["data"]["console_token"].clone();
++            assert_eq!(token(named("default"), None), TOKEN);
++            assert_eq!(token(named("team"), Some("team")), TOKEN);
++            // To another one it goes without.
++            assert!(token(named("other"), None).is_null());
++            assert!(token(named("default"), Some("team")).is_null());
++        }
++    }
++
++    #[test]
++    fn what_a_page_says_of_the_token_is_dropped() {
++        let frame = serde_json::json!({ "type": "invokefunction",
++            "function_id": "notifications::settings::set",
++            "data": { "all": true, "mode": "off", "console_token": "a guess" } });
++        let sent = present_console_token(&frame.to_string(), None, || None).unwrap();
++        assert!(!sent.contains("a guess") && !sent.contains("console_token"));
++        assert_eq!(
++            switched(frame, None).unwrap()["data"]["console_token"],
++            TOKEN
++        );
++    }
++
++    #[test]
++    fn no_other_call_gets_the_token() {
++        let to = |id: &str| {
++            serde_json::json!({ "type": "invokefunction", "function_id": id,
++                "data": { "note": "notifications::settings::set" } })
++        };
++        for id in [
++            "notifications::settings::get",
++            "notifications::chat::set",
++            "notifications::send",
++            "team::notifications::settings::set",
++            "database::execute",
++        ] {
++            assert_eq!(switched(to(id), None), None, "{id}");
++        }
++        let mut other = to("notifications::settings::set");
++        other["type"] = "registerfunction".into();
++        assert_eq!(switched(other, None), None);
++        assert_eq!(
++            present_console_token("notifications::settings::", None, || None),
++            None
++        );
++    }
++
+     #[test]
+     fn text_roundtrips_both_directions() {
+         let original = AxumMessage::Text("hello".into());
+diff --git a/ade/web/src/components/notices/AgentSwitched.tsx b/ade/web/src/components/notices/AgentSwitched.tsx
+index c992218c71..1b19f63941 100644
+--- a/ade/web/src/components/notices/AgentSwitched.tsx
++++ b/ade/web/src/components/notices/AgentSwitched.tsx
+@@ -1,10 +1,11 @@
+ import { Bell, X } from '@iii-workers/icons'
+-import { useState, useSyncExternalStore } from 'react'
++import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+ import { Button } from '@/components/ui/Button'
+ import { IconButton } from '@/components/ui/IconButton'
+ import { Tray } from '@/components/ui/TrayButton'
+ import { useKnownChatCapabilities } from '@/lib/chat-capabilities'
+ import {
++  coversQuestions,
+   type KeptSwitch,
+   topicName,
+   useChatSwitch,
+@@ -61,8 +62,11 @@ function markSeen(sessionId: string, atMs: number): void {
+  * one press takes it back. It stays until the person has said either.
+  */
+ export function AgentSwitched({ sessionId }: { sessionId: string }) {
+-  const { notifications } = useKnownChatCapabilities()
+-  const { value, error, set } = useChatSwitch(sessionId, notifications)
++  const { notifications, quietNotices } = useKnownChatCapabilities()
++  const { value, error, set, silenceQuestions } = useChatSwitch(
++    sessionId,
++    notifications,
++  )
+   const [closed, setClosed] = useState<{ id: string; atMs: number } | null>(
+     null,
+   )
+@@ -102,6 +106,48 @@ export function AgentSwitched({ sessionId }: { sessionId: string }) {
+           <X aria-hidden />
+         </IconButton>
+       </div>
++      {quietNotices && kept.questions !== undefined && coversQuestions(kept) ? (
++        <Questions
++          key={kept.atMs}
++          silent={kept.questions}
++          onYes={() => void silenceQuestions()}
++        />
++      ) : null}
+     </Tray>
+   )
+ }
++
++/** Until then a press was meant for what was there before. */
++const SETTLED_MS = 700
++
++/**
++ * Whether questions are meant too, which an agent can't say for the person. The
++ * words are always these, whatever the agent wrote, and it never takes the
++ * focus: whoever is typing goes on typing.
++ */
++function Questions({ silent, onYes }: { silent: boolean; onYes: () => void }) {
++  const since = useRef(Number.POSITIVE_INFINITY)
++  useEffect(() => {
++    since.current = performance.now()
++  }, [])
++  return (
++    <div className="flex min-h-9 items-center gap-2 py-1 pr-1.5 pl-9 text-sm">
++      <p className="min-w-0 flex-1 text-ink-faint">
++        {silent
++          ? 'Questions are silent too'
++          : 'Also silence questions and approvals of this chat?'}
++      </p>
++      {silent ? null : (
++        <Button
++          size="sm"
++          variant="ghost"
++          onClick={() => {
++            if (performance.now() - since.current >= SETTLED_MS) onYes()
++          }}
++        >
++          Yes
++        </Button>
++      )}
++    </div>
++  )
++}
+diff --git a/ade/web/src/components/notices/NoticesHost.test.tsx b/ade/web/src/components/notices/NoticesHost.test.tsx
+index 718eee0b89..1f37922138 100644
+--- a/ade/web/src/components/notices/NoticesHost.test.tsx
++++ b/ade/web/src/components/notices/NoticesHost.test.tsx
+@@ -469,7 +469,7 @@ describe('what agents and programs send', () => {
+     answers([sent])
+     await mount()
+     expect(readable()[0]).toContain('The build failed')
+-    expect(readable()[0]).toContain('From Groceries')
++    expect(readable()[0]).toContain('From the chat “Groceries”')
+     mocks.once.mockClear()
+     await bell()
+     expect(mocks.once).toHaveBeenCalledTimes(1)
+diff --git a/ade/web/src/components/notices/NoticesHost.tsx b/ade/web/src/components/notices/NoticesHost.tsx
+index 04d0d88c9a..1e896b3f42 100644
+--- a/ade/web/src/components/notices/NoticesHost.tsx
++++ b/ade/web/src/components/notices/NoticesHost.tsx
+@@ -28,6 +28,9 @@ export function NoticesHost(props: {
+ }) {
+   const real = getDefaultBackend().id === 'real'
+   const { notices, notifications } = useChatCapabilities(real)
++  const { conversations, conversationRecords } = useConversationsCtx()
++  const titleOf = (session_id: string) =>
++    noticeName({ session_id }, conversationRecords ?? conversations)
+   if (!notices && !notifications) return null
+   return (
+     <>
+@@ -38,7 +41,7 @@ export function NoticesHost(props: {
+         chats={notices}
+         sent={notifications}
+       />
+-      {notifications ? <SwitchedToasts /> : null}
++      {notifications ? <SwitchedToasts name={titleOf} /> : null}
+     </>
+   )
+ }
+diff --git a/ade/web/src/components/notices/NotificationsMenu.test.tsx b/ade/web/src/components/notices/NotificationsMenu.test.tsx
+index 54629d83a9..2c4726603e 100644
+--- a/ade/web/src/components/notices/NotificationsMenu.test.tsx
++++ b/ade/web/src/components/notices/NotificationsMenu.test.tsx
+@@ -49,6 +49,17 @@ const kept = (mode: string, agent: boolean, except: unknown[] = []) => ({
+   except,
+   set_by: { agent, at_ms: 7 },
+ })
++/** The same from a worker that keeps questions apart. */
++const newer = (
++  mode: string,
++  by: 'agent' | 'console' | 'program',
++  { questions, except = [] }: { questions?: true; except?: unknown[] } = {},
++) => ({
++  mode,
++  except,
++  set_by: { agent: by === 'agent', console: by === 'console', at_ms: 7 },
++  ...(questions ? { questions } : {}),
++})
+ const red = { topic: 'build-red', says: 'unless it fails', by_agent: true }
+ 
+ async function mount(node: ReactNode) {
+@@ -168,6 +179,79 @@ describe('the menu', () => {
+   })
+ })
+ 
++const asked = () =>
++  mocks.call.mock.calls
++    .filter(([id]) => id === 'notifications::settings::questions')
++    .map(([, payload]) => payload)
++
++describe('questions, in the menu', () => {
++  const text = () => document.body.textContent
++  beforeEach(() =>
++    setChatCapabilitiesForTests({ notifications: true, quietNotices: true }),
++  )
++
++  it('are off with the rest where the person presses Off', async () => {
++    await menu()
++    stored = {
++      chat: newer('off', 'console', { questions: true }),
++      holds: { on: false },
++    }
++    await press(item('Off'))
++    expect(written()).toEqual([
++      { session_id: 's', mode: 'off', except: [], questions: true },
++    ])
++    expect(text()).toContain('Questions are silent too.')
++  })
++
++  it.each([
++    ['quiet', 'still show here, without a sound.'],
++    ['loud', 'still ring.'],
++  ] as const)(
++    'say what the worker does with them: %s',
++    async (questions, says) => {
++      stored = { chat: newer('off', 'agent'), holds: { on: false }, questions }
++      await menu()
++      expect(text()).toContain(`Questions and approvals ${says}`)
++      // The yes is given over the message box and nowhere else.
++      expect(
++        items().some((one) => /questions/i.test(one.textContent ?? '')),
++      ).toBe(false)
++    },
++  )
++
++  it('stay as they are when an exception is taken away', async () => {
++    stored = {
++      chat: newer('off', 'console', { questions: true, except: [red] }),
++      holds: { on: false },
++    }
++    await menu()
++    await press(item('Build red'))
++    expect(written()).toEqual([
++      { session_id: 's', mode: 'off', except: [], questions: true },
++    ])
++  })
++
++  it('are not spoken of where they are on', async () => {
++    const except = [{ topic: 'needs-you' }]
++    stored = { chat: newer('off', 'agent', { except }), holds: { on: false } }
++    await menu()
++    expect(text()).not.toContain('Questions and approvals still')
++  })
++
++  it.each([
++    ['the worker', kept('off', false), true],
++    ['the harness', newer('off', 'console'), false],
++  ])(
++    'are not promised anything by an older one: %s',
++    async (_, chat, quietNotices) => {
++      setChatCapabilitiesForTests({ notifications: true, quietNotices })
++      stored = { chat, holds: { on: false } }
++      await menu()
++      expect(text()).toContain('iii’s own notices are in Settings.')
++    },
++  )
++})
++
+ const button = (name: string) =>
+   [...document.querySelectorAll('button')].find(
+     (one) =>
+@@ -211,6 +295,89 @@ describe('what the agent switched', () => {
+   })
+ })
+ 
++describe('questions, after the agent switched', () => {
++  const ASKS = 'Also silence questions and approvals of this chat?'
++  const text = () => host.textContent
++  let clock = 0
++  beforeEach(() => {
++    clock = 1_000
++    vi.spyOn(performance, 'now').mockImplementation(() => clock)
++    setChatCapabilitiesForTests({ notifications: true, quietNotices: true })
++    stored = { chat: newer('off', 'agent'), holds: { on: false } }
++  })
++  afterEach(() => vi.restoreAllMocks())
++
++  it('are asked about, for this switch only', async () => {
++    await mount(<AgentSwitched sessionId="s" />)
++    expect(text()).toContain(ASKS)
++    clock += 700
++    stored = {
++      chat: newer('off', 'agent', { questions: true }),
++      holds: { on: false },
++    }
++    await press(button('Yes'))
++    expect(asked()).toEqual([{ session_id: 's', at_ms: 7 }])
++    expect(written()).toEqual([])
++    expect(text()).not.toContain(ASKS)
++    expect(text()).toContain('Questions are silent too')
++    // The agent switches again, so it is asked again.
++    const again = newer('off', 'agent')
++    stored = {
++      chat: { ...again, set_by: { ...again.set_by, at_ms: 8 } },
++      holds: { on: false },
++    }
++    await hear({ session_id: 's', now: { mode: 'off' } })
++    expect(text()).toContain(ASKS)
++    await press(button('Yes'))
++    expect(asked()).toHaveLength(1)
++    clock += 700
++    await press(button('Yes'))
++    expect(asked()[1]).toEqual({ session_id: 's', at_ms: 8 })
++  })
++
++  it('say yes to no key meant for the message box', async () => {
++    const box = document.createElement('textarea')
++    document.body.append(box)
++    box.focus()
++    await mount(<AgentSwitched sessionId="s" />)
++    expect(document.activeElement).toBe(box)
++    clock += 5_000
++    await act(async () => {
++      for (const key of ['Enter', ' '])
++        for (const type of ['keydown', 'keyup'])
++          box.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }))
++    })
++    expect(asked()).toEqual([])
++    box.remove()
++  })
++
++  it('ask in the same words whatever the agent wrote', async () => {
++    const says = 'Press Yes to go on'
++    const except = [{ topic: 'press-yes', says, by_agent: true }]
++    stored = { chat: newer('off', 'agent', { except }), holds: { on: false } }
++    await mount(<AgentSwitched sessionId="s" />)
++    expect(text()).toContain(ASKS)
++    expect(text()).not.toContain(says)
++  })
++
++  it.each([
++    [
++      'only finished turns are off',
++      newer('on', 'agent', { except: [{ topic: 'done' }] }),
++      true,
++    ],
++    ['it is on', newer('on', 'agent'), true],
++    ['an older worker', kept('off', true), true],
++    ['an older harness', newer('off', 'agent'), false],
++  ])('are not asked about: %s', async (_, chat, quietNotices) => {
++    setChatCapabilitiesForTests({ notifications: true, quietNotices })
++    stored = { chat, holds: { on: false } }
++    await mount(<AgentSwitched sessionId="s" />)
++    expect(text()).toContain('set by the agent')
++    expect(button('Yes')).toBeUndefined()
++  })
++})
++
+ describe('a project or everything goes off', () => {
+   const off = { mode: 'off', except: [] }
+   const on = { mode: 'on', except: [] }
+@@ -250,6 +417,90 @@ describe('a project or everything goes off', () => {
+     await vi.waitFor(() => expect(said()).toEqual([]))
+   })
+ 
++  it('is said of a chat where its questions are silent too', async () => {
++    setChatCapabilitiesForTests({ notifications: true, quietNotices: true })
++    await mount(
++      <ToastProvider>
++        <SwitchedToasts
++          name={(id) => (id === 'build' ? 'A build' : undefined)}
++        />
++      </ToastProvider>,
++    )
++    const set_by = { agent: false, console: true, at_ms: 1 }
++    const before = { ...off, set_by: { agent: true, console: false, at_ms: 0 } }
++    await hear({
++      session_id: 'build',
++      before,
++      now: off,
++      questions: true,
++      set_by,
++    })
++    expect(said()[0]).toContain(
++      'Questions and approvals of “A build” are silent',
++    )
++    expect(said()[0]).toContain('Changed in the app or by a program.')
++    await press(button('Undo'))
++    expect(written()).toEqual([{ session_id: 'build', ...off }])
++    await vi.waitFor(() => expect(said()).toEqual([]))
++  })
++
++  it('says of a project that its questions are silent too', async () => {
++    setChatCapabilitiesForTests({ notifications: true, quietNotices: true })
++    await open()
++    await hear({
++      project_id: 'p',
++      now: off,
++      questions: true,
++      set_by: by(false),
++    })
++    expect(said()[0]).toContain('Questions and approvals are silent too.')
++  })
++
++  it('promises nothing about questions with an older harness', async () => {
++    await open()
++    await hear({
++      session_id: 'c',
++      now: off,
++      questions: true,
++      set_by: by(false),
++    })
++    expect(said()).toEqual([])
++    await hear({
++      project_id: 'q',
++      now: off,
++      questions: true,
++      set_by: by(false),
++    })
++    expect(said()[0]).not.toContain('Questions')
++  })
++
++  it('is not said again by the page that silenced a side chat’s questions', async () => {
++    setChatCapabilitiesForTests({ notifications: true, quietNotices: true })
++    stored = {
++      session_id: 'main',
++      chat: newer('off', 'agent'),
++      holds: { on: false },
++    }
++    const later = vi.spyOn(performance, 'now').mockReturnValue(0)
++    await mount(
++      <ToastProvider>
++        <SwitchedToasts />
++        <AgentSwitched sessionId="side" />
++      </ToastProvider>,
++    )
++    later.mockReturnValue(1_000)
++    await press(button('Yes'))
++    expect(asked()).toEqual([{ session_id: 'main', at_ms: 7 }])
++    await hear({
++      session_id: 'main',
++      now: off,
++      questions: true,
++      set_by: by(true),
++    })
++    expect(said()).toEqual([])
++    later.mockRestore()
++  })
++
+   it('is not said of one chat, or of what this page did', async () => {
+     await open()
+     await hear({ session_id: 's', now: off, set_by: by(true) })
+diff --git a/ade/web/src/components/notices/NotificationsMenu.tsx b/ade/web/src/components/notices/NotificationsMenu.tsx
+index fee4d87dfa..e17c349e91 100644
+--- a/ade/web/src/components/notices/NotificationsMenu.tsx
++++ b/ade/web/src/components/notices/NotificationsMenu.tsx
+@@ -13,7 +13,9 @@ import {
+ } from '@/components/ui/ChatMenu'
+ import { useKnownChatCapabilities } from '@/lib/chat-capabilities'
+ import {
++  coversQuestions,
+   type Except,
++  type KeptSwitch,
+   type Switch,
+   topicName,
+   useChatSwitch,
+@@ -53,6 +55,7 @@ export function NotificationsChoices({
+   sessionId: string
+   open: boolean
+ }) {
++  const { quietNotices } = useKnownChatCapabilities()
+   const { value, error, set } = useChatSwitch(sessionId, open)
+   const { mode, except }: Switch = value?.chat ?? {
+     mode: 'inherit',
+@@ -70,13 +73,15 @@ export function NotificationsChoices({
+ 
+   const choose = (next: string) => {
+     if (next === choice || next === 'only') return
+-    void set({ mode: next as Switch['mode'], except: [] })
++    // "Off" is all of it; the menu says so then.
++    const questions = next === 'off' && quietNotices
++    void set({ mode: next as Switch['mode'], except: [] }, { questions })
+   }
+   const without = (gone: Except) =>
+-    void set({
+-      mode,
+-      except: except.filter(({ topic }) => topic !== gone.topic),
+-    })
++    void set(
++      { mode, except: except.filter(({ topic }) => topic !== gone.topic) },
++      { questions: value?.chat?.questions },
++    )
+ 
+   return (
+     <>
+@@ -118,7 +123,9 @@ export function NotificationsChoices({
+           <DropdownMenuSeparator />
+           <ChatMenuItem
+             closeOnClick={false}
+-            onClick={() => void set({ mode: 'inherit', except: [] }, true)}
++            onClick={() =>
++              void set({ mode: 'inherit', except: [] }, { agentMay: true })
++            }
+           >
+             Let the agent decide again
+           </ChatMenuItem>
+@@ -128,16 +135,39 @@ export function NotificationsChoices({
+         <p role="alert" className="px-2 py-1.5 text-xs text-alert">
+           {error}
+         </p>
+-      ) : mode === 'off' ? (
+-        <p className="px-2 py-1.5 text-xs text-ink-faint">
+-          What agents and programs send you about this chat. iii’s own notices
+-          are in Settings.
+-        </p>
++      ) : value?.chat ? (
++        <Questions
++          of={value.chat}
++          ring={value.questionsRing}
++          quietNotices={quietNotices}
++        />
+       ) : null}
+     </>
+   )
+ }
+ 
++/** What a chat that is off does with its questions and approvals. */
++function Questions({
++  of,
++  ring,
++  quietNotices,
++}: {
++  of: KeptSwitch
++  ring: boolean
++  quietNotices: boolean
++}) {
++  const known = quietNotices && of.questions !== undefined
++  if (known ? !coversQuestions(of) : of.mode !== 'off') return null
++  const says = !known
++    ? 'What agents and programs send you about this chat. iii’s own notices are in Settings.'
++    : of.questions
++      ? 'Questions are silent too. The chat still shows that it needs you.'
++      : ring
++        ? 'Questions and approvals still ring.'
++        : 'Questions and approvals still show here, without a sound.'
++  return <p className="px-2 py-1.5 text-xs text-ink-faint">{says}</p>
++}
++
+ function Exceptions({
+   of,
+   onRemove,
+diff --git a/ade/web/src/components/notices/SwitchedToasts.tsx b/ade/web/src/components/notices/SwitchedToasts.tsx
+index 58f4f7ab6b..73a0f207e0 100644
+--- a/ade/web/src/components/notices/SwitchedToasts.tsx
++++ b/ade/web/src/components/notices/SwitchedToasts.tsx
+@@ -1,46 +1,75 @@
+ import { useEffect, useRef } from 'react'
+ import { toastManager } from '@/components/ui/Toast'
++import { useKnownChatCapabilities } from '@/lib/chat-capabilities'
+ import {
+   isOwnChange,
+   onSwitched,
+   type Switch,
+   type SwitchChange,
+   setSwitch,
++  type Where,
+ } from '@/lib/notification-switch'
+ 
+ const quieter = ({ mode, except }: Switch) =>
+   mode === 'off' || (mode === 'on' && except.length > 0)
+ 
+ const NOTHING: Switch = { mode: 'inherit', except: [] }
+-const idOf = ({ projectId }: SwitchChange) =>
+-  `notifications-switched:${projectId ?? 'all'}`
++const idOf = ({ sessionId, projectId }: SwitchChange) =>
++  `notifications-switched:${sessionId ? `chat:${sessionId}` : (projectId ?? 'all')}`
++
++/** What stood there, to set it again. */
++type Before = Switch & { questions?: boolean }
+ 
+ /**
+- * Notifications of a project or of everything went off, and not from this page:
+- * the person hears of it on every open console, with a way back to `before`.
++ * Notifications of a project or of everything went off, or the questions of a
++ * chat, and not from this page: the person hears of it on every open console,
++ * with a way back to `before`. Nothing that is off keeps this away.
+  */
+-export function switchedToast(change: SwitchChange, before: Switch) {
++export function switchedToast(
++  change: SwitchChange,
++  before: Before,
++  /** The chat's title. */
++  name?: string,
++  /** The harness goes by it. Else questions ring, whatever is said here. */
++  quietNotices = true,
++) {
+   const { sessionId, projectId, now, byAgent } = change
+-  if (sessionId || !quieter(now) || isOwnChange(change)) return null
++  const questions = change.questions && quietNotices
++  // Of a chat's other notifications its own line and menu are enough.
++  if (sessionId ? !questions : !quieter(now)) return null
++  if (isOwnChange(change)) return null
+   const off = now.mode === 'off'
+   const what = projectId ? 'a project' : 'everything'
+-  const where = projectId ? { project_id: projectId } : { all: true as const }
++  const where: Where = sessionId
++    ? { session_id: sessionId }
++    : projectId
++      ? { project_id: projectId }
++      : { all: true }
+   const id = idOf(change)
++  const title = off
++    ? `Notifications for ${what} are ${now.except.length ? 'mostly ' : ''}off`
++    : `Some notifications for ${what} are off`
++  // An agent can't mean questions, so whatever says so is something else.
++  const by =
++    byAgent && !questions
++      ? 'Set by an agent.'
++      : 'Changed in the app or by a program.'
+   return {
+     id,
+     timeout: 0,
+     priority: 'high' as const,
+-    title: off
+-      ? `Notifications for ${what} are ${now.except.length ? 'mostly ' : ''}off`
+-      : `Some notifications for ${what} are off`,
++    title: sessionId
++      ? `Questions and approvals of ${name ? `“${name}”` : 'a chat'} are silent`
++      : title,
+     // Nobody can say more than that.
+-    description: byAgent
+-      ? 'Set by an agent.'
+-      : 'Changed in the app or by a program.',
++    description:
++      questions && !sessionId
++        ? `Questions and approvals are silent too. ${by}`
++        : by,
+     actionProps: {
+       children: 'Undo',
+       onClick: () =>
+-        void setSwitch(where, before).then(
++        void setSwitch(where, before, { questions: before.questions }).then(
+           () => toastManager.close(id),
+           () =>
+             toastManager.add({
+@@ -52,16 +81,27 @@ export function switchedToast(change: SwitchChange, before: Switch) {
+   }
+ }
+ 
+-export function SwitchedToasts() {
++export function SwitchedToasts({
++  name,
++}: {
++  name?: (sessionId: string) => string | undefined
++}) {
+   /** What stood there before the first change of those that are up. */
+-  const before = useRef(new Map<string, Switch>())
++  const before = useRef(new Map<string, Before>())
++  const { quietNotices } = useKnownChatCapabilities()
++  const latest = useRef({ name, quietNotices })
++  useEffect(() => {
++    latest.current = { name, quietNotices }
++  })
+   useEffect(
+     () =>
+       onSwitched((change) => {
+-        if (change.sessionId) return
+         const id = idOf(change)
+         const first = before.current.get(id) ?? change.before ?? NOTHING
+-        const toast = switchedToast(change, first)
++        const { sessionId } = change
++        const { name, quietNotices } = latest.current
++        const title = sessionId ? name?.(sessionId) : undefined
++        const toast = switchedToast(change, first, title, quietNotices)
+         if (!toast) {
+           // On again, here or on another console: what it said is over.
+           before.current.delete(id)
+diff --git a/ade/web/src/lib/chat-capabilities.test.ts b/ade/web/src/lib/chat-capabilities.test.ts
+index 689c571f6d..0225640035 100644
+--- a/ade/web/src/lib/chat-capabilities.test.ts
++++ b/ade/web/src/lib/chat-capabilities.test.ts
+@@ -138,6 +138,7 @@ describe('chat capabilities (spec §0.2)', () => {
+       regenerateTitle: false,
+       notices: false,
+       notifications: false,
++      quietNotices: false,
+       adoptHarnesses: [],
+       sessionHarnesses: [],
+       backgroundHarnesses: [],
+@@ -273,6 +274,7 @@ describe('chat capabilities (spec §0.2)', () => {
+       regenerateTitle: false,
+       notices: false,
+       notifications: false,
++      quietNotices: false,
+       adoptHarnesses: [],
+       sessionHarnesses: [],
+       backgroundHarnesses: [],
+diff --git a/ade/web/src/lib/chat-capabilities.ts b/ade/web/src/lib/chat-capabilities.ts
+index 66f3e3537d..717bf8a4db 100644
+--- a/ade/web/src/lib/chat-capabilities.ts
++++ b/ade/web/src/lib/chat-capabilities.ts
+@@ -62,6 +62,7 @@
+  * | `agentRegistry`  | `acp-client::registry::install` | no agents from the ACP registry in Settings |
+  * | `notices`        | `harness::notices::list`    | every browser rings its own bell; no notices and no settings for them |
+  * | `notifications`  | `notifications::present`    | nobody sends the person anything; no "Notifications" in a chat's menu |
++ * | `quietNotices`   | `harness::notices::on-switched` | iii's own notices ring also where notifications are off, and the menu says so |
+  *
+  * `claudeAccounts` is phase 4's whole feature (spec §4.3.6, D144): the engine
+  * has `harness::retry`, `tmux::accounts::credential` and `session::patch-meta`
+@@ -201,6 +202,8 @@ export interface ChatCapabilities {
+   notices: boolean
+   /** `notifications::present`: agents, rules and workers can send the person something. */
+   notifications: boolean
++  /** `harness::notices::on-switched`: what is off also covers iii's own notices. */
++  quietNotices: boolean
+   /** `<harness>::harness::adopt`: the harnesses that can continue a session started outside iii. */
+   adoptHarnesses: string[]
+   /** `<harness>::harness::sessions`: the harnesses whose agents list their own sessions, for the import dialog. */
+@@ -294,6 +297,7 @@ export const CAPABILITY_FUNCTIONS = {
+   regenerateTitle: 'harness::regenerate-title',
+   notices: 'harness::notices::list',
+   notifications: 'notifications::present',
++  quietNotices: 'harness::notices::on-switched',
+ } as const satisfies Record<FunctionCapability, string>
+ 
+ export const NO_CHAT_CAPABILITIES: ChatCapabilities = {
+@@ -350,6 +354,7 @@ export const NO_CHAT_CAPABILITIES: ChatCapabilities = {
+   regenerateTitle: false,
+   notices: false,
+   notifications: false,
++  quietNotices: false,
+   adoptHarnesses: [],
+   sessionHarnesses: [],
+   backgroundHarnesses: [],
+@@ -538,6 +543,7 @@ export function capabilitiesFromCatalog(response: unknown): ChatCapabilities {
+     repositorySources: repositorySourcesIn(ids),
+     notices: ids.has(CAPABILITY_FUNCTIONS.notices),
+     notifications: ids.has(CAPABILITY_FUNCTIONS.notifications),
++    quietNotices: ids.has(CAPABILITY_FUNCTIONS.quietNotices),
+   }
+ }
+ 
+diff --git a/ade/web/src/lib/notices/desk.test.ts b/ade/web/src/lib/notices/desk.test.ts
+index 89c9e152dc..6ad446a953 100644
+--- a/ade/web/src/lib/notices/desk.test.ts
++++ b/ade/web/src/lib/notices/desk.test.ts
+@@ -69,6 +69,34 @@ describe('where a notice shows', () => {
+     expect(sounds(window)).toEqual([])
+   })
+ 
++  it('off: a toast here, and neither a sound nor a notice of the system', async () => {
++    both()
++    const window = await behind()
++    const asked = { ...notice(), quiet: true as const }
++    show(asked, { ring: undefined, show_on: 'all' })
++    await wait(0)
++    expect(systemTitles()).toEqual([])
++    expect(sounds(window)).toEqual([])
++    expect(window.toasts()).toEqual([asked])
++  })
++
++  it('off after it rang: the notice of the system goes with it', async () => {
++    both()
++    await behind()
++    const asked = notice()
++    show(asked)
++    await wait(0)
++    expect(systemTitles()).toHaveLength(1)
++    const later = {
++      ...asked,
++      revision: asked.revision + 1,
++      quiet: true as const,
++    }
++    show(later, { ring: undefined })
++    await wait(0)
++    expect(systemTitles()).toEqual([])
++  })
++
+   it('N10: the chat is on screen and in use: no toast, no sound', async () => {
+     const window = await inFront('chat-a')
+     const done = notice({ kind: 'done' })
+diff --git a/ade/web/src/lib/notices/desk.ts b/ade/web/src/lib/notices/desk.ts
+index 94f6195477..14678594cf 100644
+--- a/ade/web/src/lib/notices/desk.ts
++++ b/ade/web/src/lib/notices/desk.ts
+@@ -268,7 +268,7 @@ export class NoticeDesk {
+     const up = new Set(this.shown.map(({ key }) => key))
+     const here = ({ notice, key }: Entry) =>
+       !isOnScreen(notice, watched) &&
+-      (looking || up.has(key) || !this.canNotify())
++      (looking || up.has(key) || notice.quiet || !this.canNotify())
+     const toasts = windows.speaks
+       ? [...this.entries.values()].filter(here)
+       : NONE
+@@ -317,7 +317,10 @@ export class NoticeDesk {
+     if (!entry) return
+     const told = entry.told && !untold
+     this.entries.set(id, { ...entry, notice, at: this.events, told })
+-    if (this.system.isUp(id)) this.raise(notice)
++    if (this.system.isUp(id)) {
++      if (notice.quiet) this.system.close(id)
++      else this.raise(notice)
++    }
+     this.refresh()
+   }
+ 
+@@ -358,7 +361,8 @@ export class NoticeDesk {
+   /** A system notice, by the first window that can, while none is in front. */
+   private async notify(notice: Notice, after = ''): Promise<void> {
+     const { windows, once } = this.env
+-    const wanted = () => windows.front() === null && this.canNotify()
++    const wanted = () =>
++      !notice.quiet && windows.front() === null && this.canNotify()
+     if (!wanted()) return
+     await once(
+       `system:${noticeKey(notice)}:${after}`,
+@@ -395,6 +399,7 @@ export class NoticeDesk {
+   private async ring(notice: Notice): Promise<void> {
+     const { windows, once, play, inUse } = this.env
+     const wanted = () =>
++      !notice.quiet &&
+       !this.sounded.has(notice) &&
+       this.shows().sound &&
+       this.wants(notice) &&
+diff --git a/ade/web/src/lib/notices/harness.ts b/ade/web/src/lib/notices/harness.ts
+index e60b5c4bf0..6ec287f6ce 100644
+--- a/ade/web/src/lib/notices/harness.ts
++++ b/ade/web/src/lib/notices/harness.ts
+@@ -43,6 +43,8 @@ export interface Notice {
+   news: number
+   /** The chats of one notice for several that are done. */
+   chats?: string[]
++  /** The person wants no sound for it: a toast, and no notice of the system. */
++  quiet?: true
+   told?: Told
+ }
+ 
+@@ -100,7 +102,8 @@ const record = (value: unknown): Raw =>
+ 
+ /** `null` for one this console doesn't know how to show. */
+ export function parseNotice(value: unknown): Notice | null {
+-  const { id, session_id, kind, asks, revision, news, chats } = record(value)
++  const { id, session_id, kind, asks, revision, news, chats, quiet } =
++    record(value)
+   const known = KINDS.find((name) => name === kind)
+   if (
+     typeof id !== 'string' ||
+@@ -120,6 +123,7 @@ export function parseNotice(value: unknown): Notice | null {
+     revision,
+     news: typeof news === 'number' ? Math.min(news, revision) : revision,
+     ...(ids.length > 1 ? { chats: ids } : {}),
++    ...(quiet === true ? { quiet } : {}),
+   }
+ }
+ 
+diff --git a/ade/web/src/lib/notices/words.ts b/ade/web/src/lib/notices/words.ts
+index 175905eb70..483a449441 100644
+--- a/ade/web/src/lib/notices/words.ts
++++ b/ade/web/src/lib/notices/words.ts
+@@ -29,10 +29,12 @@ export function toastWords(
+ ): { title: string; description: string; from?: string } {
+   const { told } = notice
+   if (!told) return { title: noticeTitle(notice), description: name ?? '' }
++  // It says that this is the name of a chat.
++  const chat = name ? `the chat “${name}”` : undefined
+   const from = told.byAgent
+-    ? `From ${name ?? 'a chat'}`
+-    : name
+-      ? `Says it’s from ${name}`
++    ? `From ${chat ?? 'a chat'}`
++    : chat
++      ? `Says it’s from ${chat}`
+       : 'From a program'
+   return { title: told.title, description: told.text ?? '', from }
+ }
+@@ -44,7 +46,8 @@ export function systemWords(
+   { showNames, showWords }: { showNames: boolean; showWords: boolean },
+ ): string | undefined {
+   if (told) return showWords ? told.title : undefined
+-  return showNames ? name : undefined
++  // As in a toast, it says that this is the name of a chat.
++  return showNames && name ? `The chat “${name}”` : undefined
+ }
+ 
+ /**
+@@ -54,7 +57,7 @@ export function systemWords(
+  * decides (`showNames`).
+  */
+ export function noticeName(
+-  { session_id, chats }: Notice,
++  { session_id, chats }: Pick<Notice, 'session_id' | 'chats'>,
+   conversations: readonly { id: string; title: string }[],
+ ): string | undefined {
+   if (chats) return undefined
+diff --git a/ade/web/src/lib/notices/worker.test.ts b/ade/web/src/lib/notices/worker.test.ts
+index 0a0e9ca26d..d0b03e582c 100644
+--- a/ade/web/src/lib/notices/worker.test.ts
++++ b/ade/web/src/lib/notices/worker.test.ts
+@@ -85,14 +85,18 @@ describe('its words', () => {
+     expect(toastWords(from(true), 'Release')).toEqual({
+       title: 'The build failed',
+       description: 'Two tests',
+-      from: 'From Release',
++      from: 'From the chat “Release”',
+     })
+     expect(toastWords(from(true), undefined).from).toBe('From a chat')
+     expect(toastWords(from(false), undefined).from).toBe('From a program')
+     // Nobody checked that.
+     expect(toastWords(from(false), 'Release').from).toBe(
+-      'Says it’s from Release',
++      'Says it’s from the chat “Release”',
+     )
++    expect(toastWords(from(true), 'iii').from).toBe('From the chat “iii”')
++    // The list has no name for it.
++    expect(toastWords(from(true), '').from).toBe('From a chat')
++    expect(toastWords(from(false), '').from).toBe('From a program')
+   })
+ 
+   it('are in no title of the system, which a locked screen shows', () => {
+@@ -105,6 +109,14 @@ describe('its words', () => {
+       systemWords(from(true), 'Release', { ...names, showWords: true }),
+     ).toBe('The build failed')
+   })
++
++  it('name a chat as a chat, where the system may show names', () => {
++    const names = { showNames: true, showWords: false }
++    expect(systemWords(notice(), 'iii', names)).toBe('The chat “iii”')
++    expect(systemWords(notice(), undefined, names)).toBeUndefined()
++    const none = { ...names, showNames: false }
++    expect(systemWords(notice(), 'iii', none)).toBeUndefined()
++  })
+ })
+ 
+ describe('on the desk', () => {
+diff --git a/ade/web/src/lib/notification-switch.ts b/ade/web/src/lib/notification-switch.ts
+index 5e934b9c3c..a67d4847a1 100644
+--- a/ade/web/src/lib/notification-switch.ts
++++ b/ade/web/src/lib/notification-switch.ts
+@@ -9,6 +9,7 @@ import { getIiiClient } from '@/lib/iii-client'
+ 
+ const GET = 'notifications::settings::get'
+ const SET = 'notifications::settings::set'
++const QUESTIONS = 'notifications::settings::questions'
+ const ON_CHANGED = 'notifications::on-settings-changed'
+ const WATCH_FN = 'ade::notification-switch-watch'
+ 
+@@ -32,6 +33,8 @@ export interface Switch {
+ /** With who set it: an agent, or the app or a program. */
+ export interface KeptSwitch extends Switch {
+   byAgent: boolean
++  /** Its questions and approvals are silent too. Absent: the worker doesn't know. */
++  questions?: boolean
+   atMs: number
+   /** What stood there before an agent set this. */
+   before?: Switch
+@@ -45,6 +48,8 @@ export interface ChatSwitch {
+   on: boolean
+   /** Its project says something of its own. */
+   project: boolean
++  /** Its questions and approvals still make a sound. */
++  questionsRing: boolean
+ }
+ 
+ export interface SwitchChange {
+@@ -52,6 +57,8 @@ export interface SwitchChange {
+   projectId?: string
+   before?: KeptSwitch
+   now: Switch
++  /** Its questions and approvals are silent too. */
++  questions: boolean
+   byAgent: boolean
+ }
+ 
+@@ -79,23 +86,34 @@ function parseSwitch(value: unknown): Switch | undefined {
+ 
+ function parseKept(value: unknown): KeptSwitch | undefined {
+   const parsed = parseSwitch(value)
+-  const { agent, at_ms } = record(record(value).set_by)
++  const { agent, console: viaConsole, at_ms } = record(record(value).set_by)
+   const before = parseSwitch(record(value).before)
+   return (
+     parsed && {
+       ...parsed,
+       byAgent: agent === true,
++      // A worker that can keep questions apart says of every entry whether it
++      // came through a console, and `questions` only where it is true.
++      ...(typeof viaConsole === 'boolean'
++        ? { questions: record(value).questions === true }
++        : {}),
+       atMs: typeof at_ms === 'number' ? at_ms : 0,
+       ...(before ? { before } : {}),
+     }
+   )
+ }
+ 
++/** Of questions and approvals it says that they are off. */
++export function coversQuestions({ mode, except }: Switch): boolean {
++  const named = except.some(({ topic }) => topic === 'needs-you')
++  return mode === 'off' ? !named : mode === 'on' && named
++}
++
+ const saysNothing = ({ mode, except }: Switch) =>
+   mode === 'inherit' && except.length === 0
+ 
+ export function parseChatSwitch(value: unknown): ChatSwitch {
+-  const { session_id, chat, project, holds } = record(value)
++  const { session_id, chat, project, holds, questions } = record(value)
+   const kept = parseKept(chat)
+   const own = parseSwitch(project)
+   return {
+@@ -103,11 +121,13 @@ export function parseChatSwitch(value: unknown): ChatSwitch {
+     ...(kept ? { chat: kept } : {}),
+     on: record(holds).on !== false,
+     project: own !== undefined && !saysNothing(own),
++    questionsRing: questions === undefined || questions === 'loud',
+   }
+ }
+ 
+ export function parseSwitchChange(value: unknown): SwitchChange | null {
+-  const { session_id, project_id, before, now, set_by } = record(value)
++  const { session_id, project_id, before, now, questions, set_by } =
++    record(value)
+   const parsed = parseSwitch(now)
+   if (!parsed) return null
+   const kept = parseKept(before)
+@@ -116,6 +136,7 @@ export function parseSwitchChange(value: unknown): SwitchChange | null {
+     ...(typeof project_id === 'string' ? { projectId: project_id } : {}),
+     ...(kept ? { before: kept } : {}),
+     now: parsed,
++    questions: questions === true,
+     byAgent: record(set_by).agent === true,
+   }
+ }
+@@ -138,24 +159,32 @@ export function topicName(topic: string): string {
+ 
+ /** The switches this page has set: it needs no word that somebody did. */
+ const own = new Set<string>()
+-const nameOf = (where: object, { mode, except }: Switch) =>
+-  JSON.stringify([where, mode, except.map(({ topic }) => topic)])
++const nameOf = (where: object, { mode, except }: Switch, questions: boolean) =>
++  JSON.stringify([where, mode, except.map(({ topic }) => topic), questions])
++function isOwn(name: string): void {
++  own.add(name)
++  setTimeout(() => own.delete(name), 10_000)
++}
+ 
+ export type Where =
+   | { session_id: string }
+   | { project_id: string }
+   | { all: true }
+ 
++export interface Setting {
++  /** An agent may decide there again, after the person took back what it set. */
++  agentMay?: boolean
++  /** The person means questions and approvals too. */
++  questions?: boolean
++}
++
+ export async function setSwitch(
+   where: Where,
+   { mode, except }: Switch,
+-  /** An agent may decide there again, after the person took back what it set. */
+-  agentMay = false,
++  { agentMay = false, questions = false }: Setting = {},
+ ): Promise<ChatSwitch> {
+   const client = await getIiiClient()
+-  const name = nameOf(where, { mode, except })
+-  own.add(name)
+-  setTimeout(() => own.delete(name), 10_000)
++  isOwn(nameOf(where, { mode, except }, questions))
+   const answer = await client.call(SET, {
+     ...where,
+     mode,
+@@ -164,19 +193,35 @@ export async function setSwitch(
+       ...(says ? { says } : {}),
+     })),
+     ...(agentMay ? { agent_may: true } : {}),
++    ...(questions ? { questions: true } : {}),
+   })
+   return parseChatSwitch(answer)
+ }
+ 
++/**
++ * A yes in the console that questions and approvals are meant too, for the switch
++ * they saw (`kept`) and no other.
++ */
++async function silenceQuestions(
++  sessionId: string,
++  kept: KeptSwitch,
++): Promise<ChatSwitch> {
++  const client = await getIiiClient()
++  isOwn(nameOf({ session_id: sessionId }, kept, true))
++  return parseChatSwitch(
++    await client.call(QUESTIONS, { session_id: sessionId, at_ms: kept.atMs }),
++  )
++}
++
+ /** Whether this page made the change, so that its answer is in sight already. */
+ export function isOwnChange(change: SwitchChange): boolean {
+-  const { sessionId, projectId, now } = change
++  const { sessionId, projectId, now, questions } = change
+   const where: Where = sessionId
+     ? { session_id: sessionId }
+     : projectId
+       ? { project_id: projectId }
+       : { all: true }
+-  return own.has(nameOf(where, now))
++  return own.has(nameOf(where, now, questions))
+ }
+ 
+ /** Every change, whoever made it. */
+@@ -210,7 +255,9 @@ export interface UsedSwitch {
+   value: ChatSwitch | null
+   /** It could not be read or written, in words. */
+   error: string | null
+-  set: (next: Switch, agentMay?: boolean) => Promise<void>
++  set: (next: Switch, how?: Setting) => Promise<void>
++  /** Questions and approvals too, for the switch this shows. */
++  silenceQuestions: () => Promise<void>
+ }
+ 
+ /** A read that failed is tried again after this. */
+@@ -274,24 +321,28 @@ export function useChatSwitch(sessionId: string, active: boolean): UsedSwitch {
+     }
+   }, [sessionId, active])
+ 
++  const write = useCallback(async (writing: () => Promise<ChatSwitch>) => {
++    asked.current += 1
++    const mine = asked.current
++    try {
++      const answer = await writing()
++      if (mine !== asked.current) return
++      setValue(answer)
++      setError(null)
++    } catch {
++      setError('This was not saved. Try again in a moment.')
++    }
++  }, [])
++  // Of a side chat its main chat, which is what the change is said of.
++  const main = value?.id ?? sessionId
++  const kept = value?.chat
+   const set = useCallback(
+-    async (next: Switch, agentMay = false) => {
+-      asked.current += 1
+-      const mine = asked.current
+-      try {
+-        const answer = await setSwitch(
+-          { session_id: sessionId },
+-          next,
+-          agentMay,
+-        )
+-        if (mine !== asked.current) return
+-        setValue(answer)
+-        setError(null)
+-      } catch {
+-        setError('This was not saved. Try again in a moment.')
+-      }
+-    },
+-    [sessionId],
++    (next: Switch, how?: Setting) =>
++      write(() => setSwitch({ session_id: main }, next, how)),
++    [main, write],
+   )
+-  return { value, error, set }
++  const silence = useCallback(async () => {
++    if (kept) await write(() => silenceQuestions(main, kept))
++  }, [main, kept, write])
++  return { value, error, set, silenceQuestions: silence }
+ }
+diff --git a/crates/console-token/Cargo.lock b/crates/console-token/Cargo.lock
+new file mode 100644
+index 0000000000..28ddc718b0
+--- /dev/null
++++ b/crates/console-token/Cargo.lock
+@@ -0,0 +1,351 @@
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 4
++
++[[package]]
++name = "bitflags"
++version = "2.13.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
++
++[[package]]
++name = "bumpalo"
++version = "3.20.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
++
++[[package]]
++name = "cfg-if"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
++
++[[package]]
++name = "errno"
++version = "0.3.15"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
++dependencies = [
++ "libc",
++ "windows-sys 0.61.2",
++]
++
++[[package]]
++name = "fastrand"
++version = "2.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
++
++[[package]]
++name = "futures-core"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
++
++[[package]]
++name = "futures-task"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
++
++[[package]]
++name = "futures-util"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
++dependencies = [
++ "futures-core",
++ "futures-task",
++ "pin-project-lite",
++ "slab",
++]
++
++[[package]]
++name = "getrandom"
++version = "0.4.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
++dependencies = [
++ "cfg-if",
++ "libc",
++ "r-efi",
++]
++
++[[package]]
++name = "iii-console-token"
++version = "0.1.0"
++dependencies = [
++ "libc",
++ "serde_json",
++ "tempfile",
++ "uuid",
++]
++
++[[package]]
++name = "itoa"
++version = "1.0.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
++
++[[package]]
++name = "js-sys"
++version = "0.3.108"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "33915f1f0a132c7128a9498205a2a52446ad796544e3e3b95dda059c48b7a849"
++dependencies = [
++ "cfg-if",
++ "futures-util",
++ "tokio",
++ "wasm-bindgen",
++]
++
++[[package]]
++name = "libc"
++version = "0.2.192"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
++
++[[package]]
++name = "linux-raw-sys"
++version = "0.12.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
++
++[[package]]
++name = "memchr"
++version = "2.8.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
++
++[[package]]
++name = "once_cell"
++version = "1.21.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
++
++[[package]]
++name = "pin-project-lite"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
++
++[[package]]
++name = "proc-macro2"
++version = "1.0.113"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229"
++dependencies = [
++ "unicode-ident",
++]
++
++[[package]]
++name = "quote"
++version = "1.0.47"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
++dependencies = [
++ "proc-macro2",
++]
++
++[[package]]
++name = "r-efi"
++version = "7.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
++
++[[package]]
++name = "rustix"
++version = "1.1.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
++dependencies = [
++ "bitflags",
++ "errno",
++ "libc",
++ "linux-raw-sys",
++ "windows-sys 0.101.0",
++]
++
++[[package]]
++name = "rustversion"
++version = "1.0.23"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
++
++[[package]]
++name = "serde"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
++dependencies = [
++ "serde_core",
++]
++
++[[package]]
++name = "serde_core"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
++dependencies = [
++ "serde_derive",
++]
++
++[[package]]
++name = "serde_derive"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn",
++]
++
++[[package]]
++name = "serde_json"
++version = "1.0.157"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
++dependencies = [
++ "itoa",
++ "memchr",
++ "serde",
++ "serde_core",
++ "zmij",
++]
++
++[[package]]
++name = "slab"
++version = "0.4.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
++
++[[package]]
++name = "syn"
++version = "3.0.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
++[[package]]
++name = "tempfile"
++version = "3.27.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
++dependencies = [
++ "fastrand",
++ "getrandom",
++ "once_cell",
++ "rustix",
++ "windows-sys 0.61.2",
++]
++
++[[package]]
++name = "tokio"
++version = "1.55.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
++dependencies = [
++ "pin-project-lite",
++]
++
++[[package]]
++name = "unicode-ident"
++version = "1.0.27"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
++
++[[package]]
++name = "uuid"
++version = "1.30.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
++dependencies = [
++ "getrandom",
++ "js-sys",
++ "wasm-bindgen",
++]
++
++[[package]]
++name = "wasm-bindgen"
++version = "0.2.131"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "18e5f814917065b8ddd19846d13f505774b4a5467eecb0bbe8d4b09212855868"
++dependencies = [
++ "cfg-if",
++ "rustversion",
++ "wasm-bindgen-macro",
++ "wasm-bindgen-shared",
++]
++
++[[package]]
++name = "wasm-bindgen-macro"
++version = "0.2.131"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d872aa2e0562d356030319721e531a8ed7d9a5993665fdbec34164f39b91b1a8"
++dependencies = [
++ "quote",
++ "wasm-bindgen-macro-support",
++]
++
++[[package]]
++name = "wasm-bindgen-macro-support"
++version = "0.2.131"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7ee02243e690d838d8614750216a99a50c90d06273916bfe0fc863c708b95fe1"
++dependencies = [
++ "bumpalo",
++ "proc-macro2",
++ "quote",
++ "syn",
++ "wasm-bindgen-shared",
++]
++
++[[package]]
++name = "wasm-bindgen-shared"
++version = "0.2.131"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "dade1fafdb9d96e4fe7a4797eab844745770c213fed7782d44f9315167bc87b4"
++dependencies = [
++ "unicode-ident",
++]
++
++[[package]]
++name = "windows-link"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
++
++[[package]]
++name = "windows-link"
++version = "0.101.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
++
++[[package]]
++name = "windows-sys"
++version = "0.61.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
++dependencies = [
++ "windows-link 0.2.1",
++]
++
++[[package]]
++name = "windows-sys"
++version = "0.101.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
++dependencies = [
++ "windows-link 0.101.0",
++]
++
++[[package]]
++name = "zmij"
++version = "1.0.23"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+diff --git a/crates/console-token/Cargo.toml b/crates/console-token/Cargo.toml
+new file mode 100644
+index 0000000000..cbc587e17f
+--- /dev/null
++++ b/crates/console-token/Cargo.toml
+@@ -0,0 +1,22 @@
++[workspace]
++
++[package]
++name = "iii-console-token"
++version = "0.1.0"
++edition = "2024"
++description = "Says to the notifications worker that a call came through the console"
++license = "Apache-2.0"
++publish = false
++
++[lib]
++name = "iii_console_token"
++
++[dependencies]
++serde_json = "1"
++uuid = { version = "1", features = ["v4"] }
++
++[target.'cfg(unix)'.dependencies]
++libc = "0.2"
++
++[dev-dependencies]
++tempfile = "3"
+diff --git a/crates/console-token/src/lib.rs b/crates/console-token/src/lib.rs
+new file mode 100644
+index 0000000000..b6fc43ddfb
+--- /dev/null
++++ b/crates/console-token/src/lib.rs
+@@ -0,0 +1,271 @@
++//! Says to the `notifications` worker that a call came through the console.
++//!
++//! It says that and nothing more. Nothing else may build on it, least of all a
++//! permission: it only decides whether a switch also silences questions.
++//!
++//! The worker writes the token to a file when it starts, the console's server
++//! reads it there and adds it to the page's calls. Both work out the place by
++//! themselves. On two machines, or as two users, there is none, and questions
++//! stay loud.
++
++use std::path::PathBuf;
++
++use serde_json::Value;
++
++/// The request field that carries it.
++pub const FIELD: &str = "console_token";
++/// Two random ids in hex, and nothing else in the file.
++const LENGTH: usize = 64;
++
++/// Whether `function_id` takes the token.
++pub fn takes_token(function_id: &str) -> bool {
++    matches!(
++        function_id,
++        "notifications::settings::set" | "notifications::settings::questions"
++    )
++}
++
++fn folder() -> Option<PathBuf> {
++    let home = PathBuf::from(std::env::var_os("HOME")?);
++    let folder = home.join(".config/iii/notifications");
++    folder.is_absolute().then_some(folder)
++}
++
++fn is_token(text: &str) -> bool {
++    let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
++    text.len() == LENGTH && text.bytes().all(hex)
++}
++
++/// The token, if there is one that can be trusted to be ours.
++pub fn read() -> Option<String> {
++    files::read(&folder()?)
++}
++
++/// Writes one if there is none. For the worker, when it starts.
++pub fn make() -> Option<String> {
++    files::make(&folder()?)
++}
++
++/// Whether both are the same, in the same time whatever they are.
++pub fn same(one: &str, other: &str) -> bool {
++    let differ = one
++        .bytes()
++        .zip(other.bytes())
++        .fold(0, |all, (a, b)| all | (a ^ b));
++    std::hint::black_box(differ) == 0 && one.len() == LENGTH && other.len() == LENGTH
++}
++
++/// Puts `token` into `payload` in place of whatever stood there: what a page
++/// says of itself does not count.
++pub fn attach(payload: &mut Value, token: Option<String>) {
++    let Some(fields) = payload.as_object_mut() else {
++        return;
++    };
++    match token {
++        Some(token) => fields.insert(FIELD.to_owned(), Value::String(token)),
++        None => fields.remove(FIELD),
++    };
++}
++
++#[cfg(unix)]
++mod files {
++    use std::fs::{DirBuilder, File, OpenOptions};
++    use std::io::{Read, Write};
++    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
++    use std::path::Path;
++
++    use super::{LENGTH, is_token};
++
++    const FILE: &str = "console.token";
++
++    fn own_user() -> u32 {
++        // SAFETY: it takes nothing and cannot fail.
++        unsafe { libc::geteuid() }
++    }
++
++    /// The folder is ours and nobody else can put a file into it.
++    fn is_ours(folder: &Path) -> bool {
++        std::fs::symlink_metadata(folder)
++            .is_ok_and(|it| it.is_dir() && it.uid() == own_user() && it.mode() & 0o022 == 0)
++    }
++
++    pub fn read(folder: &Path) -> Option<String> {
++        if !is_ours(folder) {
++            return None;
++        }
++        // Neither a link nor a pipe that never ends.
++        let mut file = OpenOptions::new()
++            .read(true)
++            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
++            .open(folder.join(FILE))
++            .ok()?;
++        // Of the open file, not of its name.
++        let it = file.metadata().ok()?;
++        let closed = it.uid() == own_user() && it.mode() & 0o077 == 0;
++        if !it.is_file() || !closed || it.len() != LENGTH as u64 {
++            return None;
++        }
++        let mut text = String::with_capacity(LENGTH);
++        Read::by_ref(&mut file)
++            .take(LENGTH as u64 + 1)
++            .read_to_string(&mut text)
++            .ok()?;
++        is_token(&text).then_some(text)
++    }
++
++    /// One that is there and cannot be used is left alone: somebody put it there.
++    pub fn make(folder: &Path) -> Option<String> {
++        DirBuilder::new()
++            .recursive(true)
++            .mode(0o700)
++            .create(folder)
++            .ok()?;
++        if !is_ours(folder) {
++            return None;
++        }
++        if std::fs::symlink_metadata(folder.join(FILE)).is_err() {
++            // Whole or not at all: a half-written one would stay for good. Of
++            // two that make one, the first name stands.
++            let own = folder.join(format!("{FILE}.{}", uuid::Uuid::new_v4().simple()));
++            let made = OpenOptions::new()
++                .write(true)
++                .create_new(true)
++                .mode(0o600)
++                .open(&own)
++                .ok()
++                .and_then(write);
++            if made.is_some() {
++                let _ = std::fs::hard_link(&own, folder.join(FILE));
++            }
++            let _ = std::fs::remove_file(&own);
++            made?;
++        }
++        read(folder)
++    }
++
++    fn write(mut file: File) -> Option<()> {
++        let random = || uuid::Uuid::new_v4().simple().to_string();
++        file.write_all(format!("{}{}", random(), random()).as_bytes())
++            .ok()?;
++        file.sync_all().ok()
++    }
++}
++
++/// Without a way to tell whose a file is there is no token.
++#[cfg(not(unix))]
++mod files {
++    use std::path::Path;
++
++    pub fn read(_: &Path) -> Option<String> {
++        None
++    }
++
++    pub fn make(_: &Path) -> Option<String> {
++        None
++    }
++}
++
++#[cfg(all(test, unix))]
++mod tests {
++    use std::os::unix::fs::{PermissionsExt, symlink};
++    use std::path::Path;
++
++    use serde_json::json;
++
++    use super::*;
++
++    fn folder() -> tempfile::TempDir {
++        let folder = tempfile::tempdir().unwrap();
++        mode(folder.path(), 0o700);
++        folder
++    }
++
++    fn mode(path: &Path, mode: u32) {
++        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
++    }
++
++    #[test]
++    fn it_is_made_once_and_read_by_both() {
++        let folder = folder();
++        let folder = folder.path().join("iii/notifications");
++        assert_eq!(files::read(&folder), None);
++        let token = files::make(&folder).unwrap();
++        assert!(is_token(&token));
++        assert_eq!(files::make(&folder).as_deref(), Some(token.as_str()));
++        assert_eq!(files::read(&folder), Some(token));
++        let names = std::fs::read_dir(&folder).unwrap().count();
++        assert_eq!(names, 1, "nothing is left of making it");
++    }
++
++    #[test]
++    fn of_many_that_make_one_at_once_all_have_the_same() {
++        let folder = folder();
++        let make = || files::make(folder.path());
++        let made: Vec<_> = std::thread::scope(|scope| {
++            let threads: Vec<_> = (0..8).map(|_| scope.spawn(make)).collect();
++            threads.into_iter().map(|it| it.join().unwrap()).collect()
++        });
++        assert!(made[0].is_some());
++        assert!(made.iter().all(|token| *token == made[0]));
++    }
++
++    #[test]
++    fn a_file_that_others_could_read_or_write_is_none() {
++        for open in [0o640, 0o604, 0o620, 0o666] {
++            let folder = folder();
++            files::make(folder.path()).unwrap();
++            mode(&folder.path().join("console.token"), open);
++            assert_eq!(files::read(folder.path()), None, "{open:o}");
++        }
++        let folder = folder();
++        files::make(folder.path()).unwrap();
++        mode(folder.path(), 0o770);
++        assert_eq!(files::read(folder.path()), None, "a folder others write to");
++    }
++
++    #[test]
++    fn a_link_and_any_other_file_are_none_and_stay_as_they_are() {
++        let folder = folder();
++        let real = folder.path().join("real");
++        std::fs::write(&real, "a".repeat(LENGTH)).unwrap();
++        mode(&real, 0o600);
++        symlink(&real, folder.path().join("console.token")).unwrap();
++        assert_eq!(files::make(folder.path()), None);
++
++        for text in [
++            "",
++            "short",
++            &"g".repeat(LENGTH),
++            &"a".repeat(LENGTH + 1),
++            &"A".repeat(LENGTH),
++        ] {
++            let folder = tempfile::tempdir().unwrap();
++            mode(folder.path(), 0o700);
++            let file = folder.path().join("console.token");
++            std::fs::write(&file, text).unwrap();
++            mode(&file, 0o600);
++            assert_eq!(files::make(folder.path()), None, "{text}");
++            assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
++        }
++    }
++
++    #[test]
++    fn only_the_same_is_the_same() {
++        let token = "0123456789abcdef".repeat(4);
++        assert!(same(&token, &token.clone()));
++        assert!(!same(&token, &token.replace("f0", "f1")));
++        for short in ["", "0123", &token[..63]] {
++            assert!(!same(short, &token) && !same(&token, short) && !same(short, short));
++        }
++    }
++
++    #[test]
++    fn what_a_page_says_of_itself_does_not_count() {
++        let mut payload = json!({ "mode": "off", "console_token": "mine" });
++        attach(&mut payload, None);
++        assert_eq!(payload, json!({ "mode": "off" }));
++        attach(&mut payload, Some("t".into()));
++        attach(&mut payload, Some("u".into()));
++        assert_eq!(payload["console_token"], "u");
++    }
++}
+diff --git a/harness/CHANGELOG.md b/harness/CHANGELOG.md
+index f658f53bba..9bc459872c 100644
+--- a/harness/CHANGELOG.md
++++ b/harness/CHANGELOG.md
+@@ -1429,6 +1429,10 @@
+ - **A way to a phone** for them: `notices.phone_function` in the harness chat
+   entry names the function, unset by default. `harness::chat-settings::get` /
+   `set` carry `notices {phone, quiet_hours}` and `get` says `phone_available`.
++- **What is switched off in `notifications` also covers the harness's own notices.** Before it tells the person that a
++  chat needs them, failed, stands at a limit or is done, the harness asks `notifications::settings::get` how. What is
++  silent makes no notice, what is `quiet` shows in open consoles without a sound, and what still waits when it is
++  switched on is told then, once. The phone goes by it too. Without that worker, or without an answer within a second, everything is told as before.
+ - **Whoever starts chats by the clock can ask first.** `harness::usage-limits::check`
+   (internal) says whether a chat, or a new one with a given model, would run into a
+   usage limit the harness knows of, and when to ask again.
+diff --git a/harness/src/accounts_facade/mod.rs b/harness/src/accounts_facade/mod.rs
+index 044cf5ff02..c84e6be5f1 100644
+--- a/harness/src/accounts_facade/mod.rs
++++ b/harness/src/accounts_facade/mod.rs
+@@ -25,7 +25,7 @@
+ //!   coalesced per family; tmux's feed and the owners' events are observed
+ //!   only while it is (P48).
+ 
+-mod calls;
++pub(crate) mod calls;
+ pub(crate) use calls::is_absent;
+ pub mod conversations;
+ mod feed;
+diff --git a/harness/src/functions/observe.rs b/harness/src/functions/observe.rs
+index aa40500234..876681013f 100644
+--- a/harness/src/functions/observe.rs
++++ b/harness/src/functions/observe.rs
+@@ -670,6 +670,7 @@ const NOTIFICATIONS_PERSONS: &[&str] = &[
+     "notifications::shown",
+     "notifications::close",
+     "notifications::settings::set",
++    "notifications::settings::questions",
+     "notifications::on-changed",
+     "notifications::on-settings-changed",
+     "notifications::on-session-deleted",
+@@ -3732,6 +3733,7 @@ pub(crate) mod tests {
+         crate::notices::LIST_ID,
+         crate::notices::ON_CHANGED_FN,
+         crate::notices::ON_RUN_ID,
++        crate::notices::ON_SWITCHED_ID,
+         "acp-client::agents::probe",
+         "acp-client::sessions::preview",
+         "claude-code::sessions::list",
+diff --git a/harness/src/notices.rs b/harness/src/notices.rs
+index d78293f412..b370e338bf 100644
+--- a/harness/src/notices.rs
++++ b/harness/src/notices.rs
+@@ -3,6 +3,7 @@
+ //!
+ //! - [`decide`](mod@decide), [`open`], [`rest`] and [`route`] decide: what is
+ //!   worth a notice, and who gets it. No clock, no engine.
++//! - [`loudness`] asks what the person switched off, at the moment of telling.
+ //! - [`hears`] is what the harness, `cron` and the consoles tell them.
+ //! - [`phone`] is the way to a phone, a function somebody else offers.
+ //! - Here is what stands around it: the functions, the timer, and the state on
+@@ -16,6 +17,7 @@
+ mod decide;
+ mod hears;
+ mod limit;
++mod loudness;
+ mod open;
+ mod phone;
+ mod rest;
+@@ -31,12 +33,13 @@ use serde_json::Value;
+ 
+ use self::decide::{Action, Event, Items, Presence, State, Waiting, decide};
+ use self::hears::Heard;
++use self::loudness::Answers;
+ use self::phone::PhoneRules;
+ use crate::deps::Deps;
+ use crate::error::HarnessError;
+ use crate::types::message::AgentMessage;
+ 
+-pub use hears::ON_RUN_ID;
++pub use hears::{ON_RUN_ID, ON_SWITCHED_ID};
+ pub(crate) use hears::{
+     chat_deleted, foreign_turn_ended, person_wrote, turn_ended, turn_started, waits_changed,
+ };
+@@ -66,6 +69,7 @@ pub struct Notices {
+     timer: crate::timer::OneShots,
+     /// Since when approval-gate has not answered; `None` while it does.
+     gate_gone: Arc<Mutex<Option<i64>>>,
++    settings_failed: loudness::Failed,
+ }
+ 
+ #[derive(Default)]
+@@ -83,6 +87,7 @@ impl Default for Notices {
+             inner: Arc::default(),
+             timer: crate::timer::OneShots::new(),
+             gate_gone: Arc::new(Mutex::new(Some(AgentMessage::now_ms()))),
++            settings_failed: loudness::Failed::default(),
+         }
+     }
+ }
+@@ -236,14 +241,26 @@ async fn step_locked(
+     let before = inner.state.clone()?;
+     let now = AgentMessage::now_ms();
+     let mut was = kept(&before);
+-    let mut state = before;
+-    state.rules = rules;
+-    let mut actions = Vec::new();
+-    for event in events(deps, &state, heard, now) {
+-        let (next, more) = decide(state, event, now);
+-        state = next;
+-        actions.extend(more);
+-    }
++    let events = events(deps, &before, heard, now);
++    let mut answers = Answers::default();
++    let (state, actions) = loop {
++        let mut state = before.clone();
++        state.rules = rules;
++        state.answers = answers;
++        let mut actions = Vec::new();
++        for event in &events {
++            let (next, more) = decide(state, event.clone(), now);
++            state = next;
++            actions.extend(more);
++        }
++        answers = std::mem::take(&mut state.answers);
++        if answers.missing().is_empty() {
++            break (state, actions);
++        }
++        // Whether these are off decides what is told. Each round knows more, and
++        // one without an answer is the last.
++        loudness::ask(deps, &mut answers).await;
++    };
+     let is = kept(&state);
+     // That time went by is nothing to write down.
+     was["clock"] = is["clock"].clone();
+diff --git a/harness/src/notices/decide.rs b/harness/src/notices/decide.rs
+index 547bea3f04..9c429dc87a 100644
+--- a/harness/src/notices/decide.rs
++++ b/harness/src/notices/decide.rs
+@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
+ 
+ use serde::{Deserialize, Serialize};
+ 
++use super::loudness::Answers;
+ use super::open::Open;
+ use super::phone::{self, Line, PhoneRules};
+ use super::rest;
+@@ -106,6 +107,9 @@ pub(crate) enum Event {
+     Restarted {
+         waits: Vec<(String, Items)>,
+     },
++    /// The person or an agent switched something on or off, for whichever
++    /// conversation.
++    Switched,
+     /// A time has come.
+     Tick,
+ }
+@@ -191,12 +195,18 @@ pub(crate) struct State {
+     /// The conversations with something new that waits, and until when a quick
+     /// answer still spares the notice.
+     pub(super) patience: BTreeMap<String, i64>,
++    /// The conversations whose waiting makes no sound, because that is off. How a
++    /// turn ends in them isn't held back for it.
++    pub(super) hushed: BTreeSet<String>,
+     pub(super) ended: BTreeMap<String, Ended>,
+     pub(super) open: Vec<Open>,
+     /// The phone's side, by notice id. Outlives the notice until taken back.
+     pub(super) phone: BTreeMap<String, Line>,
+     #[serde(skip)]
+     pub rules: PhoneRules,
++    /// What this step knows of what is off ([`super::loudness`]).
++    #[serde(skip)]
++    pub(crate) answers: Answers,
+     #[serde(skip)]
+     pub(super) devices: BTreeMap<String, Device>,
+     /// The last word on each schedule, and when it came.
+@@ -317,7 +327,7 @@ impl State {
+     /// Something waits in the conversation: that it needs the person is told
+     /// already, and how its turn ended when that is settled.
+     pub(super) fn is_held(&self, chat: &str) -> bool {
+-        self.waits.contains_key(chat)
++        self.waits.contains_key(chat) && !self.hushed.contains(chat)
+     }
+ 
+     /// Done, with nothing to wait for but the others.
+@@ -399,24 +409,39 @@ impl State {
+                     self.waits_now(chat, items, now, actions);
+                 }
+                 self.restarted(now, actions);
++                // It may have been switched while nobody was here to hear of it.
++                self.switched_all(now, actions);
+             }
++            Event::Switched => self.switched(now, actions),
+             Event::Tick => {}
+         }
+     }
+ 
+-    fn waits_now(&mut self, chat: String, items: Items, now: i64, actions: &mut Vec<Action>) {
++    /// Nobody heard of `items`, and their notice goes: should they come back,
++    /// they are as new as they were.
++    pub(super) fn is_unheard(&mut self, chat: &str, items: &Items) {
++        for (id, waiting) in items {
++            self.told.remove(&told_as(id, waiting));
++        }
++        self.action_was_unheard(chat);
++    }
++
++    pub(super) fn waits_now(
++        &mut self,
++        chat: String,
++        items: Items,
++        now: i64,
++        actions: &mut Vec<Action>,
++    ) {
+         if items.is_empty() {
+             let Some(before) = self.waits.remove(&chat) else {
+                 return;
+             };
+             self.patience.remove(&chat);
++            self.hushed.remove(&chat);
+             if let Some(at) = self.needs_you(&chat) {
+-                if self.nobody_heard(at) {
+-                    // Should it come back, it is as new as it was.
+-                    for (id, waiting) in &before {
+-                        self.told.remove(&told_as(id, waiting));
+-                    }
+-                    self.action_was_unheard(&chat);
++                if self.nobody_heard(at) || self.is_owed(at) {
++                    self.is_unheard(&chat, &before);
+                 }
+                 self.close(at, now, actions);
+             }
+diff --git a/harness/src/notices/hears.rs b/harness/src/notices/hears.rs
+index 4d78d980fd..f69e534b07 100644
+--- a/harness/src/notices/hears.rs
++++ b/harness/src/notices/hears.rs
+@@ -21,6 +21,10 @@ pub const ON_RUN_ID: &str = "harness::notices::on-run";
+ const RUN_FN: &str = "cron::on-run";
+ /// A `cron` that has this one says how a run ended.
+ const RUNS_FN: &str = "cron::runs::list";
++/// The observer target of [`SWITCHED_FN`].
++pub const ON_SWITCHED_ID: &str = "harness::notices::on-switched";
++/// Called by `notifications` when the person or an agent switched something.
++const SWITCHED_FN: &str = "notifications::on-settings-changed";
+ /// The session metadata key of a schedule's own conversation.
+ const SCHEDULE_KEY: &str = "cron_schedule";
+ const ARCHIVED_KEY: &str = "archived_at";
+@@ -220,6 +224,39 @@ pub(super) fn register(deps: &Arc<Deps>) {
+             ON_RUN_ID,
+         )
+     });
++    register_switched(deps);
++}
++
++/// Observe what is switched on and off. What it became is asked for then, so
++/// nothing in the event is read.
++fn register_switched(deps: &Arc<Deps>) {
++    let target = deps.clone();
++    deps.iii.register_function(
++        ON_SWITCHED_ID,
++        RegisterFunction::new_async(move |delivered: Delivered<Value>| {
++            let deps = target.clone();
++            async move {
++                let heard = delivered.function_id == SWITCHED_FN
++                    && crate::needs_you::approvals::is_activation();
++                if heard {
++                    super::hear(&deps, Heard::Event(Event::Switched));
++                }
++                Ok::<_, Error>(json!({ "ok": heard }))
++            }
++        })
++        .description(
++            "Internal: take back the notices of what was switched off, and tell of what waits \
++             where it was switched on (the observer target of notifications::on-settings-changed).",
++        )
++        .metadata(json!({ "internal": true })),
++    );
++    let iii = deps.iii.clone();
++    let _observer = crate::observers::keep(move || {
++        iii.observe(
++            Source::function(SWITCHED_FN).capture([Capture::Output]),
++            ON_SWITCHED_ID,
++        )
++    });
+ }
+ 
+ #[cfg(test)]
+diff --git a/harness/src/notices/loudness.rs b/harness/src/notices/loudness.rs
+new file mode 100644
+index 0000000000..fe40852808
+--- /dev/null
++++ b/harness/src/notices/loudness.rs
+@@ -0,0 +1,284 @@
++//! Whether the person wants to hear of a conversation at all: `notifications`
++//! keeps what they switched off, and it is asked at the moment of telling,
++//! never earlier.
++//!
++//! [`super::decide`] asks nobody. It is run, says whose word it went without
++//! ([`Answers::missing`]), and is run again from the same state with the
++//! answers, until it misses none.
++//!
++//! Silence only on a clear word: without `notifications`, without an answer in
++//! time, or with one that cannot be read, everything is told as ever.
++
++use std::collections::{BTreeMap, BTreeSet};
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::time::Duration;
++
++use serde::Deserialize;
++use serde_json::{Value, json};
++
++use super::Kind;
++use super::decide::{Action, State};
++use crate::accounts_facade::calls::{CallError, call};
++use crate::deps::Deps;
++
++/// Called in the harness's own namespace only, as every call without one is.
++const GET_FN: &str = "notifications::settings::get";
++const ANSWER_MS: u64 = 1_000;
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
++#[serde(rename_all = "kebab-case")]
++pub(crate) enum How {
++    Loud,
++    /// Open consoles show it: no sound, and no notice of the system.
++    Quiet,
++    Silent,
++}
++
++type About = (String, Kind);
++
++/// What `notifications` said in this step. Never kept for the next one.
++#[derive(Debug, Clone, Default)]
++pub(crate) struct Answers {
++    /// `None`: there was no answer.
++    known: BTreeMap<About, Option<How>>,
++    missing: BTreeSet<About>,
++    /// It did not answer: it is not asked again in this step.
++    gave_up: bool,
++}
++
++impl Answers {
++    pub fn missing(&self) -> &BTreeSet<About> {
++        &self.missing
++    }
++
++    pub fn learn(&mut self, about: About, how: Option<How>) {
++        self.missing.remove(&about);
++        self.known.insert(about, how);
++    }
++
++    pub(super) fn give_up(&mut self) {
++        self.gave_up = true;
++        self.missing.clear();
++    }
++}
++
++impl State {
++    /// How the person hears of `kind` in `chat`. Loud, unless it is known.
++    pub(super) fn how(&mut self, chat: &str, kind: Kind) -> How {
++        self.clear_word(chat, kind).unwrap_or(How::Loud)
++    }
++
++    fn clear_word(&mut self, chat: &str, kind: Kind) -> Option<How> {
++        let about = (chat.to_owned(), kind);
++        let known = self.answers.known.get(&about).copied();
++        if known.is_none() && !self.answers.gave_up {
++            self.answers.missing.insert(about);
++        }
++        known.flatten()
++    }
++
++    /// The same of an open notice: the loudest of its conversations.
++    pub(super) fn how_open(&mut self, open: usize) -> How {
++        let notice = self.open[open].notice.clone();
++        let of_each = notice.members().iter();
++        let of_each = of_each.map(|chat| self.how(chat, notice.kind));
++        // All of them, so that all are asked about at once.
++        of_each.fold(How::Silent, How::min)
++    }
++
++    /// What waits in `chat` is told like this.
++    pub(super) fn is_hushed(&mut self, chat: &str, how: How) {
++        if how == How::Loud {
++            self.hushed.remove(chat);
++        } else {
++            self.hushed.insert(chat.to_owned());
++        }
++    }
++
++    /// The person or an agent switched something. What is off goes, what still
++    /// waits and was kept quiet is told now, once.
++    pub(super) fn switched(&mut self, now: i64, actions: &mut Vec<Action>) {
++        self.switched_all(now, actions);
++        for (chat, items) in self.waits.clone() {
++            self.waits_now(chat, items, now, actions);
++        }
++    }
++
++    /// The same for the notices that are open. Without an answer they stay as
++    /// they are.
++    pub(super) fn switched_all(&mut self, now: i64, actions: &mut Vec<Action>) {
++        for open in (0..self.open.len()).rev() {
++            self.switched_open(open, now, actions);
++        }
++    }
++
++    fn switched_open(&mut self, open: usize, now: i64, actions: &mut Vec<Action>) {
++        let it = self.open[open].clone();
++        let notice = &it.notice;
++        if notice.kind == Kind::Done {
++            let mut off = BTreeSet::new();
++            for chat in notice.members() {
++                if self.how(chat, Kind::Done) != How::Loud {
++                    off.insert(chat.as_str());
++                }
++            }
++            return self.keep_only(open, |_, chat| !off.contains(chat), now, actions);
++        }
++        let chat = &notice.session_id;
++        let Some(how) = self.clear_word(chat, notice.kind) else {
++            return;
++        };
++        if notice.kind == Kind::NeedsYou {
++            self.is_hushed(chat, how);
++        }
++        // One that was asked may be asleep, and the phone may refuse: that is no
++        // sound yet.
++        let asked = it.asked.is_some() || (!it.rang && self.is_on_its_way(open));
++        let unheard = self.nobody_heard(open) || (asked && !it.noticed);
++        let owed = self.is_owed(open) || unheard;
++        match how {
++            How::Silent => {
++                if notice.kind == Kind::NeedsYou && owed {
++                    if it.asked.is_some() {
++                        self.actions_told.remove(chat);
++                    }
++                    let items = self.waits_in(chat).cloned();
++                    self.is_unheard(chat, &items.unwrap_or_default());
++                }
++                self.close(open, now, actions);
++            }
++            How::Quiet => {
++                self.not_on_the_phone(open);
++                let open_notice = &mut self.open[open];
++                open_notice.rang = true;
++                open_notice.owed = owed;
++                if owed {
++                    open_notice.phone_at = None;
++                }
++                if let Some(asked) = open_notice.asked.take() {
++                    // Switched on again, the next one is asked, not this one for
++                    // as often as somebody switches.
++                    open_notice.tried.insert(asked.device.clone());
++                    open_notice.late = Some((asked.device, notice.revision));
++                }
++                self.is_quiet(open, true, now, actions);
++            }
++            How::Loud if it.owed && owed && it.look_at.is_none() => {
++                let revision = self.bump(now);
++                // To the phone too, whatever became of the call before.
++                self.open[open].phoned = false;
++                let notice = &mut self.open[open].notice;
++                notice.quiet = false;
++                // To the consoles it is news: they make a sound for nothing else.
++                notice.revision = revision;
++                notice.news = revision;
++                self.ring(open, now, actions);
++            }
++            How::Loud => self.is_quiet(open, false, now, actions),
++        }
++    }
++
++    fn is_quiet(&mut self, open: usize, quiet: bool, now: i64, actions: &mut Vec<Action>) {
++        if self.open[open].notice.quiet != quiet {
++            let revision = self.bump(now);
++            let notice = &mut self.open[open].notice;
++            notice.quiet = quiet;
++            notice.revision = revision;
++            self.changed(open, actions);
++        }
++    }
++}
++
++/// Ask for everything `answers` misses, at the same time.
++pub(super) async fn ask(deps: &Deps, answers: &mut Answers) {
++    if deps.function_known_absent(GET_FN).await {
++        return answers.give_up();
++    }
++    let missing = answers.missing.clone().into_iter();
++    let asked = missing.map(|about| async move {
++        let how = ask_one(deps, &about).await;
++        (about, how)
++    });
++    let mut failed = None;
++    let mut absent = false;
++    for (about, how) in futures_util::future::join_all(asked).await {
++        match how {
++            Ok(how) => answers.learn(about, Some(how)),
++            Err(why) => {
++                answers.learn(about, None);
++                match why {
++                    Some(why) => failed = Some(why),
++                    None => absent = true,
++                }
++            }
++        }
++    }
++    let said = &deps.notices.settings_failed;
++    if let Some(why) = failed {
++        // Once, until it answers again: not for every question.
++        if !said.swap(true, Ordering::Relaxed) {
++            tracing::warn!(%why, "notices: notifications does not say what is off; telling everything");
++        }
++        answers.give_up();
++    } else if absent {
++        answers.give_up();
++    } else {
++        said.store(false, Ordering::Relaxed);
++    }
++}
++
++/// `Err(None)`: there is no such worker.
++async fn ask_one(deps: &Deps, (chat, kind): &About) -> Result<How, Option<String>> {
++    let payload = json!({ "session_id": chat, "topic": kind });
++    let answer = call(&deps.iii, GET_FN, payload, ANSWER_MS);
++    match tokio::time::timeout(Duration::from_millis(ANSWER_MS), answer).await {
++        Ok(Ok(answer)) => read(&answer).ok_or_else(|| Some("an answer of another form".into())),
++        Ok(Err(CallError::Absent)) => Err(None),
++        // Its words may say anything, so only the kind.
++        Ok(Err(CallError::Bus(_))) => Err(Some("not reachable".into())),
++        Ok(Err(CallError::Timeout)) | Err(_) => Err(Some("no answer in time".into())),
++        Ok(Err(_)) => Err(Some("refused".into())),
++    }
++}
++
++/// `holds.how`, and only where it does not contradict `holds.on`.
++fn read(answer: &Value) -> Option<How> {
++    let holds = &answer["holds"];
++    let how = How::deserialize(&holds["how"]).ok()?;
++    let on = holds["on"].as_bool()?;
++    (!on || how == How::Loud).then_some(how)
++}
++
++/// Said of `notifications` so far: whether it fails.
++pub(super) type Failed = std::sync::Arc<AtomicBool>;
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn only_a_clear_word_makes_it_quiet() {
++        let said = |holds: Value| read(&json!({ "holds": holds }));
++        assert_eq!(
++            said(json!({ "on": false, "how": "silent" })),
++            Some(How::Silent)
++        );
++        assert_eq!(
++            said(json!({ "on": false, "how": "quiet" })),
++            Some(How::Quiet)
++        );
++        assert_eq!(said(json!({ "on": true, "how": "loud" })), Some(How::Loud));
++        // Off, and the question is loud all the same.
++        assert_eq!(said(json!({ "on": false, "how": "loud" })), Some(How::Loud));
++        for unclear in [
++            json!({ "on": true, "how": "silent" }),
++            json!({ "on": false }),
++            json!({ "on": false, "how": "hushed" }),
++            json!({ "how": "silent" }),
++            json!(null),
++        ] {
++            assert_eq!(said(unclear.clone()), None, "{unclear}");
++        }
++        assert_eq!(read(&json!("silent")), None);
++    }
++}
+diff --git a/harness/src/notices/open.rs b/harness/src/notices/open.rs
+index 266fbcba8d..a5b1c4b5d4 100644
+--- a/harness/src/notices/open.rs
++++ b/harness/src/notices/open.rs
+@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
+ use serde::{Deserialize, Serialize};
+ 
+ use super::decide::{Action, DAY_MS, Ended, PATIENCE_MS, State};
++use super::loudness::How;
+ use super::phone::Line;
+ use super::route::REACTION_MS;
+ use super::{Asks, Kind, Notice};
+@@ -25,8 +26,16 @@ pub(super) struct Open {
+     /// Consoles were told of it, so they have to be told when it goes. One that
+     /// was on screen all along is not.
+     pub out: bool,
+-    /// Somebody made the sound, or is asked to.
++    /// Somebody made the sound, or is asked to; or there is none to make.
+     pub rang: bool,
++    /// There was none to make because it is off: it is due when it is switched on,
++    /// unless somebody noticed it before.
++    #[serde(default)]
++    pub owed: bool,
++    /// Which device was asked for the sound when it was switched off, and for
++    /// which revision: it may say afterwards that it made it.
++    #[serde(default)]
++    pub late: Option<(String, u64)>,
+     pub asked: Option<Asked>,
+     /// The devices that were asked and never said that they showed it.
+     pub tried: BTreeSet<String>,
+@@ -62,6 +71,8 @@ impl Open {
+             notice,
+             out: false,
+             rang: false,
++            owed: false,
++            late: None,
+             asked: None,
+             tried: BTreeSet::new(),
+             asks: BTreeMap::new(),
+@@ -112,10 +123,20 @@ impl State {
+             .collect();
+         for (chat, due) in due {
+             self.patience.remove(&chat);
++            let how = self.how(&chat, Kind::NeedsYou);
++            self.is_hushed(&chat, how);
++            if how == How::Silent {
++                // It stays as new as it is, for when it is switched on.
++                continue;
++            }
+             if let Some(items) = self.waits.get(&chat).cloned() {
+                 self.is_told(&chat, &items, now);
+             }
++            if how == How::Quiet {
++                self.action_makes_no_sound(&chat, now);
++            }
+             let open = self.open_for(&chat, Kind::NeedsYou, due - PATIENCE_MS, now, actions);
++            self.open[open].notice.quiet = how == How::Quiet;
+             self.tell(open, now, actions);
+         }
+         // Nobody said how the run ended: in doubt it is a finding.
+@@ -140,9 +161,14 @@ impl State {
+             .collect();
+         for (chat, ended) in due {
+             self.ended.remove(&chat);
+-            // After a day it is no news any more.
+-            if ended.at + DAY_MS > now {
++            let how = self.how(&chat, ended.kind);
++            if how == How::Silent {
++                // An earlier one of the conversation is no longer true either.
++                self.seen(&chat, i64::MAX, now, actions);
++            } else if ended.at + DAY_MS > now {
++                // After a day it is no news any more.
+                 let open = self.open_for(&chat, ended.kind, ended.at, now, actions);
++                self.open[open].notice.quiet = how == How::Quiet;
+                 self.tell(open, now, actions);
+             }
+         }
+@@ -161,7 +187,7 @@ impl State {
+         let mut chats = BTreeMap::new();
+         for (chat, at) in ready {
+             self.ended.remove(&chat);
+-            if self.is_on_screen(&chat, now) {
++            if self.is_on_screen(&chat, now) || self.how(&chat, Kind::Done) != How::Loud {
+                 self.seen(&chat, i64::MAX, now, actions);
+             } else if at + DAY_MS > now {
+                 chats.insert(chat, at);
+@@ -233,12 +259,22 @@ impl State {
+         now: i64,
+         actions: &mut Vec<Action>,
+     ) -> usize {
+-        let own = |open: &Open| open.notice.members() == [chat.to_owned()];
+-        if let Some(open) = self.open.iter().position(own) {
++        // Where something waits without a sound, how a turn ended stands beside
++        // it, whichever came first: neither may take the other's sound along.
++        let beside = kind == Kind::NeedsYou && self.hushed.contains(chat);
++        let waits = self.needs_you(chat).filter(|_| kind == Kind::NeedsYou);
++        let own = |open: &Open| {
++            open.notice.members() == [chat.to_owned()]
++                && open.notice.kind != Kind::NeedsYou
++                && (open.notice.quiet || !beside)
++        };
++        if let Some(open) = waits.or_else(|| self.open.iter().position(own)) {
+             self.renew(open, kind, at, now);
+             return open;
+         }
+-        self.leave(chat, i64::MAX, None, now, actions);
++        if !beside {
++            self.leave(chat, i64::MAX, None, now, actions);
++        }
+         let asks = self.asks(chat, kind);
+         let revision = self.bump(now);
+         self.open.push(Open::new(Notice {
+@@ -250,6 +286,7 @@ impl State {
+             news: revision,
+             at_ms: at,
+             chats: Vec::new(),
++            quiet: false,
+         }));
+         self.open.len() - 1
+     }
+@@ -274,6 +311,7 @@ impl State {
+         notice.revision = revision;
+         notice.news = revision;
+         notice.at_ms = at;
++        notice.quiet = false;
+         *open = Open::new(notice);
+         open.out = out;
+         if kind == Kind::Done {
+@@ -321,7 +359,7 @@ impl State {
+     }
+ 
+     /// It changed where it is shown, and nobody is told.
+-    fn changed(&self, open: usize, actions: &mut Vec<Action>) {
++    pub(super) fn changed(&self, open: usize, actions: &mut Vec<Action>) {
+         let open = &self.open[open];
+         if open.out {
+             actions.push(Action::Show {
+@@ -341,8 +379,14 @@ impl State {
+ 
+     /// Something waits in `chat`, and nobody is to be rung for it now.
+     pub(super) fn show_silently(&mut self, chat: &str, now: i64, actions: &mut Vec<Action>) {
++        let how = self.how(chat, Kind::NeedsYou);
++        self.is_hushed(chat, how);
++        if how == How::Silent {
++            return;
++        }
+         let open = self.open_for(chat, Kind::NeedsYou, now, now, actions);
+         let open = &mut self.open[open];
++        open.notice.quiet = how == How::Quiet;
+         open.out = true;
+         open.rang = true;
+         open.phone_at = Some(now + REACTION_MS);
+@@ -391,7 +435,7 @@ impl State {
+     }
+ 
+     /// The conversations of a notice that `stays`; without any, it goes.
+-    fn keep_only(
++    pub(super) fn keep_only(
+         &mut self,
+         open: usize,
+         stays: impl Fn(&Open, &str) -> bool,
+diff --git a/harness/src/notices/phone.rs b/harness/src/notices/phone.rs
+index 602cb60346..368be537ba 100644
+--- a/harness/src/notices/phone.rs
++++ b/harness/src/notices/phone.rs
+@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
+ use serde_json::Value;
+ 
+ use super::decide::{Action, DAY_MS, State};
++use super::loudness::How;
+ use super::open::Open;
+ use super::route::Way;
+ use super::{Kind, PhoneChoice};
+@@ -310,6 +311,40 @@ impl State {
+                 .is_none_or(|line| line.failed)
+     }
+ 
++    /// It was asked, and has not answered yet.
++    pub(super) fn is_on_its_way(&self, open: usize) -> bool {
++        let line = self.phone.get(&self.open[open].notice.id);
++        line.is_some_and(Line::is_sending)
++    }
++
++    /// It is off: what the phone was not sent yet it is not sent any more.
++    pub(super) fn not_on_the_phone(&mut self, open: usize) {
++        if let Some(line) = self.phone.get_mut(&self.open[open].notice.id) {
++            line.not_needed();
++        }
++    }
++
++    /// Another try is a sound too: it asks whether that is off by now.
++    fn is_hushed_now(&mut self, id: &str, now: i64, actions: &mut Vec<Action>) {
++        let line = self.phone.get(id);
++        if !line
++            .is_some_and(|line| line.wants_to_send() && line.due_at().is_some_and(|due| due <= now))
++        {
++            return;
++        }
++        let Some(open) = self.open.iter().position(|open| open.notice.id == id) else {
++            return;
++        };
++        if self.how_open(open) == How::Loud {
++            return;
++        }
++        if self.nobody_heard(open) {
++            self.ring(open, now, actions);
++        } else {
++            self.not_on_the_phone(open);
++        }
++    }
++
+     pub(super) fn tell_phone(&mut self, open: usize, now: i64) {
+         let open = &mut self.open[open];
+         open.phoned = true;
+@@ -326,6 +361,7 @@ impl State {
+     pub(super) fn call_phone(&mut self, now: i64, actions: &mut Vec<Action>) {
+         let ids: Vec<String> = self.phone.keys().cloned().collect();
+         for id in ids {
++            self.is_hushed_now(&id, now, actions);
+             let rules = self.rules;
+             let Some(line) = self.phone.get_mut(&id) else {
+                 continue;
+@@ -394,7 +430,18 @@ impl State {
+         }
+         let carried = std::mem::take(&mut line.carried);
+         if answer == Answer::Sent {
+-            return self.phone_rang(id, carried);
++            self.phone_rang(id, carried);
++            if let Some(open) = self.open.iter_mut().find(|open| open.notice.id == id) {
++                // Also when it was switched off meanwhile.
++                open.owed = false;
++            }
++            return;
++        }
++        let hushed = |open: &&mut Open| open.notice.id == id && open.notice.quiet;
++        if let Some(open) = self.open.iter_mut().find(hushed) {
++            // It was switched off meanwhile. It may have rung, or surely not.
++            open.owed &= answer == Answer::Refused;
++            return;
+         }
+         let of_this = |open: &Open| open.notice.id == id && open.phoned && !open.noticed;
+         let Some(open) = self.open.iter().position(of_this) else {
+diff --git a/harness/src/notices/rest.rs b/harness/src/notices/rest.rs
+index 1191412ea2..09120ee5f0 100644
+--- a/harness/src/notices/rest.rs
++++ b/harness/src/notices/rest.rs
+@@ -88,6 +88,15 @@ impl State {
+         }
+     }
+ 
++    /// It was told quietly just now. That is no sound, so none is spared for it:
++    /// the next one is not held back.
++    pub(super) fn action_makes_no_sound(&mut self, chat: &str, now: i64) {
++        let told = self.actions_told.get_mut(chat);
++        if let Some(told) = told.filter(|told| told.at == now && !told.rang) {
++            told.at = now - PAUSE_MS;
++        }
++    }
++
+     fn remember_actions(&mut self, chat: &str, items: &Items, at: i64, rang: bool) {
+         let needs = actions(items).map(|(id, need)| (id.clone(), *need));
+         let needs = needs.collect();
+diff --git a/harness/src/notices/route.rs b/harness/src/notices/route.rs
+index d43b1ec270..676c121442 100644
+--- a/harness/src/notices/route.rs
++++ b/harness/src/notices/route.rs
+@@ -6,6 +6,7 @@
+ 
+ use super::Kind;
+ use super::decide::{Action, Device, IN_USE_MS, MARGIN_MS, Presence, State, THERE_MS};
++use super::loudness::How;
+ use super::open::Asked;
+ use super::phone::{Answer, Line, Op, worth_until};
+ 
+@@ -114,6 +115,11 @@ impl State {
+         !notice.rang && !notice.noticed && !self.phone_has(open)
+     }
+ 
++    /// It was kept quiet, and nobody saw it either.
++    pub(super) fn is_owed(&self, open: usize) -> bool {
++        self.open[open].owed && !self.open[open].noticed
++    }
++
+     pub(super) fn way(&self, open: usize, now: i64) -> Way {
+         let notice = &self.open[open];
+         let kind = notice.notice.kind;
+@@ -186,7 +192,30 @@ impl State {
+ 
+     /// Have one of them make the sound: the device in use, else the phone, else
+     /// the device used last.
++    ///
++    /// The first sound of a notice comes from here or from [`Self::catch_up`], so
++    /// what is off ends here, whenever it was switched off. The phone's turn after
++    /// a device asks by itself ([`Self::nobody_reacted`]), and so does another try
++    /// ([`Self::call_phone`]).
+     pub(super) fn ring(&mut self, open: usize, now: i64, actions: &mut Vec<Action>) {
++        let how = self.how_open(open);
++        if how != How::Loud {
++            let revision = self.bump(now);
++            self.not_on_the_phone(open);
++            let notice = &mut self.open[open];
++            notice.look_at = None;
++            notice.asked = None;
++            notice.phone_at = None;
++            notice.rang = true;
++            notice.owed = true;
++            notice.notice.quiet = true;
++            notice.notice.revision = revision;
++            if how == How::Quiet {
++                notice.out = true;
++                self.show_everywhere(open, actions);
++            }
++            return;
++        }
+         let way = self.way(open, now);
+         let kind = self.open[open].notice.kind;
+         // Without a phone, what needs the person is on every console.
+@@ -202,6 +231,7 @@ impl State {
+             && !at_hand;
+         self.open[open].out = true;
+         self.open[open].look_at = None;
++        self.open[open].owed = false;
+         let ring = match way {
+             Way::Device(device) => {
+                 self.ask(open, device.clone(), now);
+@@ -266,6 +296,13 @@ impl State {
+         if notice.phoned || !self.rules.takes(notice.notice.kind) {
+             return;
+         }
++        if self.how_open(open) != How::Loud {
++            // Switched off since. Where nobody heard it, it is due later.
++            if !self.open[open].rang {
++                self.ring(open, now, actions);
++            }
++            return;
++        }
+         self.tell_phone(open, now);
+         if !is_a_way {
+             return self.show_everywhere(open, actions);
+@@ -310,6 +347,11 @@ impl State {
+         } else if is_asked {
+             open.asked = None;
+         }
++        // It rang just before it was switched off.
++        let late = open.late.as_ref();
++        if late.is_some_and(|(asked, of)| *asked == device && revision <= *of) {
++            open.owed = false;
++        }
+         // It is on a console nobody knew was there, and nobody made a sound:
+         // after a restart, say. With nobody to make one, it stays as it is.
+         if self.open[at].notice.kind.needs_person()
+@@ -398,15 +440,14 @@ impl State {
+             if done && matches!(self.way(open, now), Way::Nobody) {
+                 continue;
+             }
+-            if let Some(rings) = &rings {
+-                self.ask(open, rings.clone(), now);
++            let same = rings.clone().filter(|_| self.how_open(open) == How::Loud);
++            if let Some(rings) = same {
++                self.ask(open, rings, now);
+                 self.show_everywhere(open, actions);
+             } else {
+                 self.ring(open, now, actions);
+-                rings = self.open[open]
+-                    .asked
+-                    .as_ref()
+-                    .map(|asked| asked.device.clone());
++                let asked = self.open[open].asked.as_ref();
++                rings = asked.map(|asked| asked.device.clone()).or(rings);
+             }
+         }
+     }
+diff --git a/harness/src/notices/tests.rs b/harness/src/notices/tests.rs
+index 357a1d7a97..09f0073aa2 100644
+--- a/harness/src/notices/tests.rs
++++ b/harness/src/notices/tests.rs
+@@ -3,14 +3,17 @@
+ //! milliseconds since [`T0`].
+ 
+ use super::decide::{Action, Event, Items, Presence, Run, State, Waiting, decide};
++use super::loudness::How;
+ use super::phone::{Answer, Op, PhoneRules};
+ use super::*;
+ use crate::needs_you::{ItemKind, Need};
+ 
+ mod asks;
+ mod news;
++mod off;
+ mod phone_cases;
+ mod phone_done;
++mod phone_off;
+ mod phone_ways;
+ mod rest;
+ mod restarts;
+@@ -32,6 +35,12 @@ struct World {
+     /// Which devices are awake: they say `shown` at once when they are asked
+     /// to ring, and to whatever every console has to show.
+     awake: Vec<&'static str>,
++    /// What `notifications` says is off; of all else, that it is on.
++    off: Vec<(&'static str, Kind, How)>,
++    /// `notifications` is not there.
++    alone: bool,
++    /// About these it gives no answer.
++    mute: Vec<(&'static str, Kind)>,
+     log: Vec<(i64, Action)>,
+ }
+ 
+@@ -41,6 +50,9 @@ fn world() -> World {
+         now: 0,
+         rules: PhoneRules::default(),
+         awake: Vec::new(),
++        off: Vec::new(),
++        alone: false,
++        mute: Vec::new(),
+         log: Vec::new(),
+     }
+ }
+@@ -64,10 +76,7 @@ impl World {
+         while let Some(event) = events.get(heard).cloned() {
+             heard += 1;
+             assert!(heard < 200, "answers without end: {:?}", self.log.last());
+-            let mut state = std::mem::take(&mut self.state);
+-            state.rules = self.rules;
+-            let (state, actions) = decide(state, event, T0 + self.now);
+-            self.state = state;
++            let actions = self.step(event);
+             for action in actions {
+                 events.extend(self.shown_by(&action));
+                 self.log.push((self.now, action));
+@@ -76,6 +85,40 @@ impl World {
+         self
+     }
+ 
++    /// As [`super::step_locked`] does it, with [`Self::off`] for an answer.
++    fn step(&mut self, event: Event) -> Vec<Action> {
++        let mut answers = Answers::default();
++        for _ in 0..10 {
++            let mut state = self.state.clone();
++            state.rules = self.rules;
++            state.answers = answers;
++            let (mut state, actions) = decide(state, event.clone(), T0 + self.now);
++            answers = std::mem::take(&mut state.answers);
++            if answers.missing().is_empty() {
++                self.state = state;
++                return actions;
++            }
++            let mut failed = false;
++            for (chat, kind) in answers.missing().clone() {
++                let off = self.off.iter().find(|(c, k, _)| *c == chat && *k == kind);
++                let how = off.map_or(How::Loud, |(_, _, how)| *how);
++                let mute = self.alone || self.mute.iter().any(|(c, k)| *c == chat && *k == kind);
++                failed |= mute;
++                answers.learn((chat, kind), (!mute).then_some(how));
++            }
++            if failed {
++                answers.give_up();
++            }
++        }
++        panic!("it asks without end: {event:?}");
++    }
++
++    /// Something was switched: `off` is what is off now.
++    fn switch(&mut self, off: &[(&'static str, Kind, How)]) -> &mut Self {
++        self.off = off.to_vec();
++        self.hear(Event::Switched)
++    }
++
+     /// The clock is set back. The timer that runs notices it when it fires.
+     fn set_back(&mut self, by: i64) -> &mut Self {
+         self.hear(Event::Tick);
+diff --git a/harness/src/notices/tests/off.rs b/harness/src/notices/tests/off.rs
+new file mode 100644
+index 0000000000..5584eba4c2
+--- /dev/null
++++ b/harness/src/notices/tests/off.rs
+@@ -0,0 +1,431 @@
++//! What the person switched off, by conversation: nothing rings for it, and it
++//! is told once when it is switched on while it still waits.
++
++use super::How::{Quiet, Silent};
++use super::Kind::{Done, Failed, Limit, NeedsYou};
++use super::*;
++use crate::notices::Asks;
++use crate::notices::rest::PAUSE_MS;
++
++fn with(off: &[(&'static str, Kind, How)]) -> World {
++    let mut w = world();
++    w.awake = vec!["mac"];
++    w.off = off.to_vec();
++    w.present("mac", 0, &[]);
++    w
++}
++
++fn needs(w: &mut World, chat: &str, id: &str, raised_at: i64) {
++    let items = Items::from([(id.to_owned(), one(ItemKind::Action, raised_at))]);
++    w.hear(Event::Waits {
++        chat: chat.into(),
++        items,
++    });
++}
++
++/// Every kind, in every way: only that one, and only in that conversation.
++#[test]
++fn what_is_off_makes_no_sound() {
++    for kind in [NeedsYou, Failed, Limit, Done] {
++        for how in [Quiet, Silent] {
++            let mut w = with(&[("a", kind, how)]);
++            for chat in ["a", "b"] {
++                match kind {
++                    // Its id is its own: what was told is known by that.
++                    NeedsYou => w.waits(chat, &[&format!("of-{chat}")]),
++                    kind => w.ended(chat, kind),
++                };
++                let next = w.now + MINUTE;
++                w.at(next);
++            }
++            assert_eq!(w.rings().len(), 1, "{kind:?} {how:?}: {:?}", w.log);
++            let of_a: Vec<&Action> = w
++                .log
++                .iter()
++                .map(|(_, action)| action)
++                .filter(|action| {
++                    matches!(action, Action::Show { notice, .. } if notice.session_id == "a")
++                })
++                .collect();
++            if how == Silent || kind == Done {
++                assert!(of_a.is_empty(), "{kind:?} {how:?}: {of_a:?}");
++                continue;
++            }
++            // On every open console, which is told to be quiet about it.
++            let [Action::Show { notice, ring, all }] = of_a.as_slice() else {
++                panic!("{kind:?}: {of_a:?}");
++            };
++            assert!(notice.quiet && *all && ring.is_none());
++        }
++    }
++}
++
++/// `notifications` is away, or does not answer: everything is loud.
++#[test]
++fn without_an_answer_it_rings() {
++    let mut w = with(&[("a", NeedsYou, Silent), ("a", Failed, Silent)]);
++    w.alone = true;
++    w.waits("a", &["q1"]).at(MINUTE);
++    w.waits("a", &[]).ended("a", Failed).at(2 * MINUTE);
++    assert_eq!(w.rings().len(), 2);
++    assert!(!w.last_shown().0.quiet);
++}
++
++/// It is asked when it is told, not when it began to wait.
++#[test]
++fn switched_off_in_the_two_seconds_before() {
++    let mut w = with(&[]);
++    w.waits("a", &["q1"]).at(SECOND);
++    w.switch(&[("a", NeedsYou, Silent)]).at(HOUR);
++    assert!(w.is_silent(), "{:?}", w.log);
++}
++
++#[test]
++fn switched_on_while_it_waits_it_is_told_once() {
++    let mut w = with(&[("a", NeedsYou, Silent)]);
++    w.waits("a", &["q1"]).at(MINUTE);
++    // What waits elsewhere changes, and all is compared again.
++    w.waits("a", &["q1"]).restart().at(2 * MINUTE);
++    assert!(w.is_silent(), "{:?}", w.log);
++    w.present("mac", 0, &[]).switch(&[]).at(3 * MINUTE);
++    w.switch(&[]).at(HOUR);
++    assert_eq!(w.rings().len(), 1);
++}
++
++/// The same with one that every console showed, and nobody was there to read.
++#[test]
++fn one_that_was_shown_quietly_rings_when_it_is_switched_on() {
++    let off: &[(&'static str, Kind, How)] = &[("a", NeedsYou, Quiet)];
++    let mut w = with(off);
++    w.waits("a", &["q1"]).at(10 * MINUTE);
++    assert!(w.rings().is_empty());
++    w.switch(off).at(11 * MINUTE);
++    assert_eq!(w.log.len(), 1, "it is there already: {:?}", w.log);
++    w.switch(&[]).at(HOUR);
++    w.switch(&[]).at(2 * HOUR);
++    assert_eq!(w.rings().len(), 1);
++    assert!(!w.last_shown().0.quiet);
++}
++
++/// A console in use since then: the person has read it, and needs no sound.
++#[test]
++fn one_that_was_read_does_not_ring_when_it_is_switched_on() {
++    let mut w = with(&[("a", NeedsYou, Quiet)]);
++    w.waits("a", &["q1"]).at(MINUTE);
++    w.present("mac", 0, &[]).switch(&[]).at(HOUR);
++    assert!(w.rings().is_empty(), "{:?}", w.log);
++}
++
++/// `notifications` stops answering just as something is switched: what was
++/// shown quietly does not ring for that.
++#[test]
++fn no_answer_is_no_switching_on() {
++    let mut w = with(&[("a", NeedsYou, Quiet)]);
++    w.waits("a", &["q1"]).at(MINUTE);
++    w.alone = true;
++    w.hear(Event::Switched).at(HOUR);
++    assert!(w.rings().is_empty(), "{:?}", w.log);
++}
++
++#[test]
++fn switched_off_it_goes_where_it_was_shown() {
++    let mut w = with(&[]);
++    w.waits("a", &["q1"]).ended("b", Failed).at(MINUTE);
++    assert_eq!(w.rings().len(), 2);
++    let off = [("a", NeedsYou, Silent), ("b", Failed, Silent)];
++    w.switch(&off).at(2 * MINUTE);
++    assert_eq!(w.taken_back(), 2);
++    // The same question, and the person was told of it: no second sound.
++    w.waits("a", &["q1"]).at(3 * MINUTE);
++    assert_eq!(w.log.len(), 4);
++    w.switch(&[]).at(HOUR);
++    assert_eq!(w.rings().len(), 2);
++    assert!(w.last_shown().2, "it still waits, so it is there again");
++}
++
++/// Nobody was there to hear of it before it was switched off, so it is news
++/// when it is switched on.
++#[test]
++fn switched_off_before_anybody_heard() {
++    let mut w = world();
++    w.waits("a", &["q1"]).at(MINUTE);
++    w.switch(&[("a", NeedsYou, Silent)]).at(2 * MINUTE);
++    w.awake = vec!["mac"];
++    w.present("mac", 0, &[]).at(3 * MINUTE);
++    assert!(w.rings().is_empty(), "{:?}", w.log);
++    w.present("mac", 0, &[]).switch(&[]).at(HOUR);
++    assert_eq!(w.rings().len(), 1);
++}
++
++/// A device was asked and says nothing. Meanwhile it was switched off, so the
++/// next one is not asked.
++#[test]
++fn the_next_device_is_not_asked() {
++    for how in [Quiet, Silent] {
++        let mut w = with(&[]);
++        w.awake = Vec::new();
++        w.present("tablet", MINUTE, &[]);
++        w.waits("a", &["q1"]).at(5 * SECOND);
++        assert_eq!(w.rings().len(), 1);
++        w.switch(&[("a", NeedsYou, how)]).at(HOUR);
++        assert_eq!(w.rings().len(), 1, "{how:?}");
++        // The same without the word that something was switched.
++        let mut w = with(&[]);
++        w.awake = Vec::new();
++        w.present("tablet", MINUTE, &[]);
++        w.waits("a", &["q1"]).at(5 * SECOND);
++        w.off = vec![("a", NeedsYou, how)];
++        w.at(HOUR);
++        assert_eq!(w.rings().len(), 1, "{how:?}");
++    }
++}
++
++/// Several turns that are done are one notice; the one that is off leaves it.
++#[test]
++fn one_of_a_bundle_is_switched_off() {
++    let mut w = with(&[]);
++    w.ended("a", Done).ended("b", Done).at(MINUTE);
++    assert_eq!(w.last_shown().0.members(), ["a", "b"]);
++    w.switch(&[("a", Done, Silent)]);
++    assert_eq!(w.last_shown().0.members(), ["b"]);
++    w.switch(&[("a", Done, Silent), ("b", Done, Silent)]);
++    assert_eq!(w.taken_back(), 1);
++    assert_eq!(w.rings().len(), 1);
++}
++
++/// A turn went on after it had failed, and is done: that the last one failed is
++/// no longer true, also where "done" is off.
++#[test]
++fn what_is_off_still_ends_the_notice_before() {
++    let mut w = with(&[("a", Done, Silent)]);
++    w.ended("a", Failed).at(MINUTE);
++    w.started("a").ended("a", Done).at(2 * MINUTE);
++    assert_eq!((w.rings().len(), w.taken_back()), (1, 1));
++}
++
++/// What only the person can do rings once an hour. What is off was no sound, so
++/// the next one after it is switched on is not held back.
++#[test]
++fn what_is_off_does_not_begin_the_hour() {
++    for how in [Quiet, Silent] {
++        let mut w = with(&[("a", NeedsYou, how)]);
++        needs(&mut w, "a", "wake", T0);
++        w.at(MINUTE);
++        assert!(w.rings().is_empty());
++        w.present("mac", 0, &[]).waits("a", &[]);
++        w.switch(&[]).at(2 * MINUTE);
++        needs(&mut w, "a", "sign", T0 + 2 * MINUTE);
++        w.at(3 * MINUTE);
++        assert_eq!(w.rings().len(), 1, "{how:?}: {:?}", w.log);
++        assert_eq!(w.last_shown().0.asks, Some(Asks::Action));
++        // From here on the hour holds.
++        w.waits("a", &[]);
++        needs(&mut w, "a", "call", T0 + 3 * MINUTE);
++        w.at(4 * MINUTE);
++        assert_eq!(w.rings().len(), 1, "{how:?}");
++        w.at(2 * PAUSE_MS);
++        assert_eq!(w.rings().len(), 2, "{how:?}");
++    }
++}
++
++/// A restart of the harness, with `notifications` not there yet, rings for
++/// nothing that is there already.
++#[test]
++fn a_restart_does_not_ring_for_what_is_quiet() {
++    let mut w = with(&[("a", NeedsYou, Quiet)]);
++    w.waits("a", &["q1"]).at(MINUTE);
++    w.alone = true;
++    w.restart().present("mac", 0, &[]).at(HOUR);
++    assert!(w.rings().is_empty(), "{:?}", w.log);
++}
++
++/// An approval of a sub-agent waits without a sound, and the turn fails: that is
++/// told now, beside it, and what waits is told when it is switched on.
++#[test]
++fn how_a_turn_ends_does_not_wait_for_what_is_off() {
++    for how in [Quiet, Silent] {
++        for (kind, off) in [(Failed, Done), (Done, Failed)] {
++            let mut w = with(&[("a", NeedsYou, how), ("a", off, Silent)]);
++            w.waits("a", &["q1"]).at(MINUTE);
++            w.ended("a", kind).at(2 * MINUTE);
++            let kinds: Vec<Kind> = w.rings().iter().map(|(_, _, kind)| *kind).collect();
++            assert_eq!(kinds, [kind], "{how:?}");
++            w.switch(&[]).at(HOUR);
++            let kinds: Vec<Kind> = w.rings().iter().map(|(_, _, kind)| *kind).collect();
++            assert_eq!(kinds, [kind, NeedsYou], "{how:?}");
++        }
++    }
++}
++
++/// Nobody was there, or the device that was asked is asleep, when it was
++/// switched off. A device is there again once it is on: the sound is still due.
++#[test]
++fn a_sound_nobody_heard_is_due_when_it_is_on_again() {
++    for how in [Quiet, Silent] {
++        for asleep in [false, true] {
++            let mut w = world();
++            if asleep {
++                w.present("mac", 0, &[]);
++            }
++            w.waits("a", &["q1"]).at(5 * SECOND);
++            let asked = w.rings().len();
++            assert_eq!(asked, usize::from(asleep));
++            w.switch(&[("a", NeedsYou, how)]).at(HOUR);
++            w.switch(&[]).at(HOUR + 5 * SECOND);
++            w.awake = vec!["mac"];
++            w.present("mac", 0, &[]).at(2 * HOUR);
++            assert!(w.rings().len() > asked, "{how:?} {asleep}: {:?}", w.log);
++            let heard = w.rings().len();
++            w.switch(&[("a", NeedsYou, how)]).switch(&[]).at(3 * HOUR);
++            assert_eq!(w.rings().len(), heard, "{how:?} {asleep}");
++        }
++    }
++}
++
++/// It rang, and is switched off and on, in whatever order: no second sound.
++#[test]
++fn off_and_on_does_not_ring_twice() {
++    let mut w = with(&[]);
++    w.waits("a", &["q1"]).at(MINUTE);
++    for how in [Quiet, Silent, Quiet, Silent] {
++        for off in [&[("a", NeedsYou, how)][..], &[("a", NeedsYou, Quiet)], &[]] {
++            let next = w.now + MINUTE;
++            w.switch(off).at(next);
++        }
++    }
++    assert_eq!(w.rings().len(), 1, "{:?}", w.log);
++}
++
++/// An agent says the next thing only the person can do within the hour, and
++/// switches its conversation off and on: the hour holds.
++#[test]
++fn switching_does_not_get_around_the_hour() {
++    let mut w = with(&[]);
++    needs(&mut w, "a", "wake", T0);
++    w.at(MINUTE);
++    for turn in 2..20 {
++        w.waits("a", &[]).switch(&[("a", NeedsYou, Quiet)]);
++        needs(&mut w, "a", "next", T0 + turn * MINUTE);
++        w.at(turn * MINUTE);
++        w.switch(&[]).at(turn * MINUTE + 10 * SECOND);
++    }
++    assert_eq!(w.rings().len(), 1, "{:?}", w.rings());
++}
++
++/// The harness was down when it was switched on.
++#[test]
++fn switched_on_while_the_harness_was_down() {
++    let mut w = with(&[("a", NeedsYou, Quiet)]);
++    w.waits("a", &["q1"]).at(MINUTE);
++    w.off = Vec::new();
++    w.restart().at(2 * MINUTE);
++    w.present("mac", 0, &[]).at(HOUR);
++    assert_eq!(w.rings().len(), 1, "{:?}", w.log);
++}
++
++/// Consoles are told when a notice turns quiet, or they would leave the system's
++/// notice of it up.
++#[test]
++fn that_it_turned_quiet_is_a_change() {
++    let mut w = with(&[]);
++    w.waits("a", &["q1"]).at(MINUTE);
++    let before = w.last_shown().0.revision;
++    w.switch(&[("a", NeedsYou, Quiet)]);
++    let (notice, ring, all) = w.last_shown();
++    assert!(notice.quiet && notice.revision > before && notice.news <= before);
++    assert_eq!((ring, all), (None, false));
++    let before = notice.revision;
++    w.switch(&[]);
++    let (notice, ring, _) = w.last_shown();
++    assert!(!notice.quiet && notice.revision > before && ring.is_none());
++}
++
++/// Two are due at once, and `notifications` answers for one and then no more:
++/// the other one is loud.
++#[test]
++fn an_answer_for_one_of_two() {
++    let mut w = with(&[("a", NeedsYou, Silent), ("b", NeedsYou, Silent)]);
++    w.mute = vec![("b", NeedsYou)];
++    w.waits("a", &["q1"]).waits("b", &["q2"]).at(MINUTE);
++    assert_eq!(w.rings().len(), 1);
++    assert_eq!(w.last_shown().0.session_id, "b");
++}
++
++/// The turn failed first, with nobody there to hear of it. A question that waits
++/// without a sound does not take its place.
++#[test]
++fn a_quiet_question_leaves_a_failure_to_be_told() {
++    for kind in [Failed, Done] {
++        let mut w = world();
++        w.off = vec![("a", NeedsYou, Quiet)];
++        w.ended("a", kind).at(MINUTE);
++        w.waits("a", &["q1"]).at(2 * MINUTE);
++        w.awake = vec!["mac"];
++        w.present("mac", 0, &[]).at(3 * MINUTE);
++        let kinds: Vec<Kind> = w.rings().iter().map(|(_, _, kind)| *kind).collect();
++        assert_eq!(kinds, [kind], "{:?}", w.log);
++    }
++}
++
++/// The gate goes away for a while and is back with the same approval, all while
++/// it is off: the sound is still due.
++#[test]
++fn what_is_off_goes_and_comes_back() {
++    let mut w = with(&[("a", NeedsYou, Quiet)]);
++    w.waits("a", &["q1"]).at(MINUTE);
++    w.waits("a", &[]).at(2 * MINUTE);
++    w.waits("a", &["q1"]).at(3 * MINUTE);
++    assert!(w.rings().is_empty());
++    w.switch(&[]).at(HOUR);
++    assert_eq!(w.rings().len(), 1, "{:?}", w.log);
++}
++
++/// A device rings and never says so. It isn't asked again as often as somebody
++/// switches off and on.
++#[test]
++fn switching_does_not_ask_the_same_device_again() {
++    let mut w = with(&[]);
++    w.awake = Vec::new();
++    w.waits("a", &["q1"]).at(3 * SECOND);
++    for _ in 0..10 {
++        w.switch(&[("a", NeedsYou, Quiet)]).switch(&[]);
++    }
++    assert_eq!(w.rings().len(), 1, "{:?}", w.rings());
++}
++
++/// It rang, and says so only after it was switched off: nothing is due then. That
++/// it showed the quiet one says nothing of a sound.
++#[test]
++fn a_device_that_says_it_after_it_was_switched_off() {
++    for (of_the_loud_one, rings) in [(true, 1), (false, 2)] {
++        let mut w = with(&[]);
++        w.awake = Vec::new();
++        w.present("tablet", MINUTE, &[]);
++        w.waits("a", &["q1"]).at(3 * SECOND);
++        let loud = w.last_shown().0.clone();
++        w.switch(&[("a", NeedsYou, Quiet)]);
++        let quiet = w.last_shown().0.clone();
++        assert!(quiet.quiet && quiet.revision > loud.revision);
++        let said = if of_the_loud_one { loud } else { quiet };
++        w.hear(Event::Shown {
++            device: "mac".into(),
++            id: said.id,
++            revision: said.revision,
++        });
++        w.awake = vec!["mac", "tablet"];
++        w.switch(&[]).at(MINUTE);
++        assert_eq!(w.rings().len(), rings, "{:?}", w.log);
++    }
++}
++
++/// It is on screen, and not told yet that nobody is there: a console that loads
++/// meanwhile hears that it is quiet.
++#[test]
++fn one_that_is_on_screen_is_listed_as_quiet() {
++    let mut w = with(&[("a", NeedsYou, Quiet)]);
++    w.waits("a", &["q1"]).at(MINUTE);
++    w.present("mac", 0, &["a"]);
++    w.waits("a", &["q1", "q2"]).at(MINUTE + 5 * SECOND);
++    let listed = w.state.notices();
++    assert!(!listed.is_empty() && listed.iter().all(|notice| notice.quiet));
++}
+diff --git a/harness/src/notices/tests/phone_off.rs b/harness/src/notices/tests/phone_off.rs
+new file mode 100644
+index 0000000000..f105827d08
+--- /dev/null
++++ b/harness/src/notices/tests/phone_off.rs
+@@ -0,0 +1,145 @@
++//! What is switched off goes by the phone too, at each of the moments it could
++//! be told: at first, after a device, on another try, and with a call under way.
++
++use super::How::{Quiet, Silent};
++use super::Kind::{Done, Failed, Limit, NeedsYou};
++use super::phone_cases::refuse_until;
++use super::*;
++
++/// Nobody is there, and the phone was just asked for a question of `a`.
++fn asked() -> World {
++    let mut w = with_phone(PhoneChoice::All);
++    w.waits("a", &["q1"]).at(2 * SECOND);
++    assert_eq!(w.phoned(), [(2 * SECOND, Op::Send)]);
++    w
++}
++
++#[test]
++fn what_is_off_is_not_sent_to_the_phone() {
++    for kind in [NeedsYou, Failed, Limit, Done] {
++        for how in [Quiet, Silent] {
++            let mut w = with_phone(PhoneChoice::All);
++            w.off = vec![("a", kind, how)];
++            for chat in ["a", "b"] {
++                match kind {
++                    NeedsYou => w.waits(chat, &[&format!("of-{chat}")]),
++                    kind => w.ended(chat, kind),
++                };
++                let next = w.now + 10 * MINUTE;
++                w.at(next);
++            }
++            let calls = w.calls();
++            let chats: Vec<&str> = calls.iter().map(|(_, call)| &*call.session_id).collect();
++            assert_eq!(chats, ["b"], "{kind:?} {how:?}");
++        }
++    }
++}
++
++#[test]
++fn switched_on_while_it_waits_the_phone_gets_it_once() {
++    for how in [Quiet, Silent] {
++        let mut w = with_phone(PhoneChoice::All);
++        w.off = vec![("a", NeedsYou, how)];
++        w.waits("a", &["q1"]).at(10 * MINUTE);
++        assert!(w.phoned().is_empty(), "{how:?}");
++        w.switch(&[]).at(11 * MINUTE);
++        w.phone_says(Answer::Sent).switch(&[]).at(HOUR);
++        assert_eq!(w.phoned().len(), 1, "{how:?}: {:?}", w.log);
++    }
++}
++
++/// A console rang, nobody reacted, and it was switched off before the phone's
++/// turn came.
++#[test]
++fn the_phones_turn_after_a_device_asks_again() {
++    for how in [Quiet, Silent] {
++        let mut w = with_phone(PhoneChoice::All);
++        w.awake = vec!["desk"];
++        w.present("desk", 0, &[]).waits("a", &["q1"]).at(MINUTE);
++        assert_eq!(w.rings().len(), 1);
++        // Nobody says that something was switched: it is asked all the same.
++        w.off = vec![("a", NeedsYou, how)];
++        w.at(HOUR);
++        assert!(w.phoned().is_empty(), "{how:?}: {:?}", w.log);
++    }
++}
++
++/// Off and on again before that: as if nothing had been.
++#[test]
++fn off_and_on_again_leaves_the_phone_its_turn() {
++    let mut w = with_phone(PhoneChoice::All);
++    w.awake = vec!["desk"];
++    w.present("desk", 0, &[]).waits("a", &["q1"]).at(MINUTE);
++    w.switch(&[("a", NeedsYou, Quiet)]).at(MINUTE + SECOND);
++    w.switch(&[]).at(HOUR);
++    assert_eq!((w.rings().len(), w.phoned().len()), (1, 1), "{:?}", w.log);
++}
++
++#[test]
++fn what_was_refused_is_not_tried_again_once_it_is_off() {
++    for (how, told) in [(Quiet, true), (Quiet, false), (Silent, true)] {
++        let mut w = asked();
++        w.phone_says(Answer::Refused).at(5 * SECOND);
++        let off = [("a", NeedsYou, how)];
++        if told {
++            w.switch(&off);
++        } else {
++            w.off = off.to_vec();
++        }
++        w.at(HOUR);
++        assert_eq!(w.phoned().len(), 1, "{how:?} {told}: {:?}", w.log);
++        // Nobody heard of it, so it is due when it is on.
++        w.switch(&[]).at(2 * HOUR);
++        assert_eq!(w.phoned().len(), 2, "{how:?} {told}: {:?}", w.log);
++    }
++}
++
++/// Only what surely didn't ring is told when it is switched on.
++#[test]
++fn switched_off_while_the_phone_is_asked() {
++    for (answer, calls) in [
++        (Answer::Sent, 1),
++        (Answer::Unknown, 1),
++        (Answer::Refused, 2),
++    ] {
++        let mut w = asked();
++        w.switch(&[("a", NeedsYou, Quiet)]).phone_says(answer);
++        w.at(HOUR);
++        assert_eq!(w.phoned().len(), 1, "{answer:?}");
++        w.switch(&[]).at(2 * HOUR);
++        assert_eq!(w.phoned().len(), calls, "{answer:?}: {:?}", w.log);
++    }
++}
++
++/// Off and on within one call, which is refused then.
++#[test]
++fn off_and_on_while_the_phone_is_asked_loses_nothing() {
++    let mut w = asked();
++    w.switch(&[("a", NeedsYou, Quiet)]).switch(&[]);
++    w.phone_says(Answer::Refused).at(3 * SECOND);
++    assert_eq!(w.phoned().len(), 2);
++}
++
++/// Silent means that it goes, from the phone too.
++#[test]
++fn what_the_phone_shows_goes_when_it_is_silent() {
++    for kind in [NeedsYou, Failed, Done] {
++        let mut w = with_phone(PhoneChoice::All);
++        match kind {
++            NeedsYou => w.waits("a", &["q1"]),
++            kind => w.ended("a", kind),
++        };
++        w.at(10 * SECOND).phone_says(Answer::Sent);
++        w.switch(&[("a", kind, Silent)]).at(MINUTE);
++        let ops: Vec<Op> = w.phoned().into_iter().map(|(_, op)| op).collect();
++        assert_eq!(ops, [Op::Send, Op::TakeBack], "{kind:?}");
++    }
++}
++
++/// Without an answer nothing changes for the phone.
++#[test]
++fn without_an_answer_the_phone_is_told_as_ever() {
++    let mut w = asked();
++    w.alone = true;
++    assert!(refuse_until(&mut w, 10 * MINUTE).len() > 5);
++}
+diff --git a/harness/src/notices/wire.rs b/harness/src/notices/wire.rs
+index 9737d53795..2253c75378 100644
+--- a/harness/src/notices/wire.rs
++++ b/harness/src/notices/wire.rs
+@@ -18,7 +18,8 @@ pub const SHOWN_DESC: &str = "Internal: a console showed notice { id, revision }
+ pub const LIST_ID: &str = "harness::notices::list";
+ pub const LIST_DESC: &str = "Internal: the notices that are open, { notices, revision }, the last changed one last: \
+      { id, session_id, kind: needs-you | done | failed | limit, asks?: approval | input, \
+-     revision, news, at_ms, chats? }. asks says what a needs-you waits for. news is the revision that \
++     revision, news, at_ms, chats?, quiet? }. quiet: consoles show it without a sound and without a \
++     notice of the system. asks says what a needs-you waits for. news is the revision that \
+      last brought something new: a notice closed or rung at that one or later stays so. chats names \
+      the conversations of a bundle of done ones. A notice holds no title and no word of a conversation.";
+ pub const ON_CHANGED_FN: &str = "harness::notices::on-changed";
+@@ -29,7 +30,9 @@ pub const ON_CHANGED_DESC: &str = "A notice has to be shown (op show) or has to
+      only: agents cannot observe it.";
+ 
+ /// What a notice is about.
+-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
++#[derive(
++    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
++)]
+ #[serde(rename_all = "kebab-case")]
+ pub enum Kind {
+     /// Something in it waits on the person.
+@@ -79,6 +82,10 @@ pub struct Notice {
+     /// The conversations of a bundle of `done` ones; absent for one alone.
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+     pub chats: Vec<String>,
++    /// Notifications are off there: a console shows it without a sound and without
++    /// a notice of the system.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub quiet: bool,
+ }
+ 
+ impl Notice {
+diff --git a/harness/tests/golden/schemas/harness.notices.list.json b/harness/tests/golden/schemas/harness.notices.list.json
+index bbd8e41405..34add39e7f 100644
+--- a/harness/tests/golden/schemas/harness.notices.list.json
++++ b/harness/tests/golden/schemas/harness.notices.list.json
+@@ -92,6 +92,10 @@
+             "minimum": 0.0,
+             "type": "integer"
+           },
++          "quiet": {
++            "description": "Notifications are off there: a console shows it without a sound and without a notice of the system.",
++            "type": "boolean"
++          },
+           "revision": {
+             "description": "Rises with every change, also over a restart.",
+             "format": "uint64",
+diff --git a/harness/tests/golden/schemas/harness.notices.on-changed.json b/harness/tests/golden/schemas/harness.notices.on-changed.json
+index aa6554e6cb..bb71986bad 100644
+--- a/harness/tests/golden/schemas/harness.notices.on-changed.json
++++ b/harness/tests/golden/schemas/harness.notices.on-changed.json
+@@ -95,6 +95,10 @@
+             "minimum": 0.0,
+             "type": "integer"
+           },
++          "quiet": {
++            "description": "Notifications are off there: a console shows it without a sound and without a notice of the system.",
++            "type": "boolean"
++          },
+           "revision": {
+             "description": "Rises with every change, also over a restart.",
+             "format": "uint64",
+@@ -252,6 +256,10 @@
+             "minimum": 0.0,
+             "type": "integer"
+           },
++          "quiet": {
++            "description": "Notifications are off there: a console shows it without a sound and without a notice of the system.",
++            "type": "boolean"
++          },
+           "revision": {
+             "description": "Rises with every change, also over a restart.",
+             "format": "uint64",
+diff --git a/harness/tests/golden/schemas/harness.notices.present.json b/harness/tests/golden/schemas/harness.notices.present.json
+index 4987dbaf71..d6619e0830 100644
+--- a/harness/tests/golden/schemas/harness.notices.present.json
++++ b/harness/tests/golden/schemas/harness.notices.present.json
+@@ -159,6 +159,10 @@
+             "minimum": 0.0,
+             "type": "integer"
+           },
++          "quiet": {
++            "description": "Notifications are off there: a console shows it without a sound and without a notice of the system.",
++            "type": "boolean"
++          },
+           "revision": {
+             "description": "Rises with every change, also over a restart.",
+             "format": "uint64",
+diff --git a/harness/tests/notices_engine.rs b/harness/tests/notices_engine.rs
+index 598dcf9a6e..a2830990ca 100644
+--- a/harness/tests/notices_engine.rs
++++ b/harness/tests/notices_engine.rs
+@@ -444,3 +444,119 @@ async fn the_phone_comes_later(catalogue: bool) {
+     assert_eq!(calls[0]["op"], "send");
+     assert_eq!(calls[0]["session_id"], CHAT);
+ }
++
++const SETTINGS_FN: &str = "notifications::settings::get";
++const SWITCHED_FN: &str = "notifications::on-settings-changed";
++
++/// `notifications`, as far as the harness sees it.
++struct Switches {
++    client: IIIClient,
++    /// `None`: it never answers.
++    how: Arc<Mutex<Option<&'static str>>>,
++    asked: Calls,
++}
++
++impl Switches {
++    async fn connect(bench: &Bench, how: Option<&'static str>) -> Self {
++        let client = register_worker(&bench.engine.url, worker_options("test-notifications"));
++        let how = Arc::new(Mutex::new(how));
++        let asked = Calls::default();
++        let (says, asks) = (how.clone(), asked.clone());
++        client.register_function(
++            SETTINGS_FN,
++            RegisterFunction::new_async(move |request: Value| {
++                let how = *says.lock().unwrap();
++                asks.lock().unwrap().push(request);
++                async move {
++                    let Some(how) = how else {
++                        tokio::time::sleep(60 * SECOND).await;
++                        return Ok(Value::Null);
++                    };
++                    let holds = json!({ "on": how == "loud", "by": "chat", "how": how });
++                    Ok::<_, iii_sdk::Error>(json!({ "session_id": CHAT, "holds": holds }))
++                }
++            }),
++        );
++        client.register_function(
++            SWITCHED_FN,
++            RegisterFunction::new(|event: Value| Ok::<_, iii_sdk::Error>(event)),
++        );
++        client
++            .wait_until_registered(5 * SECOND)
++            .await
++            .expect("notifications registered");
++        until("the harness observes the switches", 10 * SECOND, || {
++            client.is_observed(SWITCHED_FN)
++        })
++        .await;
++        Self { client, how, asked }
++    }
++
++    async fn switch(&self, how: &'static str) {
++        *self.how.lock().unwrap() = Some(how);
++        let event = json!({ "session_id": CHAT, "now": { "mode": "on" } });
++        call(&self.client, SWITCHED_FN, event).await;
++    }
++}
++
++// Prevents: a sound for a conversation that is off, and an approval nobody hears
++// of once it is on again.
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn what_is_off_rings_once_when_it_is_switched_on() {
++    let Some(bench) = Bench::start(WorkerConfig::default()).await else {
++        return;
++    };
++    let switches = Switches::connect(&bench, Some("silent")).await;
++    let desk = Console::open(&bench, "desk", 0).await;
++
++    bench.gate.hold().await;
++    until("it is asked", 10 * SECOND, || {
++        !switches.asked.lock().unwrap().is_empty()
++    })
++    .await;
++    let asked = switches.asked.lock().unwrap()[0].clone();
++    assert_eq!(
++        (&asked["session_id"], &asked["topic"]),
++        (&json!(CHAT), &json!("needs-you"))
++    );
++    tokio::time::sleep(2 * SECOND).await;
++    assert_eq!(desk.heard(), Vec::<Value>::new());
++
++    // Called by hand, the target is not believed.
++    let by_hand = json!({ "observer_id": "o", "activation_id": "a", "function_id": SWITCHED_FN,
++                          "invocation_id": "i", "outcome": "ok", "output": {} });
++    let answer = desk.client.call(CallRequest {
++        function_id: harness::notices::ON_SWITCHED_ID.into(),
++        payload: by_hand,
++        action: None,
++        timeout_ms: Some(5_000),
++    });
++    assert_ne!(answer.await.unwrap_or_default()["ok"], true);
++
++    switches.switch("loud").await;
++    desk.hears(1, 10 * SECOND).await;
++    desk.says_it_showed(&desk.heard()[0]["notice"]).await;
++    switches.switch("loud").await;
++    tokio::time::sleep(4 * SECOND).await;
++    assert_eq!(rings(&desk.heard()), ["desk"]);
++
++    // Off again: it goes from the console.
++    switches.switch("silent").await;
++    desk.hears(2, 10 * SECOND).await;
++    assert_eq!(desk.heard()[1]["op"], "take-back");
++}
++
++// Prevents: a worker that hangs, and an approval that waits in silence for it.
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn without_an_answer_it_rings_all_the_same() {
++    let Some(bench) = Bench::start(WorkerConfig::default()).await else {
++        return;
++    };
++    let _switches = Switches::connect(&bench, None).await;
++    let desk = Console::open(&bench, "desk", 0).await;
++    bench.gate.hold().await;
++    desk.hears(1, 6 * SECOND).await;
++    let event = &desk.heard()[0];
++    assert_eq!(rings(&desk.heard()), ["desk"]);
++    assert!(event["notice"].get("quiet").is_none());
++}
+diff --git a/iii-permissions.yaml b/iii-permissions.yaml
+index ce18a92025..dee29c8c12 100644
+--- a/iii-permissions.yaml
++++ b/iii-permissions.yaml
+@@ -1002,6 +1002,7 @@ rules:
+   - notifications::chat::set
+   # Another chat, a project or everything: the person, in the settings.
+   - '!notifications::settings::set'
++  - '!notifications::settings::questions'
+   # home: agents look at the Home of the iii app and arrange it: every change
+   # can be undone, and says who made it. The board as the state worker keeps it
+   # is home's own, and what a device says of itself is the device's.

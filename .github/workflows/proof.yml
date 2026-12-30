@@ -1,0 +1,93 @@
+name: Notifications, joined
+on:
+  push:
+    branches: ["proof/notifications-joined-2"]
+permissions:
+  contents: read
+env:
+  COMMIT: 331d7c3dbb6e081724daf233856880881f1feca2
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  harness:
+    name: "harness: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "notices, with a real engine", run: "cargo test --locked --all-features --lib notices && III_E2E_REQUIRE=1 cargo test --locked --all-features --test notices_engine --test schemas" }
+          - { what: "Clippy and format", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "library tests", run: "cargo test --locked --all-features --no-fail-fast --lib --bins" }
+          - { what: "all other tests", run: "cargo test --locked --all-features --no-fail-fast --test '*'" }
+    env: { III_TEST_ENGINE_PORT: any }
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: .github/notifications, path: proof, persist-credentials: false }
+      - run: |
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git apply --index ../proof/.github/notifications/part.patch && git diff --cached --stat | tail -2
+          cd .. && rm -rf proof && shopt -s dotglob && mv code/* . && rmdir code
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the pages and the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+          rustup show active-toolchain || rustup toolchain install
+      - run: ${{ matrix.run }}
+        working-directory: harness
+  ade:
+    name: "ade: tests, Clippy and format"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: .github/notifications, path: proof, persist-credentials: false }
+      - run: |
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git apply --index ../proof/.github/notifications/part.patch && git diff --cached --stat | tail -2
+          cd .. && rm -rf proof && shopt -s dotglob && mv code/* . && rmdir code
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the pages and the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+          rustup show active-toolchain || rustup toolchain install
+      - run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+        working-directory: ade
+  page:
+    name: "page: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "types and build", run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm run build" }
+          - { what: "page tests 1 of 5", run: "pnpm exec vitest run --shard=1/5" }
+          - { what: "page tests 2 of 5", run: "pnpm exec vitest run --shard=2/5" }
+          - { what: "page tests 3 of 5", run: "pnpm exec vitest run --shard=3/5" }
+          - { what: "page tests 4 of 5", run: "pnpm exec vitest run --shard=4/5" }
+          - { what: "page tests 5 of 5", run: "pnpm exec vitest run --shard=5/5" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: .github/notifications, path: proof, persist-credentials: false }
+      - run: |
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git apply --index ../proof/.github/notifications/part.patch && git diff --cached --stat | tail -2
+          cd .. && rm -rf proof && shopt -s dotglob && mv code/* . && rmdir code
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - run: ${{ matrix.run }}
+        working-directory: ade/web
