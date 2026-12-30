@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 52173eaf1cc65183701da9bdc0415af14e10bd3e && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3e6e58ae9a1b00305df975d71bc18ab81f753aca && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 52173eaf1cc65183701da9bdc0415af14e10bd3e && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3e6e58ae9a1b00305df975d71bc18ab81f753aca && git checkout -q FETCH_HEAD
       - name: Engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -66,7 +66,7 @@ jobs:
     steps:
       - name: The pull request with the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 52173eaf1cc65183701da9bdc0415af14e10bd3e && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3e6e58ae9a1b00305df975d71bc18ab81f753aca && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Packages
@@ -83,7 +83,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 52173eaf1cc65183701da9bdc0415af14e10bd3e && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3e6e58ae9a1b00305df975d71bc18ab81f753aca && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: The tests that read the root policy
