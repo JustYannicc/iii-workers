@@ -1,7 +1,7 @@
 name: The empty new chat, all of it
 on:
   push:
-    branches: ["proof/new-chat-topic-6"]
+    branches: ["proof/new-chat-topic-7"]
 permissions:
   contents: read
   actions: read
@@ -11,40 +11,11 @@ env:
   III_CONSOLE_URL: http://127.0.0.1:9
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "the repaired test file", kind: test, tests: "src/hooks/use-conversations.test.ts" }
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e42be7d7798afa0c59df6a99b5dd2df763f4d938 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Types, browser specs included
-        if: always() && matrix.kind == 'lint'
-        working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
-      - name: Style of what the join touches, and iii's own rules
-        if: always() && matrix.kind == 'lint'
-        working-directory: ade/web
-        run: |
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:topic-files.txt > "$RUNNER_TEMP/files" && git show FETCH_HEAD:lint.sh > "$RUNNER_TEMP/lint.sh" || exit 1
-          bash "$RUNNER_TEMP/lint.sh" 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2; a=$?
-          pnpm lint:design && [ $a = 0 ]
-      - name: Tests
-        if: always() && matrix.kind == 'test'
-        working-directory: ade/web
-        run: pnpm exec vitest run ${{ matrix.tests }}
   try:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "again by fill", commit: e42be7d7798afa0c59df6a99b5dd2df763f4d938, name: "words of the page erased by fill, now" }
-          - { kind: new, on: "again by keys", commit: e42be7d7798afa0c59df6a99b5dd2df763f4d938, name: "words of the page erased by keys, now" }
           - { kind: new, on: "again by fill", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "words of the page erased by fill, as it was on 29 December" }
           - { kind: new, on: "again by keys", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "words of the page erased by keys, as it was on 29 December" }
           - { kind: erase, on: "started chat", commit: efc5406602d9b48af3d481269e4ddff9a605eb87, name: "erased words with 2622" }
