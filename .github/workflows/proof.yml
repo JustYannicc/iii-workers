@@ -30,7 +30,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bb556fa33e0415850f1b2653efd2421a32aaf357 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cf2ce566762db795a703f3fbfeb53667d1f34ab8 && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
