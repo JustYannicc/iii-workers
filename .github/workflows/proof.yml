@@ -1,7 +1,7 @@
-name: Agents hear how their helpers did (one pull request)
+name: A chat that moves to another agent says how that went (one pull request)
 on:
   push:
-    branches: ["proof/helpers-report-group"]
+    branches: ["proof/chat-moves-group"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never }
@@ -10,12 +10,12 @@ jobs:
     name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { worker: [harness] }
+      matrix: { worker: [harness, session-manager, acp-client, harness-tui] }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git aa0c6565ceacf89edb1636af3583f9b02e368162 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3a9cac9c3e760a537e4716aeece91cc8a1b8f3e3 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -37,18 +37,12 @@ jobs:
       - name: The scenario runner
         if: ${{ !cancelled() && matrix.worker == 'harness' }}
         run: cd harness && cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration
-      - name: The scenarios are valid
-        if: ${{ !cancelled() }}
-        run: cd harness && make integration-validate
-      - name: The harness's page
-        if: ${{ !cancelled() }}
-        run: cd harness/ui && pnpm test
   scenarios:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git aa0c6565ceacf89edb1636af3583f9b02e368162 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3a9cac9c3e760a537e4716aeece91cc8a1b8f3e3 && git checkout -q FETCH_HEAD
       - name: Engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -61,7 +55,7 @@ jobs:
           .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
       - name: Scenarios
         run: |
-          for s in INT-052 INT-054 INT-066 INT-078; do
+          for s in INT-066; do
             echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
           done
           [ -z "${bad:-}" ]
