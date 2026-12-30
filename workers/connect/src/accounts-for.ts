@@ -50,9 +50,19 @@ export const usedBesides = Effect.fnUntraced(function* usedBesides(
   return users;
 });
 
-/** Whether the account has the service on. One a worker signs in itself is for all of its suite. */
-const hasOn = (row: Row, id: string): boolean =>
-  !isServiceAccount(row) || row.services.includes(id);
+/**
+ * A suite's accounts that have the service on. All of them where a worker signs the suite's accounts
+ * in itself: what is on is not told apart there.
+ */
+const havingOn = Effect.fnUntraced(function* havingOn(
+  suite: string,
+  id: string
+) {
+  const rows = yield* accountsIncludingSteps(suite);
+  return Option.isSome(yield* findStepService(suite))
+    ? rows
+    : rows.filter((row) => row.services?.includes(id) === true);
+});
 
 /** Every account a service can use, or every one there is. `id` can be a suite's too: all of its own. */
 export const accountsFor = Effect.fnUntraced(function* accountsFor(
@@ -77,22 +87,21 @@ export const accountsFor = Effect.fnUntraced(function* accountsFor(
     member === undefined || Option.isSome(yield* findStepService(id))
       ? id
       : suiteOf(member);
-  const own = yield* accountsIncludingSteps(suite);
+  const own = yield* suite === id
+    ? accountsIncludingSteps(id)
+    : havingOn(suite, id);
   const beside = yield* Effect.forEach(
     registered.filter(
       (service) => users.get(service.id)?.includes(id) === true
     ),
-    (service) =>
-      accountsIncludingSteps(suiteOf(service)).pipe(
-        Effect.map((rows) => rows.filter((row) => hasOn(row, service.id)))
-      ),
+    (service) => havingOn(suiteOf(service), service.id),
     { concurrency: "unbounded" }
   );
   const rows = new Map(
-    [
-      ...own.filter((row) => suite === id || hasOn(row, id)),
-      ...beside.flat(),
-    ].map((row) => [keyOf(row.service, row.account), withUsers(row)])
+    [...own, ...beside.flat()].map((row) => [
+      keyOf(row.service, row.account),
+      withUsers(row),
+    ])
   );
   return [...rows.values()].toSorted(accountOrder);
 });

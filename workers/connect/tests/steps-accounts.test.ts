@@ -566,7 +566,7 @@ const mail = (suite: string) =>
     suite: { id: suite, name: "Chat" },
   }) as const;
 
-test("an ordinary suite still lists by the stored suite id alone", async () => {
+test("an account with nothing on is in its suite's list and in no member's", async () => {
   const steps = opened();
   const member = mail("office");
   success(await steps.run(services.set(member.id, member)));

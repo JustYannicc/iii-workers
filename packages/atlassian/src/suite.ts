@@ -29,10 +29,10 @@ export const HEADERS = {
   "X-ExperimentalApi": "opt-in",
 } as const;
 
-/** The products' path segment under /ex/, as Atlassian spells it. */
 /** The service of an account that is an API token, and its suite: what CONNECT_SENDERS names. */
 export const TOKEN_SERVICE = "atlassian-token";
 
+/** The products' path segment under /ex/, as Atlassian spells it. */
 export type Product = "jira" | "confluence";
 
 /**
