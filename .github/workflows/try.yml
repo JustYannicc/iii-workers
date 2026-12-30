@@ -1,7 +1,7 @@
 name: Try and test a public commit
 on:
   push:
-    branches: ["proof/n14-traces-**"]
+    branches: ["proof/n14-tracefix-**"]
 permissions:
   contents: read
   actions: read
