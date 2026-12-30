@@ -1,0 +1,51 @@
+name: "A draft keeps its files where they stand"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: d1a6bc06ae3cc3f06fa86ab7a55df34bc429fe46
+  BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    name: "console, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
+          - name: format
+            run: |
+              F=$(git diff --name-only --diff-filter=d --relative $BASE $COMMIT -- . | grep -E '[.]tsx?$')
+              pnpm exec biome check $F && exit 0
+              pnpm exec biome check --write $F > /dev/null; echo PATCH-BEGINS; git diff; echo PATCH-ENDS; exit 1
+          - name: the new tests are red without the change
+            run: |
+              T="src/lib/attachments/draft-attachments.test.ts src/hooks/use-conversations.draft-places.test.tsx src/components/chat/Composer.insert.test.tsx src/components/chat/stop-queued.test.ts"
+              pnpm exec vitest run $T || exit 1
+              git checkout -q $BASE -- src/lib/attachments/draft-attachments.ts src/hooks/use-conversations.ts src/components/chat/Composer.tsx src/components/chat/ChatView.tsx src/components/chat/stop-queued.ts
+              for t in $T; do if pnpm exec vitest run $t > /tmp/out; then echo "$t is green without the change"; exit 1; fi; grep -a "Tests " /tmp/out; done
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $BASE && git checkout -q $COMMIT
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  rust:
+    name: the shared cases in Rust, and what CI runs for them
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && rustup toolchain install 1.97.1 --profile minimal --component rustfmt --component clippy --no-self-update && rustup default 1.97.1
+      - run: cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings && cargo test
+        working-directory: crates/attachment-names
+      - run: pip install -q pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_discover_changed_workers.py
