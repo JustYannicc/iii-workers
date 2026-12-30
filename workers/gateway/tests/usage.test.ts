@@ -43,6 +43,20 @@ test("Responses stream: model and usage from response.completed", () => {
   });
 });
 
+test("Interactions stream: model and usage from interaction.completed, thinking counted as output", () => {
+  const stream = [
+    'event: interaction.created\ndata: {"event_type":"interaction.created","interaction":{"model":"gemini-3.8-flash","usage":{}}}\n\n',
+    'event: step.delta\ndata: {"event_type":"step.delta","delta":{"type":"text","text":"the model said usage"}}\n\n',
+    'event: interaction.completed\ndata: {"event_type":"interaction.completed","interaction":{"model":"gemini-3.8-flash","usage":{"total_tokens":75,"total_input_tokens":40,"total_cached_tokens":30,"total_output_tokens":20,"total_tool_use_tokens":5,"total_thought_tokens":10}}}\n\n',
+  ].join("");
+  assert.deepEqual(feedAll(true, stream, 5), {
+    cacheRead: 30,
+    input: 45,
+    model: "gemini-3.8-flash",
+    output: 30,
+  });
+});
+
 test("whole JSON answers: Chat Completions and Anthropic", () => {
   assert.deepEqual(
     feedAll(

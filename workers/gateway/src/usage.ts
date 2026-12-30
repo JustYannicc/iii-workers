@@ -1,7 +1,8 @@
 // The model and token counts of one answer, read from a copy of the bytes the front door relays.
 // Only these fields are taken; no text of the request or the answer is kept or logged. Covers
 // the shapes the proxy answers in: Anthropic Messages, OpenAI Responses and OpenAI Chat
-// Completions, and native Gemini, streamed (server-sent events) or whole.
+// Completions, and native Gemini, streamed (server-sent events) or whole, and the stream of
+// Gemini's Interactions API.
 
 import * as Schema from "effect/Schema";
 
@@ -61,6 +62,21 @@ const takeGemini = (into: Usage, usage: Counts) => {
   }
 };
 
+// The Interactions API names the same counts differently. Cached content is included in the input.
+const takeInteraction = (into: Usage, usage: Counts) => {
+  const output = count(usage.total_output_tokens);
+  const cached = count(usage.total_cached_tokens);
+  into.input =
+    (count(usage.total_input_tokens) ?? 0) +
+    (count(usage.total_tool_use_tokens) ?? 0);
+  if (output !== undefined) {
+    into.output = output + (count(usage.total_thought_tokens) ?? 0);
+  }
+  if (cached !== undefined) {
+    into.cacheRead = cached;
+  }
+};
+
 const takeUsage = (into: Usage, usage: Counts, acceptOutput: boolean) => {
   // Anthropic: input_tokens, output_tokens (cumulative on message_delta), cache_*_input_tokens.
   // Responses: input_tokens, output_tokens, input_tokens_details.cached_tokens.
@@ -97,7 +113,10 @@ const take = (into: Usage, json: unknown, acceptOutput = true) => {
   }
   // The answer itself, or the object a stream event wraps it in.
   const answer =
-    objectAt(json, "message") ?? objectAt(json, "response") ?? json;
+    objectAt(json, "message") ??
+    objectAt(json, "response") ??
+    objectAt(json, "interaction") ??
+    json;
   const model = answer.model ?? answer.modelVersion;
   if (typeof model === "string" && into.model === undefined) {
     into.model = model;
@@ -110,6 +129,10 @@ const take = (into: Usage, json: unknown, acceptOutput = true) => {
   const usage = objectAt(answer, "usage") ?? objectAt(json, "usage");
   if (usage === undefined) {
     return;
+  }
+  if (count(usage.total_input_tokens) !== undefined) {
+    takeInteraction(into, usage);
+    return count(usage.total_thought_tokens);
   }
   takeUsage(into, usage, acceptOutput);
   return (
