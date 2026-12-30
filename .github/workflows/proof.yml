@@ -7,64 +7,14 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 06f01965012b07fcd2bbbfa5e39f627a427891a8
+  COMMIT: 97a223d975d16597b19d804a4e0a09169764fda4
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  compile:
-    name: ${{ matrix.folder }} compiles
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { folder: harness, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
-          - { folder: session-manager, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
-          - { folder: provider-claude-code, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
-          - { folder: acp-client, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
-          - { folder: harness-tui, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      FOLDER: ${{ matrix.folder }}
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the pages of everything that is compiled
-        run: |
-          need="$FOLDER"; seen=
-          while set -- $need; [ $# -gt 0 ]; do
-            w=$1; shift; need="$*"
-            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
-            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
-          done
-          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
-          echo "compiled:$seen"; echo "pages: $pages"
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        shell: bash
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          set +e
-          ${{ matrix.run }}
   rust:
     name: ${{ matrix.folder }} · ${{ matrix.name }}
-    needs: compile
     strategy:
       fail-fast: false
       matrix:
@@ -127,7 +77,7 @@ jobs:
         of: [joined]
         name: [types and lint, tests 1/2, tests 2/2]
         include:
-          - { of: joined, commit: 06f01965012b07fcd2bbbfa5e39f627a427891a8 }
+          - { of: joined, commit: 97a223d975d16597b19d804a4e0a09169764fda4 }
           - { name: types and lint, run: "pnpm typecheck; a=$?; pnpm typecheck:e2e; b=$?; pnpm lint:design; c=$?; echo types $a e2e $b design $c; exit $((a + b + c))" }
           - { name: tests 1/2, run: "pnpm exec vitest run --shard=1/2" }
           - { name: tests 2/2, run: "pnpm exec vitest run --shard=2/2" }
@@ -156,6 +106,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 06f01965012b07fcd2bbbfa5e39f627a427891a8 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 97a223d975d16597b19d804a4e0a09169764fda4 && git checkout -q FETCH_HEAD
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && pnpm exec biome check e2e/harness-stack.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts e2e/ui-send.spec.ts src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/SentFromMark.tsx src/components/chat/conversation-design.css src/hooks/use-chat-settings.ts src/hooks/use-conversations.ts src/lib/backend/harness-send.ts src/lib/backend/real.ts src/lib/sent-from.test.ts src/lib/sent-from.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/types.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/MessageDeviceRows.test.tsx src/pages/Configuration/tabs/MessageDeviceRows.tsx src/types/chat.ts
