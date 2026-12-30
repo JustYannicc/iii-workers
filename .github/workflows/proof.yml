@@ -7,63 +7,25 @@ permissions:
 env: { BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2, COMMIT: ab7252010548a0a45090a2ce7ac297f3764307cc, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_E2E_REQUIRE: "1" }
 jobs:
   prove:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "iii's main: the reading proved, and 80 runs counted (red ones are expected, see the log)", what: before }
-          - { name: "With the change: 80 runs all green, and red once the worker replays nothing", what: after }
-          - { name: "With the change: workflow's every test, Clippy and format", what: suite }
+    name: Which faults of the worker the test finds, before and after the change
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
           test "$(git rev-parse HEAD)" = $COMMIT && test "$(git rev-parse HEAD^)" = $BASE && git log --oneline -1
-          [ "${{ matrix.what }}" != before ] || git checkout -q $BASE
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
-          for f in count.sh proof-test.rs; do git show "$GITHUB_SHA:$f" > "$RUNNER_TEMP/$f"; done
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:faults.sh" > "$RUNNER_TEMP/faults.sh"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Rust, the worker's page and an engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" workflow
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$BIN" && "$BIN" --version
           echo "III_ENGINE_BIN=$BIN" >> "$GITHUB_ENV"
-      - name: The reading, on iii's main
-        if: matrix.what == 'before'
+      - name: The faults
         working-directory: workflow
-        run: |
-          cat "$RUNNER_TEMP/proof-test.rs" >> tests/run_completed.rs
-          cargo test --locked --all-features --test run_completed -- --exact proof_ready_after_the_one_fire_says_max_fires --nocapture 2>&1 | tail -20
-          test "${PIPESTATUS[0]}" = 0 && git checkout -q tests/run_completed.rs && git diff --quiet
-      - name: Count, before
-        if: matrix.what == 'before'
-        working-directory: workflow
-        run: bash "$RUNNER_TEMP/count.sh" before || echo "some were red, as expected"
-      - name: Count, after
-        if: matrix.what == 'after'
-        working-directory: workflow
-        run: bash "$RUNNER_TEMP/count.sh" after
-      - name: It still finds the fault it is there for
-        if: matrix.what == 'after'
-        working-directory: workflow
-        run: |
-          test "$(grep -c 'tokio::spawn(replay(deps, obs, run_id));' src/events.rs)" = 1
-          sed -i 's/tokio::spawn(replay(deps, obs, run_id));/drop((deps, obs, run_id));/' src/events.rs
-          cargo test --locked --all-features --test run_completed --no-run
-          red=0; for i in 1 2 3; do cargo test --locked --all-features --test run_completed -- --exact a_run_that_ends_while_its_observer_is_added_reaches_it_once > "$RUNNER_TEMP/fault-$i.txt" 2>&1 || red=$((red+1)); done
-          grep -h "panicked at" -A1 "$RUNNER_TEMP"/fault-*.txt | cut -c1-200
-          echo "COUNT without the replay: $red of 3 red"; test $red = 3
-      - name: Every test, Clippy and format
-        if: matrix.what == 'suite'
-        working-directory: workflow
-        run: |
-          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo test --locked --all-features --no-fail-fast > "$RUNNER_TEMP/tests.txt" 2>&1 || { grep -A30 '^---- ' "$RUNNER_TEMP/tests.txt" | head -200; exit 1; }
-          grep '^test result' "$RUNNER_TEMP/tests.txt"
+        run: bash "$RUNNER_TEMP/faults.sh"
