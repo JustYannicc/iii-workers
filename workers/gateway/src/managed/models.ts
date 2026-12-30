@@ -3,8 +3,9 @@ import { Transform } from "node:stream";
 import type { Duplex } from "node:stream";
 
 import { inferenceKey } from "../inference-key.ts";
+import type { KeyPlaces } from "../key-places.ts";
 import { refuseSocket } from "../model-routes.ts";
-import { refusedHeader, tooMany } from "../queue-share.ts";
+import { ownLimitHeader, refusedHeader, tooMany } from "../queue-share.ts";
 import type { QueueShare, Visit } from "../queue-share.ts";
 import { passOn } from "../relay-headers.ts";
 import { bodyLimit } from "../request-body.ts";
@@ -71,7 +72,8 @@ const upload = (
   }, promptMs);
   req.once("end", () => {
     clearTimeout(slow);
-    // Without a free place it goes on all the same: the writer decides.
+    // Without a free place it goes on all the same: the writer decides, and only
+    // the writer counts whom it refuses.
     visit?.wait();
   });
   let bytes = 0;
@@ -95,34 +97,46 @@ const upload = (
 };
 
 // A new connection costs both sides a check of who is there, so a key with too
-// many requests on their way is refused before that. Not one byte of the request
-// went anywhere.
-const place = (req: IncomingMessage, client: Client, share: QueueShare) => {
+// many requests is refused before that. Not one byte of the request went anywhere.
+const enter = (
+  req: IncomingMessage,
+  client: Client,
+  share: QueueShare,
+  places: KeyPlaces
+) => {
   // Reading the list of models takes no place in the queue.
   const key =
     client.kind === "http" && req.method !== "POST"
       ? undefined
       : inferenceKey(req);
   if (key === undefined) {
-    return { free: true, visit: undefined };
+    return { refused: 0 };
+  }
+  const place = places.enter(key, client.kind === "ws");
+  if (place.refused) {
+    return { refused: 0, wait: place.retryAfterSeconds };
   }
   const visit = share.arrive(key);
-  return { free: visit?.wait() === true, visit };
+  if (visit?.wait() !== true) {
+    visit?.leave();
+    place.turnAway();
+    return { refused: 0, wait: tooMany.retryAfterSeconds };
+  }
+  return { place, refused: place.before, visit };
 };
 
-const refuseShare = async (req: IncomingMessage, client: Client) => {
+const refuseShare = async (
+  req: IncomingMessage,
+  client: Client,
+  seconds: number
+) => {
   if (client.kind === "http") {
     await takeIn(req);
-    refuse(client.res, tooMany.status, refusedShare);
+    refuse(client.res, tooMany.status, refusedShare, seconds);
     return;
   }
   client.report(tooMany.status);
-  refuseSocket(
-    client.socket,
-    "429 Too Many Requests",
-    refusedShare,
-    tooMany.retryAfterSeconds
-  );
+  refuseSocket(client.socket, "429 Too Many Requests", refusedShare, seconds);
 };
 
 // No personal relay helpers here that inspect, copy or account for a turn.
@@ -130,7 +144,8 @@ export const models = async (
   req: IncomingMessage,
   client: Client,
   target: Target,
-  share: QueueShare
+  share: QueueShare,
+  places: KeyPlaces
 ) => {
   const websocket = client.kind === "ws";
   const downstream = websocket ? client.socket : client.res;
@@ -147,10 +162,9 @@ export const models = async (
   } else {
     client.socket.pause();
   }
-  const { free, visit } = place(req, client, share);
-  if (!free) {
-    visit?.leave();
-    await refuseShare(req, client);
+  const { place, refused, visit, wait } = enter(req, client, share, places);
+  if (wait !== undefined) {
+    await refuseShare(req, client, wait);
     return;
   }
   const stop = new AbortController();
@@ -165,6 +179,7 @@ export const models = async (
     target.cutoff?.removeEventListener("abort", cut);
     stop.abort();
     visit?.leave();
+    place?.end();
     clearTimeout(handshaking);
     clearTimeout(total);
     clearTimeout(idle);
@@ -226,17 +241,16 @@ export const models = async (
       "Host",
       "localhost",
       ...(websocket ? upgrade : close),
-      ...(visit !== undefined && visit.refused > 0
-        ? [refusedHeader, String(visit.refused)]
-        : []),
+      ...(refused > 0 ? [refusedHeader, String(refused)] : []),
     ]);
     outgoing = send(stream, req, headers);
     outgoing.on("error", cut);
-    // The writer has decided on this request. The answer itself can take long. A
+    // The writer let this one through. The answer itself can take long. A
     // `100 Continue` only asks for the content and says nothing about that.
     outgoing.on("information", ({ statusCode }) => {
       if (statusCode === 102) {
         visit?.leave();
+        place?.admitted();
       }
     });
     outgoing.once("upgrade", (answer, socket, head) => {
@@ -253,6 +267,8 @@ export const models = async (
       }
       committed = true;
       visit?.leave();
+      // What runs on it is the writer's to count, turn by turn.
+      place?.end();
       client.report(101);
       touch();
       client.socket.write(responseHead(answer, upgrade), "latin1");
@@ -278,6 +294,10 @@ export const models = async (
       }
       committed = true;
       visit?.leave();
+      const own = Number(answer.headers[ownLimitHeader]);
+      if (own > 0) {
+        place?.tooMany(own);
+      }
       touch();
       answer.on("error", cut);
       answer.on("data", touch);
