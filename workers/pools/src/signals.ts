@@ -16,6 +16,7 @@ import type {
 
 import { signalPublisher } from "./signal-publisher.ts";
 import { usageHistory } from "./usage-shape.ts";
+import { writerClock } from "./writer-clock.ts";
 
 interface Supervision {
   readonly runSequence: number;
@@ -105,11 +106,6 @@ const increment = (value: number) =>
 // worker can take thirty seconds for one.
 const outsideMs = 40_000;
 
-// Wall time can step independently of the watchdog. An inconsistent
-// projection stays unknown until a new confirmation.
-const clocksAgree = (at: number) =>
-  Math.abs(at - (performance.timeOrigin + performance.now())) <= 1000;
-
 // What a companion file must share with the snapshot it belongs to.
 interface Binding extends Pick<
   Snapshot,
@@ -148,45 +144,12 @@ export const writerSignals = (
   let stopRequested = false;
   let freshnessDeadlineAt: number | null = null;
   let sequence = 1;
-  let lastClock = startedAt;
-  let clockReversed = !validPositiveInteger(startedAt);
+  // The time of the last report. No later report may fall below it.
+  let reported = startedAt;
+  // The newest time in a row.
+  let newest = startedAt;
   let closeComplete = false;
   let closePromise: Promise<void> | undefined;
-
-  // All timestamps come through this clock. A backwards jump makes
-  // ordering ambiguous. Leave the previous file to age out.
-  const time = () => {
-    const at = Date.now();
-    if (!validPositiveInteger(at) || at < lastClock) {
-      clockReversed = true;
-    }
-    lastClock = at;
-    return at;
-  };
-
-  const snapshot = (): Snapshot | undefined => {
-    const checkedAt = time();
-    if (clockReversed) {
-      return;
-    }
-    if (freshnessDeadlineAt !== null && !clocksAgree(checkedAt)) {
-      freshnessDeadlineAt = null;
-    }
-    return {
-      version: 1,
-      source: "writer",
-      runSequence,
-      launchOrdinal,
-      generation,
-      startedAt,
-      checkedAt,
-      sequence,
-      firstFault,
-      stopRequested,
-      freshnessDeadlineAt,
-      rows: [...rows.values()].filter((row) => row.count > 0),
-    };
-  };
 
   let store: { readonly state: StoreState; readonly since: number } | undefined;
   let missed:
@@ -213,8 +176,73 @@ export const writerSignals = (
         confirmation: BigInt64Array<SharedArrayBuffer> | undefined;
       }
     | undefined;
+
+  // A step back would make every reading look younger than it is, so the
+  // readings go back with the clock. The start and the first fault stay: the
+  // supervisor knows this writer by them. Nothing goes forwards, because a host
+  // that slept has really let the readings get old.
+  const time = writerClock((step) => {
+    // Both hold a time of the clock before. The next lease confirmation and
+    // the next inventory bring new ones.
+    freshnessDeadlineAt = null;
+    observation = increment(observation);
+    sample = undefined;
+    if (step > 0) {
+      return;
+    }
+    const back = (at: number) => Math.max(startedAt, at + step);
+    for (const row of rows.values()) {
+      if (
+        row.code.startsWith("scheduled_inventory_") &&
+        row.observedAt + step < startedAt
+      ) {
+        // No time in this report can say how old that reading is.
+        row.count = 0;
+        row.current = false;
+      }
+      row.lastAt = back(row.lastAt);
+      row.observedAt = back(row.observedAt);
+    }
+    newest = back(newest);
+    store &&= { ...store, since: back(store.since) };
+    missed &&= { ...missed, at: back(missed.at) };
+  });
+
+  // Events keep their order, also across a step too small to be noticed.
+  const stamp = () => {
+    newest = Math.max(time(), newest);
+    return newest;
+  };
+
+  // How far the clock is behind what the report says already.
+  const behind = (at: number) => Math.max(reported, newest) - at;
+
+  // Readers take a report by its time. While the clock is behind, the previous
+  // file stays, and this one waits until the clock has passed it.
+  const snapshot = (): Snapshot | undefined => {
+    const checkedAt = time();
+    if (behind(checkedAt) > 0) {
+      return;
+    }
+    reported = checkedAt;
+    return {
+      version: 1,
+      source: "writer",
+      runSequence,
+      launchOrdinal,
+      generation,
+      startedAt,
+      checkedAt,
+      sequence,
+      firstFault,
+      stopRequested,
+      freshnessDeadlineAt,
+      rows: [...rows.values()].filter((row) => row.count > 0),
+    };
+  };
+
   // Bound to this launch and to the kernel's monotonic clock instead of the
-  // snapshot, which ends for good when the wall clock is set back.
+  // snapshot, which waits while the wall clock is behind.
   const publishedOutside = () => {
     if (!outside) {
       return;
@@ -293,7 +321,6 @@ export const writerSignals = (
       stopRequested ||
       writer.freshnessDeadlineAt === null ||
       !sample.current() ||
-      !clocksAgree(writer.checkedAt) ||
       sample.value.until <= writer.checkedAt
     ) {
       sample = undefined;
@@ -331,7 +358,8 @@ export const writerSignals = (
     () => sequence,
     () => {
       sequence = increment(sequence);
-    }
+    },
+    () => behind(time())
   );
   const changed = () => {
     sequence = increment(sequence);
@@ -349,10 +377,11 @@ export const writerSignals = (
       if (closePromise) {
         return;
       }
-      freshnessDeadlineAt =
-        validPositiveInteger(deadlineAt) && clocksAgree(time())
-          ? deadlineAt
-          : null;
+      // A step noticed only later would take this deadline for an old one.
+      time();
+      freshnessDeadlineAt = validPositiveInteger(deadlineAt)
+        ? deadlineAt
+        : null;
       changed();
     },
     faulted: () => firstFault !== null,
@@ -364,7 +393,8 @@ export const writerSignals = (
       ) {
         return false;
       }
-      firstFault = { code, at: time() };
+      reported = Math.max(stamp(), reported);
+      firstFault = { code, at: reported };
       changed();
       return true;
     },
@@ -398,13 +428,13 @@ export const writerSignals = (
       if (closePromise || store?.state === state) {
         return;
       }
-      store = { state, since: time() };
+      store = { state, since: stamp() };
       changed();
     },
     // Told right before the inventory is recorded, which publishes it.
     missed(reason: MissedReason) {
       if (!closePromise) {
-        missed = { reason, at: time() };
+        missed = { reason, at: stamp() };
       }
     },
     renewals(accounts: readonly RenewalTrouble[] | null | undefined) {
@@ -456,7 +486,7 @@ export const writerSignals = (
         observation = increment(observation);
         sample = undefined;
       }
-      const at = time();
+      const at = stamp();
       row.observedAt = at;
       if (!row.current) {
         row.lastAt = at;

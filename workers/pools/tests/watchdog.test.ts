@@ -5,7 +5,9 @@ import { beforeEach, test, vi } from "vitest";
 import { writerWatchdog } from "../src/watchdog.ts";
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  vi.useFakeTimers({
+    toFake: ["Date", "setTimeout", "clearTimeout", "performance"],
+  });
   return () => {
     vi.useRealTimers();
   };
@@ -87,14 +89,13 @@ test("only accepted confirmations declare the armed deadline", () => {
       deadlines.push(at);
     }
   );
-  const start = performance.timeOrigin + performance.now();
+  const start = Date.now();
   guard.confirmed(25_000);
   vi.advanceTimersByTime(5000);
+  // The timer keeps its time. Only what is told follows the wall clock.
+  vi.setSystemTime(start - 3000);
   guard.confirmed(1000);
-  assert.deepEqual(deadlines, [
-    Math.ceil(start + 25_000),
-    Math.ceil(start + 6000),
-  ]);
+  assert.deepEqual(deadlines, [start + 25_000, start - 2000]);
   vi.advanceTimersByTime(1000);
   assert.deepEqual(exits, [82]);
   guard.confirmed(25_000);

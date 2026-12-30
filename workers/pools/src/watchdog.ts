@@ -49,8 +49,10 @@ export const writerWatchdog = (
       }
       freshUntil = now + remainingMs;
       arm();
-      // Project only the accepted monotonic deadline. The timer never publishes.
-      declare?.(Math.ceil(performance.timeOrigin + freshUntil));
+      // Project only the accepted monotonic deadline, with the wall clock of
+      // this moment: it may have been set since the start. The timer never
+      // publishes.
+      declare?.(Math.ceil(Date.now() + remainingMs));
     },
   };
 };

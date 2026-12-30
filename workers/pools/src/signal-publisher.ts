@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import { writeSignalFile } from "./signal-file.ts";
 
 interface Snapshot {
@@ -24,7 +26,8 @@ export const signalPublisher = (
       }
     | undefined,
   sequence: () => number,
-  advanceSequence: () => void
+  advanceSequence: () => void,
+  behind: () => number
 ) => {
   let dirty = true;
   let closing = false;
@@ -100,6 +103,12 @@ export const signalPublisher = (
 
   const flush = async () => {
     await active;
+    // A clock set back by a moment must not cost the last report. Half of the
+    // time below stays for writing it.
+    const gap = behind();
+    if (gap > 0 && gap <= 100) {
+      await delay(gap + 1);
+    }
     const attempted = sequence();
     await publish();
     // TERM or INT may arrive during the final fault write.

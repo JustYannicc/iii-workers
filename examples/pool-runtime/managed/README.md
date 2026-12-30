@@ -45,11 +45,20 @@ The provider-specific reconciliation rows are reserved for the writer's account 
 - During a stop, `writer_defect` can mean the writer could not confirm that PostgreSQL committed the lease release. A rollback can leave the lease active. A lost reply can hide a successful commit. Keep admission closed and verify the owner, generation and expiry before starting again. Never clear a lease by hand.
 - For a lease fault, `freshness_expired` means the local confirmation deadline passed. `lease_lost` means the database could no longer confirm this owner. `renewal_unconfirmed` means a transient failure or timeout ended a strict check with pause tolerance off. `writer_defect` means a permanent writer failure, such as an invalid runtime configuration or a non-retryable database error. Check ownership and the database before replacement. A temporary suspension that recovers leaves no fault.
 
-`freshnessDeadlineAt` is the writer watchdog’s last accepted deadline in Unix milliseconds, projected at lease confirmation. A missing or malformed declaration reads as null. The writer suppresses the declaration when its wall clock and monotonic projection differ by more than one second. A backwards clock jump can also stop snapshot publication. After the last write, a clock jump or a newer deadline can go unobserved. A declaration alone cannot prove why or when the process exited.
+`freshnessDeadlineAt` is the writer watchdog’s last accepted deadline in Unix milliseconds, projected at lease confirmation. A missing or malformed declaration reads as null. The writer withdraws the declaration when the wall clock steps by more than one second against the monotonic clock, and declares again at the next confirmation. After the last write, a clock jump or a newer deadline can go unobserved. A declaration alone cannot prove why or when the process exited.
 
 `taskStopRequested` reports the socket wrapper’s stop marker separately. The wrapper writes `stop.json` beside `operator.json` before forwarding TERM or INT. A marker for this run applies across its launch attempts. Ignore only a verified earlier run. A malformed or unreadable marker raises an alarm. A missing marker cannot rule out a stop if publication failed. Check [the host exit table](supervisor.md#read-the-private-host-history) for exit 84. Never remove a marker to permit another attempt.
 
 `stopRequested` records the writer’s own receipt of TERM or INT independently of a fault. A forced exit or failed publication can lose either observation. `first_fault_unknown` cannot rule out a fault. A watchdog exit alone cannot identify the phase. A startup refusal can precede publication. Never use this file to authorize a restart or clear a lease.
+
+### When the host’s clock is set
+
+- **Set back:** the writer publishes no snapshot until the clock has passed the last time it told. Then it goes on by itself. A step of a few seconds costs one or two of the five-second reports. A step of ten minutes silences it for ten minutes. After several steps the highest time told counts. Until then the checker says `future_snapshot`, and it can name no renewals, accounts or team availability. The outside reader sends no message about this silence.
+- **Times after a step back of more than one second:** the rows, `since` in `secretStore` and `at` in `missedInventory` move back with the clock, so their ages stay right. The same event can therefore carry an earlier time than in the report before. Do not take it for a new one. None moves before `startedAt`. An inventory that would is left out until the next one. `startedAt` and `firstFault` never move.
+- **Set forwards,** which is also what a host looks like that was suspended: the snapshot goes on at once. Its rows look as old as the new clock makes them, until the next reading.
+- **Automatic replacement** reliably survives only a step back of a few milliseconds. After a larger step, in either direction, the supervisor may refuse it until the next restart, although the report is back.
+
+If the writer hangs just when the clock is set back, its last file looks recent for up to 30 seconds once the clock has caught up. Its `sequence` does not rise.
 
 ## Select the profile
 
