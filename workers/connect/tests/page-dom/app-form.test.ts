@@ -14,6 +14,7 @@ import type { App, AppGiven, Service } from "../../ui/src/one-flow/service.ts";
 import { appInputFrom } from "../../ui/src/one-flow/to-connect.ts";
 import { suitesOf } from "../../ui/src/suites.ts";
 import { type } from "./flow-dom.ts";
+import { broadcast, heldNow } from "./named-world.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -142,6 +143,24 @@ test("an app's name follows the allowed characters, and a wrong one costs no pas
   assert.match(save() ?? "", /Use up to 48 letters/u);
   assert.equal(field("Client Secret").value, "pasted-once");
   assert.deepEqual(saved, []);
+});
+
+test("a name typed for an app goes when the console goes on a stream, and the old one isn't saved for it", async () => {
+  const typed = draw(app);
+  const untouched = draw(app);
+  type(typed.field("Name"), "ada@exam");
+  await broadcast();
+  assert.equal(heldNow().includes("ada@exam"), false);
+  assert.equal(untouched.field("Name").value, "Work");
+  assert.equal(typed.field("Name").value, "");
+  assert.equal(typed.save(), "Give the app a name.");
+  assert.deepEqual(typed.saved, []);
+  type(typed.field("Name"), "Company");
+  typed.save();
+  assert.deepEqual(
+    typed.saved.map(({ name }) => name),
+    ["Company"]
+  );
 });
 
 test("an app of an address the service left can be edited, with nothing to allow or make default", () => {
@@ -324,4 +343,31 @@ test("a client for agents goes only by its tick, whatever else was typed for it"
     agents: { how: FOR_AGENTS.agents.how, secretSet: false },
   });
   assert.equal(tickOf(container), undefined);
+});
+
+test("a Client ID typed for a new app goes when the console goes on a stream, and is asked for again", async () => {
+  const { field, save, saved } = draw(undefined);
+  type(field("Client ID"), "ada@exam");
+  type(field("Client Secret"), "pasted-once");
+  await broadcast();
+  assert.equal(heldNow().includes("ada@exam"), false);
+  assert.equal(field("Client ID").placeholder, "Type it again");
+  save();
+  assert.deepEqual(saved, []);
+  assert.equal(field("Client Secret").value, "pasted-once");
+});
+
+test("a Client ID for agents that went with the switch is asked for again, not left out", async () => {
+  const { container, field, save, saved } = draw({
+    ...app,
+    agents: { how: "Mark it for agents.", secretSet: false },
+  });
+  const folded = container.querySelector("details");
+  assert.ok(folded);
+  folded.open = true;
+  type(field("Client ID for agents"), "ada@exam");
+  await broadcast();
+  assert.equal(heldNow().includes("ada@exam"), false);
+  save();
+  assert.deepEqual(saved, []);
 });

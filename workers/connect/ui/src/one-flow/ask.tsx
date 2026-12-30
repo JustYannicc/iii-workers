@@ -14,6 +14,7 @@ import {
   saysRanOut,
 } from "../failure-words.ts";
 import { keyPageAt, whyNotBesideKey } from "../site.ts";
+import { TYPE_AGAIN, useTyped } from "../streams.ts";
 import type { Mutable } from "../suites.ts";
 import { CheckTheApp, GetIt, Said, WhereTheApp } from "./app-form.tsx";
 import { usedBy } from "./apps-list.tsx";
@@ -52,6 +53,40 @@ const givenFor = (form: FormData, asked: Asked): string => {
     : text;
 };
 
+/** A free text beside the key: whatever it is but the address, an email or a login can be typed in it. */
+const AskedText = ({
+  asked,
+  before,
+  id,
+  onChange,
+}: {
+  readonly asked: Asked;
+  readonly before: string | undefined;
+  readonly id: string;
+  readonly onChange?: ((value: string) => void) | undefined;
+}) => {
+  const { isGone, onText, text } = useTyped({
+    before,
+    own: asked.default,
+    stays: asked.name === "site",
+  });
+  return (
+    <Input
+      id={id}
+      name={asked.name}
+      onChange={({ currentTarget: { value } }) => {
+        onText(value);
+        onChange?.(value);
+      }}
+      placeholder={isGone ? TYPE_AGAIN : asked.example}
+      // Left empty, one that can be would go out as if nothing had been given.
+      required={isGone || asked.optional !== true}
+      spellCheck={false}
+      value={text}
+    />
+  );
+};
+
 const AskedField = ({
   asked,
   before,
@@ -64,8 +99,7 @@ const AskedField = ({
   readonly before: string | undefined;
 }) => {
   const id = useId();
-  const first = before ?? asked.default;
-  const [value, setValue] = useState(first ?? "");
+  const [value, setValue] = useState(before ?? asked.default ?? "");
   const required = asked.optional !== true;
   const places = placesOf(asked);
   const place = placeOf(asked, value);
@@ -73,17 +107,7 @@ const AskedField = ({
     <Field>
       <FieldLabel htmlFor={id}>{asked.label}</FieldLabel>
       {asked.options === undefined && (
-        <Input
-          defaultValue={first}
-          id={id}
-          name={asked.name}
-          onChange={({ currentTarget }) => {
-            onChange?.(currentTarget.value);
-          }}
-          placeholder={asked.example}
-          required={required}
-          spellCheck={false}
-        />
+        <AskedText asked={asked} before={before} id={id} onChange={onChange} />
       )}
       {asked.options !== undefined && asked.only === true && (
         <>
@@ -272,13 +296,21 @@ const AtTheApp = ({
   ) : null;
 };
 
+/** Whether its field has to be filled in now, which one that can be left empty has to once it was emptied. */
+const isRequired = (form: HTMLFormElement, name: string): boolean => {
+  const field = form.elements.namedItem(name);
+  return field instanceof HTMLInputElement && field.required;
+};
+
 /** What of what stands beside a key cannot be right: left blank, or no address. */
 const whyNotBeside = (
   asks: readonly Asked[],
-  given: Given["asked"]
+  given: Given["asked"],
+  form: HTMLFormElement
 ): string | undefined => {
   const blank = asks.find(
-    ({ name, optional }) => optional !== true && given[name] === ""
+    ({ name, optional }) =>
+      given[name] === "" && (optional !== true || isRequired(form, name))
   );
   if (blank !== undefined) {
     return `Fill in ${blank.label}.`;
@@ -341,7 +373,8 @@ export const Ask = ({
         if (blocked || isMeant?.() === false) {
           return;
         }
-        const form = new FormData(event.currentTarget);
+        const element = event.currentTarget;
+        const form = new FormData(element);
         const why = site && whyNotSiteOf(site, flow.site ?? "");
         setWrongSite(why);
         if (why !== undefined) {
@@ -377,7 +410,7 @@ export const Ask = ({
         }
         if (service.kind === "key") {
           // Before the key leaves its field, which it does once: a slip beside it costs no new paste.
-          const wrong = whyNotBeside(asks, given.asked);
+          const wrong = whyNotBeside(asks, given.asked, element);
           if (wrong !== undefined) {
             setProblem(wrong);
             return;

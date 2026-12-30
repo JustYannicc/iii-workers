@@ -27,9 +27,13 @@ import { pinSignInPhrases } from "../../src/phrases/pin-sign-in.ts";
 import { webAccountsPhrases } from "../../src/phrases/web-accounts.ts";
 import { SaidSpec } from "../../src/said-spec.ts";
 import type { Saying } from "../../src/said-spec.ts";
+import { readAs } from "./both-ways.ts";
+import type { BothWays } from "./both-ways.ts";
 
 interface Said {
   message: string;
+  /** The same on a console of one's own, where it names an account by its email. */
+  open?: string;
   /** The service list supplies the explanation, even if the row changes tabs. */
   serviceNotReady?: true;
   /** The call it is about was refused: what was read before is no longer the person's to see. */
@@ -38,6 +42,10 @@ interface Said {
 
 /** A sentence the page itself says, as a failure: shown as it is. */
 export class SaidHere extends Data.TaggedError("SaidHere")<Readonly<Said>> {}
+
+/** Such a failure for a sentence that names an account. */
+export const saidBothWays = (text: BothWays): SaidHere =>
+  new SaidHere({ message: readAs(text, true), open: readAs(text, false) });
 
 /**
  * The codes of a call that iii itself refused. A failure this page can't read is none of them, as it
@@ -953,6 +961,9 @@ export const inWords = <A, E extends Failure, R>(
       const said: Said = { message: wordsFor(failure, name) };
       if (failure instanceof SaidHere && failure.serviceNotReady === true) {
         said.serviceNotReady = true;
+      }
+      if (failure instanceof SaidHere && failure.open !== undefined) {
+        said.open = failure.open;
       }
       if (wasRefused(failure)) {
         said.refused = true;

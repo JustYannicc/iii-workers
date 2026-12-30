@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -155,20 +156,108 @@ func (a *slot) stopObservationUnless(keep string) {
 type usagePause struct {
 	until   time.Time
 	backoff time.Duration
+	failed  failedLooks
+	// When an answer last ended every reading from before it: it refused the
+	// sign-in, closed the account, or could not be used.
+	endedAt int64
 }
 
-func (a *slot) usagePaused() bool {
-	a.gate.mu.Lock()
-	defer a.gate.mu.Unlock()
-	return time.Now().Before(a.usage.until)
+// Looks in a row that brought no answer to go by. The last one is told until
+// the provider is asked again.
+type failedLooks struct {
+	count       int
+	since, next time.Time
+	last        reading
+}
+
+// The first pauses after such looks, and the least one. From then on there is
+// one look in every minute, counted from when the first of them began. So the
+// pause by itself never turns a reader away that comes once a minute.
+var failedPauses = []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second}
+
+func (f *failedLooks) add(r reading, asked, now time.Time) {
+	if f.count == 0 {
+		f.since = asked
+	}
+	if f.count < len(failedPauses) {
+		f.next = now.Add(failedPauses[f.count])
+	} else {
+		over := now.Add(failedPauses[0]).Sub(f.since)
+		f.next = f.since.Add(over.Truncate(time.Minute) + time.Minute)
+	}
+	f.count++
+	r.paused = true
+	f.last = r
+}
+
+// reserve keeps other readers away while another look in such a row is out. A
+// look takes at most twelve seconds.
+func (f *failedLooks) reserve(now time.Time) {
+	if f.count > 0 {
+		f.next = now.Add(15 * time.Second)
+	}
+}
+
+// waits reports whether to leave the provider alone. A sign-in that it refused
+// says nothing about the credential that has replaced it.
+func (u *usagePause) waits(version string, now time.Time) bool {
+	return now.Before(u.until) || now.Before(u.failed.next) && (u.failed.last.Connected || u.failed.last.version == version)
 }
 
 func (a *slot) usageSucceeded() {
 	a.gate.mu.Lock()
 	defer a.gate.mu.Unlock()
+	a.usage.failed = failedLooks{}
 	if !time.Now().Before(a.usage.until) {
 		a.usage.backoff = 0
 	}
+}
+
+// beginLook returns what is known of the record if the provider is not to be
+// asked now, else what to call with the look's outcome.
+func (a *slot) beginLook(version string) (last reading, paused bool, ended func(ctx context.Context, r reading, said usageAnswer)) {
+	asked := time.Now()
+	a.gate.mu.Lock()
+	defer a.gate.mu.Unlock()
+	if a.usage.waits(version, asked) {
+		if last := a.usage.failed.last; last.version == version {
+			return last, true, nil
+		}
+		return reading{version: version, Connected: true, paused: true, Windows: []window{}}, true, nil
+	}
+	before := a.usage.failed.next
+	a.usage.failed.reserve(asked)
+	reserved := a.usage.failed.next
+	return reading{}, false, func(ctx context.Context, r reading, said usageAnswer) {
+		now := time.Now()
+		a.gate.mu.Lock()
+		defer a.gate.mu.Unlock()
+		u := &a.usage
+		if !r.Healthy && (!r.Connected || r.paidAt != 0 || r.closedAt != 0 || r.blocked.said() || said.ends) {
+			u.endedAt = now.UnixMilli()
+		} else if slices.ContainsFunc(r.Windows, window.empty) {
+			// Those before it showed room.
+			u.endedAt = max(u.endedAt, r.ObservedAt-1)
+		}
+		switch {
+		case r.Healthy, r.paidAt != 0, said.status == http.StatusTooManyRequests:
+		case said.unread && ctx.Err() != nil && ctx.Value(trackedLook{}) != nil:
+			// A credential change ended it, not the provider.
+			if u.failed.next.Equal(reserved) {
+				u.failed.next = before
+			}
+		default:
+			u.failed.add(r, asked, now)
+		}
+	}
+}
+
+// A new sign-in may be another account, so it is looked at once. What the
+// provider said about when to ask again still counts.
+func (a *slot) forgetFailedLooks() {
+	a.gate.mu.Lock()
+	defer a.gate.mu.Unlock()
+	a.usage.failed = failedLooks{}
 }
 
 func (a *slot) deferObservation(value string, status int) {
@@ -176,9 +265,13 @@ func (a *slot) deferObservation(value string, status int) {
 	o := &a.usage
 	now := time.Now()
 	until := retryTime(value, now)
+	if latest := now.Add(longestRefusal); until.After(latest) {
+		until = latest
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if status == http.StatusTooManyRequests {
+		o.failed = failedLooks{}
 		o.backoff = min(15*time.Minute, max(2*time.Minute, 2*o.backoff))
 		if pause := now.Add(o.backoff); pause.After(until) {
 			until = pause
@@ -199,12 +292,15 @@ func (a *slot) scheduleObservation(ctx context.Context) {
 	defer g.mu.Unlock()
 	o := g.observer
 	now := time.Now()
-	if g.done != nil || o.cancel != nil || now.Before(o.next) || now.Before(a.usage.until) || ctx.Err() != nil {
-		return
-	}
 	// The only credential source is the sealed record already held by the
 	// ordinary cache. A failed or uncertain change revokes its use here.
+	if g.done != nil || o.cancel != nil || now.Before(o.next) || ctx.Err() != nil {
+		return
+	}
 	version := a.reading.version
+	if a.usage.waits(version, now) {
+		return
+	}
 	// Give a minute probe 15 seconds of slack. A cache hit does not
 	// advance ObservedAt, and a failed read has no balance timestamp.
 	if version == "" || version != o.latest.version || now.UnixMilli()-o.activeAt < 75_000 {
@@ -246,7 +342,7 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 	}
 	g.mu.Lock()
 	now := time.Now()
-	if g.done != nil || ctx.Err() != nil || started != o.started || now.Before(o.next) || now.Before(a.usage.until) {
+	if g.done != nil || ctx.Err() != nil || started != o.started || now.Before(o.next) || a.usage.waits(version, now) {
 		g.mu.Unlock()
 		return
 	}

@@ -2,7 +2,7 @@
 // one function: each by its label and what it is for, and the question before one is deleted.
 import { Dialog } from "console-blocks/dialog";
 import { Button } from "console-blocks/ui/button";
-import { usePrivateQuestion } from "iii-effect-ui/react";
+import { useBroadcasting, usePrivateQuestion } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -31,15 +31,17 @@ const SavedName = ({
 }: {
   readonly input: InputRow;
   readonly name: string;
-}) =>
-  isGivenAhead(input) ? (
+}) => {
+  const live = useBroadcasting();
+  return isGivenAhead(input) ? (
     <Covered
       called={whoseOf(input.ahead)}
-      text={savedAhead(name, input.ahead)}
+      text={savedAhead(name, input.ahead, live)}
     />
   ) : (
     name
   );
+};
 
 /** What it is for, after until when it is kept; nothing where neither is said. */
 const aboutOf = (input: InputRow): string =>
@@ -64,6 +66,7 @@ export const SavedInputs = ({
   readonly suite: SuiteRow;
 }) => {
   const id = useId();
+  const live = useBroadcasting();
   return (
     <div className="flex flex-col gap-2 border-t pt-4">
       <p className="font-medium" id={id}>
@@ -87,7 +90,7 @@ export const SavedInputs = ({
             </div>
             {isGivenAhead(input) && (
               <Button
-                aria-label={`Replace ${inputAloud(inputName(suite, input), input)}`}
+                aria-label={`Replace ${inputAloud(inputName(suite, input), input, live)}`}
                 className="shrink-0"
                 onClick={() => {
                   onReplace(input);
@@ -99,7 +102,7 @@ export const SavedInputs = ({
               </Button>
             )}
             <Button
-              aria-label={`Delete ${inputAloud(inputName(suite, input), input)}`}
+              aria-label={`Delete ${inputAloud(inputName(suite, input), input, live)}`}
               className="shrink-0"
               onClick={() => {
                 onDelete(input);

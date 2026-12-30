@@ -1,4 +1,5 @@
-// What the Connections page keeps covered, and what each account goes by while its name is.
+// What the Connections page keeps covered on a stream or a shared screen, and what each account goes
+// by there while its name is. What it goes by everywhere else is in called-openly.test.ts.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -9,6 +10,7 @@ import {
   personalParts,
   renamedTo,
   withoutPersonal,
+  holdsMadeFrom,
 } from "../ui/src/personal.ts";
 
 const hidden = (text: string, made?: readonly string[]) =>
@@ -123,10 +125,10 @@ test("what is said out loud holds no detail", () => {
 
 const ADA = { id: "ada-example-com", name: "ada@example.com" };
 const tagsOf = (listed: Parameters<typeof calledAmong>[0]) =>
-  [...calledAmong(listed).values()].map(({ tag }) => tag);
+  [...calledAmong(listed, true).values()].map(({ tag }) => tag);
 
 test("the only account of a service goes by Account", () => {
-  assert.deepEqual(calledAmong([ADA]).get(ADA.id), {
+  assert.deepEqual(calledAmong([ADA], true).get(ADA.id), {
     details: ["ada@example.com"],
     hidden: true,
     made: [ADA.id],
@@ -154,11 +156,14 @@ test("no number is given twice, whoever has it", () => {
 });
 
 test("a name the person gave stays, with who it is under a cover, unless it is an email itself", () => {
-  const called = calledAmong([
-    { ...ADA, name: "Work", who: "ada@example.com" },
-    { id: "bo", name: "bo.work@example.com", who: "bo@example.com" },
-    { id: "cleo", name: "Studio", who: "cleo-dev" },
-  ]);
+  const called = calledAmong(
+    [
+      { ...ADA, name: "Work", who: "ada@example.com" },
+      { id: "bo", name: "bo.work@example.com", who: "bo@example.com" },
+      { id: "cleo", name: "Studio", who: "cleo-dev" },
+    ],
+    true
+  );
   assert.deepEqual(called.get(ADA.id), {
     details: ["ada@example.com"],
     made: [ADA.id],
@@ -180,11 +185,14 @@ test("a fixed name made from an email is no name to show", () => {
 
 test("an email typed as a name, which Rename turns into words, is covered like the email", () => {
   const long = "ada.with.a.long.family.name@example.com";
-  const called = calledAmong([
-    { id: "main", name: "ada-example-com", who: "ada@example.com" },
-    { id: "main-2", name: "ada-with-a-long-family-name-exam", who: long },
-    { id: "main-3", name: "ada", who: "ada@example.com" },
-  ]);
+  const called = calledAmong(
+    [
+      { id: "main", name: "ada-example-com", who: "ada@example.com" },
+      { id: "main-2", name: "ada-with-a-long-family-name-exam", who: long },
+      { id: "main-3", name: "ada", who: "ada@example.com" },
+    ],
+    true
+  );
   assert.deepEqual(
     [...called.values()].map(({ made, tag }) => [tag, made]),
     [
@@ -195,19 +203,55 @@ test("an email typed as a name, which Rename turns into words, is covered like t
   );
 });
 
-test("a question names the account by its email and its tag, on a shared screen by its tag", () => {
-  const all = calledAmong([
-    ADA,
-    { id: "bo", name: "Work", who: "bo@example.com" },
-  ]);
+test("a question on a shared screen names the account by its tag alone", () => {
+  const all = calledAmong(
+    [ADA, { id: "bo", name: "Work", who: "bo@example.com" }],
+    true
+  );
   const [ada = openly(""), bo = openly("")] = all.values();
-  assert.equal(inQuestion(ada, false), "Account 1 (ada@example.com)");
   assert.equal(inQuestion(ada, true), "Account 1");
-  assert.equal(inQuestion(bo, false), "Work (bo@example.com)");
   assert.equal(inQuestion(bo, true), "Work");
-  const only = calledAmong([ADA]).get(ADA.id) ?? openly("");
-  assert.equal(inQuestion(only, false), "ada@example.com");
+  const only = calledAmong([ADA], true).get(ADA.id) ?? openly("");
   assert.equal(inQuestion(only, true), "Account");
   assert.equal(aloud(only, "Music"), "Music");
   assert.equal(aloud(ada, "Music"), "Account 1");
+});
+
+test.each([
+  ["Ada Example.com", true],
+  ["ada-example-com app", true],
+  ["app of ada@example.com", true],
+  ["ada-example-com-2", true],
+  ["Canada example com", false],
+  ["Ada", false],
+  ["", false],
+])("whether the name %s gives ada@example.com away: %s", (name, gives) => {
+  assert.equal(holdsMadeFrom(name, "ada@example.com"), gives);
+});
+
+test("a name that holds a phone number's digits gives it away, however they are grouped by dashes or spaces", () => {
+  assert.equal(holdsMadeFrom("41-79-000-00-01", "+41 79 000 00 01"), true);
+  assert.equal(holdsMadeFrom("Work 41", "+41 79 000 00 01"), false);
+  assert.equal(holdsMadeFrom("Work", ""), false);
+});
+
+/** The text with a box where a name in it is covered. */
+const covered = (text: string, made: string, words: string[] = []) =>
+  personalParts(text, [made], words).map(({ text: part, what }) =>
+    what === undefined ? part : "[]"
+  );
+
+test("a name made from a login is covered as a word of its own, one made from an email anywhere", () => {
+  assert.deepEqual(
+    covered("Approvals in Canada may call it ada.", "ada", ["ada"]),
+    ["Approvals in Canada may call it ", "[]", "."]
+  );
+  const made = "ada-example-com";
+  assert.deepEqual(covered(`${made}-2, ${made}2 and X${made}`, made), [
+    "[]",
+    "-2, ",
+    "[]",
+    "2 and X",
+    "[]",
+  ]);
 });

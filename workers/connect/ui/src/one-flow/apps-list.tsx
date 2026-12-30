@@ -3,6 +3,7 @@
 import { Button } from "console-blocks/ui/button";
 import type { ReactNode } from "react";
 
+import { atService } from "../called.ts";
 import { AccountName } from "./covered.tsx";
 import type { App, Service } from "./service.ts";
 
@@ -26,11 +27,17 @@ const UsedBy = ({ app }: { readonly app: App }) =>
     usedBy(app)
   );
 
+/** What its buttons call it: with the service, where another one's app can go by the same stand-in. */
+const aloudAs = ({ name, saved }: App, service: Service): string =>
+  saved === undefined ? name : atService(name, service.name);
+
 /** What tells an app from the others, in one line. */
 const detailsOf = (app: App): string =>
   [
     app.site,
-    `Client ID ${app.clientId}`,
+    app.hidesClientId === true
+      ? "Client ID hidden in broadcast mode"
+      : `Client ID ${app.clientId}`,
     app.isDefault === true ? "New accounts use it" : undefined,
     app.noSecret === true ? "No secret saved" : undefined,
     app.outdated === true ? "For an earlier sign-in address" : undefined,
@@ -102,7 +109,7 @@ export const AppsList = ({
                       </span>
                     </div>
                     <Button
-                      aria-label={`Edit ${app.name}`}
+                      aria-label={`Edit ${aloudAs(app, service)}`}
                       disabled={locked}
                       onClick={() => {
                         onEdit(service, app);
@@ -114,7 +121,7 @@ export const AppsList = ({
                     </Button>
                     {app.inUse !== true && (
                       <Button
-                        aria-label={`Remove ${app.name}`}
+                        aria-label={`Remove ${aloudAs(app, service)}`}
                         disabled={locked}
                         onClick={() => {
                           onRemove(service, app);

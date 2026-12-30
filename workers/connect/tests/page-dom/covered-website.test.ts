@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // A website that belongs to an app: connect names its accounts like the app's, so a name made from
-// an email stands on an account that has no email of its own. It is covered all the same, in the
-// rows, the dialogs and the form a website account is added in, and sent to connect as it is.
+// an email stands on an account that has no email of its own. On a stream or a shared screen it is
+// covered all the same, in the rows, the dialogs and the form a website account is added in, and sent
+// to connect as it is. Everywhere else the account goes by the email of the app's account.
 import assert from "node:assert/strict";
 
 import * as Schema from "effect/Schema";
@@ -19,6 +20,7 @@ import {
 } from "../service-answers.ts";
 import { mountConnections } from "./connections-page.ts";
 import { choose, dialog, lineOf, pressIn } from "./flow-dom.ts";
+import { broadcast, everything, onStream } from "./named-world.ts";
 
 const DETAIL = /example[.-]com/u;
 const ADA = "ada-example-com";
@@ -73,11 +75,16 @@ const website = (
   };
 };
 
-const show = async (
+interface Ended {
+  readonly account?: string;
+  readonly key?: string;
+}
+
+const showOpenly = async (
   websites: readonly Account[],
   free: readonly string[],
   /** How the sign-in that was started ended, well without a key; it goes on without. */
-  ended?: { readonly account?: string; readonly key?: string }
+  ended?: Ended
 ) => {
   const reply = answers([]);
   const accounts = [
@@ -166,7 +173,15 @@ const show = async (
   };
 };
 
-const everything = () => document.documentElement.outerHTML;
+/** The page as somebody opens it who is on a stream already. */
+const show = async (
+  websites: readonly Account[],
+  free: readonly string[],
+  ended?: Ended
+) => {
+  await broadcast();
+  return await showOpenly(websites, free, ended);
+};
 
 /** The line of the website's account: the app's can be called the same. */
 const siteLine = (container: HTMLElement, name: string) => {
@@ -179,7 +194,12 @@ const siteLine = (container: HTMLElement, name: string) => {
   return line;
 };
 
-const pick = async (label: string, option: string) => {
+const pick = async (
+  label: string,
+  option: string,
+  /** While its options are open. */
+  onOpen?: () => void
+) => {
   const trigger = dialog().querySelector<HTMLElement>(
     `[role="combobox"][aria-label="${label}"]`
   );
@@ -188,7 +208,7 @@ const pick = async (label: string, option: string) => {
     trigger.click();
     await Promise.resolve();
   });
-  assert.doesNotMatch(everything(), DETAIL);
+  onOpen?.();
   const found = [
     ...document.querySelectorAll<HTMLElement>('[role="option"]'),
   ].find(({ textContent }) => textContent.startsWith(option));
@@ -224,7 +244,7 @@ test.each([
 );
 
 test("two of them are told apart by number, one numbered after its app's account among them", async () => {
-  const { container, press } = await show(
+  const { container } = await show(
     [
       website(ADA, 1, { display_name: ADA }),
       website(`${BO}-2`, 2, { display_name: `${BO}-2` }),
@@ -235,10 +255,7 @@ test("two of them are told apart by number, one numbered after its app's account
   const second = siteLine(container, "Account 2");
   assert.match(second.textContent, /Approvals may call it/u);
   assert.doesNotMatch(everything(), DETAIL);
-  // Asked for, it is there to compare with an approval.
-  await pressIn(second, "Show name of Account 2");
-  assert.ok(second.textContent.includes(`${BO}-2`));
-  await press(`${BO}-2 (name of Account 2)`);
+  await pressIn(second, "name of Account 2 hidden in broadcast mode");
   assert.doesNotMatch(everything(), DETAIL);
 });
 
@@ -340,7 +357,9 @@ test("the form for a website account writes no name of the app's into the page, 
   await pick("How to connect", "Shop website");
   assert.match(dialog().textContent, /Account in the app/u);
   assert.doesNotMatch(everything(), DETAIL);
-  await pick("Account in the app", "Account 2");
+  await pick("Account in the app", "Account 2", () => {
+    assert.doesNotMatch(everything(), DETAIL);
+  });
   assert.doesNotMatch(everything(), DETAIL);
   await pressIn(dialog(), "Sign in");
   await vi.waitFor(() => {
@@ -377,4 +396,66 @@ test("on its app's account, the sign-in of the person's own browser is offered w
   });
   assert.match(dialog().textContent, /Copied as cURL/u);
   assert.doesNotMatch(everything(), DETAIL);
+});
+
+test("on a console of one's own a website's account goes by the email of its app's account", async () => {
+  const { container, press } = await showOpenly(
+    [website(ADA, 1), website("main-2", 2, { app_account: BO })],
+    []
+  );
+  // On the line of that account, which says the email already.
+  assert.doesNotMatch(siteLine(container, "Shop website").textContent, /@/u);
+  assert.doesNotMatch(document.body.textContent, /Account \d/u);
+  await press("More for bo@example.com at Shop website");
+  const removes = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ].find(({ textContent }) => textContent === "Remove");
+  assert.ok(removes);
+  await act(async () => {
+    removes.click();
+    await Promise.resolve();
+  });
+  assert.match(dialog().textContent, /Remove bo@example\.com\?/u);
+});
+
+test("there the form for a website account names the app's accounts by their emails", async () => {
+  const { press, starts } = await showOpenly([], [ADA, BO]);
+  await press("Add account for Shop");
+  await pick("How to connect", "Shop website");
+  await pick("Account in the app", "bo@example.com");
+  await pressIn(dialog(), "Sign in");
+  await vi.waitFor(() => {
+    assert.deepEqual(starts(), [{ app_account: BO, service: "shop" }]);
+  });
+});
+
+/** How often the page says of an account why something failed. */
+const says = (name: string) =>
+  document.body.textContent.split(`${name} · `).length - 1;
+
+test("why a sign-in failed names the account anew when the console goes on a stream, and back", async () => {
+  const { container } = await showOpenly(
+    [
+      website(ADA, 1, { status: "needs_sign_in" }),
+      website(BO, 2, { status: "needs_sign_in" }),
+    ],
+    [],
+    { account: BO, key: "sign-in.expired" }
+  );
+  const again = container.querySelector<HTMLElement>(
+    'button[aria-label="Sign in again: bo@example.com at Shop website"]'
+  );
+  assert.ok(again);
+  await act(async () => {
+    again.click();
+    await Promise.resolve();
+  });
+  await vi.waitFor(() => {
+    assert.equal(says("bo@example.com"), 1);
+  });
+  await broadcast();
+  assert.deepEqual([says("Account 2"), says("bo@example.com")], [1, 0]);
+  assert.doesNotMatch(everything(), DETAIL);
+  await onStream(false);
+  assert.deepEqual([says("Account 2"), says("bo@example.com")], [0, 1]);
 });

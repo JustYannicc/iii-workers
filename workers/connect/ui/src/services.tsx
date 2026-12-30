@@ -16,6 +16,7 @@ import {
   TabsTrigger,
 } from "console-blocks/ui/tabs";
 import * as Schema from "effect/Schema";
+import { useBroadcasting } from "iii-effect-ui/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -32,6 +33,7 @@ import { searchServices } from "./service-search.ts";
 import { keepSort, keptSort, placesOf, sorted, SORTS } from "./service-sort.ts";
 import type { Places } from "./service-sort.ts";
 import type { StepRow } from "./steps.ts";
+import { useStreams } from "./streams.ts";
 import type { ServiceEntry, SuiteRow } from "./suites.ts";
 import { countsOf, servicesLine, tabsOf } from "./tally.ts";
 import { UnservedRow } from "./unserved.tsx";
@@ -167,7 +169,12 @@ export const Services = ({
   renderNeeds?: (reach: Reach) => ReactNode;
   renderStep: (row: StepRow, secondary: boolean) => ReactNode;
 }) => {
-  const [search, setSearch] = useState("");
+  const streams = useStreams();
+  const [typed, setTyped] = useState({ streams, text: "" });
+  const search = typed.streams === streams ? typed.text : "";
+  const setSearch = (text: string) => {
+    setTyped({ streams, text });
+  };
   const [tab, setTab] = useState<Tab>("all");
   const [sort, setSort] = useState(keptSort);
   const [held, setHeld] = useState<Places>();
@@ -287,7 +294,8 @@ export const Services = ({
       },
       index > 0
     );
-  const filtered = searchServices(rows, search);
+  const live = useBroadcasting();
+  const filtered = searchServices(rows, search, live);
   const places = placesOf(
     rows,
     sort,

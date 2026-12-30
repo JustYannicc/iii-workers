@@ -218,7 +218,7 @@ for (const [where, press] of [
   [
     "the account's menu",
     async (page: { press: (label: string) => Promise<void> }) => {
-      await pressInMenu(page.press, "Account at Network", "Sign in again");
+      await pressInMenu(page.press, "Network", "Sign in again");
     },
   ],
 ] as const) {
@@ -239,7 +239,7 @@ for (const [where, press] of [
 
 test("the menu of an account that is signing in has the same entries as any other", async () => {
   const { page } = await opened({ tab: "tab-1" });
-  assert.deepEqual(await menuOf(page.press, "Account at Network"), [
+  assert.deepEqual(await menuOf(page.press, "Network"), [
     "Rename",
     "Sign in again",
     "What it may do",

@@ -1,6 +1,6 @@
 // A service whose own worker signs its accounts in, as the data the one flow draws, and where its
 // sign-in stands. The rules go by what the row and the step say, never by which service it is.
-import { withCalled } from "../called.ts";
+import { isShared, withCalled } from "../called.ts";
 import { reportIsOld } from "../look.ts";
 import {
   isHeld,
@@ -139,6 +139,8 @@ export interface Beside {
   readonly kept?: Problems;
   /** The one linked again on this page while its phone still listed the link before. */
   readonly linkedAgain?: string | undefined;
+  /** The console is on a stream or a shared screen. */
+  readonly live?: boolean;
   /** By account, the time of its last check when one asked for since got no answer. */
   readonly missed?: Problems;
   readonly now: number;
@@ -150,13 +152,21 @@ export const stepAccountsFrom = (
   row: StepRow,
   beside: Beside
 ): readonly Account[] => {
-  const { busy = false, kept = NONE, linkedAgain, renaming = NONE } = beside;
+  const {
+    busy = false,
+    kept = NONE,
+    linkedAgain,
+    live = false,
+    renaming = NONE,
+  } = beside;
   return row.accounts.map((each) => {
     const { who = "" } = stepAccountTitle(each, row.name);
-    const called = stepCalled(row, each);
+    const called = stepCalled(row, each, live);
     const status = statusOf(row, each, kept[each.account], beside);
     const about = [
-      who === "" || called.details.includes(who) ? undefined : who,
+      // Everywhere else it stands beside the name already, and no login does where an email or a phone
+      // number is known, be it the name the person gave it.
+      !live || who === "" || called.details.length > 0 ? undefined : who,
       status.state === "needs_sign_in" ? each.reason : undefined,
       renaming[each.account],
       each.account === linkedAgain &&
@@ -174,7 +184,7 @@ export const stepAccountsFrom = (
       status,
       ...withCalled(called),
     };
-    if (called.hidden === true) {
+    if (isShared(called)) {
       account.nameless = true;
     }
     if (why !== undefined) {

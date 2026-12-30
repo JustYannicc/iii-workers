@@ -31,10 +31,14 @@ type unusable struct{ why string }
 func (unusable) Error() string   { return "record without a usable sign-in" }
 func (unusable) Is(e error) bool { return e == unavailable }
 
+// Marks a look without a caller. Only a change of the credential ends one early,
+// so that says nothing about the provider.
+type trackedLook struct{}
+
 // Called under the gate lock. A read can outlive the rotation that
 // started it. Keep it reachable until its transport has returned.
 func (g *activity) trackRead(parent context.Context) (context.Context, func()) {
-	ctx, cancel := context.WithCancel(parent)
+	ctx, cancel := context.WithCancel(context.WithValue(parent, trackedLook{}, true))
 	if g.reads == nil {
 		g.reads = make(map[chan struct{}]context.CancelFunc)
 	}

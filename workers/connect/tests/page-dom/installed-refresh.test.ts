@@ -119,7 +119,7 @@ test.each([
     const row = await mount(client);
     assert.match(row()?.textContent ?? "", /Needs sign-in/u);
     await act(async () => {
-      buttonOf(row(), "Sign in again: Account at TypeSafe (Jev)").click();
+      buttonOf(row(), "Sign in again: TypeSafe (Jev)").click();
       await Promise.resolve();
     });
     const link = dialog().querySelector("a")?.getAttribute("href");
@@ -237,7 +237,7 @@ test.each([true, false])(
     // Nothing of it is done at 1Password itself: its access is set in its settings.
     assert.equal(first.querySelector('a[target="_blank"]'), null);
     await act(async () => {
-      buttonOf(first, "Sign in again: Account at 1Password").click();
+      buttonOf(first, "Sign in again: 1Password").click();
       await Promise.resolve();
     });
     assert.equal(dialog().querySelectorAll("input,textarea").length, 0);
@@ -262,7 +262,7 @@ test.each([true, false])(
       ]),
       [
         ["Add account for 1Password", true],
-        ["More for Account at 1Password", false],
+        ["More for 1Password", false],
       ]
     );
     await act(async () => {
@@ -311,7 +311,7 @@ test("a 1Password server of the person's own that is down is said as theirs, wit
   );
   const row = (await mount(client, "1Password"))();
   assert.ok(row);
-  assert.match(row.textContent, /AccountError/u);
+  assert.match(row.textContent, /1PasswordError/u);
   assert.ok(row.textContent.includes(said));
   assert.equal(row.querySelector('a[target="_blank"]'), null);
   assert.doesNotMatch(row.textContent, /sets up access/u);
@@ -343,7 +343,7 @@ test("Check now on an app with a key of its own reads the list again, without a 
   const before = checks();
   const press = async () => {
     await act(async () => {
-      buttonOf(row(), "Check now: Account at Gateway").click();
+      buttonOf(row(), "Check now: Gateway").click();
       await Promise.resolve();
     });
   };

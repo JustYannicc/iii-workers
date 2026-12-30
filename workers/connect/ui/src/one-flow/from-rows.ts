@@ -2,7 +2,7 @@
 // asks what a service has or how it signs in, never which one it is.
 import { toolLines } from "../account-tools.ts";
 import { vaultLine } from "../account-vault.ts";
-import { withCalled } from "../called.ts";
+import { isShared, withCalled } from "../called.ts";
 import type { Called } from "../called.ts";
 import {
   dayOf,
@@ -20,6 +20,7 @@ import {
   noteOf,
   renews,
 } from "../look.ts";
+import { isMadeFrom } from "../personal.ts";
 import { givenSite, NOT_TIED } from "../suites.ts";
 import type {
   AccountRow,
@@ -419,11 +420,17 @@ const appFrom = (suite: SuiteRow, client: OAuthApp): App => {
       .filter(({ account }) => client.accounts.includes(account))
       .map((row) => ({ ...calledIn(suite, row), id: row.account })),
     clientId: client.clientId,
-    name: client.name,
+    name: client.standIn ?? client.name,
     redirect: client.redirects.redirect,
     ref: client.ref,
     service: suite.id,
   };
+  if (client.hidesClientId === true) {
+    app.hidesClientId = true;
+  }
+  if (client.standIn !== undefined) {
+    app.saved = client.name;
+  }
   if (client.isDefault) {
     app.isDefault = true;
   }
@@ -457,6 +464,26 @@ export const appsFrom = (suite: SuiteRow): readonly App[] =>
 const SIGNS_IN: Account["cannot"] = ["again", "app"];
 const KEY_ON_SERVER = "Only whoever runs this server can change this now.";
 /**
+ * Whether a row says its account's fixed name: of several, the person has to know which one an
+ * approval means. The email it goes by tells that of ada-example-com, unless another one's email
+ * makes that name too: then nothing else on the page says which of them is ada-example-com and which
+ * ada-example-com-2.
+ */
+const saysFixedName = (
+  { accounts, live }: SuiteRow,
+  { account, email = "" }: AccountRow,
+  { tag }: Called
+): boolean =>
+  accounts.length > 1 &&
+  tag !== account &&
+  (live === true ||
+    !isMadeFrom(account, email) ||
+    accounts.some(
+      (other) =>
+        other.account !== account && isMadeFrom(account, other.email ?? "")
+    ));
+
+/**
  * Who it is once renamed, the other name an approval may ask about it by, what was given with its key, who may
  * use it, and why it needs a sign-in.
  */
@@ -467,18 +494,21 @@ const aboutOf = (
   { state }: Status
 ): readonly string[] =>
   [
-    // An email or a phone number stands covered above these. A website is its app account's.
+    // Live an email or a phone number stands covered above these, else whoever it is stands there
+    // readable: but no login where the email is known. A website is its app account's.
+    suite.live !== true ||
     row.appAccount !== undefined ||
-    called.details.includes(accountTitle(row).who ?? "")
+    row.email !== undefined ||
+    called.details.length > 0
       ? undefined
       : accountTitle(row).who,
-    // Of several, the person has to know which one an approval means.
-    suite.accounts.length > 1 && called.tag !== row.account
+    saysFixedName(suite, row, called)
       ? `Approvals may call it ${row.account}.`
       : undefined,
     // With no name to tell it by, the day it was added does.
     row.nameless !== undefined &&
     isNameless(row) &&
+    (suite.live === true || called.service !== undefined) &&
     row.appAccount === undefined
       ? `Added on ${dayOf(row.nameless.addedAt)}`
       : undefined,
@@ -552,6 +582,13 @@ const programOf = ({ program }: AccountRow): Partial<Account> => {
   };
 };
 
+/** Whether an account of another service can go by the same name. */
+const sharesItsName = (
+  { live }: SuiteRow,
+  row: AccountRow,
+  called: Called
+): boolean => isShared(called) || (live === true && isNameless(row));
+
 export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
   suite.accounts.map((row) => {
     const called = calledIn(suite, row);
@@ -561,7 +598,7 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
       status: statusFrom(suite, row),
       ...withCalled(called),
     };
-    if (isNameless(row) || called.hidden === true) {
+    if (sharesItsName(suite, row, called)) {
       account.nameless = true;
     }
     if (canCheckNow(suite, row)) {
@@ -578,7 +615,7 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     if (row.kept?.checking === true) {
       account.checksSignIn = true;
     }
-    const asked = askedAheadOf(row);
+    const asked = askedAheadOf(row, suite.live === true);
     if (asked.length > 0) {
       account.asked = asked;
     }

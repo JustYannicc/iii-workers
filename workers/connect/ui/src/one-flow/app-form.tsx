@@ -6,7 +6,9 @@ import { Field, FieldGroup, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
 import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
+import { TYPE_AGAIN, useTyped } from "../streams.ts";
 import type { Mutable } from "../suites.ts";
 import { whyNotAppName } from "./app-name.ts";
 import { Covered } from "./covered.tsx";
@@ -69,13 +71,23 @@ const asksForSecret = (service: Service, editing: App | undefined): boolean =>
     ? service.appFrom?.noSecret !== true
     : editing.needsNoSecret !== true;
 
+/** What the form gives for a field: what is saved where the page only stands for it. */
+const givenIn = (
+  form: FormData,
+  name: string,
+  own: string | undefined
+): string => (form.has(name) ? typed(form, name) : (own ?? ""));
+
 /** What was typed, the secret aside. */
 const appTyped = (form: FormData, editing: App | undefined) => {
   // An app accounts sign in through stays the same app.
   const clientId =
-    editing?.inUse === true ? editing.clientId : typed(form, "client-id");
+    editing?.inUse === true
+      ? editing.clientId
+      : givenIn(form, "client-id", editing?.clientId);
   const given: Mutable<Omit<AppGiven, "secret">> = { clientId };
-  if (editing !== undefined) {
+  // Not in the form while the saved name is covered and nothing else was typed.
+  if (form.has("app-name")) {
     given.name = typed(form, "app-name");
   }
   if (form.has("make-default")) {
@@ -263,18 +275,59 @@ const Making = ({
   );
 };
 
-/** What an app that is there has besides: a name, and whether new accounts use it. */
-const Name = ({ app }: { readonly app: App }) => {
+/** The hint in a field that says nothing of what is saved. */
+const KEEPS = "Leave empty to keep it";
+
+/**
+ * A field of what an app has. `hides`: on a stream or a shared screen what is saved can't be read
+ * there. It is kept then and is nowhere in the page, nor in what the form sends, and it is back in the
+ * field once the console is off it.
+ */
+const SavedField = ({
+  children,
+  disabled = false,
+  hides,
+  label,
+  name,
+  own,
+  required,
+  spellCheck,
+}: {
+  readonly children?: ReactNode;
+  readonly disabled?: boolean;
+  readonly hides: boolean;
+  readonly label: string;
+  readonly name: string;
+  readonly own: string | undefined;
+  /** emptied: only once what was typed in it went, so that it is not left out with nothing said. */
+  readonly required?: "always" | "emptied";
+  readonly spellCheck?: boolean;
+}) => {
   const id = useId();
+  const { isGone, onText, text } = useTyped({ own });
+  const isCovered = hides && !isGone && text === own;
+  const keeps = disabled ? "Hidden in broadcast mode" : KEEPS;
+  const hint = isCovered ? keeps : undefined;
   return (
     <Field>
-      <FieldLabel htmlFor={id}>Name</FieldLabel>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Input
         autoComplete="off"
-        defaultValue={app.name}
+        disabled={disabled}
         id={id}
-        name="app-name"
+        name={isCovered ? undefined : name}
+        onChange={({ currentTarget: { value } }) => {
+          // Emptied again, it keeps what is saved, as its hint says then.
+          onText(value === "" && hides && !isGone ? (own ?? "") : value);
+        }}
+        placeholder={isGone ? TYPE_AGAIN : hint}
+        required={
+          required === "always" ? !isCovered : required === "emptied" && isGone
+        }
+        spellCheck={spellCheck}
+        value={isCovered ? "" : text}
       />
+      {children}
     </Field>
   );
 };
@@ -314,7 +367,6 @@ const ForAgents = ({
   readonly at: string;
   readonly fieldRef: ReturnType<typeof useSecret>["fieldRef"];
 }) => {
-  const id = useId();
   const staysId = useId();
   return (
     <details className="group">
@@ -327,22 +379,18 @@ const ForAgents = ({
       </summary>
       <div className="flex flex-col gap-4 pt-3">
         <p className="text-muted-foreground text-pretty">{agents.how}</p>
-        <Field>
-          <FieldLabel htmlFor={id}>Client ID for agents</FieldLabel>
-          <Input
-            autoComplete="off"
-            defaultValue={agents.clientId}
-            id={id}
-            name="agents-client-id"
-            spellCheck={false}
-          />
-        </Field>
+        <SavedField
+          hides={agents.hidesClientId === true}
+          label="Client ID for agents"
+          name="agents-client-id"
+          own={agents.clientId}
+          required="emptied"
+          spellCheck={false}
+        />
         <SecretInput
           fieldRef={fieldRef}
           label="Client Secret for agents"
-          placeholder={
-            agents.secretSet ? "Leave empty to keep it" : "None saved"
-          }
+          placeholder={agents.secretSet ? KEEPS : "None saved"}
         />
         {agents.clientId !== undefined && (
           <div className="flex flex-col gap-1">
@@ -377,7 +425,7 @@ const agentsIdTyped = (
   if (editing?.agents === undefined || form.has(REMOVES_AGENTS)) {
     return;
   }
-  const clientId = typed(form, "agents-client-id");
+  const clientId = givenIn(form, "agents-client-id", editing.agents.clientId);
   return !isFilled && clientId === (editing.agents.clientId ?? "")
     ? undefined
     : clientId;
@@ -424,7 +472,6 @@ export const AppForm = ({
   /** The site given before, for a service whose apps belong to one. */
   readonly site?: string | undefined;
 }) => {
-  const id = useId();
   const { fieldRef, take, wasCleared } = useSecret();
   const forAgents = useSecret();
   const [problem, setProblem] = useState<string>();
@@ -485,24 +532,29 @@ export const AppForm = ({
             <GetIt from={appSite.from} words="Where to find it" />
           </>
         )}
-        {editing !== undefined && <Name app={editing} />}
-        <Field>
-          <FieldLabel htmlFor={`${id}-id`}>Client ID</FieldLabel>
-          <Input
-            autoComplete="off"
-            defaultValue={editing?.clientId}
-            disabled={editing?.inUse === true}
-            id={`${id}-id`}
-            name="client-id"
-            required
-            spellCheck={false}
+        {editing !== undefined && (
+          <SavedField
+            hides={editing.saved !== undefined}
+            label="Name"
+            name="app-name"
+            own={editing.saved ?? editing.name}
           />
+        )}
+        <SavedField
+          disabled={editing?.inUse === true}
+          hides={editing?.hidesClientId === true}
+          label="Client ID"
+          name="client-id"
+          own={editing?.clientId}
+          required="always"
+          spellCheck={false}
+        >
           {editing?.inUse === true && (
             <p className="text-muted-foreground text-pretty">
               It stays while accounts use this app.
             </p>
           )}
-        </Field>
+        </SavedField>
         {asksForSecret(service, editing) && (
           <SecretInput
             fieldRef={fieldRef}

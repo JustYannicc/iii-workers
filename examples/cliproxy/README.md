@@ -214,7 +214,17 @@ The observer uses real readings from ordinary probes. After a successful active 
 
 In synthetic idle hours with responsive providers the two schedules together made 60–61 usage GETs per Codex slot including startup, with each credential on a shared quota counted separately. In the second minute after startup, a passive read and the next active read can be close together (18 seconds apart in one run). Allow separately for traffic, restarts and rotation. A successful rotation can read usage three times in all, twice on the old credential and once on the new one, plus the token exchange and any provider profile lookup. Gemini and inert slots add no usage GETs.
 
-The observer allows eight GETs in flight. Each has 12 seconds, with no immediate retry. Failures delay the observer's next attempt by at least two minutes. For Codex a usage 429 pauses both active and observer GETs for two minutes, doubling on repeated throttles up to 15 minutes. Both honor a longer `Retry-After` in seconds or HTTP date, even when only active inventory is enabled. On repeated 5xx responses without a retry time, scheduled inventory still checks once each minute. In a synthetic hour where only active GETs failed, the two schedules made about 120 attempts, half of which failed. A failed active reading can leave a capture without a balance. The SOCKS bridge checks the lease through the gateway's request database pool. Exhausting that pool can prevent an observation.
+The observer allows eight GETs in flight. Each has 12 seconds, with no immediate retry. Failures delay the observer's next attempt by at least two minutes. For Codex a usage 429 pauses both active and observer GETs for two minutes, doubling on repeated throttles up to 15 minutes. Both honor a longer `Retry-After` of up to six hours, in seconds or as an HTTP date, even when only active inventory is enabled. A failed active reading can leave a capture without a balance. The SOCKS bridge checks the lease through the gateway's request database pool. Exhausting that pool can prevent an observation.
+
+### When ChatGPT's usage page is in trouble
+
+Any other look at that page that brings nothing to go by (an error, no answer, or an answer that is old or cannot be used) starts a pause for both schedules: 5, 10 and 20 seconds, then until the next full minute since the first such look. So the page gets 63 questions at most in the first hour of an outage, one more if two readers met when it began, and 60 in each one after that, however many people work. In between, the account is reported as the last look left it.
+
+- **Such a look costs nobody the last good reading.** It counts for its normal 60 seconds, so an account usually serves on if its page answers again at the first repeat. An answer ends the reading if it is a 401 or 403, cannot be used, or shows an empty limit or paid use, even an old one.
+- A complete answer ends the pause. So does a new sign-in, and after a 401 or 403 a renewed credential. None of them ends the wait after a 429 or a `Retry-After`.
+- A look goes on without its caller, so somebody who gives up costs no second question. Only a credential change ends a scheduled look or one beside a renewal early, and that starts no pause.
+
+Claude's page has [a pace of its own](#how-claude-accounts-serve-while-their-usage-page-is-silent).
 
 ## Credential lifecycle
 

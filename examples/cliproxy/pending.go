@@ -78,8 +78,10 @@ func (a *slot) answered(ctx context.Context, r *rotation, err error) {
 	last := a.observeActive(ctx, version, c, held, order)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a.rememberDuring(last, r, order)
-	r.shown = settle(r.shown, last)
+	if !a.outlasts(r.shown, last) {
+		a.rememberDuring(last, r, order)
+	}
+	r.shown = a.settle(r.shown, last)
 	if r.reading == out {
 		r.reading = nil
 	}
@@ -91,13 +93,29 @@ func (a *slot) answered(ctx context.Context, r *rotation, err error) {
 // has, which then stays, with its own time. A credential the provider
 // refused never keeps the old reading, and neither does an account whose use
 // beyond the plan is paid or whose complete answer closes it.
-func settle(had, next reading) reading {
+func (a *slot) settle(had, next reading) reading {
 	now := time.Now().UnixMilli()
-	if next.Connected && !next.fresh(now) && next.paidAt == 0 && next.closedAt == 0 && had.version == next.version && had.reusable(now) {
+	if a.outlasts(had, next) || next.Connected && !next.fresh(now) && next.paidAt == 0 && next.closedAt == 0 && had.version == next.version && had.reusable(now) && !(had.Healthy && a.ended(had)) {
 		had.notRotated = next.notRotated
 		return had
 	}
 	return next
+}
+
+// outlasts reports whether a reading goes on counting for as long as it is
+// fresh, since the look after it brought no answer. An answer that cannot be
+// used, or that refuses the sign-in, ends it, whoever got that answer. Claude's
+// readings have rules of their own (claude_evidence.go).
+func (a *slot) outlasts(had, next reading) bool {
+	return !a.ended(had) && a.quota.evidence() == nil && next.Connected && !next.Healthy && next.paidAt == 0 && next.closedAt == 0 && !next.blocked.said() &&
+		next.version != "" && had.version == next.version && had.fresh(time.Now().UnixMilli())
+}
+
+// ended reports whether an answer since has ended a good reading.
+func (a *slot) ended(had reading) bool {
+	a.gate.mu.Lock()
+	defer a.gate.mu.Unlock()
+	return had.ObservedAt <= a.usage.endedAt
 }
 
 // claimant carries, to a probe that makes a claim, where to announce its
@@ -194,8 +212,12 @@ func (a *slot) readAgain(r *rotation) chan struct{} {
 		// the one in force. A refusal that came meanwhile still marks the slot.
 		if r.open || r.reading != nil && r.reading != out {
 			next.notRotated = next.notRotated || r.shown.notRotated
-			a.rememberDuring(next, r, order)
-			r.shown = next
+			if a.outlasts(r.shown, next) {
+				r.shown.notRotated = next.notRotated
+			} else {
+				a.rememberDuring(next, r, order)
+				r.shown = next
+			}
 		}
 		if r.reading == out {
 			r.reading = nil

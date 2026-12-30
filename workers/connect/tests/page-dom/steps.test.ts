@@ -20,6 +20,7 @@ import {
   buttonIn,
   dialog,
   dialogIsOpen,
+  findButton,
   has,
   isOff,
   lineOf,
@@ -27,6 +28,7 @@ import {
   pressIn,
   rename,
 } from "./flow-dom.ts";
+import { broadcast } from "./named-world.ts";
 import { drawStep, NOW } from "./step-page.ts";
 
 const ROW: StepRow = {
@@ -39,8 +41,8 @@ const ROW: StepRow = {
 };
 const PHONE = "+41 79 000 00 01";
 const OTHER = "+41 79 000 00 02";
-/** What the only account goes by while its number is covered. */
-const ACCOUNT = "Account";
+/** What the only account goes by. */
+const ACCOUNT = PHONE;
 const main: StepAccountRow = {
   account: "main",
   name: PHONE,
@@ -91,12 +93,11 @@ test("another account is a new one, naming none", async () => {
   assert.deepEqual(page.asked(), [step({})]);
 });
 
-test("a named account is titled by its name with who it is covered under it; Rename sends the name the person typed", async () => {
+test("a named account is titled by its name with who it is under it; Rename sends the name the person typed", async () => {
   const page = await drawStep(
     withAccounts({ ...main, account: "work", title: "work" })
   );
   assert.deepEqual(accountsIn(page.container), ["work"]);
-  await pressIn(lineOf(page.container, "work"), "Show phone number of work");
   assert.match(
     lineOf(page.container, "work").textContent,
     /\+41 79 000 00 01/u
@@ -114,11 +115,38 @@ test("a named account is titled by its name with who it is covered under it; Ren
   ]);
 });
 
+test("the way back to its phone number is there while the person's name is, and sends no name", async () => {
+  const back = "Use the phone number again";
+  const unnamed = await drawStep(withAccounts(main));
+  await unnamed.choose(PHONE, "Rename");
+  assert.equal(findButton(dialog(), back), undefined);
+  await pressIn(dialog(), "Cancel");
+  const page = await drawStep(withAccounts({ ...main, title: "Work" }));
+  await page.choose("Work", "Rename");
+  await pressIn(dialog(), back);
+  assert.equal(dialogIsOpen(), false);
+  assert.deepEqual(page.asked(), [
+    ["connect::steps::rename", { account: "main", service: ROW.id }],
+  ]);
+});
+
+test("on a shared screen its number is covered under its name", async () => {
+  await broadcast();
+  const page = await drawStep(
+    withAccounts({ ...main, account: "work", title: "work" })
+  );
+  buttonIn(
+    lineOf(page.container, "work"),
+    "phone number of work hidden in broadcast mode"
+  );
+  assert.doesNotMatch(document.documentElement.outerHTML, /\+41/u);
+});
+
 test("an account not yet named never goes by connect's name for it", async () => {
   const page = await drawStep(
     withAccounts({ ...main, account: "account-2", name: OTHER })
   );
-  assert.deepEqual(accountsIn(page.container), [ACCOUNT]);
+  assert.deepEqual(accountsIn(page.container), [OTHER]);
   assert.equal(page.text().includes("account-2"), false);
 });
 
@@ -322,16 +350,14 @@ test("the dialog moves on by itself, and ends on the account the list then has",
   page.listNext(withAccounts(main));
   await page.add();
   await vi.waitFor(() => {
-    assert.match(dialog().textContent, /Connected.*Account/u);
+    assert.match(dialog().textContent, /Connected.*\+41 79 000 00 01/u);
   });
-  await pressIn(dialog(), "Show phone number of Account");
-  assert.match(dialog().textContent, /\+41 79 000 00 01/u);
   await page.pressDialog("Done");
   assert.equal(dialogIsOpen(), false);
   assert.equal(page.asked().length, 1);
 });
 
-test("accounts by number, theirs covered: connected, or needing sign-in with the reason, each with the same menu", async () => {
+test("accounts by their numbers: connected, or needing sign-in with the reason, each with the same menu", async () => {
   const page = await drawStep(
     withAccounts(main, {
       account: "account-2",
@@ -341,14 +367,14 @@ test("accounts by number, theirs covered: connected, or needing sign-in with the
       status: "needs_sign_in",
     })
   );
-  assert.match(lineOf(page.container, "Account 1").textContent, /Connected/u);
+  assert.match(lineOf(page.container, PHONE).textContent, /Connected/u);
   assert.match(
-    lineOf(page.container, "Account 2").textContent,
+    lineOf(page.container, OTHER).textContent,
     /Needs sign-in.*Chat signed this account out\. Sign in again\./u
   );
   assert.equal(page.text().includes("account-2"), false);
   assert.doesNotMatch(page.text(), INTERNAL);
-  const entries = await menuOf(page.container, "Account 1");
+  const entries = await menuOf(page.container, PHONE);
   assert.deepEqual(
     entries.map(({ name, off }) => [name, off]),
     [
@@ -364,9 +390,9 @@ test("accounts by number, theirs covered: connected, or needing sign-in with the
     entries[1]?.why,
     "It is signed in. To sign in as someone else, remove it first."
   );
-  assert.equal(page.fixOf("Account 1", "Sign in again") === undefined, true);
-  await page.fix("Account 2", "Sign in again");
-  assert.match(dialog().textContent, /^Account 2/u);
+  assert.equal(page.fixOf(PHONE, "Sign in again") === undefined, true);
+  await page.fix(OTHER, "Sign in again");
+  assert.match(dialog().textContent, /^\+41 79 000 00 02/u);
   assert.deepEqual(page.asked(), [step({ account: "account-2" })]);
 });
 
@@ -656,11 +682,11 @@ test.each([
   }
 );
 
-test("an account without a name to show is the network's account, never an id", async () => {
+test("an account without a name to show goes by the network, never an id", async () => {
   const page = await drawStep(withAccounts({ ...main, name: "" }));
-  assert.deepEqual(accountsIn(page.container), ["Chat account"]);
+  assert.deepEqual(accountsIn(page.container), ["Chat"]);
   assert.equal(page.text().includes("main"), false);
-  await page.choose("Chat account", "Remove");
+  await page.choose("Chat", "Remove");
   await page.pressDialog("Remove");
   assert.deepEqual(page.asked(), [forget("main")]);
 });
@@ -714,8 +740,7 @@ test("WhatsApp takes another account only when its registration permits several"
   for (const { name, title } of severalNumbers.accounts) {
     assert.ok(title !== undefined);
     const line = lineOf(many.container, title);
-    assert.equal(line.textContent.includes(name), false);
-    buttonIn(line, `Show phone number of ${title}`);
+    assert.ok(line.textContent.includes(name), "its number stands beside it");
   }
 });
 
@@ -756,4 +781,40 @@ test("Check now asks the account's worker, and no answer is said until there is 
   await vi.waitFor(() => {
     assert.match(says(), /Connected.*Checked just now/u);
   });
+});
+
+test("a sign-in that ends well is said with the phone number, and without it on a shared screen", async () => {
+  const done: StepShown = { account: "main", done: { name: PHONE } };
+  const open = await drawStep(ROW, { steps: [done] });
+  await open.add();
+  await vi.waitFor(() => {
+    assert.equal(open.saidNow(), `Connected as ${PHONE}.`);
+  });
+  await broadcast();
+  const live = await drawStep(ROW, { steps: [done] });
+  await live.add();
+  await vi.waitFor(() => {
+    assert.equal(live.saidNow(), "Connected.");
+  });
+});
+
+test("a phone number typed in a step goes when the console goes on a stream; a password stays", async () => {
+  const page = await drawStep(ROW, {
+    steps: [
+      {
+        account: "main",
+        ask: [
+          { kind: "phone", label: "Phone number", name: "phone" },
+          { kind: "password", label: "Two-step password", name: "password" },
+        ],
+        sign_in_id: "si-1",
+      },
+    ],
+  });
+  await page.add();
+  field("phone").value = "+4179555";
+  field("password").value = "typed-already";
+  await broadcast();
+  assert.equal(field("phone").value, "");
+  assert.equal(field("password").value, "typed-already");
 });

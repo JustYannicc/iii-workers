@@ -77,12 +77,13 @@ export const titleOf = (
 
 /**
  * What an account goes by on its row. Only a name the person typed can be an email or a phone
- * number: connect knows none of an MCP server's.
+ * number: connect knows none of an MCP server's. `live`: on a stream or a shared screen.
  */
 export const mcpCalled = (
   name: string,
   accounts: readonly Pick<McpAccountRow, "label" | "title">[],
-  label: string
+  label: string,
+  live: boolean
 ): Called =>
   calledAmong(
     accounts
@@ -90,15 +91,19 @@ export const mcpCalled = (
       .map((each) => ({
         id: each.label,
         name: titleOf(name, accounts, each.label),
-      }))
+        // A label typed before Rename was there stays its name: no other is under it.
+        isGiven: each.title !== undefined && isOwnLabel(each.label),
+      })),
+    live
   ).get(label) ?? openly(titleOf(name, accounts, label));
 
 /** An account as the page's messages name it. */
 export const mcpAloud = (
   name: string,
   accounts: readonly Pick<McpAccountRow, "label" | "title">[],
-  label: string
-): string => aloud(mcpCalled(name, accounts, label), name);
+  label: string,
+  live: boolean
+): string => aloud(mcpCalled(name, accounts, label, live), name);
 
 /** Whether a title is the page's own for an account nobody named, which holds the service's name. */
 const ownTitle = (name: string, title: string) =>

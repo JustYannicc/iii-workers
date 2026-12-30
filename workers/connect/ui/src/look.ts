@@ -4,7 +4,9 @@
 import { logoOf } from "service-logos";
 
 import { accountWords } from "./account-words.ts";
-import { aloud, calledAmong, openly } from "./called.ts";
+import { bothWays } from "./both-ways.ts";
+import type { BothWays } from "./both-ways.ts";
+import { aloud, atService, calledAmong, openly } from "./called.ts";
 import type { Called } from "./called.ts";
 import {
   canReconnect,
@@ -50,15 +52,20 @@ export type NamedRow = Pick<
   | "appNames"
   | "connectedAt"
   | "displayName"
+  | "email"
   | "named"
   | "nameless"
   | "serviceName"
   | "title"
   | "who"
   | "whoUnknown"
->;
+> & {
+  readonly place?: string | undefined;
+};
 interface NamedRows {
   readonly accounts: readonly NamedRow[];
+  /** The console is on a stream or a shared screen. */
+  readonly live?: boolean | undefined;
 }
 
 /**
@@ -77,24 +84,34 @@ export const accountTitle = (row: NamedRow): AccountTitle => {
     return who === undefined ? { title: row.title } : { title: row.title, who };
   }
   if (!row.named) {
-    return { title: row.displayName ?? who ?? row.serviceName ?? "Account" };
+    // Never a login where the email is known. One with neither goes by its service.
+    const own = who === undefined ? undefined : (row.email ?? who);
+    return { title: row.displayName ?? own ?? row.serviceName ?? "Account" };
   }
   return who === undefined || row.account === who
     ? { title: row.account }
     : { title: row.account, who };
 };
 
+/** Whether the person gave the account its name, with Rename or as they made it. */
+export const hasGivenName = ({
+  named,
+  title,
+}: Pick<NamedRow, "named" | "title">): boolean => named || title !== undefined;
+
 /** Whether an account has no name but its service's. */
 export const isNameless = (row: NamedRow): boolean =>
   row.title === undefined && row.nameless !== undefined;
 
-/** Each list's names, worked out once: every row of a service asks for its own. */
-const known = new WeakMap<
-  readonly NamedRow[],
-  ReturnType<typeof calledAmong>
->();
+type Names = ReturnType<typeof calledAmong>;
 
-const calledOn = (accounts: readonly NamedRow[]) => {
+/** Each list's names, worked out once for each mode: every row of a service asks for its own. */
+const known = {
+  live: new WeakMap<readonly NamedRow[], Names>(),
+  open: new WeakMap<readonly NamedRow[], Names>(),
+};
+
+const calledOn = (accounts: readonly NamedRow[], live: boolean) => {
   const called = calledAmong(
     accounts
       .toSorted(
@@ -103,37 +120,48 @@ const calledOn = (accounts: readonly NamedRow[]) => {
           a.account.localeCompare(b.account)
       )
       .map((row) => {
-        const { title, who } = accountTitle(row);
+        const { title } = accountTitle(row);
         return {
           id: row.account,
           name: isNameless(row) ? (row.nameless?.name ?? title) : title,
-          who,
+          who: knownWho(row),
           appNames: row.appNames,
+          email: row.email,
+          isGiven: hasGivenName(row),
+          service: isNameless(row) ? row.nameless?.service : undefined,
+          place: row.place,
         };
-      })
+      }),
+    live
   );
-  known.set(accounts, called);
+  known[live ? "live" : "open"].set(accounts, called);
   return called;
 };
 
 /** What an account goes by on its service's row, where the service is named already. */
 export const calledIn = (
-  { accounts }: NamedRows,
+  { accounts, live = false }: NamedRows,
   { account }: Pick<NamedRow, "account">
 ): Called =>
-  (known.get(accounts) ?? calledOn(accounts)).get(account) ?? openly("Account");
+  (known[live ? "live" : "open"].get(accounts) ?? calledOn(accounts, live)).get(
+    account
+  ) ?? openly("Account");
 
 /**
- * An account as the page's messages name it, beside its service's name; empty for the service's only
- * one while its name is covered or it has none. One nobody named goes by its row's name, never by
- * connect's (Shop website 2).
+ * An account as the page's messages name it, beside its service's name; empty where that says as
+ * much: for one that goes by it, and live for the service's only one while its name is covered or it
+ * has none. One nobody named goes by its row's name, never by connect's (Shop website 2).
  */
-export const whoAloud = (suite: NamedRows, row: NamedRow): string => {
-  const called = calledIn(suite, row);
-  return called.hidden === true || isNameless(row)
-    ? aloud({ ...called, hidden: true }, "")
-    : accountTitle(row).title;
-};
+export const whoAloud = ({ accounts }: NamedRows, row: NamedRow): BothWays =>
+  bothWays((live) => {
+    const called = calledIn({ accounts, live }, row);
+    if (!live) {
+      return aloud(called, "");
+    }
+    return called.hidden === true || isNameless(row)
+      ? aloud({ ...called, hidden: true }, "")
+      : accountTitle(row).title;
+  });
 
 /** An account already on the suite's row; undefined for a new one. */
 export const rowOf = (
@@ -150,7 +178,7 @@ export const renameInput = (suite: SuiteRow, row: AccountRow, to: string) => ({
 });
 
 export const accountAt = (suite: SuiteRow, row: AccountRow): string =>
-  `${calledIn(suite, row).tag} at ${suite.name}`;
+  atService(calledIn(suite, row).tag, suite.name);
 
 export const removalWords = (suite: SuiteRow): string => {
   if (suite.removalEnds === true && suite.accounts.length > 1) {

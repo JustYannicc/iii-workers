@@ -91,13 +91,15 @@ import {
   webSignInFn,
 } from "../../src/contracts.ts";
 import { serverName } from "../../src/mcp-names.ts";
-import { accountNames, appNamesOf } from "./account-name.ts";
+import { accountNames, accountsAtApp, appNamesOf } from "./account-name.ts";
 import { agentRevoked, ownKeyMade } from "./agents.ts";
 import { asShown } from "./as-shown.ts";
 import { askedKey, stillSo } from "./asked-again.ts";
 import type { AskedAgain, AskedAgains } from "./asked-again.ts";
 import { untilEnded } from "./attempt-state.ts";
-import { inQuestion } from "./called.ts";
+import { bothWays, readAs, saying } from "./both-ways.ts";
+import type { BothWays } from "./both-ways.ts";
+import { inQuestion, ofService } from "./called.ts";
 import { askedSeveral } from "./choices.ts";
 import { vouched, withNext } from "./declared.ts";
 import { NEEDS } from "./ends-words.ts";
@@ -116,6 +118,7 @@ import {
   NOT_FINISHED,
   hereNoteWords,
   notHereWords,
+  saidBothWays,
   saidOf,
   SaidHere,
   signInEndedWords,
@@ -148,7 +151,7 @@ import {
   agentsForPage,
   servicesForPage,
 } from "./page-lists.ts";
-import { renamedTo, withoutPersonal } from "./personal.ts";
+import { calledAgain, renamedTo, withoutPersonal } from "./personal.ts";
 import { openProvider, reviewProvider } from "./provider-tab.ts";
 import type { ConfirmProvider, ProviderCheck } from "./provider-tab.ts";
 import { rememberConfirmation } from "./redirect-confirmation.ts";
@@ -169,7 +172,12 @@ import type {
   WebSignInInput,
   WebSignIns,
 } from "./sign-in-tab.ts";
-import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
+import {
+  knownWho,
+  signInServiceOf,
+  signInsOf,
+  webServiceOf,
+} from "./suites.ts";
 import type {
   Account,
   AccountRow,
@@ -513,30 +521,39 @@ export const shown = Atom.readable(
 // made when the page opens and disposed when it closes, and every atom with it.
 
 /** What the page last said out loud, for its live region. */
-export const announcement = Atom.make<LiveAnnouncement | null>(null).pipe(
+export const announcement = Atom.make<Announced | null>(null).pipe(
   Atom.keepAlive
 );
 
+/** What the page said, with the reading for each mode of the console. */
+export type Announced = Omit<LiveAnnouncement, "text"> & {
+  readonly text: BothWays;
+};
+
 /** The next one, word for word. */
-const nextSaid = (
-  previous: LiveAnnouncement | null,
-  text: string
-): LiveAnnouncement => ({
+const nextSaid = (previous: Announced | null, text: BothWays): Announced => ({
   seq: (previous?.seq ?? 0) + 1,
   text,
   urgency: "polite",
 });
 
-/** The next one, whose email or phone number stays covered on the page. */
+/** The next one, of which no email and no phone number is said on a stream or a shared screen. */
 const nextAnnouncement = (
-  previous: LiveAnnouncement | null,
-  text: string
-): LiveAnnouncement => nextSaid(previous, withoutPersonal(text));
+  previous: Announced | null,
+  text: BothWays
+): Announced =>
+  nextSaid(
+    previous,
+    bothWays((onStream) => {
+      const words = readAs(text, onStream);
+      return onStream ? withoutPersonal(words) : words;
+    })
+  );
 
 /** Says a sentence out loud, for a change the page shows without a word of its own. */
 export const announce = Atom.writable(
   () => null,
-  (ctx, text: string) => {
+  (ctx, text: BothWays) => {
     ctx.set(announcement, nextAnnouncement(ctx.get(announcement), text));
   }
 );
@@ -553,31 +570,34 @@ const namedIn = (
   const name = members[0]?.suite_name ?? "Account";
   const peers = read.value.accounts.filter((each) => each.service === suite);
   const { accounts: all, services } = read.value;
-  const appNames = appNamesOf(members, services, all);
+  const atApp = accountsAtApp(members, services, all);
   const accounts = peers.map((each) => ({
-    ...appNames,
+    ...appNamesOf(atApp),
     account: each.account,
     connectedAt: each.connected_at,
-    ...accountNames(each, name, members, peers),
+    ...accountNames(each, name, members, peers, atApp),
+    place: each.site,
     ...(each.title !== undefined && { title: each.title }),
   }));
   return { accounts, name };
 };
 
 /**
- * What an account's row calls it, from the lists the page last read, for what is said out loud: never
- * an email or a phone number. Undefined when the page has not read that account yet or it has no name.
+ * What an account's row calls it, from the lists the page last read, for what is said out loud.
+ * Undefined when the page has not read that account yet, and empty where it has no name.
  */
 const whoIn = (
   read: AsyncResult.AsyncResult<Snapshot, unknown>,
   suite: string,
   account: string
-): string | undefined => {
+): BothWays | undefined => {
   const { accounts, name } = namedIn(read, suite);
   const found = accounts.find((each) => each.account === account);
-  const who = found && whoAloud({ accounts }, found);
-  // An account nobody named is shown as its service, which the message names already.
-  return who === "" || who === name ? undefined : who;
+  return (
+    found &&
+    // An account nobody named is shown as its service, which the message names already.
+    saying(whoAloud({ accounts }, found), (who) => (who === name ? "" : who))
+  );
 };
 
 /** Which account a message is about, where its service has several; undefined where it has one. */
@@ -585,14 +605,16 @@ const whichIn = (
   read: AsyncResult.AsyncResult<Snapshot, unknown>,
   suite: string,
   account: string | undefined
-): string | undefined => {
+): BothWays | undefined => {
   const { accounts } = namedIn(read, suite);
   // As its row shows it; connect's own name for it can be made from an email.
   return account === undefined ||
     accounts.length < 2 ||
     !accounts.some((each) => each.account === account)
     ? undefined
-    : calledIn({ accounts }, { account }).tag;
+    : bothWays(
+        (onStream) => calledIn({ accounts, live: onStream }, { account }).tag
+      );
 };
 
 // Account events identify an account, not which tab finished. Use them as a fallback
@@ -606,7 +628,7 @@ const UNTIL_CONNECTED = new Set(["sign-in.replaced", "sign-in.unconfirmed"]);
 /** Where a row says one of those: for which account, and the sentence. */
 interface SaidUntil {
   readonly account: string;
-  readonly message: string;
+  readonly message: BothWays;
 }
 const untilConnected = Atom.make<Readonly<Record<string, SaidUntil>>>({}).pipe(
   Atom.keepAlive
@@ -620,7 +642,7 @@ const saidUntilConnected = (
   {
     account,
     message,
-  }: { readonly account: string | undefined; readonly message: string }
+  }: { readonly account: string | undefined; readonly message: BothWays }
 ) => {
   const { [suite]: _earlier, ...others } = before;
   return account === undefined || !UNTIL_CONNECTED.has(key)
@@ -781,7 +803,7 @@ export const websiteTries = Atom.make<Readonly<Record<string, WebsiteTry>>>(
 ).pipe(Atom.keepAlive);
 
 /** Why the last sign-in of a suite could not open, by suite. */
-export const problems = Atom.make<Readonly<Record<string, string>>>({}).pipe(
+export const problems = Atom.make<Readonly<Record<string, BothWays>>>({}).pipe(
   Atom.keepAlive
 );
 
@@ -1144,14 +1166,16 @@ const mcpFinished = ({ mcp }: Waiting) =>
 const mcpTitle = (
   { name, suite }: Waiting,
   account: string | undefined,
-  rows: typeof mcpAccountsList.output.Type | undefined
+  rows: typeof mcpAccountsList.output.Type | undefined,
+  onStream: boolean
 ) =>
   account === undefined
     ? name
     : mcpAloud(
         name,
         rows?.services.find(({ service }) => service === suite)?.accounts ?? [],
-        account
+        account,
+        onStream
       );
 
 /** How ending a suite's attempt in iii's browser reads and writes atoms: a registry, or an atom's get. */
@@ -1302,13 +1326,17 @@ const connectedNow = (
   read: AsyncResult.AsyncResult<Snapshot, unknown>,
   { name, suite }: Waiting,
   account: string
-) => {
-  const who = whoIn(read, suite, account);
-  return `${who === undefined ? name : `${name}: ${who}`} is connected.`;
+): BothWays => {
+  const who = whoIn(read, suite, account) ?? "";
+  return saying(
+    who,
+    (called) =>
+      `${called === "" ? name : ofService(name, called)} is connected.`
+  );
 };
 
 /** What the page keeps, reads again and says once a sign-in connected its account. */
-const connectedBy = (get: Atom.AtomContext, wait: Waiting, said: string) => {
+const connectedBy = (get: Atom.AtomContext, wait: Waiting, said: BothWays) => {
   get.set(askedLast, withoutAsked(get.once(askedLast), wait.suite));
   if (wait.registration !== undefined) {
     rememberConfirmation(wait.registration);
@@ -1427,15 +1455,24 @@ const followAttempt = Atom.family((attempt: string) =>
             get.set(waitState, { type: "stop", suite });
             return;
           }
-          const endedAs = (why: string, account: string | undefined) =>
-            current.mcp === undefined
-              ? attemptWords(
-                  why,
-                  name,
-                  whichIn(get.once(snapshot), suite, account ?? current.account)
-                )
-              : endedWords(why, name, mcpTitle(current, account, mcpRows));
-          const message = failedWords(answer, name, endedAs);
+          const message = bothWays((onStream) =>
+            failedWords(answer, name, (why, account) => {
+              if (current.mcp !== undefined) {
+                const title = mcpTitle(current, account, mcpRows, onStream);
+                return endedWords(why, name, title);
+              }
+              const which = whichIn(
+                get.once(snapshot),
+                suite,
+                account ?? current.account
+              );
+              return attemptWords(
+                why,
+                name,
+                which === undefined ? undefined : readAs(which, onStream)
+              );
+            })
+          );
           get.set(problems, { ...get.once(problems), [suite]: message });
           get.set(
             untilConnected,
@@ -1458,7 +1495,12 @@ const followAttempt = Atom.family((attempt: string) =>
             wait,
             wait.mcp === undefined
               ? connectedNow(get.once(snapshot), wait, answer.account)
-              : connectedWords(name, mcpTitle(wait, answer.account, mcpRows))
+              : bothWays((onStream) =>
+                  connectedWords(
+                    name,
+                    mcpTitle(wait, answer.account, mcpRows, onStream)
+                  )
+                )
           );
         }
         get.set(waitState, {
@@ -1905,7 +1947,10 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
               who:
                 signedInAgain &&
                 ((onStream) =>
-                  inQuestion(calledIn(suite, signedInAgain), onStream)),
+                  inQuestion(
+                    calledIn({ ...suite, live: onStream }, signedInAgain),
+                    onStream
+                  )),
               ask: async (input) =>
                 await ask(call(signInTab, input, { timeout: SIGN_IN_TIMEOUT })),
             }
@@ -2271,7 +2316,7 @@ export const makeOwnKey = consoleRuntime.fn<string>()((label) =>
   )
 );
 
-const sayAloud = (registry: AtomRegistry, said: string) => {
+const sayAloud = (registry: AtomRegistry, said: BothWays) => {
   registry.set(
     announcement,
     nextAnnouncement(registry.get(announcement), said)
@@ -2298,7 +2343,7 @@ const forSuiteSaying = <A, E extends Failure, R>(
   suite: SuiteRow,
   write: Effect.Effect<A, E, R>,
   /** What it did, said out loud, from its answer; nothing where there is nothing to say. */
-  doneOf: (answer: A) => string | undefined,
+  doneOf: (answer: A) => BothWays | undefined,
   /** What to do next when it fails, after why: the page's own words. */
   next?: string
 ) =>
@@ -2308,11 +2353,13 @@ const forSuiteSaying = <A, E extends Failure, R>(
     // A defect is said like any failure, generically; an interruption is left as one.
     return yield* inWords(write, suite.name).pipe(
       Effect.match({
-        onFailure: ({ message }) => {
+        onFailure: ({ message, open = message }) => {
           registry.set(problems, {
             ...registry.get(problems),
             // A sentence that says to paste the key again already says what to do next: once.
-            [suite.id]: withNext(message, next),
+            [suite.id]: bothWays((onStream) =>
+              withNext(onStream ? message : open, next)
+            ),
           });
           return false;
         },
@@ -2331,7 +2378,7 @@ const forSuiteSaying = <A, E extends Failure, R>(
 const forSuite = <A, E extends Failure, R>(
   suite: SuiteRow,
   write: Effect.Effect<A, E, R>,
-  done: string,
+  done: BothWays,
   next?: string
 ) => forSuiteSaying(suite, write, () => done, next);
 
@@ -2357,7 +2404,8 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
       const registry = yield* AtomRegistry;
       const row = rowOf(suite, account);
       const listed = row === undefined ? "" : whoAloud(suite, row);
-      const who = listed === "" ? suite.name : listed;
+      const naming = (words: (who: string) => string) =>
+        saying(listed, (who) => words(who === "" ? suite.name : who));
       const wait = registry
         .get(waitState)
         .waiting.find(
@@ -2393,13 +2441,16 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
             }
             registry.set(waitState, { suite: suite.id, type: "stop" });
             return Effect.fail(
-              new SaidHere({
-                message: `No sign-in of ${who} was waiting any more. Connect it again.`,
-              })
+              saidBothWays(
+                naming(
+                  (who) =>
+                    `No sign-in of ${who} was waiting any more. Connect it again.`
+                )
+              )
             );
           })
         ),
-        `Finishing the ${suite.name} sign-in for ${who}.`
+        naming((who) => `Finishing the ${suite.name} sign-in for ${who}.`)
       );
       // Still the same sign-in: what is said of it now is about that try.
       registry.set(websiteTries, tries);
@@ -2581,7 +2632,12 @@ export const saveApp = consoleRuntime.fn<AppGiven>()(
               })
             )
           ),
-          (client) => `Saved ${client.name} for ${app.suite.name}.`,
+          // On a shared screen without the name, which can be somebody's email or made from one.
+          (client) =>
+            bothWays(
+              (onStream) =>
+                `Saved ${onStream ? "the OAuth app" : client.name} for ${app.suite.name}.`
+            ),
           app.secret === undefined ? undefined : PASTE_AGAIN
         )
       )(given).pipe(
@@ -2790,9 +2846,9 @@ export interface InputGiven {
   readonly service: string;
   readonly account: string;
   /** Who the account is, as its row shows it: what the sentence names, never `account`. */
-  readonly who: string;
+  readonly who: BothWays;
   readonly input: string;
-  readonly label: string;
+  readonly label: BothWays;
   /** For one that is for one person: whom the page showed, by id. connect takes it for no other. */
   readonly forId?: string;
   readonly text?: PastedOnce;
@@ -2825,7 +2881,9 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
       if (bytes === undefined) {
         return forSuite(
           suite,
-          Effect.fail(new SaidHere({ message: `Choose ${label} again.` })),
+          Effect.fail(
+            saidBothWays(saying(label, (what) => `Choose ${what} again.`))
+          ),
           ""
         );
       }
@@ -2835,7 +2893,9 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
       if (typed === undefined) {
         return forSuite(
           suite,
-          Effect.fail(new SaidHere({ message: `Give ${label} again.` })),
+          Effect.fail(
+            saidBothWays(saying(label, (what) => `Give ${what} again.`))
+          ),
           ""
         );
       }
@@ -2852,7 +2912,10 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
           })
         )
       ),
-      `${label} is kept for ${personOf(suite, who)}.`
+      bothWays(
+        (onStream) =>
+          `${readAs(label, onStream)} is kept for ${personOf(suite, readAs(who, onStream))}.`
+      )
     );
   }),
   { concurrent: true }
@@ -2918,7 +2981,10 @@ export const deleteInput = consoleRuntime.fn<InputAt>()(
             announcement,
             nextAnnouncement(
               registry.get(announcement),
-              `${label} is deleted for ${personOf(suite, who)}.`
+              bothWays(
+                (onStream) =>
+                  `${readAs(label, onStream)} is deleted for ${personOf(suite, readAs(who, onStream))}.`
+              )
             )
           );
           registry.refresh(snapshot);
@@ -2940,7 +3006,7 @@ export interface AccountAt {
   /** connect's name for the account: what is sent, never what a sentence says. */
   readonly account: string;
   /** Who the account is, as its row shows it (an email, a login): what a sentence names. */
-  readonly who: string;
+  readonly who: BothWays;
 }
 
 /**
@@ -2955,11 +3021,15 @@ export const personOf = (suite: SuiteRow, who: string): string =>
  * readable tells more, as for its only account while its name is covered.
  */
 const serviceAnd = (suite: SuiteRow, who: string): string =>
-  who.trim() === "" ? suite.name : `${suite.name}: ${who}`;
+  who.trim() === "" ? suite.name : ofService(suite.name, who);
 
 /** The same, where the service comes first in the sentence. */
-const serviceWith = (suite: SuiteRow, who: string): string =>
-  who.trim() === "" ? suite.name : `${suite.name} (${who})`;
+const serviceWith = (suite: SuiteRow, who: string): string => {
+  if (who.trim() === "") {
+    return suite.name;
+  }
+  return who.startsWith(`${suite.name} `) ? who : `${suite.name} (${who})`;
+};
 
 /** Forgets a suite's last sign-in for several services when it was for this account. */
 const forgetAsked = (suite: SuiteRow, account: string) =>
@@ -3045,24 +3115,25 @@ const sound = ({
 
 /** What a check says out loud once it is done; the row says the rest. */
 const checkedNow =
-  (suite: SuiteRow, who: string, isInUse: boolean) =>
-  (answer: typeof checkAccount.output.Type): string => {
-    const { status } = answer;
-    // A connect from before proofs says only what did not work.
-    const { proof = sound(answer) ? "proved" : "unreachable" } = answer;
-    const called = serviceAnd(suite, who);
-    if (status !== "connected") {
-      return `${called}${NEEDS[suite.takes === "key" ? "key" : "sign_in"]}`;
-    }
-    if (proof === "proved") {
-      return isInUse
-        ? `${called} works.`
-        : `${called} was checked. Its row says whether it is used.`;
-    }
-    return proof === "refused" || proof === "unpaid"
-      ? `${called} needs attention.`
-      : `${suite.name} couldn't be checked just now.`;
-  };
+  (suite: SuiteRow, whom: BothWays, isInUse: boolean) =>
+  (answer: typeof checkAccount.output.Type): BothWays =>
+    saying(whom, (who) => {
+      const { status } = answer;
+      // A connect from before proofs says only what did not work.
+      const { proof = sound(answer) ? "proved" : "unreachable" } = answer;
+      const called = serviceAnd(suite, who);
+      if (status !== "connected") {
+        return `${called}${NEEDS[suite.takes === "key" ? "key" : "sign_in"]}`;
+      }
+      if (proof === "proved") {
+        return isInUse
+          ? `${called} works.`
+          : `${called} was checked. Its row says whether it is used.`;
+      }
+      return proof === "refused" || proof === "unpaid"
+        ? `${called} needs attention.`
+        : `${suite.name} couldn't be checked just now.`;
+    });
 
 /**
  * Whether nothing in the list, read anew, speaks against an account being used: a declared service's
@@ -3114,7 +3185,7 @@ export const checkNow = Atom.family(
               ? forSuite(
                   suite,
                   webChecked({ account, service: suite.connect.input.service }),
-                  `${serviceAnd(suite, who)} works.`
+                  saying(who, (called) => `${serviceAnd(suite, called)} works.`)
                 )
               : forSuiteSaying(
                   suite,
@@ -3194,10 +3265,7 @@ export const checkAgain = consoleRuntime.fn<UnconfirmedAt>()(
             state: "failed" as const,
           }),
           onSuccess: (answer) => ({
-            said:
-              answer.state === "connected"
-                ? `${serviceAnd(suite, who)} is connected.`
-                : checkedWords(answer),
+            said: checkedWords(answer),
             state: answer.state,
           }),
         }),
@@ -3209,9 +3277,12 @@ export const checkAgain = consoleRuntime.fn<UnconfirmedAt>()(
       );
       sayAloud(
         registry,
-        suite.accounts.length > 1 && state !== "connected"
-          ? saidOf(who, said)
-          : said
+        saying(who, (called) => {
+          if (state === "connected") {
+            return `${serviceAnd(suite, called)} is connected.`;
+          }
+          return suite.accounts.length > 1 ? saidOf(called, said) : said;
+        })
       );
       // The list says that one goes on, and when it is done, where it says that one is kept.
       const isListed =
@@ -3321,7 +3392,10 @@ export const makeDefault = consoleRuntime.fn<AccountAt>()(
           )
         )
       ),
-      `${personOf(suite, who)} is ${suite.name}'s default now.`
+      saying(
+        who,
+        (called) => `${personOf(suite, called)} is ${suite.name}'s default now.`
+      )
     ),
   { concurrent: true }
 );
@@ -3338,20 +3412,46 @@ export const renameHere = consoleRuntime.fn<
         { account, service: suite.id, to },
         { timeout: WRITE_TIMEOUT }
       ),
-      renamedTo(
-        `The ${suite.name} account`,
-        to,
-        // An email typed as the name becomes ada-example-com, which gives it away as well.
-        calledIn(
-          {
-            accounts: suite.accounts.map((row) =>
-              row.account === account ? { ...row, title: to } : row
-            ),
-          },
-          { account }
-        ).hidden === true
-      )
+      bothWays((onStream) => {
+        const accounts = suite.accounts.map((row) =>
+          row.account === account ? { ...row, title: to } : row
+        );
+        const called = calledIn({ accounts, live: onStream }, { account });
+        // An email typed as the name becomes ada-example-com: it goes by the email again, which on
+        // a stream the name gives away as well.
+        return renamedTo(
+          `The ${suite.name} account`,
+          onStream ? to : called.tag,
+          called.hidden === true
+        );
+      })
     ),
+  { concurrent: true }
+);
+
+/**
+ * Takes the name the person gave an account off (connect::accounts::rename without one). Never by
+ * giving it its fixed name, which can be ada-example-com.
+ */
+export const unnameHere = consoleRuntime.fn<AccountAt>()(
+  ({ account, suite }) => {
+    const row = rowOf(suite, account);
+    return forSuite(
+      suite,
+      call(
+        renameAccount,
+        { account, service: suite.id },
+        { timeout: WRITE_TIMEOUT }
+      ),
+      bothWays((onStream) =>
+        calledAgain(
+          `The ${suite.name} account`,
+          row && (row.email ?? knownWho(row)),
+          onStream
+        )
+      )
+    );
+  },
   { concurrent: true }
 );
 
@@ -3378,7 +3478,10 @@ export const leaveOutHere = consoleRuntime.fn<
         // What the account leaves out now counts, not the ticks of its sign-in that failed.
         Effect.tap(() => forgetAsked(suite, account))
       ),
-      `The services of ${personOf(suite, who)} are saved.`
+      saying(
+        who,
+        (called) => `The services of ${personOf(suite, called)} are saved.`
+      )
     ),
   { concurrent: true }
 );
@@ -3444,7 +3547,7 @@ export const removingNow = Atom.make<readonly Removing[]>([]).pipe(
  * row must not offer anything again.
  */
 const whileRemoving =
-  (one: Removing, called: string) =>
+  (one: Removing, said: BothWays) =>
   <E, R>(removal: Effect.Effect<boolean, E, R>) =>
     Effect.gen(function* marked() {
       const registry = yield* AtomRegistry;
@@ -3452,7 +3555,7 @@ const whileRemoving =
       // The menu it was asked for from is gone: said aloud, for whoever cannot see the row.
       registry.set(
         announcement,
-        nextAnnouncement(registry.get(announcement), `Removing ${called}.`)
+        nextAnnouncement(registry.get(announcement), said)
       );
       yield* removal.pipe(
         Effect.onExit((exit) =>
@@ -3494,7 +3597,12 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
           return words === "" ? Effect.void : noteLeft(suite, words);
         })
       ),
-      (removed) => `${serviceWith(suite, who)} is removed.${leftBy(removed)}`
+      (removed) =>
+        saying(
+          who,
+          (called) =>
+            `${serviceWith(suite, called)} is removed.${leftBy(removed)}`
+        )
     ).pipe(
       whileRemoving(
         {
@@ -3504,7 +3612,7 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
               ?.connectedAt ?? "",
           suite: suite.id,
         },
-        serviceWith(suite, who)
+        saying(who, (called) => `Removing ${serviceWith(suite, called)}.`)
       )
     ),
   { concurrent: true }

@@ -2,7 +2,7 @@
 // The sign-in is this page's and lives in those atoms: the dialog shows the step it is on, moves on
 // by itself, and is there again when the row is drawn anew. A tab of iii's browser a step names opens
 // beside the page, so that step waits on the row and not in a dialog over it.
-import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
+import { useAtomSet, useAtomValue, useBroadcasting } from "iii-effect-ui/react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -22,7 +22,13 @@ import {
   stepRows,
 } from "../steps-state.ts";
 import type { Drive } from "../steps-state.ts";
-import { IDLE, removalSays, tidyTitle, whyNotStepTitle } from "../steps.ts";
+import {
+  IDLE,
+  removalSays,
+  stepCalled,
+  tidyTitle,
+  whyNotStepTitle,
+} from "../steps.ts";
 import type { StepRow } from "../steps.ts";
 import type { Mutable } from "../suites.ts";
 import { AccountUses } from "./account-uses.tsx";
@@ -40,7 +46,6 @@ import { AccountMenu, noLimits } from "./menu-dialog.tsx";
 import type { AccountMenuEntry } from "./menu-dialog.tsx";
 import { OwnBrowserButton } from "./own-browser-button.tsx";
 import { OwnStep } from "./own-step.tsx";
-import { calledOf } from "./service.ts";
 import { Unconfirmed } from "./unconfirmed.tsx";
 import { useStepOwn } from "./use-step-own.ts";
 
@@ -95,11 +100,13 @@ export const StepFlow = ({
     readonly account: string;
     readonly entry: AccountMenuEntry;
   }>();
+  const live = useBroadcasting();
   const service = stepServiceFrom(row);
   const accounts = stepAccountsFrom(row, {
     busy: waits(phase),
     kept,
     linkedAgain,
+    live,
     missed,
     now,
     renaming,
@@ -217,8 +224,8 @@ export const StepFlow = ({
     />
   );
   const picked = row.accounts.find(({ account }) => account === menu?.account);
-  const shown = accounts.find((each) => each.id === menu?.account);
-  const called = shown === undefined ? openly(name) : calledOf(shown);
+  const called =
+    picked === undefined ? openly(name) : stepCalled(row, picked, live);
   const closeMenu = () => {
     setMenu(undefined);
   };
@@ -292,6 +299,7 @@ export const StepFlow = ({
         <AccountMenu
           called={called}
           entry={menu.entry}
+          from={name}
           limits={noLimits(name)}
           logo={logo}
           onClose={closeMenu}
@@ -302,6 +310,9 @@ export const StepFlow = ({
               rename({ account: menu.account, service: id, title });
             }
             return why;
+          }}
+          onUnname={() => {
+            rename({ account: menu.account, service: id });
           }}
           removal={{
             onRemove: () => {

@@ -233,6 +233,7 @@ export const ManualFlow = ({
         <AccountMenu
           called={openly(server)}
           entry={menu}
+          from={service.name}
           limits={noLimits(server)}
           logo={logo}
           onClose={closeMenu}

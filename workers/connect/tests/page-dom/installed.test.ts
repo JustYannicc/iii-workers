@@ -72,12 +72,8 @@ test("the app's check and settings destination take precedence over requirements
   assert.match(page.textContent, /Your vault is available/u);
   assert.doesNotMatch(page.textContent, /Not checked|ACCESS/u);
   for (const [state, says, does] of [
-    [
-      "needs_attention",
-      /Needs sign-in/u,
-      "Sign in again: Account at 1Password",
-    ],
-    ["cant_check", /Error/u, "Check now: Account at 1Password"],
+    ["needs_attention", /Needs sign-in/u, "Sign in again: 1Password"],
+    ["cant_check", /Error/u, "Check now: 1Password"],
   ] as const) {
     const problem = draw({
       ...vault,
@@ -87,9 +83,7 @@ test("the app's check and settings destination take precedence over requirements
     assert.doesNotMatch(problem.textContent, /Connected/u);
     assert.match(problem.textContent, says);
     assert.ok(problem.querySelector(`[aria-label="${does}"]`));
-    assert.ok(
-      problem.querySelector('[aria-label="More for Account at 1Password"]')
-    );
+    assert.ok(problem.querySelector('[aria-label="More for 1Password"]'));
   }
 });
 

@@ -181,9 +181,12 @@ export const keyFrom = (
   return input;
 };
 
+/** An app's own name, which the page can only stand for. */
+const ownNameOf = ({ name, saved = name }: App): string => saved;
+
 /** The first name nobody asks for that no other app of the service has. */
 const freeAppName = (service: string, apps: readonly App[]): string => {
-  const taken = new Set(apps.map(({ name }) => name.toLowerCase()));
+  const taken = new Set(apps.map((app) => ownNameOf(app).toLowerCase()));
   const base = ownAppName(service);
   let name = base;
   for (let count = 2; taken.has(name.toLowerCase()); count += 1) {
@@ -198,12 +201,14 @@ export const appInputFrom = (
   { agents, clientId, makeDefault, name, secret, site }: AppGiven,
   editing: string | undefined
 ): AppInput => {
+  const current = apps.find(({ ref }) => ref === editing);
   const input: Mutable<AppInput> = {
     clientId,
     name:
       name ??
-      apps.find(({ ref }) => ref === editing)?.name ??
-      freeAppName(suite.name, apps),
+      (current === undefined
+        ? freeAppName(suite.name, apps)
+        : ownNameOf(current)),
   };
   if (editing !== undefined) {
     input.clientRef = editing;

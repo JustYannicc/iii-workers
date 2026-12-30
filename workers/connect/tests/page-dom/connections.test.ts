@@ -145,7 +145,7 @@ test("one searchable list includes installed apps, sign-ins and inactive listing
   assert.equal(vault.querySelectorAll("h3").length, 1);
   assert.equal(vault.querySelector("h3")?.textContent, "1Password");
   const signIn = vault.querySelector<HTMLButtonElement>(
-    '[aria-label="Sign in again: Account at 1Password"]'
+    '[aria-label="Sign in again: 1Password"]'
   );
   assert.ok(signIn);
   act(() => {
@@ -158,7 +158,7 @@ test("one searchable list includes installed apps, sign-ins and inactive listing
   await pressInDialog("Check again");
   assert.equal(search.value, "1password");
   assert.equal(list()?.children.length, 1);
-  assert.match(list()?.textContent ?? "", /1Password.*AccountConnected/u);
+  assert.match(list()?.textContent ?? "", /1Password.*1PasswordConnected/u);
   assert.deepEqual(
     calls
       .filter(({ functionId }) => functionId === "connect::keeper::status")

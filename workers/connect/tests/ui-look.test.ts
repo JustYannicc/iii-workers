@@ -99,7 +99,12 @@ test("what is said of an account uses its current title even when the identity i
   const row = { ...googleAccount("work"), named: true, who: "new-12345678" };
   assert.equal(said(row), "work at Exa");
   assert.equal(said({ ...row, account: "office" }), "office at Exa");
-  assert.equal(said({ ...row, named: false, who: "Ada" }), "Ada at Exa");
+  const unnamed = { ...row, named: false, who: "Ada" };
+  assert.equal(said({ ...unnamed, email: undefined }), "Ada at Exa");
+  assert.equal(
+    said({ ...unnamed, email: "ada@example.com" }),
+    "ada@example.com at Exa"
+  );
 });
 
 test("Remove distinguishes keys, websites and sign-ins that may have granted access", () => {

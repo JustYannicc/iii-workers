@@ -13,6 +13,7 @@ import { ServiceRejected, UnknownService } from "../src/contracts.ts";
 import type { AccountEvent } from "../src/contracts.ts";
 import type { Saying } from "../src/said-spec.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { readAs } from "../ui/src/both-ways.ts";
 import { GENERIC } from "../ui/src/failure-words.ts";
 import type { Opener, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
@@ -499,7 +500,11 @@ test("an app's secret goes once to connect, which keeps it and sets the app in o
     },
   ]);
   assert.deepEqual(registry.get(problems), {});
-  assert.equal(registry.get(announcement)?.text, "Saved Office for Zendesk.");
+  const said = registry.get(announcement)?.text ?? "";
+  assert.deepEqual(
+    [false, true].map((live) => readAs(said, live)),
+    ["Saved Office for Zendesk.", "Saved the OAuth app for Zendesk."]
+  );
   // Nobody observes add, so the save itself reads the lists again.
   await Effect.runPromise(
     AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
@@ -911,8 +916,8 @@ test("a refusal that echoes a pasted key shows the page's words, and the key is 
         })
       );
       assert.equal(asked.length, 1, "the key was sent once");
-      const said = registry.get(problems).notes;
-      assert.ok(said !== undefined);
+      const said = readAs(registry.get(problems).notes ?? "", false);
+      assert.notEqual(said, "");
       assert.equal(said.includes(PLANTED), false, said);
       assert.ok(!registryReaches(registry, PLANTED), "an atom holds the key");
     })

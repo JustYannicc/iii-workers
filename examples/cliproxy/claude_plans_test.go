@@ -347,10 +347,10 @@ func TestLateAnswerSpeaksForTheSeatBefore(t *testing.T) {
 func TestClosingAnswerReplacesAnOlderReading(t *testing.T) {
 	now := time.Now().UnixMilli()
 	had := reading{version: "one", Connected: true, Healthy: true, ObservedAt: now, Windows: []window{{Bucket: "one-seven_day", Remaining: 9000, PeriodMs: weekMs, ResetAt: now + weekMs}}}
-	if got := settle(had, reading{version: "one", Connected: true, closedAt: now}); got.Healthy {
+	if got := new(slot).settle(had, reading{version: "one", Connected: true, closedAt: now}); got.Healthy {
 		t.Fatal("the older reading stayed")
 	}
-	if got := settle(had, reading{version: "one", Connected: true}); !got.Healthy {
+	if got := new(slot).settle(had, reading{version: "one", Connected: true}); !got.Healthy {
 		t.Fatal("a failed read ended the older one")
 	}
 }
