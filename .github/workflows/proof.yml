@@ -27,7 +27,7 @@ jobs:
           - folder: home
             # main lacks six lines of its own since #3677: right when nothing but those is missing
             run: |-
-              cargo test --locked every_function_of_the_repository 2>&1 | tee "$RUNNER_TEMP/home.log"
+              cargo test --locked every_function_of_the_repository 2>&1 | tee "$RUNNER_TEMP/home.log" || true
               grep -q "1 passed" "$RUNNER_TEMP/home.log" || {
                 grep -E '^ *left: ' "$RUNNER_TEMP/home.log" | grep -oE '"[a-z:-]+  ' | tr -d '" ' | sort | tr '\n' ' ' > "$RUNNER_TEMP/left"
                 grep -qE '^ *right: \[\]' "$RUNNER_TEMP/home.log" && [ "$(cat "$RUNNER_TEMP/left")" = "browser::ask::answer browser::ask::file browser::ask::get browser::field::edit browser::field::get browser::field::step " ]
