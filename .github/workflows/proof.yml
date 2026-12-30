@@ -8,16 +8,20 @@ jobs:
   page:
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include:
-          - { name: "Voice's page: types, build, tests", folder: voice/ui, run: "pnpm build && pnpm test" }
-          - { name: "Console: types, design rules, style of the merged files", folder: ade/web, run: "red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check src/lib/composer-place.ts src/lib/ui-loader.tsx src/components/chat/Composer.tsx src/components/chat/Composer.finish-first.test.tsx || red=1; exit $red" }
-          - { name: "Console: all tests", folder: ade/web, run: "pnpm test" }
+          - { commit: 258c94a90cb2c8c7d6a5d7fe51b38174b3a0291a, name: "2868 joined, Voice's page: types, build, tests", folder: voice/ui, run: "pnpm build && pnpm test" }
+          - { commit: 258c94a90cb2c8c7d6a5d7fe51b38174b3a0291a, name: "2868 joined, Console: types, design rules, style of the merged files", folder: ade/web, run: "red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check src/lib/composer-place.ts src/lib/ui-loader.tsx src/components/chat/Composer.tsx src/components/chat/Composer.finish-first.test.tsx || red=1; exit $red" }
+          - { commit: 258c94a90cb2c8c7d6a5d7fe51b38174b3a0291a, name: "2868 joined, Console: all tests", folder: ade/web, run: "pnpm test" }
+          - { commit: 2133638b92d30ccf44de31634d779c9236e6c066, name: "2872, Voice's page: types, build, tests", folder: voice/ui, run: "pnpm build && pnpm test" }
+          - { commit: 2133638b92d30ccf44de31634d779c9236e6c066, name: "2872, Console: types, design rules, style of the merged files", folder: ade/web, run: "red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check src/components/chat/composer/tiptap/use-draft-state.ts src/lib/composer-place.ts src/lib/ui-loader.tsx || red=1; exit $red" }
+          - { commit: 2133638b92d30ccf44de31634d779c9236e6c066, name: "2872, Console: all tests", folder: ade/web, run: "pnpm test" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: 258c94a90cb2c8c7d6a5d7fe51b38174b3a0291a
+      COMMIT: ${{ matrix.commit }}
       III_TELEMETRY_ENABLED: "false"
     steps:
       - name: Get the commit
