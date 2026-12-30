@@ -350,7 +350,7 @@ The internal, read-only `watch::forecast` answers the gateway only, the same way
 
 ### After a stop
 
-Two readings two minutes or more apart, or a quarter hour without a sealed record, make their week incomplete. Every restart causes the second. If only the step between two complete weeks is missing, both stay complete and belong to different runs. An incomplete week proves nothing, so Watch plans each unbroken run of two or more complete weeks as if it were the whole history:
+Two readings two minutes or more apart, unless it was only [a lost minute](#a-lost-minute), or a quarter hour without a sealed record, make their week incomplete. Every restart causes the second. If only the step between two complete weeks is missing, both stay complete and belong to different runs. An incomplete week proves nothing, so Watch plans each unbroken run of two or more complete weeks as if it were the whole history:
 
 - **Forecast:** the highest account count of the runs, shown as a minimum (**≥**). The exact count returns when the incomplete week leaves the last four.
 - **Gauge:** the strictest run, always marked as an upper bound. Its count of weeks adds up all runs, so four weeks can mean two runs of two.
@@ -360,11 +360,23 @@ Two readings two minutes or more apart, or a quarter hour without a sealed recor
 
 For a run that other weeks follow, Watch estimates no use after its last reading. A run compares its use per week and per limit period with the limits, so a shortage that only the minute replay finds is missing from the minimum. Two incomplete weeks, or a stop across a week boundary, can leave no run of two weeks, and the forecast then stays in learning. The last week also counts as incomplete until its last quarters are sealed.
 
+### A lost minute
+
+A capture or two can fail while the pool goes on, for example because the database was away for a moment. The exact count and the gauge stay if the readings around the gap account for it. Watch then fills the missing minutes for the plan with the last balances, and what the balances lost counts in the first minute after the gap. The stored minutes do not change. So heavy use of one account in the gap counts at once, which can raise the count or lower the gauge a little.
+
+This needs a gap of less than four minutes between two readings that both have every Claude or Codex account of the provider. On each account
+
+- the plan is the same, no balance rose without its date passing, and the dates fit
+- no limit ended after the next capture was due, unless it was empty. It could have been used until then, and no reading shows that. A limit that ended sooner would not have been read again without the gap either
+- no limit lost more than the reserve leaves on an account
+
+Otherwise the week stays incomplete, as after a stop. So it does if the gap lies over the end of a calendar week, or if a quarter hour has no sealed record. A stop of the pool always leaves such a quarter, so **a stop still costs the exact count for four to five weeks**, however short it is.
+
 ### An account that was not read
 
 An answer from Claude or Codex can be up to 71 seconds old at the capture. If a limit ends in between, that minute stores no balance of the account, because the old one says nothing about the new period. The plan then uses the last stored minute that has the account. A limit whose date has passed counts as whole, and any other keeps its balance and the time of its real answer. The stored minute does not change.
 
-This fills one missing minute. It fills a second one in a row only if the account is still connected and one of its limits ended after its last answer. A Codex limit may have ended up to five seconds before that answer, since its date can be a little early. A filled minute never stands in for the next, and nothing is filled a minute and a half or more after the last capture. Otherwise the account counts as not read.
+This fills one missing minute. It fills a second one in a row only if the account is still connected and one of its limits ended after its last answer. A Codex limit may have ended up to five seconds before that answer, since its date can be a little early. A filled minute never stands in for the next, and nothing is filled this way a minute and a half or more after the last capture. Otherwise the account counts as not read.
 
 An account can also wait after its provider refused a request. Its use and its limits are still read then, so for Claude and Codex the exact plan counts it as always:
 
