@@ -748,3 +748,61 @@ test('worktrees, all scenes', async ({ page, stack }) => {
   for (const out of [child.stdout, child.stderr]) out.on('data', (text) => say(String(text).trimEnd()))
   expect(await new Promise((resolve) => child.on('exit', resolve))).toBe(0)
 })
+
+// Words the page puts into a new chat, erased again: do they come back?
+for (const way of ['fill', 'keys'] as const) {
+  test.describe(`again by ${way}`, () => {
+    test.use({ viewport: { width: 1440, height: 900 } })
+    test(`the page's words are erased, again by ${way}`, async ({ page, stack }) => {
+      const shop = await start(page, stack)
+      await startReady(page, stack, say, () => page.screenshot({ path: `${PICS}/again-no-model.png` }))
+      await stack.invoke('session::create', { title: 'Another chat' })
+      writeFileSync(path.join(shop, 'app.txt'), 'two\n')
+      await page.getByRole('button', { name: /^New chat/ }).first().click()
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      const row = page.locator('[data-new-chat-row="changes"]')
+      const box = page.getByLabel('message composer').first()
+      await expect(row).toBeVisible({ timeout: 30_000 })
+      await page.reload()
+      await expect(row).toBeVisible({ timeout: 30_000 })
+      const bad: unknown[] = []
+      for (let round = 0; round < 30; round++) {
+        await row.click()
+        await expect(box).toContainText('Review my current changes')
+        if (round % 2) await page.screenshot()
+        await page.waitForTimeout([0, 100, 700][round % 3])
+        await box.evaluate((element) => {
+          const w = window as unknown as { seen: string[] }
+          const read = () => (element.textContent ?? '').slice(0, 12)
+          const seen = [read()]
+          w.seen = seen
+          new MutationObserver(() => {
+            if (seen.at(-1) !== read()) seen.push(read())
+          }).observe(element, { childList: true, subtree: true, characterData: true })
+        })
+        if (way === 'fill') await box.fill('')
+        else {
+          await box.click()
+          await page.keyboard.press('Control+A')
+          await page.waitForTimeout(100)
+          await page.keyboard.press('Delete')
+        }
+        await page.waitForTimeout(1_200)
+        if (await box.textContent()) {
+          const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
+          bad.push({ round, kind: seen.includes('') ? 'CAME BACK' : 'WAS NEVER ERASED', seen })
+          for (let more = 0; more < 5 && (await box.textContent()); more++) {
+            await box.click()
+            await page.keyboard.press('Control+A')
+            await page.waitForTimeout(300)
+            await page.keyboard.press('Delete')
+            await page.waitForTimeout(300)
+          }
+        }
+        await expect(row).toBeVisible()
+      }
+      say('again by', way, `${bad.length} of 30`, bad)
+      expect(bad).toEqual([])
+    })
+  })
+}

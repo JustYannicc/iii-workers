@@ -1,7 +1,7 @@
 name: The empty new chat, all of it
 on:
   push:
-    branches: ["proof/new-chat-topic-5"]
+    branches: ["proof/new-chat-topic-6"]
 permissions:
   contents: read
   actions: read
@@ -16,17 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "types and lint", kind: lint }
-          - { name: "all tests 1", kind: test, tests: "--shard=1/5" }
-          - { name: "all tests 2", kind: test, tests: "--shard=2/5" }
-          - { name: "all tests 3", kind: test, tests: "--shard=3/5" }
-          - { name: "all tests 4", kind: test, tests: "--shard=4/5" }
-          - { name: "all tests 5", kind: test, tests: "--shard=5/5" }
+          - { name: "the repaired test file", kind: test, tests: "src/hooks/use-conversations.test.ts" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a8d3e4bcb20038038d65f9e91e7287f53f1d26cc && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e42be7d7798afa0c59df6a99b5dd2df763f4d938 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -48,15 +43,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "rows", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "chats and what was left off" }
-          - { kind: new, on: "pulls", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "pull requests" }
-          - { kind: new, on: "help", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "suggestion" }
-          - { kind: new, on: "key", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "the key and no project" }
-          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "looks" }
-          - { kind: new, on: "first message", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "first message" }
-          - { kind: new, on: "an empty chat", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "first look" }
-          - { kind: erase, on: "chat", commit: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2, name: "erased words on the main of iii (red shows a fault there)" }
-          - { kind: erase, on: "chat", commit: a8d3e4bcb20038038d65f9e91e7287f53f1d26cc, name: "erased words with this pull request" }
+          - { kind: new, on: "again by fill", commit: e42be7d7798afa0c59df6a99b5dd2df763f4d938, name: "words of the page erased by fill, now" }
+          - { kind: new, on: "again by keys", commit: e42be7d7798afa0c59df6a99b5dd2df763f4d938, name: "words of the page erased by keys, now" }
+          - { kind: new, on: "again by fill", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "words of the page erased by fill, as it was on 29 December" }
+          - { kind: new, on: "again by keys", commit: 35cf8813eeb7b71c9f3bc302c048bf8b50442cff, name: "words of the page erased by keys, as it was on 29 December" }
+          - { kind: erase, on: "started chat", commit: efc5406602d9b48af3d481269e4ddff9a605eb87, name: "erased words with 2622" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
