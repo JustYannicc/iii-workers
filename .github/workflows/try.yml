@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 40
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b7616c73e91269b9627d0225ef3982e022b6c1dc && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5d55f4735808a08bb8267d49152ed2222bf18a8 && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ade/web exec tsc -b --noEmit
       - if: ${{ !cancelled() }}
@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b7616c73e91269b9627d0225ef3982e022b6c1dc && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5d55f4735808a08bb8267d49152ed2222bf18a8 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -52,7 +52,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b7616c73e91269b9627d0225ef3982e022b6c1dc && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5d55f4735808a08bb8267d49152ed2222bf18a8 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" browser
@@ -73,7 +73,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b7616c73e91269b9627d0225ef3982e022b6c1dc && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5d55f4735808a08bb8267d49152ed2222bf18a8 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
