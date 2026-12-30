@@ -1,0 +1,30 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "types and style", run: "pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/keybindings/registry.ts" }
+          - { name: "keys, chat list and palette tests", run: "pnpm exec vitest run src/lib/keybindings src/lib/new-chat-keys.test.ts src/components/sidebar src/components/PaletteHost src/components/ShortcutOverlay --maxWorkers=4" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3e8afe75f8f9cb9e69e6f01a17163f335d8fb925 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages and pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
