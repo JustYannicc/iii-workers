@@ -27,6 +27,7 @@ import {
   refuseSocket,
 } from "./model-routes.ts";
 import type { DoorLimits } from "./model-routes.ts";
+import { hiderOf, NOT_FOR_CHAT } from "./not-for-chat.ts";
 import { isWebSocketHandshake, relayUpgrade } from "./relay-upgrade.ts";
 import { relayHttp } from "./relay.ts";
 import type { Target } from "./relay.ts";
@@ -154,7 +155,8 @@ export const frontDoorWith = (
       const capped = yield* capDoor(record);
       const poolLimits = yield* limitsDoor(timing, capped.caps);
       const cleanup = yield* cleanupDoor(timing, capped);
-      const lists = modelLists(undefined, cleanup.isOn);
+      let hider = hiderOf(initial.notForChat ?? NOT_FOR_CHAT);
+      const lists = modelLists(undefined, cleanup.isOn, () => hider);
       // A request after a quiet spell: stale shares are worked out again, without holding it up.
       const arrived = (instance: string) => {
         if (balancer !== undefined) {
@@ -252,6 +254,7 @@ export const frontDoorWith = (
           target = targetOf(next, allowed);
           capped.configure(next.caps);
           cleanup.configure(next.dictationCleanup === true);
+          hider = hiderOf(next.notForChat ?? NOT_FOR_CHAT);
         },
         attach
       ).pipe(Scope.provide(tcp));

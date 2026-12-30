@@ -1,20 +1,26 @@
-// The one answer the front door changes. Anthropic's `GET /v1/models`, whose models get the
+// The one kind of answer the front door changes. Anthropic's `GET /v1/models`, whose models get the
 // `capabilities` Anthropic's own API states and the proxy leaves out, as far as the proxy knows
 // them. Clients read a model's effort levels there. The fields are written into the proxy's own
 // text, so every other byte of the list stays as it was, and a list the door cannot read or knows
-// nothing about goes out untouched. In OpenAI's format it only adds its own model, when that is on.
+// nothing about goes out untouched. In OpenAI's format it only adds its own model, when that is on,
+// and in Codex's it hides the models that are not for chatting (not-for-chat.ts).
 import { isUtf8 } from "node:buffer";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Option, Schema } from "effect";
 
-import { isListEncoding, withCleanupModel } from "./cleanup-list.ts";
+import { withCleanupModel } from "./cleanup-list.ts";
 import { clientKeyOf } from "./limits-keys.ts";
+import { isListEncoding } from "./list-encoding.ts";
 import { rowEnds } from "./list-rows.ts";
 import { EFFORTS_TIMING, effortsReader, MAX_LIST } from "./model-efforts.ts";
 import type { EffortsTiming } from "./model-efforts.ts";
+import type { Hider } from "./not-for-chat.ts";
 import { header, passOn, pathOf } from "./relay-headers.ts";
 import type { Target } from "./relay.ts";
+
+/** The most of a Codex-format list the door holds. Each row has instructions, so a hundred are 1 MiB. */
+const MAX_CODEX_LIST = 8 * MAX_LIST;
 
 /** The levels Anthropic's format has a field for. */
 const LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -26,11 +32,11 @@ const listFormat = (req: IncomingMessage) => {
   }
   const query = new URLSearchParams((req.url ?? "").split("?")[1]);
   const agent = header(req, "user-agent") ?? "";
-  if (
-    query.has("client_version") ||
-    agent.toLowerCase().includes("grok-shell")
-  ) {
+  if (agent.toLowerCase().includes("grok-shell")) {
     return;
+  }
+  if (query.has("client_version")) {
+    return "codex";
   }
   return (header(req, "anthropic-version") ?? "") !== "" ||
     agent.startsWith("claude-cli")
@@ -117,7 +123,7 @@ const OF_THE_BODY = new Set([
   "repr-digest",
 ]);
 
-const headersFor = (answer: IncomingMessage, length: number) => {
+const headersFor = (answer: IncomingMessage, length: number, encoding = "") => {
   const raw = passOn(answer.rawHeaders);
   const kept: string[] = [];
   for (let i = 0; i + 1 < raw.length; i += 2) {
@@ -126,13 +132,20 @@ const headersFor = (answer: IncomingMessage, length: number) => {
       kept.push(name, raw[i + 1] ?? "");
     }
   }
+  if (encoding !== "") {
+    kept.push("Content-Encoding", encoding);
+  }
   return [...kept, "Content-Length", String(length)];
 };
 
-/** `cleanupListed` says whether the door's own model (cleanup-door.ts) goes into the lists. */
+/**
+ * `cleanupListed` says whether the door's own model (cleanup-door.ts) goes into the lists, `hider`
+ * what hides the models that are not for chatting, if any are named.
+ */
 export const modelLists = (
   timing: EffortsTiming = EFFORTS_TIMING,
-  cleanupListed: () => boolean = () => false
+  cleanupListed: () => boolean = () => false,
+  hider?: () => Hider | undefined
 ) => {
   const effortsFor = effortsReader(timing);
 
@@ -143,9 +156,11 @@ export const modelLists = (
     if (format === undefined || !isJson(answer)) {
       return false;
     }
-    return format === "anthropic"
-      ? ["", "identity"].includes(encoding)
-      : cleanupListed() && isListEncoding(encoding);
+    if (format === "anthropic") {
+      return ["", "identity"].includes(encoding);
+    }
+    const adds = format === "codex" ? hider?.() !== undefined : cleanupListed();
+    return adds && isListEncoding(encoding);
   };
 
   const withCapabilities = async (
@@ -169,6 +184,22 @@ export const modelLists = (
       }
     }
     return from === 0 ? undefined : Buffer.from(text + list.text.slice(from));
+  };
+
+  /** The list as the caller gets it; undefined when it goes out as it came. */
+  const changedList = async (
+    req: IncomingMessage,
+    target: Target,
+    body: Buffer,
+    encoding: string
+  ) => {
+    const format = listFormat(req);
+    if (format === "anthropic") {
+      return await withCapabilities(req, target, body);
+    }
+    return format === "codex"
+      ? hider?.()?.(body, encoding, MAX_CODEX_LIST)
+      : withCleanupModel(body, encoding, MAX_LIST);
   };
 
   /**
@@ -204,6 +235,9 @@ export const modelLists = (
     if (!mayAdd(req, answer)) {
       return;
     }
+    const format = listFormat(req);
+    const most = format === "codex" ? MAX_CODEX_LIST : MAX_LIST;
+    const encoding = encodingOf(answer);
     const chunks: Buffer[] = [];
     let size = 0;
     let released = false;
@@ -227,7 +261,7 @@ export const modelLists = (
     const keep = (chunk: Buffer) => {
       chunks.push(chunk);
       size += chunk.length;
-      if (size > MAX_LIST) {
+      if (size > most) {
         answer.off("data", keep);
         release();
         answer.pipe(res);
@@ -235,10 +269,7 @@ export const modelLists = (
     };
     const send = async () => {
       const body = Buffer.concat(chunks);
-      const changed =
-        listFormat(req) === "anthropic"
-          ? await withCapabilities(req, target, body)
-          : withCleanupModel(body, encodingOf(answer), MAX_LIST);
+      const changed = await changedList(req, target, body, encoding);
       if (released || res.destroyed) {
         return;
       }
@@ -252,7 +283,7 @@ export const modelLists = (
       res.writeHead(
         200,
         answer.statusMessage,
-        headersFor(answer, changed.length)
+        headersFor(answer, changed.length, format === "codex" ? encoding : "")
       );
       res.end(changed);
     };

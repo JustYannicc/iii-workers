@@ -6,6 +6,7 @@ import { defineSettings, SecretRef } from "iii-effect";
 import { BalanceSettings } from "./balance-settings.ts";
 import { caps } from "./cap-settings.ts";
 import { capacitySettings } from "./capacity-settings.ts";
+import { NOT_FOR_CHAT } from "./not-for-chat.ts";
 import {
   HistorySource,
   httpAddress,
@@ -123,6 +124,23 @@ const GatewaySettings = Schema.Struct({
       default: false,
     })
   ),
+  // Optional for the same reason.
+  notForChat: Schema.optionalKey(
+    Schema.Array(
+      Schema.String.check(
+        Schema.isPattern(/^\s*[^\s]{1,200}\s*$/u, {
+          expected: "a model's name without spaces, with * for any text",
+        })
+      )
+    )
+      .check(Schema.isMaxLength(200))
+      .annotate({
+        title: "Models not for chatting",
+        description:
+          "Coding agents leave models with these names out of their model picker, with * standing for any text.",
+        default: NOT_FOR_CHAT,
+      })
+  ),
 });
 
 const StoredSettings = Schema.StructWithRest(GatewaySettings, [
@@ -153,6 +171,7 @@ export const settings = defineSettings({
   sections: [
     { title: "Proxies", fields: ["instances", "listen"] },
     { title: "Dictation", fields: ["dictationCleanup"] },
+    { title: "Model list", fields: ["notForChat"] },
     {
       title: "Usage history",
       fields: [
