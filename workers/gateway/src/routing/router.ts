@@ -245,6 +245,23 @@ export const routerWithStore = (
   const running = ownHolds();
   // Models switched off, as of the last look under the lock.
   let switchedOff: State["exclusions"] = [];
+  // What this router read last, for a refusal that must not wait for a new one.
+  let known: readonly Route[] | undefined;
+  /** Which model a refused request meant, at this moment and without asking
+   * anybody. `no_model` if this caller has none by that name, undefined if this
+   * router has read no models yet. */
+  const label = ({ principal, model: name, metered }: Request, now: number) => {
+    if (!known) {
+      return;
+    }
+    const billing = metered === true ? undefined : "quota";
+    const model = resolve(known, name, undefined, billing);
+    return model &&
+      authorized(known, principal, now, switchedOff, model, name, billing)
+        .length > 0
+      ? { model: model.model, provider: model.provider }
+      : ("no_model" as const);
+  };
   // Whether this caller already has all they may, without asking anybody. Only
   // for a model they could use now: for any other the answer is that it is not
   // available, and the ordinary way says so.
@@ -495,6 +512,7 @@ export const routerWithStore = (
                 isReady = ready;
               })
             );
+            known = prepared;
           })
         : Effect.void;
       const prepare = {
@@ -518,6 +536,7 @@ export const routerWithStore = (
           return yield* refusal("forbidden");
         }
         const routes = prepared ?? (yield* inventory);
+        known = routes;
         const reserveTurn = (state: State, now: number) =>
           Effect.gen(function* reserveOnce() {
             switchedOff = state.exclusions;
@@ -889,6 +908,7 @@ export const routerWithStore = (
       }),
     catalog: (principal: Principal) => readCatalog(principal, "policy"),
     resolveAuthorized,
+    label,
     discover: (principal: Principal, billing?: "quota") =>
       Effect.map(readCatalog(principal, billing ?? "default"), ({ models }) =>
         models

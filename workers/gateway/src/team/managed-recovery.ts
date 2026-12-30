@@ -1,5 +1,5 @@
 import { boundAccessClient } from "access/client";
-import { Data, Effect, Redacted, References, Semaphore } from "effect";
+import { Cause, Data, Effect, Redacted, References, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   check,
@@ -96,10 +96,25 @@ export const managedExclusions = (
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
 
+// So many passes in a row may fail to write refusals before that counts as usage
+// that cannot be recorded.
+const maxFailedWrites = 5;
+// A stop does not wait for the next regular pass before it tries again.
+const retryMs = 250;
+// As many as can wait at once. Whatever comes meanwhile is the next pass's, so
+// that refusals never keep the usage records from being delivered and closed.
+const maxWrites = 64;
+
 export const usageMaintenance = (
   outbox: Pick<
     Effect.Success<ReturnType<typeof openOutbox>>,
-    "certify" | "expiredPending" | "flush" | "flushWeeks" | "tools"
+    | "certify"
+    | "expiredPending"
+    | "flush"
+    | "flushWeeks"
+    | "lostRefusals"
+    | "tools"
+    | "writeRefusals"
   >,
   file?: string,
   loggers?: Loggers,
@@ -112,14 +127,59 @@ export const usageMaintenance = (
   // A tick can still be running when the gate empties. Serialize the
   // entire pass, including publication of the expiry reading.
   const serial = Semaphore.makeUnsafe(1);
-  const pass = Effect.gen(function* maintainUsage() {
-    closing = false;
-    const delivered = yield* outbox.flush;
-    yield* report;
-    closing = true;
-    const advanced = yield* outbox.certify;
-    return advanced || delivered > 0;
-  }).pipe(serial.withPermits(1), privateSql);
+  // A few failures cost nothing: what was refused is tried again. A database that
+  // keeps refusing them would refuse the bookings too, so then the pass fails.
+  let inARow = 0;
+  const writeAll = Effect.gen(function* writeWaiting() {
+    let all = 0;
+    for (let n = 0; n < maxWrites; n += 1) {
+      const written = yield* outbox.writeRefusals;
+      inARow = 0;
+      if (written === 0) {
+        break;
+      }
+      all += written;
+    }
+    return all;
+  });
+  // A stop gives them up then instead: it must not fail for a refusal.
+  const writeRefusals = (ending: boolean) =>
+    writeAll.pipe(
+      Effect.catchCause((cause) => {
+        inARow += 1;
+        return Cause.hasInterrupts(cause) ||
+          (!ending && inARow >= maxFailedWrites)
+          ? Effect.failCause(cause)
+          : Effect.succeed(0);
+      })
+    );
+  const again = () => inARow > 0 && inARow < maxFailedWrites;
+  // One line a pass, however many it were. Only the number: whose they were is
+  // nobody's business in a log.
+  const tellLost = (ending: boolean) =>
+    Effect.suspend(() => {
+      const lost = loggers ? outbox.lostRefusals(ending) : 0;
+      return lost > 0 && loggers
+        ? Effect.logWarning("denial_record_failed").pipe(
+            Effect.provideService(References.CurrentLogAnnotations, { lost }),
+            Effect.provideService(References.CurrentLogSpans, []),
+            Effect.provideService(References.CurrentLoggers, loggers)
+          )
+        : Effect.void;
+    });
+  const passOf = (ending: boolean) =>
+    Effect.gen(function* maintainUsage() {
+      closing = false;
+      yield* tellLost(false);
+      const refused = yield* Effect.suspend(() => writeRefusals(ending));
+      const delivered = yield* outbox.flush;
+      yield* report;
+      closing = true;
+      const advanced = yield* outbox.certify;
+      // After a failure some refusals still wait, and the next pass tries again.
+      return advanced || delivered > 0 || refused > 0 || again();
+    }).pipe(serial.withPermits(1), privateSql);
+  const pass = passOf(false);
   // Only the collector can originate a release. Drain inherited rows
   // even when collection is off. A failed sample must not stop routing.
   const weeks = Effect.gen(function* publishWeeks() {
@@ -148,11 +208,13 @@ export const usageMaintenance = (
   );
   // During drain, stop at the first pass without progress. Never wait
   // for the open quarter to close or bypass the ordinary seal checks.
-  const drain = pass.pipe(
+  const drain = passOf(true).pipe(
+    Effect.tap(() => (again() ? Effect.sleep(retryMs) : Effect.void)),
     Effect.repeat({ while: (progress) => progress }),
     Effect.andThen(
       weeks.pipe(Effect.repeat({ while: (progress) => progress }))
     ),
+    Effect.ensuring(tellLost(true)),
     Effect.asVoid
   );
   let trouble: UsageTrouble | undefined;
