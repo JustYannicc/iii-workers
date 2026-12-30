@@ -370,7 +370,7 @@ if (which === 'back-to-end') {
   await p.getByText('Added').waitFor()
   await p.waitForTimeout(500)
   const text = await p.locator('[contenteditable=true]').innerText()
-  check('it goes behind what was written, with its file', text.trim().startsWith('Here it is') && text.includes('The timetable from the station') && text.includes(process.env.FILE ?? 'Image #1'), text)
+  check('it goes behind what was written, with its file', /^Here it is\s+The timetable from the station\s+timetable\.png$/.test(text.trim()), text)
   await p.screenshot({ path: `${out}/strip-2-added.png` })
 } else if (which === 'swipe') {
   // A finger on the chat list. WebKit takes no real touches from a script: there it gets their pointer events.
