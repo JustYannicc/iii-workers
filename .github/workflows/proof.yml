@@ -1,19 +1,50 @@
-name: A chat says who wrote, stopped and started it, and where it belongs (one pull request)
+name: Related chats in one list (one pull request)
 on:
   push:
-    branches: ["proof/who-wrote-this-group"]
+    branches: ["proof/related-chats-group"]
 permissions:
   contents: read
-env: { III_TELEMETRY_ENABLED: "false", STORYBOOK_DISABLE_TELEMETRY: "1", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never }
 jobs:
+  rust:
+    name: ${{ matrix.worker }}
+    strategy:
+      fail-fast: false
+      matrix: { worker: [harness] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: The pull request
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0cffc8e016deec092f3ea338bd57464489538c66 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - name: An engine for the tests
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Format and Clippy
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd ${{ matrix.worker }} && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cd ${{ matrix.worker }} && cargo test --locked --all-features --no-fail-fast
+      - name: The scenario runner
+        if: ${{ !cancelled() && matrix.worker == 'harness' }}
+        run: cd harness && cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration
   console:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    env: { STORYBOOK_DISABLE_TELEMETRY: "1", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
     steps:
       - name: The pull request with the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4e76a8fa9e527188dc7bfdbcf3f45f115b32a5e7 && git checkout -q FETCH_HEAD
-          for f in stories.mjs Sent.stories.tsx; do curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/$f" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$f"; done
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0cffc8e016deec092f3ea338bd57464489538c66 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Packages
@@ -21,16 +52,7 @@ jobs:
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && node scripts/generate-vendor-shims.mjs
       - name: Types and style
-        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check e2e/set-description.spec.ts src/components/chat/ChatAside.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.breadcrumb.test.tsx src/components/chat/ChatView.tsx src/components/chat/Message.tsx src/components/chat/MessageList.test.tsx src/components/chat/MessageList.tsx src/components/chat/active-subagents.ts src/components/chat/chat-name/ChatName.tsx src/components/chat/chat-name/FoldedMessageHeader.tsx src/components/chat/chat-name/SentByChatMessage.test.tsx src/components/chat/chat-name/SentByChatMessage.tsx src/components/chat/chat-name/SentMessages.stories.tsx src/components/chat/chat-name/TurnStoppedRow.test.tsx src/components/chat/chat-name/TurnStoppedRow.tsx src/components/chat/header/ChatHeader.stories.tsx src/components/chat/header/ChatHeader.test.tsx src/components/chat/header/ChatHeader.tsx src/components/chat/header/HeaderBadge.tsx src/components/chat/header/OriginCrumb.tsx src/components/chat/header/ProjectCrumb.tsx src/components/chat/header/TouchTarget.tsx src/components/chat/header/WorkspaceBreadcrumb.tsx src/components/chat/header/chat-origin.test.ts src/components/chat/header/chat-origin.ts src/components/chat/header/use-conversation-menu.tsx src/components/chat/side-chats.test.tsx src/components/chat/side-chats.tsx src/components/chat/use-awaiting-questions.test.tsx src/components/chat/use-awaiting-questions.ts src/components/shadcn/context-menu.tsx src/components/shadcn/dropdown-menu.tsx src/components/sidebar/ConversationMenuItems.tsx src/components/sidebar/ConversationRow.tsx src/components/ui/MiddleTruncate.test.ts src/components/ui/MiddleTruncate.tsx src/hooks/use-conversations.ts src/lib/backend/harness-send.ts src/lib/backend/real-queued.test.ts src/lib/backend/real.ts src/lib/backend/types.ts src/lib/chat-aside.ts src/lib/chat-handoff.test.ts src/lib/chat-handoff.ts src/lib/chat-list-arrangement.ts src/lib/export-session.test.ts src/lib/export-session.ts src/lib/list-arrangement-shared.test.tsx src/lib/mentions/views.ts src/lib/pinned-conversations.ts src/lib/sessions/entry-mapper.sender.test.ts src/lib/sessions/entry-mapper.ts src/lib/sessions/sender.ts src/lib/sessions/turn-stopped.ts src/lib/sessions/types.ts src/lib/started-by.test.ts src/lib/started-by.ts src/types/chat.ts && pnpm lint:design
+        run: cd ade/web && pnpm exec tsc -b --noEmit && pnpm exec biome check e2e/side-chat.spec.ts src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/ChatAside.tsx src/components/chat/ChatContextPanel.context-items.test.tsx src/components/chat/ChatContextPanel.test.tsx src/components/chat/ChatContextPanel.tsx src/components/chat/ChatView.tsx src/components/chat/chat-name/ChatName.test.tsx src/components/chat/context-items-rows.tsx src/components/chat/lineage/AgentElapsed.test.tsx src/components/chat/lineage/AgentElapsed.tsx src/components/chat/lineage/LineageRow.test.tsx src/components/chat/lineage/LineageRow.tsx src/components/chat/lineage/SubagentTooltipContent.tsx src/components/chat/lineage/ThreadHoverCard.tsx src/components/chat/lineage/ThreadRelationshipIcon.tsx src/components/chat/lineage/ThreadRelationshipRow.stories.tsx src/components/chat/lineage/ThreadRelationshipRow.test.tsx src/components/chat/lineage/ThreadRelationshipRow.tsx src/components/chat/lineage/ThreadRelationshipsControl.test.tsx src/components/chat/lineage/ThreadRelationshipsControl.tsx src/components/chat/lineage/last-words.ts src/components/chat/lineage/lineage-threads.test.ts src/components/chat/lineage/lineage-threads.ts src/components/chat/lineage/lineage-tree.ts src/components/chat/lineage/places.test.ts src/components/chat/lineage/places.ts src/components/chat/lineage/related-chats-not-loaded.test.tsx src/components/chat/lineage/sideThread.ts src/components/chat/lineage/subagentDisplay.test.ts src/components/chat/lineage/subagentDisplay.ts src/components/chat/lineage/threadDetailsPanelStyles.ts src/components/chat/lineage/threadRelationships.test.ts src/components/chat/lineage/threadRelationships.ts src/components/chat/lineage/use-held-places.ts src/components/chat/lineage/use-related-chat-count.test.ts src/components/chat/lineage/use-related-chat-count.ts src/components/chat/lineage/use-stop-subagent.ts src/components/chat/lineage/use-thread-title.ts src/hooks/use-conversations.loading.test.tsx src/hooks/use-conversations.ts src/lib/backend/context-items.test.ts src/lib/backend/context-items.ts src/lib/chat-aside.test.ts src/lib/chat-aside.ts src/lib/context-groups.test.ts src/lib/context-groups.ts src/lib/mentions/views.ts src/lib/ui-slots.ts src/types/chat.ts && pnpm lint:design
       - name: All tests of the console
         if: ${{ !cancelled() }}
         run: cd ade/web && pnpm exec vitest run
-      - name: Pictures
-        if: ${{ !cancelled() }}
-        run: |
-          cp "$RUNNER_TEMP/Sent.stories.tsx" ade/web/src/components/chat/Sent.stories.tsx
-          cd ade/web && pnpm exec playwright install --with-deps chromium && pnpm exec storybook build -o "$RUNNER_TEMP/static" --disable-telemetry
-          node "$RUNNER_TEMP/stories.mjs" "$RUNNER_TEMP/static" "$RUNNER_TEMP/pictures" rows=proof-sent-by-a-chat--rows
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
