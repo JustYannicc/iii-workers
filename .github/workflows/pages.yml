@@ -1,0 +1,34 @@
+name: Voice fixes and a recording that plays, pages
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  fixes:
+    name: all fixes, page tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c2d120376ec149ae8755a79f21b9cf603e7c7f77 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - if: always()
+        run: pnpm --dir voice/ui test
+      - if: always()
+        run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh
+  recordings:
+    name: a recording that plays, console tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9de8bf786433c0d1ddb3bff72fcd654d2e55cf82 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web exec vitest run src/lib/attachments src/components/chat/AttachmentChip.test.tsx src/components/chat/MessagePicture.test.tsx src/lib/icon-size-conformance.test.ts
+      - if: always()
+        run: pnpm --dir ade/web typecheck
+      - if: always()
+        working-directory: ade/web
+        run: pnpm exec biome check src/lib/attachments/recording.ts src/lib/attachments/recording.test.ts src/lib/attachments/from-files.ts src/components/chat/AttachmentChip.tsx src/components/chat/AttachmentChip.test.tsx
+      - if: always()
+        run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh
