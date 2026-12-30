@@ -1,8 +1,8 @@
-# #3360 with iii's main merged in: oauth's own tests, on a real engine with the real secrets and http, and the repository's tests.
-name: oauth with iii's main
+# The atlassian worker with iii's main merged in: its tests with the real secrets worker on a real engine, what reads the permissions, and the repository's tests.
+name: atlassian
 on:
   push:
-    branches: ["proof/own-workers-oauth-2"]
+    branches: ["proof/own-workers-atlassian-1"]
 permissions:
   contents: read
 env:
@@ -10,22 +10,25 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  oauth:
-    name: "3360 oauth: its tests, end to end too"
+  worker:
+    name: "atlassian: its tests, end to end too"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Get the commit
+      - &get
+        name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b1ecfcf4413525334f6e8fe7788eec9fac330d4 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e79e116e8d5d3affe51e789653e02bcbe5f4e6f5 && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - uses: actions/setup-node@v5
+      - &node
+        uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+      - &rust
+        run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
       - name: Build the pages
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" secrets http oauth
+          bash "$RUNNER_TEMP/pages.sh" secrets
       - name: Get the engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -34,45 +37,49 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Build secrets and http
-        run: |
-          for w in secrets http; do cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w" --target-dir "$RUNNER_TEMP/workers"; done
       - name: Tests, clippy, format
-        working-directory: oauth
+        working-directory: atlassian
         env:
           III_E2E_REQUIRE: "1"
         run: |
+          cargo build --locked --manifest-path ../secrets/Cargo.toml --bin secrets --target-dir "$RUNNER_TEMP/workers"
           export III_WORKERS_BIN="$RUNNER_TEMP/workers/debug"
           cargo test --locked --no-fail-fast
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo fmt -- --check
-  repository:
-    name: "3360 oauth: the repository's tests"
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
+      - name: The engine test on 0.28.1 too
+        working-directory: atlassian
+        env:
+          III_E2E_REQUIRE: "1"
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b1ecfcf4413525334f6e8fe7788eec9fac330d4 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: |
-          pip install --quiet pytest pytest-xdist pyyaml
-          pytest -n auto -q .github/scripts/tests
+          mkdir -p "$RUNNER_TEMP/newer" && cd "$RUNNER_TEMP/newer"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          cd "$GITHUB_WORKSPACE/atlassian"
+          III_ENGINE_BIN="$bin" III_WORKERS_BIN="$RUNNER_TEMP/workers/debug" cargo test --locked --test end_to_end
   policy:
-    name: "3360 oauth: everything that reads iii-permissions.yaml"
+    name: "atlassian: everything that reads iii-permissions.yaml"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b1ecfcf4413525334f6e8fe7788eec9fac330d4 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+      - *get
+      - *node
+      - *rust
       - name: The policy
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
           bash "$RUNNER_TEMP/policy.sh"
+  repository:
+    name: "atlassian: the repository's tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - *get
+      - *node
+      - run: |
+          pip install --quiet pytest pytest-xdist pyyaml
+          pytest -n auto -q .github/scripts/tests
