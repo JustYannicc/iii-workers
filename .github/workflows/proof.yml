@@ -16,10 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "look: main", cold: true, at: 8e88525a5da2b5e0b71caa27945c7785d465fe4b, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
-          - { name: "look: main with 2781", cold: true, at: dedf5f5dfc8a2e5114ab94054c34d8ad380c9f8d, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
-          - { name: "look: everything open", cold: true, at: 96f3d04aa56a3674d48f931d0ea1e37a4046dedd, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
-          - { name: "look: main, little memory", cold: true, at: c8f166ad9f05b1f225a9f892162fc6c919f51fcd, folder: ade, run: "(cd web && LOOK_ARGS='--force-gpu-mem-available-mb=256' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: main", cold: true, at: 79fab98661858d7ee0e66571a0f9b373b2d97125, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: main with 2781", cold: true, at: 6a8adc952da59136c9cf8e26a87596d4eb7edabc, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: everything open", cold: true, at: 5af41ac94b9b3cd991ee0732ce53d9d9d7f7f142, folder: ade, run: "(cd web && LOOK_ARGS='' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
+          - { name: "look: main, little memory", cold: true, at: a316eb5cb592031ff2697ffc48a54fe68c3ff34a, folder: ade, run: "(cd web && LOOK_ARGS='--force-gpu-mem-available-mb=256' LOOK_OUT=$RUNNER_TEMP/look pnpm exec playwright test --config e2e/stress/look.config.ts)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
