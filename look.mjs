@@ -27,7 +27,9 @@ try {
   // Only the chat: the traces beside it aren't what this is about.
   await page.getByRole('button', { name: /close/i }).last().click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(800)
   for (const [key, a, b] of [['names', shop('shop.png'), brand('bikes.png')], ['same-name', shop('image.png'), brand('image.png')]]) {
-    await page.keyboard.press('Escape'); await page.getByRole('button', { name: /^new chat/i }).first().click(); await page.waitForTimeout(1500); await box.click()
+    await page.keyboard.press('Escape'); await page.getByRole('button', { name: /^new chat/i }).first().click(); await page.waitForTimeout(1500)
+    await page.getByRole('button', { name: /^Harness: / }).first().click(); await page.waitForTimeout(600); await page.screenshot({ path: `${OUT}/${key}-0-who-runs-it.png` })
+    await page.getByRole('button', { name: /^Run this chat on Claude Code/ }).first().click(); await page.waitForTimeout(1500); await box.click()
     const before = requests().length, one = flat(await box.innerText())
     await paste(b); await until('the first picture', async () => flat(await box.innerText()) !== one); await page.waitForTimeout(1200)
     await page.keyboard.press('ControlOrMeta+Home'); await page.keyboard.type('Make '); const two = flat(await box.innerText())
@@ -37,10 +39,11 @@ try {
     const typed = flat(await box.innerText())
     await page.getByRole('button', { name: /^(send|queue) message$/i }).last().click()
     const bubble = page.locator('[data-message-role="user"]').last(); await bubble.waitFor()
-    const asked = await until('the request', () => requests().slice(before).find((r) => JSON.stringify(r.messages).includes('"image"') && JSON.stringify(r.messages).includes('the example')))
+    const asked = await until('the request', () => requests().slice(before).find((r) => JSON.stringify(r.messages).includes('"image"') && JSON.stringify(r.messages).includes('the example')), 240)
     await page.waitForTimeout(3500); await page.mouse.move(700, 560); await page.waitForTimeout(400); await page.screenshot({ path: `${OUT}/${key}-2-sent.png` }); await page.screenshot({ path: `${OUT}/${key}-crop.png`, clip: { x: 372, y: 92, width: 900, height: 330 } }); const sent = flat(await bubble.innerText())
     writeFileSync(`${OUT}/${key}-request.json`, JSON.stringify(asked))
-    const agent = asked.messages.filter((m) => m.role === 'user').at(-1).content.map((c) => (c.type === 'text' ? c.text : `(${c.type} ${c.source?.data?.length ?? ''})`))
+    const parts = asked.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [{ type: 'text', text: m.content }]))
+    const agent = parts.flatMap((c) => (c.type === 'tool_result' && Array.isArray(c.content) ? c.content : [c.type === 'tool_use' ? { type: 'text', text: `reads ${JSON.stringify(c.input)}` } : c])).filter((c) => c.type !== 'text' || /the example|^reads /.test(c.text)).map((c) => (c.type === 'text' ? c.text : `(${c.type} ${c.source?.data?.length ?? ''})`))
     const session = await page.evaluate(() => localStorage['iii-chat-active'])
     let stored; try { const m = call('session::messages', { session_id: session }); stored = (m.messages ?? m.items ?? m.entries).map((e) => e.message ?? e).filter((x) => x.role === 'user').at(-1).content.map((c) => (c.type === 'text' ? c.text : `(${c.type} ${c.name ?? ''} ${c.attachment_id ?? ''})`)) } catch (e) { stored = String(e.message).slice(0, 200) }
     const keep = (after) => { told[key] = { in_the_box: typed, sent, after_a_reload: after, stored, agent }; writeFileSync(`${OUT}/told.json`, JSON.stringify(told, null, 2)) }

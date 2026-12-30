@@ -28,7 +28,11 @@ containers:
     config_override: { providers: { anthropic: { api_key: not-a-key, api_url: "http://127.0.0.1:27632/v1/messages" } } }
   context-manager: { worker: "package://context-manager", version: "1.4.4", start_after: [llm-router] }
   provider-anthropic: { worker: "package://provider-anthropic", version: "1.4.7", start_after: [llm-router, state] }
+  provider-claude-code:
+    worker: package://provider-claude-code
+    version: "0.14.3"
+    start_after: [state, llm-router, session-manager]
   harness:
     worker: package://harness
     version: "1.29.4"
-    start_after: [ade, context-manager, cron, document, fp, ide, iii-directory, judge, llm-router, provider-anthropic, queue, session-manager, state]
+    start_after: [ade, context-manager, cron, document, fp, ide, iii-directory, judge, llm-router, provider-anthropic, provider-claude-code, queue, session-manager, state]
