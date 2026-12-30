@@ -16,7 +16,7 @@ jobs:
           - { what: "session-manager: tests", page: "", run: "cd session-manager && cargo test --locked --all-features" }
           - { what: "session-manager: clippy", page: "", run: "cd session-manager && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { what: "code-runner: tests and clippy", page: "", run: "cd code-runner && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
-          - { what: "harness: the scenarios are counted right", page: harness, run: "cd harness/tests/integration && cargo test --locked fixtures && cargo test --locked scenarios" }
+          - { what: "harness: the scenarios are counted right", page: harness, run: "cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration" }
           - { what: "home: every function has its line", page: "", run: "cd home && cargo test --locked" }
           - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
     name: "away: ${{ matrix.what }}"
