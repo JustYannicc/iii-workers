@@ -22,11 +22,11 @@ jobs:
             dir: harness
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
           - name: "#3044: harness, format, Clippy, every test"
-            commit: 1e43fc993792038da8858a925405afcac73948b3
+            commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
             dir: harness
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
           - name: "#3044: harness-tui, format, Clippy, every test"
-            commit: 1e43fc993792038da8858a925405afcac73948b3
+            commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
             dir: harness-tui
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
           - name: "#3003: home, every test"
@@ -69,19 +69,19 @@ jobs:
       matrix:
         include:
           - name: "#2808 linked items on the page: types"
-            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            commit: d4bbc716b79f4a60357ec2db56ec32027b1abc75
             run: pnpm typecheck
           - name: "#2808 linked items on the page: style of the changed files"
-            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            commit: d4bbc716b79f4a60357ec2db56ec32027b1abc75
             run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; pnpm exec biome check --write $F >/dev/null 2>&1; echo "== what biome would change"; git -C ../.. diff; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
           - name: "#2808 linked items on the page: tests, sidebar"
-            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            commit: d4bbc716b79f4a60357ec2db56ec32027b1abc75
             run: pnpm exec vitest run src/components/sidebar
           - name: "#2808 linked items on the page: tests, the chat"
-            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            commit: d4bbc716b79f4a60357ec2db56ec32027b1abc75
             run: pnpm exec vitest run src/components/chat
           - name: "#2808 linked items on the page: tests, everything else"
-            commit: 32f11ea47f4cf261c6c9c677535599f425168f68
+            commit: d4bbc716b79f4a60357ec2db56ec32027b1abc75
             run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
           - name: "#3003 what the side panel shows: types"
             commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
@@ -99,19 +99,19 @@ jobs:
             commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
             run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
           - name: "#3044 running servers in the panel: types"
-            commit: 1e43fc993792038da8858a925405afcac73948b3
+            commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
             run: pnpm typecheck
           - name: "#3044 running servers in the panel: style of the changed files"
-            commit: 1e43fc993792038da8858a925405afcac73948b3
+            commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
             run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $F; b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; pnpm exec biome check --write $F >/dev/null 2>&1; echo "== what biome would change"; git -C ../.. diff; echo "biome $b eslint $e words $t"; [ $((b + e + t)) = 0 ]
           - name: "#3044 running servers in the panel: tests, sidebar"
-            commit: 1e43fc993792038da8858a925405afcac73948b3
+            commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
             run: pnpm exec vitest run src/components/sidebar
           - name: "#3044 running servers in the panel: tests, the chat"
-            commit: 1e43fc993792038da8858a925405afcac73948b3
+            commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
             run: pnpm exec vitest run src/components/chat
           - name: "#3044 running servers in the panel: tests, everything else"
-            commit: 1e43fc993792038da8858a925405afcac73948b3
+            commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
             run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
