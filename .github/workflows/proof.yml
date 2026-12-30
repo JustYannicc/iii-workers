@@ -44,7 +44,7 @@ jobs:
         if: matrix.check == 'claude-code'
         working-directory: claude-code
         run: |
-          if [ -f package-lock.json ]; then npm ci; else (cd .. && pnpm install --frozen-lockfile); fi
+          pnpm install --frozen-lockfile
           npx tsc --noEmit
           npm test
   rust:
@@ -71,6 +71,7 @@ jobs:
       - name: Test
         working-directory: ${{ matrix.of.dir }}
         run: |
+          set -o pipefail
           rustup show active-toolchain || rustup toolchain install
           rustup component add rustfmt
           cargo fmt --all -- --check
