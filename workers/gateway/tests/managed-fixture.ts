@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import type { Server } from "node:http";
 import { connect } from "node:net";
 
@@ -72,4 +72,45 @@ export const fixture = async (worker: Server, env: NodeJS.ProcessEnv = {}) => {
     get: async (path: string, init?: RequestInit) =>
       await fetch(`http://127.0.0.1:${port}${path}`, init),
   };
+};
+
+/** A small request for a model with this key. */
+export const init = (key: string, headers = {}) => ({
+  method: "POST",
+  headers: {
+    authorization: `Bearer ${key}`,
+    "content-type": "application/json",
+    ...headers,
+  },
+  body: '{"model":"alias"}',
+});
+
+interface Answered {
+  /** Ended without an answer, by the test or by the Gateway. */
+  broken: boolean;
+  status: number | undefined;
+}
+
+/** Begins a request and leaves its content open. Undefined until it is answered. */
+export const begin = (port: number, key: string, headers = {}) => {
+  const answer: Answered = { broken: false, status: undefined };
+  const sending = request({
+    port,
+    host: "127.0.0.1",
+    method: "POST",
+    path: "/v1/responses",
+    agent: false,
+    headers: { ...init(key).headers, ...headers },
+  });
+  sending.on("response", (res) => {
+    answer.status = res.statusCode;
+    res.resume();
+  });
+  sending.on("error", () => {
+    answer.broken = true;
+  });
+  onTestFinished(() => {
+    sending.destroy();
+  });
+  return { answer, sending };
 };
