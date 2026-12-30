@@ -19,6 +19,10 @@ call('session::append', { session_id, message: { role: 'user', timestamp: Date.n
 let kinds
 for (let i = 0; i < 40 && !kinds?.some(({ id }) => id === 'email'); i++) { try { kinds = call('writing::kinds', {}).kinds } catch { /* not there yet */ } await pause(1000) }
 console.log('kinds:', kinds?.map(({ id, worker: of, running }) => `${id} (${of}${running ? '' : ', off'})`).join(', '))
+// The made-up model isn't in the worker's own order, so it is chosen, as a person would.
+for (let i = 0; i < 30; i++) { const { models = [] } = call('router::models::list', {}); if (models.some(({ id }) => id === 'made-up-small')) break; if (i === 29) console.log('models:', JSON.stringify(models).slice(0, 400)); await pause(1000) }
+const now = call('configuration::get', { id: 'writing', raw: true }); console.log('settings before:', JSON.stringify(now.value).slice(0, 300))
+call('configuration::set', { id: 'writing', value: { ...now.value, model: 'openai::made-up-small' } })
 const browser = await chromium.launch()
 const open = async (size, theme, phone = false) => {
   const context = await browser.newContext({ viewport: size, colorScheme: theme, deviceScaleFactor: 2, isMobile: phone, hasTouch: phone, permissions: ['clipboard-read', 'clipboard-write'] })
@@ -42,6 +46,7 @@ try {
   await check('the page opens with the chat', warm.getByRole('button', { name: /^open Plan the winter/ }).first().waitFor({ timeout: 180000 })); await warm.context().close()
   for (const [form, size, theme] of [['desktop-light', desktop, 'light'], ['desktop-dark', desktop, 'dark'], ['phone-dark', phoneSize, 'dark'], ['phone-light', phoneSize, 'light']]) {
     const phone = form.startsWith('phone'), page = await open(size, theme, phone)
+    try {
     const shot = (name) => page.waitForTimeout(500).then(() => page.screenshot({ path: `${OUT}/${form}-${name}.png` }))
     const place = `ada/${form}`
     console.log(`--- ${form}`)
@@ -79,7 +84,7 @@ try {
     const palette = page.getByRole('dialog').first()
     await palette.waitFor()
     await page.keyboard.type('write')
-    const row = page.getByRole('option', { name: /Write a text/ }).first()
+    const row = page.locator('[data-palette-index]').filter({ hasText: 'Write a text' }).first()
     await check('palette: "write" finds the window', row.waitFor({ timeout: 10000 }))
     await shot('4-palette')
     await row.click()
@@ -115,13 +120,14 @@ try {
     await check('chat: the text stands in the message box', async () => { await dialog.waitFor({ state: 'detached', timeout: 5000 }); await page.waitForFunction(() => [...document.querySelectorAll('[contenteditable="true"]')].some((one) => one.textContent.includes('Hi Ada')), null, { timeout: 8000 }) })
     await check('chat: nothing was sent', async () => { const all = JSON.stringify(call('session::messages', { session_id })); is(!all.includes('Hi Ada'), 'it was sent') })
     await shot('11-in-the-chat')
+    } catch (e) { failed.push(`${form} stopped: ${String(e.message).slice(0, 500)}`); await page.screenshot({ path: `${OUT}/${form}-stopped.png` }).catch(() => {}) }
     await page.context().close()
   }
   // The worker is gone: the window says so and keeps the note.
   const page = await open(desktop, 'dark'); await page.goto(U, { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', { name: /^open Plan the winter/ }).first().click({ timeout: 60000 }); await page.waitForTimeout(1500)
   await page.keyboard.press('Control+k'); await page.getByRole('dialog').first().waitFor(); await page.keyboard.type('mail')
-  await page.getByRole('option', { name: /Write: Email/ }).first().click()
+  await page.locator('[data-palette-index]').filter({ hasText: 'Write: Email' }).first().click()
   const dialog = page.getByRole('dialog').filter({ hasText: 'Nothing is sent.' }); await dialog.getByLabel('What do you want to say?').fill(NOTE)
   worker.kill('SIGINT'); await page.waitForTimeout(2500)
   if (await dialog.isVisible()) { await dialog.getByRole('button', { name: 'Generate' }).click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(4000); console.log('worker gone, the window says:', (await dialog.innerText()).replaceAll('\n', ' | ')) } else console.log('worker gone: the window closed with it')
