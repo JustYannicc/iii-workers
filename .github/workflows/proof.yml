@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3d7c5f2160aaa3faa2cd47c0da80eda9efee086a && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 629243013b4274c6601b951fef4a9e705a0125a3 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3d7c5f2160aaa3faa2cd47c0da80eda9efee086a && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 629243013b4274c6601b951fef4a9e705a0125a3 && git checkout -q FETCH_HEAD
       - name: Engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
