@@ -69,17 +69,14 @@ jobs:
           - { part: keys, run: rest, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
           - { part: keys, run: tests-1, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
           - { part: keys, run: tests-2, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
-          - { part: keys, run: tests-3, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
           - { part: away, run: types, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
           - { part: away, run: rest, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
           - { part: away, run: tests-1, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
           - { part: away, run: tests-2, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: away, run: tests-3, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
           - { part: devices, run: types, commit: 36daef32febacdc517c2049d43114805789825ca }
           - { part: devices, run: rest, commit: 36daef32febacdc517c2049d43114805789825ca }
           - { part: devices, run: tests-1, commit: 36daef32febacdc517c2049d43114805789825ca }
           - { part: devices, run: tests-2, commit: 36daef32febacdc517c2049d43114805789825ca }
-          - { part: devices, run: tests-3, commit: 36daef32febacdc517c2049d43114805789825ca }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -103,7 +100,7 @@ jobs:
             step style pnpm exec biome check $(cat "$RUNNER_TEMP/files.txt")
             # What it would write, to be taken over.
             pnpm exec biome check --write $(cat "$RUNNER_TEMP/files.txt") > /dev/null 2>&1; git diff | sed 's/^/FIX /' ;;
-          tests-*) n=${{ matrix.run }}; cd ade/web; step tests pnpm exec vitest run --shard=${n#tests-}/3 ;;
+          tests-*) n=${{ matrix.run }}; cd ade/web; step tests pnpm exec vitest run --shard=${n#tests-}/2 ;;
           *) exit 1 ;;
           esac
           [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
@@ -112,16 +109,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { folder: harness, pages: harness, bin: harness }
-          - { folder: harness/tests/integration, pages: harness, bin: harness-integration }
-          - { folder: ade, pages: ade, bin: ade }
-          - { folder: queue, pages: queue, bin: queue }
-          - { folder: iii-directory, pages: iii-directory, bin: iii-directory }
-          - { folder: session-manager, pages: session-manager, bin: session-manager }
-          - { folder: context-manager, pages: context-manager, bin: context-manager }
-          - { folder: cron, pages: cron, bin: cron }
-          - { folder: state, pages: state, bin: state }
-          - { folder: database, pages: database, bin: database }
+          - { name: harness, pages: "harness", bins: "harness:harness harness/tests/integration:harness-integration" }
+          - { name: ade, pages: "ade", bins: "ade:ade" }
+          - { name: small, pages: "queue cron state database", bins: "queue:queue cron:cron state:state database:database" }
+          - { name: sessions, pages: "iii-directory session-manager context-manager", bins: "iii-directory:iii-directory session-manager:session-manager context-manager:context-manager" }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -132,35 +123,31 @@ jobs:
       - name: Build it
         run: |
           mkdir out
-          (cd ${{ matrix.folder }} && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin ${{ matrix.bin }} --target-dir "$GITHUB_WORKSPACE/target/all")
-          cp target/all/debug/${{ matrix.bin }} out/ && ls -la out && tar --zstd -C out -cf ${{ matrix.bin }}.tar.zst .
+          for fb in ${{ matrix.bins }}; do
+            f=${fb%%:*}; b=${fb##*:}
+            (cd "$f" && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin "$b" --target-dir "$GITHUB_WORKSPACE/target/all") || exit 1
+            cp "target/all/debug/$b" out/
+          done
+          ls -la out && tar --zstd -C out -cf ${{ matrix.name }}.tar.zst .
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "bin-${{ matrix.bin }}", path: "${{ matrix.bin }}.tar.zst", compression-level: 0, retention-days: 5 }
+        with: { name: "bin-${{ matrix.name }}", path: "${{ matrix.name }}.tar.zst", compression-level: 0, retention-days: 5 }
   try:
     needs: program
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { part: keys, what: keys, spec: keys, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
-          - { part: keys, what: numbers, spec: rest, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
-          - { part: keys, what: own, spec: rest, commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
-          - { part: away, what: archive, spec: keys, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: away, what: several, spec: keys, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: away, what: twice, spec: keys, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: away, what: sweep, spec: rest, commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
-          - { part: devices, what: pinkeys, spec: keys, commit: 36daef32febacdc517c2049d43114805789825ca }
-          - { part: devices, what: sweep, spec: rest, commit: 36daef32febacdc517c2049d43114805789825ca }
-          - { part: devices, what: pins, spec: pins, commit: 36daef32febacdc517c2049d43114805789825ca }
-          - { part: devices, what: reads, spec: reads, commit: 36daef32febacdc517c2049d43114805789825ca }
-    name: try (${{ matrix.part }}, ${{ matrix.what }})
+          - { part: keys, whats: "keys:keys numbers:rest own:rest", commit: d1b5242d0828d08b75ea9ab3540d089e77370a27 }
+          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest", commit: 7fefda92a11dc3e9f39e7a125a99dd5010576913 }
+          - { part: devices, whats: "pinkeys:keys sweep:rest pins:pins reads:reads", commit: 36daef32febacdc517c2049d43114805789825ca }
+    name: try (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Get the commit and the script
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try-${{ matrix.spec }}.spec.ts > ade/web/e2e/zz-try.spec.ts
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for s in keys rest pins reads; do git show FETCH_HEAD:try-$s.spec.ts > "$RUNNER_TEMP/try-$s.spec.ts"; done
       - name: iii's engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -186,9 +173,15 @@ jobs:
         run: |
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B WHAT=${{ matrix.what }} TRY_PICS=$GITHUB_WORKSPACE/pics
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics
           mkdir -p "$TRY_PICS"
-          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1 2>&1 | tee "$RUNNER_TEMP/try.log"; [ "${PIPESTATUS[0]}" = 0 ] && grep -qE "[1-9][0-9]* passed" "$RUNNER_TEMP/try.log"
+          red=""
+          for w in ${{ matrix.whats }}; do
+            cp "$RUNNER_TEMP/try-${w##*:}.spec.ts" e2e/zz-try.spec.ts; echo "=== ${w%%:*}"
+            WHAT=${w%%:*} CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e/${w%%:*} pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1 2>&1 | tee "$RUNNER_TEMP/try.log"
+            [ "${PIPESTATUS[0]}" = 0 ] && grep -qE "[1-9][0-9]* passed" "$RUNNER_TEMP/try.log" || red="$red ${w%%:*}"
+          done
+          [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-${{ matrix.part }}-${{ matrix.what }}", path: "pics/\ntarget/console-e2e/", retention-days: 5, if-no-files-found: ignore }
+        with: { name: "pics-${{ matrix.part }}", path: "pics/\ntarget/console-e2e/", retention-days: 5, if-no-files-found: ignore }
