@@ -1,0 +1,46 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  j0:
+    name: CLIProxyAPI claude bootstrap rebase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HEAD_SHA: e430f9188f34611ad9a8fc8273607dc8abae5990
+      BASE_SHA: b02aac028229a34ae6bde5451134e6d9c511cdac
+      PKGS: ./internal/config ./internal/watcher/... ./internal/runtime/executor/... ./sdk/api/handlers/... ./test/...
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/CLIProxyAPI.git $HEAD_SHA
+          git fetch -q --depth 1 https://github.com/router-for-me/CLIProxyAPI.git $BASE_SHA
+          git checkout -q $HEAD_SHA
+          git log --oneline -1
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: false }
+      - name: Build and format
+        run: |
+          go build -o /tmp/server ./cmd/server
+          f=$(gofmt -l $(git diff --name-only --diff-filter=d $BASE_SHA HEAD | grep '\.go$')); echo "unformatted: [$f]"; [ -z "$f" ]
+      - name: Vet
+        if: always()
+        run: go vet ./internal/config ./internal/watcher/... ./internal/runtime/executor/...
+      - name: Tests
+        if: always()
+        run: |
+          set -o pipefail
+          go test $PKGS 2>&1 | tee /tmp/head.log | grep -E '^(ok|FAIL|panic)|^ *--- FAIL|_test\.go:[0-9]+:'
+      - name: The new tests, repeated
+        if: always()
+        run: go test -count=20 -run 'Bootstrap' ./internal/runtime/executor/ ./internal/runtime/executor/helps/
+      - name: The same on plain dev
+        if: failure()
+        run: |
+          git checkout -q $BASE_SHA
+          go vet ./internal/config ./internal/watcher/... ./internal/runtime/executor/... || true
+          go test $PKGS 2>&1 | grep -E '^(ok|FAIL|panic)|^ *--- FAIL|_test\.go:[0-9]+:' || true
