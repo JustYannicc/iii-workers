@@ -52,36 +52,3 @@ jobs:
           ${{ matrix.run }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-  page:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: "#2808 linked items on the page: style"
-            commit: 18e3bd52144e3f75c7c90a0eb68b231929366ac7
-            run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); pnpm exec biome format $F; f=$?; echo "ChatAside.tsx has three findings of iii's main, so it is left out here"; pnpm exec biome check $(echo "$F" | grep -v "chat/ChatAside.tsx"); b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "format $f biome $b eslint $e words $t"; [ $((f + b + e + t)) = 0 ]
-          - name: "#3035 the pull request button: style"
-            commit: f035391aa7675555dfcd3d7fee14d2c56ec14ce4
-            run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); pnpm exec biome format $F; f=$?; echo "ChatAside.tsx has three findings of iii's main, so it is left out here"; pnpm exec biome check $(echo "$F" | grep -v "chat/ChatAside.tsx"); b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "format $f biome $b eslint $e words $t"; [ $((f + b + e + t)) = 0 ]
-          - name: "#3003 what the side panel shows: style"
-            commit: 3b326ac3e4ecba5caea759ca1b2579e9edaa873f
-            run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); pnpm exec biome format $F; f=$?; echo "ChatAside.tsx has three findings of iii's main, so it is left out here"; pnpm exec biome check $(echo "$F" | grep -v "chat/ChatAside.tsx"); b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "format $f biome $b eslint $e words $t"; [ $((f + b + e + t)) = 0 ]
-          - name: "#3044 running servers in the panel: style"
-            commit: 5b137930bce9463fdc85c0ca6c7b1aa63dbcdd97
-            run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); pnpm exec biome format $F; f=$?; echo "ChatAside.tsx has three findings of iii's main, so it is left out here"; pnpm exec biome check $(echo "$F" | grep -v "chat/ChatAside.tsx"); b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; bash ../../scripts/check-terminology.sh; t=$?; echo "format $f biome $b eslint $e words $t"; [ $((f + b + e + t)) = 0 ]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - run: sudo apt-get install -y ripgrep >/dev/null; npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Run it
-        working-directory: ade/web
-        run: |
-          set +e
-          ${{ matrix.run }}
