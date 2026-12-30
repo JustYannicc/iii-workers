@@ -1,22 +1,28 @@
 // Changing a draft in place. Gmail replaces its message whole, so what the call does not name is taken
-// over from the one there (redraft.ts). A change that takes a file, a picture or formatting out for
-// good is left to the function that asks the person.
+// over from the one there (redraft.ts). A change that takes a file, a picture, or a signature, a quoted
+// mail, links or formatting of its text out for good is left to the function that asks the person.
 import { Effect, Equal, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import { AsksFirst, heldTo } from "./asks.ts";
-import { filesOf, htmlOf, isReadWhole, textAsWritten } from "./body.ts";
+import {
+  filesOf,
+  htmlOf,
+  isReadWhole,
+  textAsWritten,
+  textBesideHtml,
+} from "./body.ts";
 import { FormattingGoes, NotHandedBack, NotKept } from "./compose-contracts.ts";
 import type { DraftChange } from "./compose-contracts.ts";
 import { counted, linesAsHtml, outgoingOf, rawOf } from "./compose.ts";
+import { goneWith } from "./content-goes.ts";
 import {
   describeUpdateAnyDraft,
   updateAnyDraft,
   updateDraft,
 } from "./contracts.ts";
 import { DRAFT, noted, withoutHidden } from "./drafts.ts";
-import { formattingIn } from "./formatting.ts";
 import { filesHeld, placesGone } from "./goes.ts";
 import { Draft, header, peopleHeader } from "./google.ts";
 import { openIn, redrafted } from "./redraft.ts";
@@ -112,7 +118,7 @@ const writtenOf = Effect.fnUntraced(function* writtenOf(
 /** What a change takes out of a draft for good, and which draft that is. */
 interface Goes {
   readonly files_gone: readonly string[];
-  /** What a new text alone takes out of the HTML, in the words of `formattingIn`. */
+  /** What a new text takes out of the old one beside its wording, in the words of `goneWith`. */
   readonly formatting_gone: readonly string[];
   readonly message_id: string;
   readonly pictures_gone: readonly string[];
@@ -135,8 +141,6 @@ const change = <E>(
     );
     const { html } = before;
     const isTextAlone = asked.body !== undefined && asked.html === undefined;
-    const formatting_gone =
-      isTextAlone && html !== null ? formattingIn(html) : [];
     // A draft with HTML keeps one, made of the new text.
     const input =
       isTextAlone && html !== null
@@ -146,22 +150,23 @@ const change = <E>(
     // draft is looked at again.
     const { message, threadId } = yield* outgoingOf(input);
     yield* counted(input, message);
+    const isTextGiven = input.body !== undefined || input.html !== undefined;
+    const formatting_gone = isTextGiven
+      ? goneWith({ html, text: textBesideHtml(payload) }, message, isTextAlone)
+      : [];
     const old = yield* writtenOf(input.account, id, message_id);
     const open = openIn(
       old,
       before,
       input,
-      formatting_gone.length > 0 ? html : null
+      isTextAlone && formatting_gone.length > 0 ? html : null
     );
     if (open.length > 0) {
       return yield* new NotKept({ fields: open, id });
     }
     const written = yield* rawOf(() => redrafted(old, html, input, message));
     // Without another text or other files, the content goes over as it is.
-    const isContentGiven =
-      input.attachments !== undefined ||
-      input.body !== undefined ||
-      input.html !== undefined;
+    const isContentGiven = isTextGiven || input.attachments !== undefined;
     const places = isContentGiven
       ? placesGone(
           old,

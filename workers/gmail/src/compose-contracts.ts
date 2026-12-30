@@ -86,8 +86,9 @@ export class NotKept extends Schema.TaggedError<NotKept>()("NotKept", {
 }
 
 /**
- * A new text alone would take formatting out of the draft that a text cannot make again, and with it
- * the files the call takes out as well. Nothing was changed.
+ * A new text would take a signature, a quoted mail, links or the like out of the draft, or, given
+ * alone, formatting it cannot make again, and with it the files the call takes out as well. Nothing
+ * was changed.
  */
 export class FormattingGoes extends Schema.TaggedError<FormattingGoes>()(
   "FormattingGoes",
@@ -98,7 +99,7 @@ export class FormattingGoes extends Schema.TaggedError<FormattingGoes>()(
     }),
     goes: Schema.Array(Schema.String).annotate({
       description:
-        "What the draft has, such as a signature or 2 links: formatting_gone of gmail::drafts::update-any.",
+        "What the draft has and the new text does not, such as a signature or 2 links: formatting_gone of gmail::drafts::update-any.",
     }),
     id: Schema.String,
   }
@@ -108,7 +109,7 @@ export class FormattingGoes extends Schema.TaggedError<FormattingGoes>()(
       this.files.length === 0
         ? ""
         : `, and of its files number ${this.files.join(", ")}`;
-    return `Nothing was changed: body alone would take this out of draft ${this.id}: ${this.goes.join(", ")}${files}. Give html too, with what should stay (gmail::drafts::get gives it as html), or gmail::drafts::update-any takes it out, once the person approved exactly that call.`;
+    return `Nothing was changed: the new text would take this out of draft ${this.id}: ${this.goes.join(", ")}${files}. Give what should stay in it too, in html where gmail::drafts::get gives the draft's html, or gmail::drafts::update-any takes it out, once the person approved exactly that call.`;
   }
 }
 
@@ -259,7 +260,7 @@ export const DraftChanged = Schema.Struct({
 
 export const updateDraft = defineFunction({
   ...writes,
-  description: `Changes a draft of a Gmail account in place: only what is given changes, and its recipients, copies, blind copies, sender, subject, text, files and other headers stay as they are otherwise, and so does its conversation, though Gmail may move it to another when its subject changes: thread_id says where it is. A list given is all of that field: attachments, given, are all its files, and [] takes them away; a picture the HTML shows is part of the text. A change that would take a file or a picture out for good fails with AsksFirst, changing nothing: gmail::drafts::update-any does it; a file given again with the same type and bytes stays. body or html, given, is all of its text. body alone takes the place of a draft's plain lines; where the draft has more, such as a signature its program marks, a quoted mail, links or pictures in the text, it fails with FormattingGoes, which names them and changes nothing: give html too, with what should stay (gmail::drafts::get gives it), or have gmail::drafts::update-any take it out, which asks the person. reply_to_message_id makes it a reply to that message, forward_message_id adds that message below the text given. The draft keeps its id. Something that could not be kept, such as a picture in the text the new HTML does not show, or a signed or encrypted mail, fails with NotKept, changing nothing. The old headers and text come back as before once Gmail confirms the change, its files only by name. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
+  description: `Changes a draft of a Gmail account in place: only what is given changes, and its recipients, copies, blind copies, sender, subject, text, files and other headers stay as they are otherwise, and so does its conversation, though Gmail may move it to another when its subject changes: thread_id says where it is. A list given is all of that field: attachments, given, are all its files, and [] takes them away; a picture the HTML shows is part of the text. A change that would take a file or a picture out for good fails with AsksFirst, changing nothing: gmail::drafts::update-any does it; a file given again with the same type and bytes stays. body or html, given, is all of its text. Where the draft has a signature, a quoted or forwarded mail, links or pictures that the new text does not have, it fails with FormattingGoes, which names them and changes nothing: take over what should stay, written otherwise or not, from html of gmail::drafts::get, or from its text where it has no html, or have gmail::drafts::update-any take it out, which asks the person. In plain lines a signature is what follows a line of two hyphens, a quoted mail lines that begin with >, and a link an address. html says how the text looks; body alone takes the place of plain lines, and where the draft has more, such as bold words, a list or a table, it fails with FormattingGoes too. reply_to_message_id makes it a reply to that message, forward_message_id adds that message below the text given. The draft keeps its id. Something that could not be kept, such as a picture in the text the new HTML does not show, or a signed or encrypted mail, fails with NotKept, changing nothing. The old headers and text come back as before once Gmail confirms the change, its files only by name. ${LOOK_FIRST} A send already scheduled of it does not go out then. Fails with DraftNotFound when the draft is gone.`,
   error: Schema.Union([ChangeFailure, AsksFirst, FormattingGoes]),
   id: "gmail::drafts::update",
   onBehalf: "nobody_else",

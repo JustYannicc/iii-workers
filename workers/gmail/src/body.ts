@@ -177,6 +177,25 @@ export const textAsWritten = (payload: Part | undefined): string =>
 
 const isMultipart = (part: Part) => typeOf(part).startsWith("multipart/");
 
+/**
+ * The plain text of a message that is not what one of its HTML parts says too: none of what stands in
+ * a choice between a text and an HTML.
+ */
+export const textBesideHtml = (payload: Part | undefined): string => {
+  const beside = (part: Part): readonly string[] => {
+    const parts = partsOf(part);
+    const isChoice =
+      typeOf(part) === "multipart/alternative" && htmlOf(part) !== null;
+    if (parts.length > 0) {
+      return parts
+        .filter((each) => !(isChoice && typeOf(each) === "text/plain"))
+        .flatMap(beside);
+    }
+    return isText(part) && typeOf(part) === "text/plain" ? [decoded(part)] : [];
+  };
+  return payload === undefined ? "" : joined(beside(payload));
+};
+
 /** A file by its name, or its type where it has none, and its size; one of several parts, by them. */
 export const fileSaid = (part: Part): string => {
   const name = part.filename ?? "";
