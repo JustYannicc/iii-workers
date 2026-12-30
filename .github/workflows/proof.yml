@@ -1,0 +1,52 @@
+name: Proof of the review's points for git in the IDE
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  all:
+    name: types, build, all tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: { III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2db96b9ec7563ace5d8a91ae6661aefc5d9702e2 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:without.py" > "$RUNNER_TEMP/without.py"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the page's packages
+        run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
+      - name: A git that speaks German
+        run: |
+          sudo locale-gen en_US.UTF-8 de_DE.UTF-8
+          speaks() { LC_ALL=en_US.UTF-8 LANGUAGE=de git -C / status 2>&1 | grep -q Kein; }
+          speaks || { sudo apt-get update -qq; sudo rm -f /etc/dpkg/dpkg.cfg.d/excludes; sudo apt-get install -y -qq --reinstall git; }
+          speaks && git --version
+      - name: Types, build and all tests
+        working-directory: ide/ui
+        run: |
+          pnpm run build
+          pnpm exec vitest run 2>&1 | tee "$RUNNER_TEMP/out"; [ "${PIPESTATUS[0]}" = 0 ]
+          ! grep -qE 'Tests .*skipped' "$RUNNER_TEMP/out"
+  without:
+    name: each piece taken out, and a test fails
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: { III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2db96b9ec7563ace5d8a91ae6661aefc5d9702e2 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:without.py" > "$RUNNER_TEMP/without.py"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install the page's packages
+        run: npm install -g --silent pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]') && pnpm install --frozen-lockfile --filter '@iii-workers/shell-ui...'
+      - name: One piece at a time
+        working-directory: ide/ui
+        run: python3 "$RUNNER_TEMP/without.py"
