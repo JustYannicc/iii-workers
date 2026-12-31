@@ -1,4 +1,4 @@
-name: "#2740: the random rounds once more, a message has its files"
+name: "The box of the browser that writes: before and after this morning (a comparison, faults turn nothing red)"
 on:
   push:
     branches: ["proof/**"]
@@ -12,14 +12,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 3", set: "SLOW=3000 FROM=73000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
-          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
-          - { what: "WITHOUT the repair: the test has to see it, so faults are right here", set: "SLOW=3000 FROM=71000", commit: 3901196871c5cc1473a007826919a7096fb33bf1, judged: "must-fail" }
+          - { what: "step C: round 72062 alone", set: "SHOW=1 RUNS=1 SLOW=3000 FROM=72062", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
+          - { what: "step C: slow answers, part 1", set: "SLOW=3000 FROM=71000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
+          - { what: "step C: slow answers, part 2", set: "SLOW=3000 FROM=72000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
+          - { what: "step C: slow answers, part 3", set: "SLOW=3000 FROM=73000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
+          - { what: "step C: breaks, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
+          - { what: "step C: breaks, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
+          - { what: "step C: breaks, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
+          - { what: "before my repairs: round 72062 alone", set: "SHOW=1 RUNS=1 SLOW=3000 FROM=72062", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
+          - { what: "before my repairs: slow answers, part 1", set: "SLOW=3000 FROM=71000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
+          - { what: "before my repairs: slow answers, part 2", set: "SLOW=3000 FROM=72000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
+          - { what: "before my repairs: slow answers, part 3", set: "SLOW=3000 FROM=73000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
+          - { what: "before my repairs: breaks, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
+          - { what: "before my repairs: breaks, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
+          - { what: "before my repairs: breaks, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -32,9 +38,9 @@ jobs:
       - name: 600 rounds with a draft, 600 with a file
         working-directory: ade/web
         run: |
-          c=0; env OTHERS=1 RUNS=600 PATIENCE=300000 TOLD="$RUNNER_TEMP/told.txt" ${{ matrix.set }} pnpm exec vitest run src/hooks/draft-fuzz.test.tsx --silent=false > "$RUNNER_TEMP/log.txt" 2>&1 || c=$?
-          cat "$RUNNER_TEMP/told.txt"; tail -12 "$RUNNER_TEMP/log.txt"
+          c=0; env RUNS=600 PATIENCE=5000 TOLD="$RUNNER_TEMP/told.txt" ${{ matrix.set }} pnpm exec vitest run src/hooks/draft-fuzz.test.tsx --silent=false > "$RUNNER_TEMP/log.txt" 2>&1 || c=$?
+          cat "$RUNNER_TEMP/told.txt"; tail -12 "$RUNNER_TEMP/log.txt"; grep -q "went wrong" "$RUNNER_TEMP/told.txt" || { echo "the test did not run"; exit 1; }
           case "${{ matrix.judged }}" in yes) exit $c ;; must-fail) [ "$c" != 0 ] && grep -q "went wrong" "$RUNNER_TEMP/told.txt" ;; esac
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: failure()
+        if: always()
         with: { name: "log-${{ strategy.job-index }}", path: "${{ runner.temp }}/log.txt", retention-days: 3 }
