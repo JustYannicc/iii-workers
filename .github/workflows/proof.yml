@@ -1,0 +1,63 @@
+name: What the React Compiler saves on workers' pages
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 832d2db784293b630d1eec176e69c56d314c9a78
+  PAGES: "ade:console kanban:kanban cron:cron state:state database:database ide:ide iii-directory:iii-directory browser:browser mcp-client:mcp-client"
+jobs:
+  measure:
+    name: Nine pages, with and without
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git show "$GITHUB_SHA:measure.mjs" > ade/web/measure.mjs; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: iii's engine and its released workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: Packages and a browser
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+          sed -i 's/^const DevAgentation = import.meta.env.DEV$/const DevAgentation = false/' src/main.tsx
+          pnpm exec playwright install --with-deps chromium
+      - name: Each page built twice
+        run: |
+          mkdir -p "$RUNNER_TEMP/plain" "$RUNNER_TEMP/compiled"
+          for pair in $PAGES; do
+            w=${pair%%:*}; s=${pair#*:}; cd "$GITHUB_WORKSPACE/$w/ui"
+            sed -i '/^  reactCompiler:/d' build.mjs; cp build.mjs "$RUNNER_TEMP/build.mjs"
+            for how in plain compiled; do
+              cp "$RUNNER_TEMP/build.mjs" build.mjs
+              [ $how = plain ] || sed -i "0,/scope: '$s'/s//reactCompiler: true, scope: '$s'/" build.mjs
+              rm -rf dist; if node build.mjs > "$RUNNER_TEMP/$how-$s.log" 2>&1; then cp -r dist "$RUNNER_TEMP/$how/$s"; else echo "NOT BUILT $how $s"; tail -5 "$RUNNER_TEMP/$how-$s.log"; fi
+            done
+            a=$(cat "$RUNNER_TEMP/plain/$s"/*.js | wc -c); b=$(cat "$RUNNER_TEMP/compiled/$s"/*.js | wc -c); echo "SIZE $s $a $b $(grep -oE '[0-9]+ place\(s\) left out' "$RUNNER_TEMP/compiled-$s.log" | tail -1)"
+          done
+      - name: Measure
+        working-directory: ade/web
+        run: |
+          for i in $(seq 200); do $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && break; sleep 2; done
+          $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+          for round in 1 2; do for how in plain compiled; do
+            over=; for pair in $PAGES; do s=${pair#*:}; [ -d "$RUNNER_TEMP/$how/$s" ] && over+="${over:+,}$s=$RUNNER_TEMP/$how/$s"; done
+            III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 III_WORKER_UI_OVERRIDES=$over node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 & V=$!
+            for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && break; sleep 1; done
+            timeout 420 node measure.mjs "$how" "$round" "$RUNNER_TEMP/pictures" $PAGES || { tail -20 "$RUNNER_TEMP/vite.log"; }
+            kill $V; wait $V || true
+          done; done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
