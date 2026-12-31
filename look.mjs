@@ -35,11 +35,15 @@ const open = async (prepare) => {
   return { page, row }
 }
 const menu = async (page, row, item) => {
+  // It stays open after an export: the next one is a click away.
+  const there = page.getByRole('menuitem', { name: item })
+  if (await there.isVisible().catch(() => false)) return there
   await row.hover(); await page.getByRole('button', { name: `more actions for ${TITLE}` }).first().click()
   const sub = page.getByRole('menuitem', { name: 'Export' }); await sub.hover(); await sub.click().catch(() => {})
   const entry = page.getByRole('menuitem', { name: item }); await entry.waitFor()
   return entry
 }
+const there = (page) => page.getByRole('menuitem', { name: 'Copy as Markdown' })
 const whole = (text) => Array.from({ length: TURNS }, (_, n) => n).filter((n) => !text.includes(`Question number ${n}.`) || !text.includes(`Answer number ${n}, `))
 try {
   const { page, row } = await open()
@@ -56,6 +60,7 @@ try {
   await page.getByText('Chat downloaded.', { exact: true }).waitFor(); check('the notice says so, with nothing held back to report', true); await page.screenshot({ path: `${OUT}/downloaded.png` })
   await (await menu(page, row, 'Copy as Markdown')).click(); await page.getByText('Chat copied.', { exact: true }).waitFor()
   const copied = await page.evaluate(() => navigator.clipboard.readText())
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await there(page).waitFor({ state: 'hidden' }); check('Escape closes the menu', true)
   check('the copy has every question and answer', whole(copied).length === 0); check('what the worker hides is out of the copy', !copied.includes('MADEUPSECRET') && copied.includes('[redacted]'))
   await page.context().close()
 } catch (e) { check('the export went through', false, String(e.message).slice(0, 500)) }
