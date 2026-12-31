@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 605ad2db4bd372f8add48f065ff1133a1a84232e && git checkout -q 605ad2db4bd372f8add48f065ff1133a1a84232e
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ca95ce75f4541befbcd4b611f19a94cf3cc21614 && git checkout -q ca95ce75f4541befbcd4b611f19a94cf3cc21614
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -27,34 +27,76 @@ jobs:
       - if: matrix.what == 'style'
         run: |
           f=0; pnpm --filter chat-app lint:design || f=1
-          (cd ade/web && pnpm exec biome check src/components/chat/ProviderConfigurationPanel.test.tsx src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/form-handoff.test.tsx src/pages/Configuration/lib/schema/secret.test.ts src/pages/Configuration/lib/schema/secret.ts src/pages/Configuration/tabs/WorkersTab/ConflictNotice.tsx src/pages/Configuration/tabs/WorkersTab/SaveBar.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/api.ts src/pages/Configuration/tabs/WorkersTab/errors.ts src/pages/Configuration/tabs/WorkersTab/hooks.test.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/tabs/WorkersTab/merge.test.ts src/pages/Configuration/tabs/WorkersTab/merge.ts src/pages/Workers/components/WorkerConfigurationPanel.test.tsx) || f=1
+          (cd ade/web && pnpm exec biome check src/components/chat/ProviderConfigurationPanel.test.tsx src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/form-handoff.test.tsx src/pages/Configuration/lib/schema/secret.test.ts src/pages/Configuration/lib/schema/secret.ts src/pages/Configuration/tabs/WorkersTab/ConflictNotice.tsx src/pages/Configuration/tabs/WorkersTab/SaveBar.tsx src/pages/Configuration/tabs/WorkersTab/replaced.ts e2e/settings-changed-elsewhere.spec.ts src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/api.ts src/pages/Configuration/tabs/WorkersTab/errors.ts src/pages/Configuration/tabs/WorkersTab/hooks.test.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/tabs/WorkersTab/merge.test.ts src/pages/Configuration/tabs/WorkersTab/merge.ts src/pages/Workers/components/WorkerConfigurationPanel.test.tsx) || f=1
           sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh || f=1
           exit $f
-  old:
-    name: the new tests are red on the old code
+  # The engine that compares (iii-hq/iii#2947), from source.
+  engine:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 605ad2db4bd372f8add48f065ff1133a1a84232e c3c672c9c5ca288c470288c0261b45d3e5c886be && git checkout -q 605ad2db4bd372f8add48f065ff1133a1a84232e
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 428ec63949c05004e835498e252294b548a7e23b && git checkout -q FETCH_HEAD
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo build --locked -p iii --all-features && target/debug/iii --version
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: engine, path: target/debug/iii, retention-days: 1 }
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ca95ce75f4541befbcd4b611f19a94cf3cc21614 && git checkout -q FETCH_HEAD
+      - uses: ./.github/actions/harness-stack
+        with: { profile: ci, bin-dir: bin, compile-cache: "false" }
+      - run: pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+      - run: tar --zstd -cf stack.tar.zst bin ade/web/dist
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: stack, path: stack.tar.zst, compression-level: 0, retention-days: 1 }
+  browser:
+    name: a save in the same moment, on an engine that ${{ matrix.engine }}
+    needs: [engine, stack]
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [ignores expected, compares]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ca95ce75f4541befbcd4b611f19a94cf3cc21614 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { path: got }
+      - name: The stack, and this job's engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          (cd "$(git rev-parse --show-toplevel)/ade/web" && git checkout -q c3c672c9c5ca288c470288c0261b45d3e5c886be -- src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/lib/schema/secret.ts)
-          pnpm exec vitest run src/components/chat/ProviderConfigurationPanel.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/lib/schema/secret.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/old.json || true
-          cat > /tmp/look.mjs <<'JS'
-          import { readFileSync } from 'node:fs'
-          const names = ['does not ask again about a conflict that typing has settled', 'puts a draft on top of what changed while the router was away', 'keeps a draft when the router goes away again before it was read', 'still asks after the router was away for a moment', 'does not show an older read again once the save is through', 'does not show an older read again when somebody saved the same', 'takes a change it was told of during a write that failed', 'does not go back to an older read that answers after the one of Save', 'does not write what an overtaken read would put back', 'gives up, and says so, when every read of Save is overtaken', 'reads once more when a later read answered before the one of Save', 'hides a field whose name fits a pattern by its schema', 'hides what a pattern it cannot read may be about', 'hides an address or a text that carries a password', 'hides the argument after a flag that names a secret']
-          const all = JSON.parse(readFileSync('/tmp/old.json', 'utf8')).testResults.flatMap((f) => f.assertionResults)
-          let bad = 0
-          for (const name of names) {
-            const found = all.filter((t) => t.title === name)
-            const red = found.length > 0 && found.every((t) => t.status === 'failed')
-            console.log(red ? 'red as it should be' : 'NOT RED', '|', found.length, '|', name)
-            if (!red) bad = 1
-          }
-          console.log('also red:', all.filter((t) => t.status === 'failed' && !names.includes(t.title)).map((t) => t.title))
-          process.exit(bad)
-          JS
-          node /tmp/look.mjs
+          rm -rf ade/web/dist && tar --zstd -xf got/stack/stack.tar.zst && chmod +x bin/*
+          if [ "${{ matrix.engine }}" = compares ]; then cp got/engine/iii bin/iii; else
+            curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+            cp "$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" bin/iii
+          fi
+          chmod +x bin/iii && bin/iii --version && ls -la bin
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The browser
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch(() => process.exit(1))"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: The pull request's browser test
+        working-directory: ade/web
+        run: |
+          # Only for this run: says which engine it met, and keeps a picture of what the form says.
+          S=e2e/settings-changed-elsewhere.spec.ts
+          sed -i "s|^  return { compares, read, field, save }|  console.log('COMPARES', compares)\n  await page.waitForTimeout(1500)\n  await page.screenshot({ path: process.env.TRY_PICS + '/' + String(compares) + '-' + Object.keys(patch)[0] + '.png' })\n&|" $S
+          grep -n "COMPARES" -A3 $S
+          B=$GITHUB_WORKSPACE/bin; mkdir -p $GITHUB_WORKSPACE/pics
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics
+          pnpm exec playwright test $S --reporter=line --workers=1 --repeat-each=3 | tee /tmp/out.txt; r=${PIPESTATUS[0]}
+          want=false; [ "${{ matrix.engine }}" = compares ] && want=true
+          [ "$(grep -c "COMPARES $want" /tmp/out.txt)" = 6 ] || { echo "this engine isn't the one meant"; exit 1; }
+          exit $r
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics ${{ matrix.engine }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
