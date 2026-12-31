@@ -1,0 +1,57 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  types:
+    name: "what is typed goes behind a chip: types and style"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 8cd9cde95b78bdac3d99d3e4a2025dfb716309e0
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work/ade/web; set +e
+          npx tsc --noEmit -p tsconfig.app.json; y=$?; npx tsc --noEmit -p tsconfig.e2e.json; z=$?; pnpm exec biome check --diagnostic-level=error src/components/chat/lexical/PillArrowNavPlugin.tsx src/components/chat/lexical/PillArrowNavPlugin.test.ts src/components/chat/writing-key.ts src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/DraftEditor.test.tsx e2e/composer-taps.spec.ts; b=$?; npx eslint --quiet src/components/chat/lexical/PillArrowNavPlugin.tsx src/components/chat/writing-key.ts src/components/chat/composer/tiptap/keys.ts; e=$?
+          echo "types $y $z biome $b eslint $e"; [ $((y + z + b + e)) = 0 ]
+  tests:
+    name: "what is typed goes behind a chip: the tests of both boxes"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 8cd9cde95b78bdac3d99d3e4a2025dfb716309e0
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work/ade/web && npx vitest run src/components/chat/lexical src/components/chat/composer src/components/chat/LexicalShell.test.tsx src/components/chat/Composer
+  browser:
+    name: "what is typed goes behind a chip: a tap in Chromium"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: 8cd9cde95b78bdac3d99d3e4a2025dfb716309e0
+    steps:
+      - name: Get the commit
+        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+      - name: Run
+        run: |
+          cd work/ade/web && npx playwright install --with-deps chromium > /dev/null && npx playwright test e2e/composer-taps.spec.ts --workers=1
