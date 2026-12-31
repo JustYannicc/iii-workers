@@ -1,50 +1,29 @@
-name: Proof of a public commit of the workers fork
+name: What a deep test of the harness takes on the stack
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { COMMIT: c8e5fdb1a329a10308adf7f3582b4ae181768c75, III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
 jobs:
-  live:
-    name: "The Workflows page in a running console"
+  look:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "iii's main", repo: "https://github.com/iii-hq/workers.git", commit: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
+          - { name: "Standing rules", repo: "https://github.com/JustYannicc/workers.git", commit: 99eec79c09444bbd96a084eb375cdbceaa6cbca3 }
+          - { name: "A session's end", repo: "https://github.com/JustYannicc/workers.git", commit: 28f3d5f7191ec2b6b75d0e8c0fd628157687b36d }
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 40
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - name: Get the commit and the try
+      - name: Get the commit and the tools
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = $COMMIT && git log --oneline -1
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"; mkdir -p "$RUNNER_TEMP/stack/agents"
-          git show "$GITHUB_SHA:live/live.mjs" > ade/web/live.mjs; git show "$GITHUB_SHA:live/model.mjs" > "$RUNNER_TEMP/model.mjs"; git show "$GITHUB_SHA:live/stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: The worker with its page, from this commit
-        env: { SKIP_UI_BUILD: "1" }
-        run: |
+          git init -q . && git fetch -q --depth 1 ${{ matrix.repo }} ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"; for f in look.sh frames.py; do git show "$GITHUB_SHA:stack/$f" > "$RUNNER_TEMP/$f"; done
+          sudo apt-get install -y -q gdb jq > /dev/null; mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
           rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" workflow
-          cd workflow && cargo build --locked --bin workflow
-      - name: A browser
-        run: cd ade/web && pnpm exec playwright install --with-deps chromium
-      - name: iii's engine and its released workers
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
-          nohup node "$RUNNER_TEMP/model.mjs" > "$RUNNER_TEMP/model.log" 2>&1 &
-          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
-          sleep 1
-      - name: The worker beside them
-        run: |
-          has() { $III call --engine ws://127.0.0.1:27630 "$1" --json "$2" > /dev/null 2>&1; }
-          for i in $(seq 150); do has harness::chat-settings::get '{}' && has approval::list-pending '{}' && break; sleep 2; done
-          has approval::list-pending '{}' || { tail -80 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
-          III_URL=ws://127.0.0.1:27630 nohup workflow/target/debug/workflow > "$RUNNER_TEMP/workflow.log" 2>&1 &
-          for i in $(seq 60); do has workflow::list-all '{"offset":0}' && curl -fs -o /dev/null http://127.0.0.1:27631/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/workflow.log"; exit 1
-      - name: Try it
-        working-directory: ade/web
-        run: timeout 600 node live.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/model.log"; tail -40 "$RUNNER_TEMP/workflow.log"; tail -30 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
-        with: { name: live-pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
+      - name: Look
+        working-directory: harness
+        run: bash "$RUNNER_TEMP/look.sh" turn_loop::stack_tests::gate_away::a_call_that_waited_for_the_gate_stays_in_the_chats_folder
