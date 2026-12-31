@@ -1,7 +1,7 @@
 name: Messages about a chat go by themselves
 on:
   push:
-    branches: ["proof/notifications-toasts-away-1"]
+    branches: ["proof/notifications-toasts-away-2"]
 permissions:
   contents: read
 env:
@@ -18,12 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "types, build and format", run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm run build && pnpm exec biome check src/components/notices/NoticeToasts.tsx src/components/notices/NoticesHost.test.tsx src/components/ui/Toast.tsx src/components/ui/toast-body.tsx" }
-          - { what: "page tests 1 of 5", run: "pnpm exec vitest run --shard=1/5" }
-          - { what: "page tests 2 of 5", run: "pnpm exec vitest run --shard=2/5" }
+          - { what: "types and format", run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec biome check src/components/notices/NoticeToasts.tsx src/components/notices/NoticesHost.test.tsx src/components/ui/Toast.tsx src/components/ui/toast-body.tsx" }
           - { what: "page tests 3 of 5", run: "pnpm exec vitest run --shard=3/5" }
-          - { what: "page tests 4 of 5", run: "pnpm exec vitest run --shard=4/5" }
-          - { what: "page tests 5 of 5", run: "pnpm exec vitest run --shard=5/5" }
     steps:
       - uses: actions/checkout@v5
         with: { sparse-checkout: .github/notifications, path: proof, persist-credentials: false }

@@ -90,7 +90,7 @@ index 2580926e76..e94675c37f 100644
          onReadable: (readable) => desk.readable(notice, readable),
        },
 diff --git a/ade/web/src/components/notices/NoticesHost.test.tsx b/ade/web/src/components/notices/NoticesHost.test.tsx
-index 5c976c8120..e910c71c54 100644
+index 5c976c8120..dd652e66a4 100644
 --- a/ade/web/src/components/notices/NoticesHost.test.tsx
 +++ b/ade/web/src/components/notices/NoticesHost.test.tsx
 @@ -9,7 +9,7 @@ import { ringForCompletionEvent } from '@/lib/completion-bell'
@@ -126,7 +126,7 @@ index 5c976c8120..e910c71c54 100644
      await show(notice())
      await show(notice({ id: 'n-b', session_id: 'chat-b', kind: 'done' }))
      expect(region()?.textContent).toContain('Chat completed')
-@@ -348,6 +355,36 @@ describe('NoticesHost', () => {
+@@ -348,6 +355,40 @@ describe('NoticesHost', () => {
      await pass(DONE_TOAST_MS + 1_000)
      expect(region()?.textContent).not.toContain('Chat completed')
      expect(region()?.textContent).toContain('A chat needs you')
@@ -138,7 +138,10 @@ index 5c976c8120..e910c71c54 100644
 +    '%s: waits for somebody, and has its whole time once they are back',
 +    async (kind) => {
 +      await mount()
-+      await show(notice({ kind }))
++      const told = notice({ kind })
++      // The harness goes on naming it: nobody has settled it.
++      mocks.call.mockResolvedValue({ ok: true, open: [told] })
++      await show(told)
 +      await pass(LONG_TOAST_MS * 3 + 700)
 +      expect(readable()).toHaveLength(1)
 +      await used()
@@ -153,6 +156,7 @@ index 5c976c8120..e910c71c54 100644
 +    await mount()
 +    await used()
 +    const asked = notice()
++    mocks.call.mockResolvedValue({ ok: true, open: [asked] })
 +    await show(asked)
 +    await pass(LONG_TOAST_MS + 1_500)
 +    expect(readable()).toEqual([])
@@ -163,7 +167,7 @@ index 5c976c8120..e910c71c54 100644
    })
  
    it('N15: four chats are one line, with nothing to open', async () => {
-@@ -468,19 +505,27 @@ describe('what agents and programs send', () => {
+@@ -468,19 +509,27 @@ describe('what agents and programs send', () => {
      setChatCapabilitiesForTests({ notices: true, notifications: true })
      answers([sent])
      await mount()
