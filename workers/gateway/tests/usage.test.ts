@@ -141,6 +141,26 @@ test.each([
   }
 );
 
+test.each([
+  [{ type: "text", text: "abc" }, 3],
+  [{ type: "arguments_delta", arguments: '{"a":1}' }, 7],
+  [{ type: "thought_summary", content: { type: "text", text: "é" } }, 2],
+  [{ type: "image", mime_type: "image/png", data: "AQID" }, 4],
+  [{ type: "thought_signature", signature: "not output" }, 0],
+] as const)(
+  "an Interactions stream cut off before its counts has what was sent %j",
+  (delta, expected) => {
+    const reader = usageReader(true, { countDeltas: true });
+    const data = { delta, event_type: "step.delta", index: 0 };
+    reader.feed(
+      Buffer.from(`event: step.delta\ndata: ${JSON.stringify(data)}\n\n`)
+    );
+    reader.done();
+    const { streamedOutput, reportedReasoning } = reader.cancellation;
+    assert.equal(streamedOutput + reportedReasoning, expected);
+  }
+);
+
 test("an empty input placeholder on message_start is absent until real usage arrives", () => {
   const initial =
     'data: {"type":"message_start","message":{"usage":{"input_tokens":0,"output_tokens":0}}}\n\n';
