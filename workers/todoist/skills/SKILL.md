@@ -77,7 +77,7 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - `todoist::reminders::create`, `todoist::reminders::update` and `todoist::reminders::delete` — remind the person of a task, change when, or remove the reminder for good (asks the person).
 - `todoist::filters::list` — saved filters; each `query` is a `filter` for `todoist::tasks::list`.
 - `todoist::filters::create`, `todoist::filters::update` and `todoist::filters::delete` — save a filter, change it, or remove it for good (asks the person).
-- `todoist::on-task-changed` — the task event: observe it, never call it (only todoist does).
+- `todoist::on-task-changed` — the task event, of one account (the default, unless the setting `events_account` names another): observe it, never call it (only todoist does).
 - `todoist::tasks::watch` — follow one task for this chat until it is completed or gone; `todoist::tasks::unwatch` stops, `todoist::tasks::watch-status` says how it stands. Observe `todoist::tasks::on-event` first.
 
 ## Observing events
