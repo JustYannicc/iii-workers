@@ -18,7 +18,7 @@ jobs:
       - &get
         name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d4c919b40673ecea38390677a42b08ca7ce8c0e4 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a08dd06c2024c19e5eabc553b124e86598bb1803 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - &node
         uses: actions/setup-node@v5
@@ -83,3 +83,18 @@ jobs:
       - run: |
           pip install --quiet pytest pytest-xdist pyyaml
           pytest -n auto -q .github/scripts/tests
+      - run: python3 -B atlassian/evals/skill/run.py --self-test
+  program:
+    name: "atlassian: the program, for its eval"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *get
+      - *rust
+      - run: cargo build --locked --release --manifest-path atlassian/Cargo.toml --bin atlassian --target-dir "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atlassian
+          path: ${{ runner.temp }}/out/release/atlassian
+          retention-days: 3
+          if-no-files-found: error
