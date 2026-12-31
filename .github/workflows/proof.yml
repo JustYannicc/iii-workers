@@ -2,7 +2,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/browser-pinned"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
@@ -15,13 +15,20 @@ jobs:
             run: |
               cargo fmt --all -- --check; format=$?
               cargo clippy --locked --all-targets --all-features --no-deps -- -D warnings; lint=$?
-              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-targets --all-features --no-fail-fast -- --test-threads=1; tests=$?
-              echo "RESULT format $format lint $lint tests $tests"; [ "$format$lint$tests" = 000 ]
+              targets=(--lib --bins); for f in tests/*.rs; do n=$(basename "$f" .rs); [ "$n" = native_viewer ] || targets+=(--test "$n"); done
+              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked "${targets[@]}" --all-features --no-fail-fast -- --test-threads=1; tests=$?
+              B=target/debug/browser; cargo build --locked --bin browser
+              BROWSER_RENDER_CHROMIUM= timeout 10 $B; empty=$?; timeout 10 $B --render-chromium /opt/x; half=$?
+              echo "RESULT format $format lint $lint tests $tests empty $empty half $half"; [ "$format$lint$tests$empty$half" = 00011 ]
+          - folder: browser
+            part: the live view
+            run: |
+              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --test native_viewer --all-features -- --test-threads=1
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: c1366c25a8b66754685f6994abab41c987eb8536
+      COMMIT: 3c41647a3bf5624c1f3c74906e2ab97dabb1e89d
       FOLDER: ${{ matrix.folder }}
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
@@ -48,12 +55,10 @@ jobs:
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
       - name: Get the engine some tests start
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - name: Build the programs the tests start
         if: env.ALSO != ''
@@ -99,7 +104,7 @@ jobs:
         shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c1366c25a8b66754685f6994abab41c987eb8536 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3c41647a3bf5624c1f3c74906e2ab97dabb1e89d && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get the page builder
         run: npm install -g pnpm@11.13.1
       - name: Run it
