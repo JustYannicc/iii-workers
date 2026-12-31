@@ -17,7 +17,7 @@ const note: Item = {
   audio: "",
   id,
   createdAt: 1,
-  text: "Take snow chains",
+  text: "Take snow chains and a shovel along for the drive to the Alps",
   source: "mac",
 };
 const olderId = "f39440d4-146c-42dc-bc2d-86fe069f5573";
@@ -60,7 +60,7 @@ test("title permissions depend on configuration at save, not client clocks or re
     ...note,
     id: olderId,
     createdAt: 8_000_000_000_000_000,
-    text: "Earlier private text",
+    text: "Earlier private text about the drive to the Alps",
   };
   await run(save(old, undefined));
   await run(submit(old));
@@ -84,7 +84,7 @@ test("a rejected answer spends at most two attempts even across fresh worker lay
   assert.equal(turns().length, 2);
   assert.equal(records.get(id)?.titleAttempts, 2);
   const saved = await run(detail(id));
-  assert.equal(saved.title, note.text);
+  assert.equal(saved.title, "Take snow chains and a shovel along…");
 });
 
 test("a long German answer is clipped and saved on the first pass", async () => {
@@ -205,14 +205,14 @@ test("enabling a model admits only new notes, even after retries and late transc
     titleOlderNotes: false,
   });
   const off = admission.pipe(Layer.provide(disabled));
-  const bytes = Buffer.from("Private legacy text");
+  const bytes = Buffer.from("Private legacy text about the drive to the Alps");
   const text = refOf(olderId, "text", bytes);
   storage.objects.set(text.key, bytes);
   records.set(olderId, { ...note, id: olderId, text, wav: null, version: 1 });
   const savedOff = {
     ...note,
     id: "30000000-0000-4000-8000-000000000001",
-    text: "Private disabled note",
+    text: "Private disabled note about the drive to the Alps",
   };
   await run(save(savedOff, undefined).pipe(Effect.provide(off)));
   const voice: Item = {
@@ -225,7 +225,7 @@ test("enabling a model admits only new notes, even after retries and late transc
   const retry = {
     ...note,
     id: "30000000-0000-4000-8000-000000000003",
-    text: "Private retry",
+    text: "Private retry about the drive to the Alps",
   };
   await run(save(retry, undefined).pipe(Effect.provide(off)));
   const receipt = await run(submit(retry));

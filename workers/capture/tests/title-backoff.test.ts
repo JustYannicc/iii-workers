@@ -14,14 +14,21 @@ import { save } from "../src/store.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
 const id = "a663f77c-e6e2-4c33-8e19-a11b82168c99";
-const timeoutFailure = () => Effect.fail(new Cause.TimeoutError());
+const away = () =>
+  Effect.fail(
+    new AiError.AiError({
+      method: "generateObject",
+      module: "LanguageModel",
+      reason: new AiError.InternalProviderError({ description: "away" }),
+    })
+  );
 
 const item: Item = {
   audio: "",
   createdAt: 1,
   id,
   source: "mac",
-  text: "Plan the Alpine route",
+  text: "Plan the Alpine route for the long weekend in June",
 };
 
 const setup = async () => {
@@ -49,13 +56,13 @@ test("provider failures back off without using an answer attempt and can recover
   let calls = 0;
   const unavailable = () => {
     calls += 1;
-    return timeoutFailure();
+    return away();
   };
 
   await one(initial, unavailable);
   const afterFailure = records.get(id);
   assert.ok(afterFailure);
-  assert.equal(afterFailure.titleAttempts, undefined);
+  assert.equal(afterFailure.titleAttempts, 0);
   assert.equal(afterFailure.titleFailures, 1);
   assert.ok((afterFailure.titleRetryAt ?? 0) > Date.now());
   assert.equal(afterFailure.titleLeaseUntil, undefined);
@@ -220,7 +227,7 @@ test("an active persisted lease prevents another pass from calling the model", a
   assert.equal(records.get(id)?.titleLeaseUntil, leased.titleLeaseUntil);
 });
 
-test("title storage failure backs off without spending an answer and a new model resets it", async () => {
+test("title storage failure spends its answer, backs off and a new model tries once more", async () => {
   const { records, one, storage } = await setup();
   const initial = records.get(id);
   assert.ok(initial);
@@ -231,7 +238,7 @@ test("title storage failure backs off without spending an answer and a new model
   const backedOff = records.get(id);
   assert.ok(backedOff);
   assert.equal(backedOff.title, undefined);
-  assert.equal(backedOff.titleAttempts, undefined);
+  assert.equal(backedOff.titleAttempts, 1);
   assert.equal(backedOff.titleFailures, 1);
   assert.equal(backedOff.titleRetryKey, "model-a");
   assert.ok((backedOff.titleRetryAt ?? 0) > Date.now());
@@ -259,7 +266,7 @@ test("title storage failure backs off without spending an answer and a new model
   assert.equal(records.get(id)?.titleRetryKey, undefined);
 });
 
-test("adapter defects back off and do not spend answer attempts", async () => {
+test("a request without a known end counts and backs off", async () => {
   const { records, one } = await setup();
   const initial = records.get(id);
   assert.ok(initial);
@@ -268,18 +275,23 @@ test("adapter defects back off and do not spend answer attempts", async () => {
 
   const failed = records.get(id);
   assert.ok(failed);
-  assert.equal(failed.titleAttempts, undefined);
+  assert.equal(failed.titleAttempts, 1);
   assert.equal(failed.titleFailures, 1);
   assert.equal(failed.titleRetryKey, "model-a");
   assert.ok((failed.titleRetryAt ?? 0) > Date.now());
   assert.equal(failed.titleLeaseUntil, undefined);
+
+  const due = { ...failed, titleRetryAt: 0 };
+  records.set(id, due);
+  await one(due, () => Effect.fail(new Cause.TimeoutError()));
+  assert.equal(records.get(id)?.titleAttempts, 2);
 });
 
 test("a new settings key resets the operational delay after another outage", async () => {
   const { records, one } = await setup();
   const initial = records.get(id);
   assert.ok(initial);
-  const unavailable = timeoutFailure;
+  const unavailable = away;
 
   await one(initial, unavailable, () => Effect.succeed(true), "model-a");
   const first = records.get(id);

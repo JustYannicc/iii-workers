@@ -48,9 +48,10 @@ export const createRef = (
     return { current: yield* getRef(key), swapped: false } as const;
   });
 
-/** What a reader sees of a transcription: a renewed lease or another try changes neither. */
-const progressOf = ({ transcript, transcription }: CaptureRecord) => ({
+/** What a reader sees change after a save: a renewed lease or another try changes none of it. */
+const progressOf = ({ title, transcript, transcription }: CaptureRecord) => ({
   status: transcription?.status,
+  title: title?.key,
   transcript: transcript?.key,
 });
 
@@ -68,7 +69,7 @@ const tellMoved = (id: string) =>
 
 /** Only enrich the version we read. A later transcript invalidates an in-flight title. */
 export const enrich = (expected: CaptureRecord, value: CaptureRecord) => {
-  // Once a capture is saved, every change of its transcription is written here.
+  // Once a capture is saved, every change of its transcription and its title is written here.
   const tell = isDeepStrictEqual(progressOf(expected), progressOf(value))
     ? Effect.void
     : tellMoved(expected.id);

@@ -144,8 +144,9 @@ const announced = (world: ReturnType<typeof storeWorld>) => {
   return steps;
 };
 
-test("each step of a transcription is announced by the capture's id, and a title is not", async () => {
+test("each step of a transcription is announced by the capture's id, and its title too", async () => {
   const { run, state, world } = await setup();
+  state.text = "Take the train to the mountains early on Saturday";
   await run(recording(id));
   assert.deepEqual(announced(world), []);
   await run(request);
@@ -167,7 +168,7 @@ test("each step of a transcription is announced by the capture's id, and a title
   assert.ok(record);
   await run(titleOne(record, () => Effect.succeed("Train")));
   assert.ok(world.records.get(id)?.title);
-  assert.deepEqual(announced(world), steps);
+  assert.deepEqual(announced(world), [...steps, "transcript"]);
 });
 
 test("an announcement that fails costs no step of the transcription", async () => {
@@ -372,7 +373,7 @@ test.each([
           id,
           source: "mac",
           audio: "wav",
-          text: "Check the train",
+          text: "Check the train to the mountains for early Saturday",
           createdAt: 1,
         },
         new Uint8Array([2])
