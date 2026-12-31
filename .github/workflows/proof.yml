@@ -1,0 +1,43 @@
+name: The suggested next message asks the router
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "harness tests (#3034)", commit: 582bdde5c4ab16811cccf52c1f1426e3c19516e0, worker: harness, run: tests }
+          - { what: "harness clippy (#3034)", commit: 582bdde5c4ab16811cccf52c1f1426e3c19516e0, worker: harness, run: clippy }
+          - { what: "harness titles and suggestion (#3064)", commit: 5079449ad9f48cd3ed2603d1240ca5e782e41cf8, worker: harness, run: titles }
+          - { what: "router's cases (#3064)", commit: 5079449ad9f48cd3ed2603d1240ca5e782e41cf8, worker: llm-router, run: cases }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - if: matrix.run == 'tests'
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - shell: bash
+        working-directory: ${{ matrix.worker }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          case ${{ matrix.run }} in
+          tests) cargo test --locked --no-fail-fast ;;
+          clippy) cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings ;;
+          titles) cargo fmt --all -- --check && cargo test --locked --lib titles:: ;;
+          cases) cargo fmt --all -- --check && cargo clippy --locked --test writing_prompts -- -D warnings && cargo test --locked --test writing_prompts ;;
+          esac
