@@ -24,7 +24,11 @@ jobs:
           grant() { sudo sqlite3 "$1" "INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) VALUES('$2','anomaly.hex',0,2,4,1,0,'UNUSED',0);"; }
           grant "$HOME/Library/Application Support/com.apple.TCC/TCC.db" kTCCServiceMicrophone
           for s in Accessibility ListenEvent PostEvent; do grant "/Library/Application Support/com.apple.TCC/TCC.db" kTCCService$s; done
+          for s in Accessibility PostEvent; do sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) VALUES('kTCCService$s','test.dictation.target',0,2,4,1,0,'UNUSED',0);"; done
           sudo killall tccd || true
+          mkdir -p Target.app/Contents/MacOS "$RUNNER_TEMP/target" && swiftc -O target.swift -o Target.app/Contents/MacOS/Target
+          printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.dictation.target</string><key>CFBundleName</key><string>Target</string><key>CFBundleExecutable</key><string>Target</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > Target.app/Contents/Info.plist
+          codesign -f -s - Target.app
       - name: Steer it
         run: |
           python3 -m venv v && v/bin/pip -q install soundfile==0.13.1 numpy

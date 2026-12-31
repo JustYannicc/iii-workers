@@ -4,7 +4,9 @@ import time_speech as ts
 HEX = os.environ["HEX"]; SUP = pathlib.Path.home() / "Library/Application Support/hex"
 def run(*a, t=90): r = subprocess.run(a, capture_output=True, text=True, timeout=t); return r.returncode, (r.stdout + r.stderr).strip()
 def hex_(*a, t=90): return run(HEX, *a, t=t)
-def osa(s): return run("osascript", "-e", s, t=30)
+BOX = pathlib.Path(os.environ["RUNNER_TEMP"]) / "target"
+def box(): return json.loads((BOX / "state.json").read_text())
+def order(o): (BOX / "order.tmp").write_text(o); (BOX / "order.tmp").rename(BOX / "order.txt"); time.sleep(1)
 def show(*a): print(*a, flush=True)
 SUP.mkdir(parents=True, exist_ok=True); (SUP / "onboarding-complete").write_text("")
 english = [c for c in ts.clips() if c[0] == "en"]
@@ -14,7 +16,7 @@ show(hex_("model", "install", "parakeet_unified_en", t=600)[1][-120:])
 for k, v in (("indicator_position", "hidden"), ("sound_effects", "off")): show(k, hex_("settings", "set", k, v))
 for _ in range(60):
     code, out = hex_("status", "--json"); time.sleep(2)
-    if code == 0 and json.loads(out)["capture"]["state"] == "idle" and json.loads(out)["permissions"]["ready"]: break
+    if code == 0 and json.loads(out)["capture"]["state"] == "idle" and json.loads(out)["permissions"]["ready"] and not json.loads(out)["model"]["preparing"]: break
 s = json.loads(out); show({k: s.get(k) for k in ("listener", "capture", "permissions", "model")})
 d = json.loads((SUP / "local-api.json").read_text()); BASE = f"http://127.0.0.1:{d['port']}"
 def call(path, body=None, owner=None, method="POST", stream=False):
@@ -36,23 +38,45 @@ for i in range(3):
     if "error" in r: show("start", r); break
     show("started after ms", round(1000 * (time.perf_counter() - t)), {k: v for k, v in r.items() if k != "ownerToken"}); words, loud = [], []
     for p, l in (("partials", words), ("levels", loud)): threading.Thread(target=follow, args=(f"/dictations/{r['id']}/{p}", r["ownerToken"], l, t), daemon=True).start()
+    alive = threading.Event()
+    def beat(id=r["id"], own=r["ownerToken"], alive=alive):
+        while not alive.wait(3): call(f"/dictations/{id}/heartbeat", owner=own)
+    threading.Thread(target=beat, daemon=True).start()
     if i == 1: show("shortcut's start meanwhile:", hex_("dictation", "start"))
     subprocess.run(["afplay", f"c{i}.wav"]); e = time.perf_counter(); f = call(f"/dictations/{r['id']}/finish", owner=r["ownerToken"])
-    show("text after ms", round(1000 * (time.perf_counter() - e)), f); show("  words while speaking:", len(words), words[:1], words[-1:]); show("  loudness:", len(loud), loud[:1])
+    alive.set(); show("text after ms", round(1000 * (time.perf_counter() - e)), f); show("  words while speaking:", len(words), words[:1], words[-1:]); show("  loudness:", len(loud), min(x[1]["peakDb"] for x in loud) if loud else None, max(x[1]["peakDb"] for x in loud) if loud else None)
 show("in its own history:", hex_("history", "--limit", "5", "--json")[1][:600])
+show("\n1b. Live words the other way: we record, it only listens (/streams)")
+import wave
+v = call("/streams", {"sampleFormat": "s16le", "sampleRate": 16000})
+if "error" in v: show(v)
+else:
+    show({k: x for k, x in v.items() if k != "ownerToken"}); got, t0 = [], time.perf_counter()
+    H = {"Authorization": "Bearer " + d["token"], "X-Hex-Stream-Token": v["ownerToken"]}
+    def events():
+        for line in urllib.request.urlopen(urllib.request.Request(f"{BASE}/streams/{v['id']}/events", headers=H), timeout=120):
+            if line.startswith(b"data:"): got.append((round(time.perf_counter() - t0, 2), json.loads(line[5:])))
+    threading.Thread(target=events, daemon=True).start(); raw = wave.open("c2.wav").readframes(10**9)
+    for k in range(0, len(raw), 6400):
+        urllib.request.urlopen(urllib.request.Request(f"{BASE}/streams/{v['id']}/audio", data=raw[k:k + 6400], headers={**H, "Content-Type": "application/octet-stream"}), timeout=30).read()
+        time.sleep(max(0, t0 + (k + 6400) / 32000 - time.perf_counter()))
+    e = time.perf_counter(); f = json.loads(urllib.request.urlopen(urllib.request.Request(f"{BASE}/streams/{v['id']}/finish", data=b"", headers=H), timeout=130).read())
+    show("text after ms", round(1000 * (time.perf_counter() - e)), f["text"]); p = [x for x in got if x[1]["type"] == "partial"]; show("partials", len(p), p[:2], p[-1:])
 show("\n2. Written at the cursor, with a word of ours put right")
-first = english[0][3].split(); wrong = first[1].lower(); show("word", wrong, "->", hex_("vocabulary", "add", "Kwiltor", "--sounds-like", wrong))
-osa('tell application "TextEdit" to activate'); time.sleep(3); osa('tell application "TextEdit" to make new document'); time.sleep(2)
-text = lambda: osa('tell application "TextEdit" to get text of document 1')[1]
-show("start", hex_("dictation", "start")); subprocess.run(["afplay", "c0.wav"]); show("stop", hex_("dictation", "stop")); time.sleep(4); got = text(); show("in the document:", repr(got))
-show("\n3. Learning: a name put right in the document by keys")
-if got:
-    w = got.split()[-1].strip(".,"); show("last word", w, "-> Zembrauk")
-    show(osa('tell application "System Events" to key code 119 using command down')); show(osa('tell application "System Events" to key code 123 using {option down, shift down}')); show(osa('tell application "System Events" to keystroke "Zembrauk"')); time.sleep(2)
-    show("now:", repr(text())); osa('tell application "Finder" to activate'); time.sleep(4); show("words:", hex_("vocabulary", "list", "--json")[1][:600])
-show("\n4. Text taken instead of pasted"); before = text(); osa('tell application "TextEdit" to activate'); time.sleep(1)
-show(hex_("dictation", "start")); subprocess.run(["afplay", "c1.wav"]); show("handed over:", hex_("dictation", "stop", "--print")); time.sleep(2); show("document unchanged:", before == text())
+show("word", hex_("vocabulary", "add", "Kwiltor", "--sounds-like", "quilter"))
+subprocess.run(["open", "Target.app", "--args", str(BOX)]); time.sleep(5); show(box()); order("clear")
+show("start", hex_("dictation", "start")); subprocess.run(["afplay", "c0.wav"]); e = time.perf_counter(); show("stop", hex_("dictation", "stop"))
+while not box()["text"] and time.perf_counter() - e < 30: time.sleep(.05)
+show("in the window after ms", round(1000 * (time.perf_counter() - e)), box())
+show("\n3. Learning: a name put right in the window")
+for name in ("Zembrauk", "Zembrauk"):
+    w = box()["text"].split()
+    if not w: break
+    time.sleep(1); order(f"replace|{w[-1].strip('.,')}|{name}"); time.sleep(1); show("now:", box()["text"]); order("away"); time.sleep(3); show(box()["front"], "words:", hex_("vocabulary", "list", "--json")[1].replace("\n", "")[:500])
+    order("clear"); hex_("dictation", "start"); subprocess.run(["afplay", "c0.wav"]); hex_("dictation", "stop"); time.sleep(8)
+show("\n4. Text taken instead of pasted"); order("clear")
+show(hex_("dictation", "start")); subprocess.run(["afplay", "c1.wav"]); show("handed over:", hex_("dictation", "stop", "--print")); time.sleep(2); show("window:", box())
 show("\n5. Escape while its window is hidden")
-show(hex_("dictation", "start")); time.sleep(2); osa('tell application "System Events" to key code 53'); time.sleep(1)
-show("after Escape:", json.loads(hex_("status", "--json")[1])["capture"], hex_("dictation", "stop")); show("document unchanged:", before == text())
-subprocess.run(["screencapture", "-x", "screen.png"]); show(hex_("quit", "--force"))
+show(hex_("dictation", "start")); time.sleep(2); order("escape"); show("after Escape:", json.loads(hex_("status", "--json")[1])["capture"], box()); show(hex_("dictation", "stop")); time.sleep(3); show("window:", box()["text"])
+show("history:", hex_("history", "--limit", "9", "--json")[1].replace("\n", "")[:900])
+show(hex_("quit", "--force"))
