@@ -1,0 +1,55 @@
+name: Voice formats, the repair
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 83e52011b61710603c893d148041975615962f86
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  rust:
+    name: voice rust ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [test]
+        include:
+          - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      VOICE_TEST_BROKEN_FILES: "3000"
+    steps:
+      - name: What the speech engine needs
+        run: sudo apt-get update -q && sudo apt-get install -yq cmake g++ libvulkan-dev glslc spirv-headers
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build voice's page (ui_build.rs needs it)
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" voice
+      - name: Run it
+        working-directory: voice
+        run: rustup show active-toolchain || rustup toolchain install; ${{ matrix.run }}
+  page:
+    name: voice's page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - if: always()
+        run: pnpm --dir voice/ui test
+      - if: always()
+        run: npx --yes @biomejs/biome@2.4.10 check voice/ui/src/lib/to-wav.ts voice/ui/src/lib/to-wav.test.ts voice/ui/src/lib/transcribe-file.ts voice/ui/src/lib/transcribe-file.test.ts voice/ui/src/page/TranscribeSection.tsx
+      - if: always()
+        run: cd voice && cargo fmt --all -- --check
+      - if: always()
+        run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh voice/src/sound_file.rs voice/src/sound_file/tests.rs voice/ui/src/lib/to-wav.test.ts voice/ui/src/page/TranscribeSection.tsx
