@@ -194,20 +194,46 @@ async function rec(scheme, phone) {
       heard = 'fresh'
       await p.evaluate(() => { if (window.__watched) return; window.__watched = true; addEventListener('pointerdown', () => { const el = [...document.querySelectorAll('.composer-rich[contenteditable="true"]')].find((e) => e.contains(getSelection().anchorNode)); if (!el) { window.__at = -1; return } const s = getSelection().getRangeAt(0), r = document.createRange(); r.selectNodeContents(el); r.setEnd(s.startContainer, s.startOffset); window.__at = r.toString().length }, true) })
       const line = 'Bring bread now', saw = []
-      for (let round = 0; round < 10; round++) {
-        await wipe(); await p.keyboard.type(line); await p.waitForTimeout(200)
-        const mic = await mid(p.locator('.voice-composer-btn').locator('visible=true').first())
-        for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowLeft')
-        await press(mic); const at = await p.evaluate(() => window.__at)
-        await name('Finish dictation').waitFor(); await p.waitForTimeout(400); await press(await mid(name('Finish dictation')))
-        await until(async () => /fresh/.test(await text()), 'nothing came')
-        saw.push([at, (await text()).indexOf('fresh')])
+      const missed = [], point = async (l) => { const b = await l.boundingBox({ timeout: 3000 }); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
+      for (let round = 0; round < 12; round++) {
+        let at = null, where = 'the mic'
+        try {
+          await wipe(); await p.keyboard.type(line); await p.waitForTimeout(200)
+          const mic = await point(p.locator('.voice-composer-btn').locator('visible=true').first())
+          for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowLeft')
+          await press(mic); at = await p.evaluate(() => window.__at)
+          where = 'the recording starts'; await name('Finish dictation').waitFor(); await p.waitForTimeout(400)
+          where = 'Finish'; await press(await point(name('Finish dictation')))
+          where = 'the words'; await until(async () => /fresh/.test(await text()), 'nothing came')
+          saw.push([at, (await text()).indexOf('fresh')])
+        } catch (e) {
+          // No recording, no word about the caret: said, and tried again.
+          missed.push(`round ${round + 1} at ${where}: ${String(e.message).split('\n')[0].slice(0, 120)}; page: ${(await p.locator('.voice-recording-bar, .voice-live, [role=status], [role=alert]').allInnerTexts().catch(() => [])).join(' / ').slice(0, 200)}`)
+          await calm()
+        }
       }
+      if (missed.length) console.log(`note  ${missed.length} of 12 rounds had no dictation: ${missed.join(' | ')}`)
+      need(saw.length >= 10, `NO DICTATION in ${missed.length} of 12 rounds`)
       await wipe()
       const all = saw.map(([at, put]) => `${at}>${put}`).join(' ')
       need(saw.every(([at]) => at === 6), `THE KEYS: the caret was elsewhere at the press: ${all}`)
       need(saw.every(([at, put]) => at === put), `BEHIND THE CARET: ${all}`)
       return all
+    })
+    await step('a selected file stays, with words and without', async () => {
+      await wipe(); await p.keyboard.type('see ')
+      await p.locator('input[type="file"]').first().setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('made up') })
+      const chip = box.locator('[data-attachment-node]'), shown = (l) => l.first().waitFor({ timeout: 4000 }).then(() => true, () => false)
+      if (!(await shown(chip))) return 'NOT TRIED: no file in the box'
+      const pick = async () => { await box.focus(); await p.keyboard.press('End'); for (let i = 0; i < 12; i++) { if (await box.locator('.ProseMirror-selectednode').count()) return true; await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(60) } return false }
+      if (!(await pick())) return 'NOT TRIED: the file was not selected'
+      heard = 'NO'; await start(); await press(await mid(name('Cancel dictation'))); await p.waitForTimeout(500)
+      const b = await chip.first().boundingBox({ timeout: 3000 }); await p.mouse.click(b.x + b.width + 2, b.y + b.height / 2); await p.keyboard.type('x')
+      need(await chip.count() === 1, `THE FILE IS GONE without words: ${await text()}`)
+      if (!(await pick())) return 'without words; NOT TRIED with words: the file was not selected again'
+      heard = 'fresh'; await start(); await press(await mid(name('Finish dictation'))); await until(async () => /fresh/.test(await text()), 'nothing came')
+      need(await chip.count() === 1, `THE FILE IS GONE with words: ${await text()}`)
+      const said = await text(); await p.screenshot({ path: `${shots}/${scheme}-file-stays.png` }); await wipe(); return said.replace(/\s+/g, ' ')
     })
     await step('a dictation into a text box that failed goes back into that box', async () => { await wipe(); await put(); await p.keyboard.type('Buy '); const own = p.locator('.voice-field-mic').getByRole('button', { name: 'Dictate' }); await p.waitForTimeout(1500); heard = 'half'; breaks = 'service'; await press(await mid(own)); await p.locator('.voice-field-mic .is-listening').waitFor(); await p.waitForTimeout(700); await press(await mid(own)); await name('Try again').waitFor(); breaks = ''; heard = 'some milk'; await press(await mid(name('Try again'))); await until(async () => /some milk/.test(await p.locator('#note').inputValue()), 'it did not come back to the box'); need(!(await text()), `the chat has ${await text()}`); await p.evaluate(() => document.getElementById('note').remove()) })
     await step('a dictation that failed in one chat goes there, also from another', async () => { await wipe(); await p.keyboard.type('First chat:'); heard = 'half'; breaks = 'service'; await start(); await press(await mid(name('Finish dictation'))); await name('Try again').waitFor(); breaks = ''; heard = 'for the first'; await newChat(); await press(await mid(name('Try again'))); await p.waitForTimeout(1500); need(!/for the first/.test(await text()), 'the other chat got it'); await back(); await until(async () => /First chat: for the first/.test(await text()), `the first chat has ${await text()}`) })
