@@ -1,0 +1,53 @@
+name: Saved secrets behind $ in the message box
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  III_CONSOLE_URL: http://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - {"name": "types and lint", "commit": "536bac80b212fb5378b0ef990fa5b956f7800a23", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e; t=$?; pnpm lint:design; l=$?; pnpm exec biome check --max-diagnostics=60 --diagnostic-level=error src/components/chat/ChatView.tsx src/components/chat/composer/host.ts src/components/chat/composer/lexical-props.ts src/components/chat/composer/tiptap/ComposerMenu.tsx src/components/chat/composer/tiptap/like-classic/props.fixture.tsx src/components/chat/composer/tiptap/nodes.tsx src/components/chat/composer/tiptap/RichComposer.secrets.test.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/secret-reference.ts src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/composer/tiptap/use-saved-secrets.ts src/components/chat/composer/tiptap/use-skill-items.tsx src/components/chat/Composer.tsx src/components/chat/lexical/MentionRow.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/pasted-keys/SecretPill.tsx src/components/chat/pasted-keys/use-pasted-keys.tsx src/components/chat/pasted-keys/use-secret-command.ts src/hooks/use-conversations.ts src/lib/composer-editor/tokens.ts src/lib/markdown.tsx src/lib/pasted-keys/store.test.ts src/lib/pasted-keys/store.ts src/lib/saved-secrets.test.ts src/lib/saved-secrets.ts src/lib/slash-commands.ts; b=$?; echo \"types $t design $l biome $b\"; [ $t$l$b = 000 ]"}
+          - {"name": "tests 1", "commit": "536bac80b212fb5378b0ef990fa5b956f7800a23", "run": "pnpm exec vitest run --shard=1/4"}
+          - {"name": "tests 2", "commit": "536bac80b212fb5378b0ef990fa5b956f7800a23", "run": "pnpm exec vitest run --shard=2/4"}
+          - {"name": "tests 3", "commit": "536bac80b212fb5378b0ef990fa5b956f7800a23", "run": "pnpm exec vitest run --shard=3/4"}
+          - {"name": "tests 4", "commit": "536bac80b212fb5378b0ef990fa5b956f7800a23", "run": "pnpm exec vitest run --shard=4/4"}
+          - {"name": "browser", "commit": "536bac80b212fb5378b0ef990fa5b956f7800a23", "run": "( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1"}
+    name: ${{ matrix.part.name }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: |
+          set +e
+          ${{ matrix.part.run }}
+        working-directory: ade/web
+  worker:
+    name: "ide: format, clippy, all tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 536bac80b212fb5378b0ef990fa5b956f7800a23 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - working-directory: ide
+        run: |
+          red=0
+          cargo fmt --all -- --check || red=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || red=1
+          cargo test --locked --all-features --no-fail-fast || red=1
+          [ $red = 0 ]
