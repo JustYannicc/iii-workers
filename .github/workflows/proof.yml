@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 116a89b42b334484f98d3ccb620b7797323b5c23
+  SOURCE: 67c1751fd0358c65a6c7cee5b1e1af26b4f0cc1d
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -59,3 +59,32 @@ jobs:
         if: matrix.test == 'agents'
         working-directory: acp-client
         run: bash tests/real-agents.sh ${{ matrix.version }}
+  without:
+    name: the same test without the repair is red
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: JustYannicc/workers
+          ref: ${{ env.SOURCE }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The server's code as it was before
+        run: |
+          git checkout -q HEAD^ -- acp-client/src/opencode
+          git status --short
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: The sub-agent's command has the password there
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          if bash tests/real-opencode-server.sh pinned > "$RUNNER_TEMP/out" 2>&1; then
+            tail -20 "$RUNNER_TEMP/out"; echo "green without the repair: the test proves nothing"; exit 1
+          fi
+          grep -E "^test .* (ok|FAILED)$|panicked|OPENCODE_PASSWORD\"\)" "$RUNNER_TEMP/out" || true
+          grep -q "a_real_sub_agents_commands_never_have_the_servers_password ... FAILED" "$RUNNER_TEMP/out" || grep -q "^    a_real_sub_agents_commands_never_have_the_servers_password$" "$RUNNER_TEMP/out"
+          grep -q 'OPENCODE_PASSWORD' "$RUNNER_TEMP/out"
