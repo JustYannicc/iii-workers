@@ -17,6 +17,7 @@ jobs:
       - name: The new-draft tests without the repair, then with it
         working-directory: ade/web
         run: |
+          set +e  # a red test is an answer here, not the end
           N="gives a text from before a reload to the session that came all the same"
           run() { echo "=== $1"; pnpm exec vitest run src/hooks/use-conversations.new-draft.test.tsx > "$RUNNER_TEMP/$2.txt" 2>&1; c=$?; sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/$2.txt" | grep -E "^ *(×|Tests)|^ FAIL|AssertionError" | sort -u; return $c; }
           git checkout -q c5b3a0a0e4e4f7692dcf48ea36c723503dec976d -- src/hooks/use-conversations.ts && git diff --stat HEAD
