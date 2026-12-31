@@ -1,0 +1,44 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  kanban:
+    name: "iii's main: kanban's engine tests, six times"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 02c64e0d66
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get iii's main
+        run: git init -q work && cd work && git fetch -q --depth 60 https://github.com/iii-hq/workers.git main && git checkout -q "$COMMIT" && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Rust
+        run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - name: The worker's page
+        run: cd work && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" kanban
+      - name: An engine
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+      - name: Build
+        run: cd work/kanban && cargo test --locked --all-features --no-run --test e2e_remote
+      - name: Six times
+        env:
+          III_ENGINE_WS_URL: ws://127.0.0.1:29871
+          III_URL: ws://127.0.0.1:29871
+          III_E2E_REQUIRE: "1"
+        run: |
+          set +e; IIIBIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$IIIBIN" --version
+          mkdir -p "$RUNNER_TEMP/engine"; printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 29871\n' > "$RUNNER_TEMP/engine/config.yaml"
+          red=0
+          for n in 1 2 3 4 5 6; do
+            (cd "$RUNNER_TEMP/engine" && exec env III_TELEMETRY_ENABLED=false "$IIIBIN" -c config.yaml > log 2>&1) & e=$!
+            for _ in $(seq 40); do (exec 3<>/dev/tcp/127.0.0.1/29871) 2>/dev/null && break; sleep .5; done
+            (cd work/kanban && timeout 300 cargo test --locked --all-features --test e2e_remote > "$RUNNER_TEMP/out" 2>&1) || red=$((red + 1))
+            echo "RUN $n: $(grep 'test result' "$RUNNER_TEMP/out")"; grep 'FAILED$' "$RUNNER_TEMP/out"; grep -A1 'panicked at' "$RUNNER_TEMP/out"
+            kill $e; wait $e 2>/dev/null
+          done
+          echo "$red of 6 red"; [ $red = 0 ]
