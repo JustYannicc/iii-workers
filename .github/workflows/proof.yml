@@ -1,10 +1,10 @@
-name: Everyday texts, places and the window, in the router
+name: A repository's settings for texts, found in any spelling
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: 548cd90021d7e192b6d28663324ad5820be435c8, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: 83b069adab0119af0d39ae7ad4b65c68a06d86a0, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
 jobs:
   router:
     name: llm-router, ${{ matrix.part }}
@@ -27,14 +27,11 @@ jobs:
         working-directory: llm-router
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
   page:
-    name: The router's page
+    name: The page's comment, format and scope tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - *get
       - *node
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
-      - run: |
-          pnpm --dir llm-router/ui test || bad="$bad tests"; pnpm --dir llm-router/ui build || bad="$bad build"
-          npx --yes @biomejs/biome@2.4.10 check llm-router/ui/page.tsx llm-router/ui/styles.css llm-router/ui/src/window llm-router/ui/src/writing || bad="$bad format"
-          echo "red:${bad:- nothing}"; [ -z "${bad:-}" ]
+      - run: pnpm --dir ide/ui exec vitest run src/page/__tests__/writing-scope.test.ts && npx --yes @biomejs/biome@2.4.10 check ide/ui/src/page/writing-scope.ts
