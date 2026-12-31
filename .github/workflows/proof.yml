@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: rec, commit: ed0beff8846de3fc3b5d2228e7a801b7aaa45d1c, voice: "" }
+          - { what: rec, commit: ff25d3fe3dd121ea0ead465668a93a925b2dc771, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -57,7 +57,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ed0beff8846de3fc3b5d2228e7a801b7aaa45d1c && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ff25d3fe3dd121ea0ead465668a93a925b2dc771 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
@@ -69,14 +69,14 @@ jobs:
         run: pnpm lint:design
       - if: "!cancelled()"
         working-directory: ade/web
-        run: pnpm exec biome check src/components/chat/Composer.tsx src/components/chat/composer/use-finish-first.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/Composer.finish-first.test.ts src/lib/composer-insert.ts
+        run: pnpm exec biome check src/components/chat/Composer.tsx src/components/chat/composer/use-finish-first.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/Composer.finish-first.test.ts src/lib/composer-insert.ts src/components/chat/Composer.finish-first.test.tsx
   tests:
     name: "Console: all tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ed0beff8846de3fc3b5d2228e7a801b7aaa45d1c && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ff25d3fe3dd121ea0ead465668a93a925b2dc771 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
