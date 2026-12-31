@@ -1,0 +1,44 @@
+name: The message box and its buttons
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 4c7d8e3423dce565647581ab8b3ca083aa5bbb80
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  page:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "iii's design lint", run: "pnpm run lint:design" }
+          - { name: widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-width composer-phone --browser=chromium" }
+          - { name: types and style, run: "node_modules/.bin/tsc -b --noEmit" }
+          - { name: tests of the changed files, run: "pnpm exec vitest run src/components/chat/composer src/components/chat/ChatSettingsSheet.test.tsx src/components/chat/Composer" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 60 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Browser
+        if: matrix.browser
+        working-directory: ade/web
+        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Style of the changed files (without two of iii's own, red on main too)
+        if: matrix.name == 'types and style'
+        working-directory: ade/web
+        run: git diff --name-only --diff-filter=d --relative a2b0f3e6414c54250c5d24b8654a0cc582cdd261 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -vE 'ui/Select.tsx|chat/ChatAside.tsx' | xargs pnpm exec biome check --diagnostic-level=error
+      - name: Run it
+        working-directory: ${{ matrix.folder || 'ade/web' }}
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "part-${{ strategy.job-index }}", path: "ade/web/target/console-e2e\ntarget/console-e2e\n${{ runner.temp }}/page", retention-days: 3, if-no-files-found: ignore }
