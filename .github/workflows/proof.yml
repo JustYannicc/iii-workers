@@ -1,12 +1,12 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/apps-topic"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: a3b5b741cbb0e5a1c68ab18881cf1389d5c0fce6
+  COMMIT: 9553d2bb8f49e3dac8573bd3ad243d145087507e
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -69,6 +69,9 @@ jobs:
           cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck
           pnpm exec biome ci src/components/chat/AppPicture.tsx src/components/chat/AppPicture.test.tsx src/components/chat/AppPicture.asks.test.tsx src/components/chat/MessageList.tsx src/lib/app-pictures.ts src/lib/app-pictures.test.ts
           pnpm exec vitest run
+      - name: iii's design lint, on what is changed here
+        working-directory: code/ade/web
+        run: node_modules/.bin/eslint src/components/chat/AppPicture.tsx src/components/chat/MessageList.tsx src/components/function-call/FunctionCallCard.tsx src/lib/app-pictures.ts src/lib/chat-capabilities.ts
   scripts:
     name: iii's rule for which tests run
     runs-on: ubuntu-24.04
