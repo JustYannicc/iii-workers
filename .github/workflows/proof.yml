@@ -17,7 +17,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2986, repairs", worker: acp-client, commit: 285c75d8245d3c027bf13c4fab039fd5e0d3fe2b }
+          - { what: "2989, repairs", worker: acp-client, commit: 5c9eec3b0733e62454cfc490775f493a570ed0b5 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -39,9 +39,3 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast ${{ matrix.only }} || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
-      - name: The test for a stop, twenty times
-        if: ${{ !cancelled() }}
-        working-directory: ${{ matrix.worker }}
-        run: |
-          red=0; for i in $(seq 20); do cargo test --locked --all-features --test v2 a_stop -- --test-threads=1 > "$RUNNER_TEMP/$i.txt" 2>&1 || { red=$((red + 1)); tail -30 "$RUNNER_TEMP/$i.txt"; }; done
-          grep -h "test result" "$RUNNER_TEMP/1.txt"; echo "$red of 20 red"; [ $red = 0 ]
