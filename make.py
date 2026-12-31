@@ -9,9 +9,9 @@ a=s.index("          - { what:"); b=s.index("    runs-on: ubuntu-24.04")
 s=s[:a]+"".join('          - { what: "%s", key: %s, commit: %s, a: %s, b: %s, judged: "%s" }\n'%r for r in rows)+s[b:]
 s=re.sub(r"\n  rounds:\n.*\Z","\n",s,flags=re.S).rstrip("\n")+"\n"
 P='5000' if J else '300000'
-R=[("slow answers, up to 3 s, part %d"%n,"SLOW=3000 FROM=%d"%(70000+n*1000),NEW,"yes" if n!=2 else "but-72062") for n in (1,2,3)]
+R=[("slow answers, up to 3 s, part %d"%n,"SLOW=3000 FROM=%d"%(70000+n*1000),NEW,"yes") for n in (1,2,3)]
 R+=[("breaks, answers up to 3 s, part %d"%n,"BREAKS=1 SLOW=3000 FROM=%d"%(75000+n*1000),NEW,"yes") for n in (1,2,3)]
-R+=[("a session worker that goes away","AWAY=1 SLOW=1500 FROM=80000",NEW,"yes" if J else "no"),("one browser alone, as this morning","TWO=0 SLOW=3000 FROM=0",NEW,"yes"),("WITHOUT the repair: the test has to see it, so faults are right here","SLOW=3000 FROM=71000",OLD,"must-fail")]
+R+=[("round 72062 alone: has to be clean now","RUNS=1 SLOW=3000 FROM=72062",NEW,"yes"),("a session worker that goes away","AWAY=1 SLOW=1500 FROM=80000",NEW,"yes" if J else "no"),("one browser alone, as this morning","TWO=0 SLOW=3000 FROM=0",NEW,"yes"),("WITHOUT the repair: the test has to see it, so faults are right here","SLOW=3000 FROM=71000",OLD,"must-fail")]
 s+='''  rounds:
     strategy:
       fail-fast: false
