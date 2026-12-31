@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "harness tests (#3034)", commit: 582bdde5c4ab16811cccf52c1f1426e3c19516e0, worker: harness, run: tests }
-          - { what: "harness clippy (#3034)", commit: 582bdde5c4ab16811cccf52c1f1426e3c19516e0, worker: harness, run: clippy }
-          - { what: "harness titles and suggestion (#3064)", commit: 5079449ad9f48cd3ed2603d1240ca5e782e41cf8, worker: harness, run: titles }
-          - { what: "router's cases (#3064)", commit: 5079449ad9f48cd3ed2603d1240ca5e782e41cf8, worker: llm-router, run: cases }
+          - { what: "harness tests (#3034)", commit: b5508990675c9022e3eb7bdfb38414ca5463e115, worker: harness, run: tests }
+          - { what: "harness clippy (#3034)", commit: b5508990675c9022e3eb7bdfb38414ca5463e115, worker: harness, run: clippy }
+          - { what: "harness titles and suggestion (#3064)", commit: 0782d99a4bc8ed9ac3f4cff060c482902eaf70bf, worker: harness, run: titles }
+          - { what: "router's cases (#3064)", commit: 0782d99a4bc8ed9ac3f4cff060c482902eaf70bf, worker: llm-router, run: cases }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -31,6 +31,8 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - if: matrix.run == 'cases'
+        run: pip install -q pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_discover_changed_workers.py .github/scripts/tests/test_rust_ci_workflows.py
       - shell: bash
         working-directory: ${{ matrix.worker }}
         run: |
