@@ -98,8 +98,9 @@ test.describe('keys', () => {
 test.describe('archive', () => {
   test.skip(WHAT !== 'archive')
   const away = async (page: Page, id: string) => {
-    await row(page, id).hover()
-    await row(page, id).getByRole('button', { name: /^archive/i }).click()
+    // Where the engine can settle, the row's button does that, and Archive is in its menu.
+    await row(page, id).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: /^Archive/ }).click()
   }
   const archived = async (stack: HarnessStack, id: string) => {
     const got = (await stack.invoke('session::get', { session_id: id })) as { meta: { metadata?: Record<string, unknown> } }
@@ -188,7 +189,7 @@ test.describe('archive and pin by key', () => {
     await expect(page.locator(`[data-conversation-id="${list[2]}"][data-pinned]`)).toHaveCount(1)
     await expect(page.getByLabel('message composer')).toHaveText('still here')
     await row(page, list[2]).click({ button: 'right' })
-    await expect(page.getByRole('menuitem', { name: /Unpin/ })).toContainText('alt+shift+P')
+    await expect(page.getByRole('menuitem', { name: /^Unpin/ })).toContainText('alt+shift+P')
     await picture(page, 'pinkeys-menu')
     await page.keyboard.press('Escape')
     await page.getByLabel('message composer').click()

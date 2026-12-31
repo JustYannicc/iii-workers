@@ -1,7 +1,7 @@
 name: Three topics, joined
 on:
   push:
-    branches: ["proof/pins-main-1231"]
+    branches: ["proof/pages-1231"]
 permissions:
   contents: read
   actions: read
@@ -11,64 +11,19 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  worker:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { folder: session-manager, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings }
-          - { folder: session-manager, run: cargo test --locked --all-features --no-fail-fast }
-          - folder: session-manager
-            run: >-
-              mkdir -p "$RUNNER_TEMP/bare" && (cd "$RUNNER_TEMP/bare" && nohup iii --no-update-check > engine.log 2>&1 < /dev/null &);
-              for n in $(seq 60); do (echo > /dev/tcp/127.0.0.1/49134) 2>/dev/null && break; sleep 1; done;
-              III_ENGINE_WS_URL=ws://127.0.0.1:49134 cargo test --locked --test bdd -- --tags @engine 2>&1 | tee "$RUNNER_TEMP/bdd.log";
-              ! grep -q "\[skip\]" "$RUNNER_TEMP/bdd.log" && grep -qE "[1-9][0-9]* scenarios? \([0-9]+ passed\)" "$RUNNER_TEMP/bdd.log"
-          - folder: home
-            # main lacks six lines of its own since #3677: right when nothing but those is missing
-            run: |-
-              cargo test --locked every_function_of_the_repository 2>&1 | tee "$RUNNER_TEMP/home.log" || true
-              grep -q "1 passed" "$RUNNER_TEMP/home.log" || {
-                grep -E '^ *left: ' "$RUNNER_TEMP/home.log" | grep -oE '"[a-z:-]+  ' | tr -d '" ' | sort | tr '\n' ' ' > "$RUNNER_TEMP/left"
-                grep -qE '^ *right: \[\]' "$RUNNER_TEMP/home.log" && [ "$(cat "$RUNNER_TEMP/left")" = "browser::ask::answer browser::ask::file browser::ask::get browser::field::edit browser::field::get browser::field::step " ]
-              }
-          - { folder: harness, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings }
-          - { folder: harness, run: cargo test --locked --lib --no-fail-fast && cargo test --locked --test schemas }
-          - { folder: code-runner, run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --test agent_dispatch }
-          - { folder: approval-gate, run: cargo fmt --all -- --check && cd .. && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a8150230f24a1219246a097025540f399f9b87d3 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }}
-      - name: iii's engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ matrix.folder }}
-        shell: bash
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
   web:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { part: away, run: types, commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
-          - { part: away, run: rest, commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
-          - { part: away, run: tests-1, commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
-          - { part: away, run: tests-2, commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
-          - { part: devices, run: types, commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
-          - { part: devices, run: rest, commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
-          - { part: devices, run: tests-1, commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
-          - { part: devices, run: tests-2, commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
+          - { part: away, run: types, commit: 25c7c93f7c61c2cd8049a3aca4b70d1eeec5f0eb }
+          - { part: away, run: rest, commit: 25c7c93f7c61c2cd8049a3aca4b70d1eeec5f0eb }
+          - { part: away, run: tests-1, commit: 25c7c93f7c61c2cd8049a3aca4b70d1eeec5f0eb }
+          - { part: away, run: tests-2, commit: 25c7c93f7c61c2cd8049a3aca4b70d1eeec5f0eb }
+          - { part: devices, run: types, commit: a13fea75b1fa61dbfbb1ea644e91bab45b8b4a7d }
+          - { part: devices, run: rest, commit: a13fea75b1fa61dbfbb1ea644e91bab45b8b4a7d }
+          - { part: devices, run: tests-1, commit: a13fea75b1fa61dbfbb1ea644e91bab45b8b4a7d }
+          - { part: devices, run: tests-2, commit: a13fea75b1fa61dbfbb1ea644e91bab45b8b4a7d }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -96,41 +51,13 @@ jobs:
           *) exit 1 ;;
           esac
           [ -z "$red" ] || { echo "::error::red:$red"; exit 1; }
-  program:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: harness, pages: "harness", bins: "harness:harness harness/tests/integration:harness-integration" }
-          - { name: ade, pages: "ade", bins: "ade:ade" }
-          - { name: small, pages: "queue cron state database", bins: "queue:queue cron:cron state:state database:database" }
-          - { name: sessions, pages: "iii-directory session-manager context-manager", bins: "iii-directory:iii-directory session-manager:session-manager context-manager:context-manager" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a8150230f24a1219246a097025540f399f9b87d3 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.pages }}
-      - name: Build it
-        run: |
-          mkdir out
-          for fb in ${{ matrix.bins }}; do
-            f=${fb%%:*}; b=${fb##*:}
-            (cd "$f" && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin "$b" --target-dir "$GITHUB_WORKSPACE/target/all") || exit 1
-            cp "target/all/debug/$b" out/
-          done
-          ls -la out && tar --zstd -C out -cf ${{ matrix.name }}.tar.zst .
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "bin-${{ matrix.name }}", path: "${{ matrix.name }}.tar.zst", compression-level: 0, retention-days: 5 }
   try:
-    needs: program
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest", commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
-          - { part: devices, whats: "pinkeys:keys sweep:rest pins:pins reads:reads", commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
+          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest", commit: 25c7c93f7c61c2cd8049a3aca4b70d1eeec5f0eb }
+          - { part: devices, whats: "pinkeys:keys sweep:rest pins:pins reads:reads", commit: a13fea75b1fa61dbfbb1ea644e91bab45b8b4a7d }
     name: try (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -146,7 +73,7 @@ jobs:
           bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { pattern: "bin-*", merge-multiple: true, path: got }
+        with: { pattern: "bin-*", merge-multiple: true, path: got, run-id: 52905033198, github-token: "${{ github.token }}" }
       - run: mkdir -p bin && for f in got/*.tar.zst; do tar --zstd -C bin -xf "$f"; done && cp -L "$III_ENGINE_BIN" bin/iii && chmod +x bin/* && ls bin
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: The browser
