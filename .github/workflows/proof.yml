@@ -1,4 +1,4 @@
-name: "Sent less than a second before the second browser is cut off: the final version beside step F"
+name: "A laptop sleeps for three minutes with the chat open, real browsers"
 on:
   push:
     branches: ["proof/**"]
@@ -13,11 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "Sunday's last version: B has the rich box", key: last-rich, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, judged: "yes" }
-          - { what: "Sunday's last version: B has the classic box", key: last-classic, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: classic, judged: "yes" }
+          - { what: "last version: only read there", key: last-quiet, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, kind: quiet, judged: "yes" }
+          - { what: "last version: with words typed there", key: last-own, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, kind: own, judged: "yes" }
+          - { what: "last version: it loses the connection again", key: last-again, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, kind: again, judged: "yes" }
+          - { what: "before the repair: it loses the connection again", key: before-again, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: rich, kind: again, judged: "no" }
+          - { what: "today's console: it loses the connection again", key: today-again, commit: 816fe6414f414e7920bb385ab612bc87ff111041, a: rich, b: rich, kind: again, judged: "no" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env: { COMMIT: "${{ matrix.commit }}", BOX_A: "${{ matrix.a }}", BOX_B: "${{ matrix.b }}" }
+    env: { COMMIT: "${{ matrix.commit }}", BOX_A: "${{ matrix.a }}", BOX_B: "${{ matrix.b }}", KIND: "${{ matrix.kind }}" }
     steps:
       - name: Get the commit and the look
         run: |
@@ -50,7 +53,7 @@ jobs:
       - name: Look
         working-directory: ade/web
         run: |
-          timeout 1500 node two.mjs "$RUNNER_TEMP/pictures" 5 && exit 0
+          timeout 1500 node two.mjs "$RUNNER_TEMP/pictures" 3 && exit 0
           tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; tail -8 "$RUNNER_TEMP/model.log"
           [ "${{ matrix.judged }}" = no ]
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

@@ -1,4 +1,4 @@
-// The first browser sends less than a second before the second one's connection goes: does the text go there, too?
+// A laptop sleeps for minutes with the chat open while the person goes on elsewhere: whose words are there in the end?
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -41,46 +41,44 @@ const again = async (page, url, title) => { await page.goto(url, { waitUntil: 'd
 const picture = (page, name) => page.screenshot({ path: `${OUT}/${name}.png` })
 let a, b
 try {
-  const T = { queue: 'Count the pots', idle: 'Mend the hose' }
+  const KIND = process.env.KIND, MINUTES = Number(process.env.MINUTES ?? 3)
+  const T = Object.fromEntries(Array.from({ length: ROUNDS }, (_, n) => [`r${n}`, `Tend the border ${n + 1}`])); T.other = 'Move the bench'
   const id = Object.fromEntries(Object.entries(T).map(([k, t]) => [k, chat(t)]))
   const state = (one) => { const got = call('session::get', { session_id: one }); return (got.meta ?? got.session ?? got).status }
-  const rests = (one) => () => { const now = state(one); return now === 'done' || now === 'idle' || now }
-  for (const [k, one] of Object.entries(id)) await until(`the made-up model answered in "${T[k]}"`, rests(one), 60000)
+  for (const [k, one] of Object.entries(id)) await until(`the made-up model answered in "${T[k]}"`, () => { const now = state(one); return now === 'done' || now === 'idle' || now }, 60000)
   if (failed.length) throw new Error('no chat to try with')
-  const waits = (one) => { try { return (call('harness::status', { session_id: one, verbose: true })?.queued ?? []).length } catch (e) { return String(e.message).slice(0, 120) } }
-  const BOX = { a: process.env.BOX_A, b: process.env.BOX_B }; console.log('the box of A:', BOX.a, ' of B:', BOX.b)
-  a = await open(A_URL, BOX.a); b = await open(B_URL, BOX.b)
-  const enter = async (page) => { await page.getByLabel('message composer').click(); await page.keyboard.press('Enter') }
-  const left = {}, seen = {}
-  const kinds = [
-    ['it waits in the queue, B is back before it goes out', 'queue', true, 2500],
-    ['it waits in the queue and goes out while B is away', 'queue', true, 24000],
-    ['the agent is free', 'idle', false, 3000],
-  ]
-  for (const [what, k, isBusy, away] of kinds) {
-    console.log(`\n${what}`); left[what] = 0; seen[what] = 0
+  a = await open(A_URL, process.env.BOX_A); b = await open(B_URL, process.env.BOX_B)
+  const life = await b.context().newCDPSession(b)
+  const looks = (page) => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const has = (page, words) => async () => { const now = await box(page); return now.includes(words) || now }
+  const sent = (one) => JSON.stringify(call('session::messages', { session_id: one, limit: 50 }))
+  for (let n = 0; n < ROUNDS; n += 1) {
+    const k = `r${n}`; console.log(`\nround ${n + 1}: ${KIND}, ${MINUTES} minutes asleep`)
     await show(a, T[k]); await show(b, T[k])
-    for (let n = 1; n <= ROUNDS; n += 1) {
-      const words = `Also the lids, number ${n}`
-      if (isBusy) { await type(a, `Count them slowly, ${n}`); await enter(a); await until('the agent is busy', () => { const now = state(id[k]); return now === 'working' || now }, 10000); await sleep(1200) }
-      await type(a, words); await until('the session has the draft', holds(id[k], words), 20000)
-      // Saving a draft tells nobody: B looks when somebody comes back to its window.
-      await b.evaluate(() => window.dispatchEvent(new Event('focus'))); await until('B shows the draft', is(b, words), 20000)
-      const from = Date.now(); await enter(a); let queued = 0; const gap = 150 + random() * 700
-      do { queued = waits(id[k]) } while (isBusy && !queued && Date.now() - from < 900); await sleep(Math.max(0, from + gap - Date.now()))
-      const there = await box(b), after = Date.now() - from; breakOff()
-      const isSeen = there === words; if (isSeen) seen[what] += 1
-      console.log(`       ${after} ms after the send: ${queued} waiting, B shows ${JSON.stringify(there)}`)
-      await sleep(1500); console.log(`       a moment later: ${waits(id[k])} waiting, the agent ${state(id[k])}`); await sleep(away - 1500); cut = false; await sleep(9000)
-      console.log(`       B 9 s after its connection is back: ${JSON.stringify(await box(b))}`)
-      await until('the agent is done', rests(id[k]), 90000); await sleep(12000)
-      const now = { a: await box(a), b: await box(b), session: stored(id[k]) }
-      if (now.b) { left[what] += 1; console.log(`LEFT   ${n}: B still shows ${JSON.stringify(now.b)}`); await picture(b, `left-${k}-${away}-${n}`) }
-      say(!now.a && !now.session.text, `${n}: nothing back at A, nothing in the session`, JSON.stringify(now))
-      if (now.b) { await clear(b); await sleep(2500) } if (await box(a)) { await clear(a); await sleep(1500) }
-    }
+    await type(a, 'Plant the tulips'); await until('the session has the words', holds(id[k], 'Plant the tulips'))
+    await looks(b); await until('the laptop shows them', is(b, 'Plant the tulips'))
+    if (KIND === 'own') { await type(b, ', and buy a hose'); await until('the laptop saved its own words', holds(id[k], 'Plant the tulips, and buy a hose')); await looks(a); await until('A shows them', is(a, 'Plant the tulips, and buy a hose')) }
+    breakOff(); await life.send('Page.setWebLifecycleState', { state: 'frozen' }); console.log('       the laptop sleeps')
+    await clear(a); await type(a, 'Plant roses instead'); await sleep(2000)
+    if (KIND === 'own') await type(a, ', and buy a hose')
+    await send(a); await until('sent: A is empty', is(a, '')); await sleep(5000)
+    await type(a, 'Water them'); await until('the session has the new words', holds(id[k], 'Water them'))
+    await sleep(MINUTES * 60000)
+    await life.send('Page.setWebLifecycleState', { state: 'active' }); cut = false; console.log('       the laptop wakes')
+    await sleep(n % 2 ? 1500 : 12000)
+    if (KIND === 'again') { breakOff(); await sleep(4000); cut = false; await sleep(6000) }
+    await b.evaluate(() => window.dispatchEvent(new Event('blur'))); await sleep(1500)
+    await show(b, T.other); await sleep(1500); await show(b, T[k]); await sleep(3000)
+    await type(a, ' every day'); await sleep(6000)
+    await looks(b); await sleep(4000); await looks(a); await sleep(4000)
+    const now = { a: await box(a), b: await box(b), session: stored(id[k]) }; console.log('       ', JSON.stringify(now))
+    say(now.a === 'Water them every day', `A still has its newest words, and only those`, JSON.stringify(now))
+    say(now.session.text.trim() === 'Water them every day', 'so has the session', JSON.stringify(now))
+    say(!now.b.includes('tulips') || KIND === 'own', 'the laptop shows no old draft over them', JSON.stringify(now))
+    if (KIND === 'own') say([now.a, now.b, now.session.text, sent(id[k])].some((one) => one.includes('buy a hose')), 'the words typed on the laptop are somewhere', JSON.stringify(now))
+    say((sent(id[k]).match(/Plant roses instead/g) ?? []).length >= 1, 'it was sent')
+    await picture(a, `a-${n + 1}`); await picture(b, `laptop-${n + 1}`)
   }
-  for (const [what] of kinds) console.log(`RESULT ${what}: B still showed the draft at the cut in ${seen[what]} of ${ROUNDS}, the sent text stayed in B in ${left[what]} of ${ROUNDS}`)
 } catch (e) { failed.push(String(e.message).slice(0, 500)); for (const [name, page] of [['a', a], ['b', b]]) if (page) await picture(page, `stopped-here-${name}`).catch(() => {}) }
 console.log(failed.length ? `\nFAILED (${failed.length}):\n${failed.join('\n')}` : '\nall as it should be')
 await browser.close(); process.exit(failed.length ? 1 : 0)
