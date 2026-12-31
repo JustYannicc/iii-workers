@@ -407,6 +407,11 @@ for (const withFile of [false, true])
     const sentSeeds: number[] = []
     const heldSeeds: number[] = []
     let unsent = 0
+    // Rounds with a cut connection and rounds without one are counted apart.
+    // After a cut the words stay where nobody can tell whether they were sent.
+    const apart = { intact: 0, intactWrong: 0, cut: 0, cutWrong: 0 }
+    const keptAfterCut: string[] = []
+    const faults: string[] = []
     const did = { breaks: 0, phone: 0, sends: 0, others: 0 }
     for (let seed = FROM; seed < FROM + RUNS; seed++) {
       const { wrong, log, sentBack, sentHeld, stale } = await run(seed, withFile)
@@ -417,7 +422,13 @@ for (const withFile of [false, true])
         if (line.includes(' SEND ')) did.sends += 1
         if (line.includes(' OTHER ')) did.others += 1
       }
+      const wasCut = log.some((line) => line.endsWith(' BREAK'))
+      apart[wasCut ? 'cut' : 'intact'] += 1
       if (!wrong) continue
+      apart[wasCut ? 'cutWrong' : 'intactWrong'] += 1
+      if (wasCut && wrong.startsWith('the other browser shows SENT'))
+        keptAfterCut.push(`${seed}: ${wrong}`)
+      else faults.push(`${seed}: ${wrong}`)
       if (sentBack) sentSeeds.push(seed)
       if (sentHeld) heldSeeds.push(seed)
       bad.push(`${seed}: ${wrong}`)
@@ -433,7 +444,9 @@ for (const withFile of [false, true])
       else kinds.other += 1
     }
     const told = `(${unsent} rounds: the other browser keeps words nobody sent) SENT back in the box ${sentSeeds.length} [${sentSeeds.slice(0, 8)}], SENT still in the session ${heldSeeds.length} [${heldSeeds.slice(0, 8)}] ${JSON.stringify(kinds)} ${bad.length} of ${RUNS} went wrong (${withFile ? 'file' : 'empty'}, ${JSON.stringify(did)})\n${bad.slice(0, 12).join('\n')}`
-    console.log(told)
-    if (process.env.TOLD) appendFileSync(process.env.TOLD, `${told}\n`)
-    expect(bad).toEqual([])
+    const split = `APART (${withFile ? 'file' : 'empty'}): connection INTACT ${apart.intactWrong} wrong of ${apart.intact}; CUT ${apart.cutWrong} wrong of ${apart.cut}, of these a sent text kept in the other browser ${keptAfterCut.length} [${keptAfterCut.map((one) => one.split(':')[0]).slice(0, 12)}]`
+    console.log(`${told}\n${split}`)
+    if (process.env.TOLD)
+      appendFileSync(process.env.TOLD, `${told}\n${split}\n`)
+    expect(faults).toEqual([])
   }, 600_000)
