@@ -512,6 +512,63 @@ func TestCreditsWhileThePageIsSilent(t *testing.T) {
 	})
 }
 
+// An account that is left out because of credits stays so while its page brings
+// nothing, and every capture says it anew. So Watch calls nothing stale, and of
+// what the proxy says only this list tells that the page is silent.
+func TestASilentPageOfAnAccountThatIsLeftOut(t *testing.T) {
+	bubble(t, func(t *testing.T) {
+		c := newStrictChatGPT()
+		c.credits = true
+		f, a := chatSlot(t, c, 1000*time.Hour)
+		f.live(t, a, gptModel, 2*time.Minute, 0)
+		check := func(pages string) {
+			t.Helper()
+			if got := f.answers(time.Now()); got != pages {
+				t.Errorf("the page: got %s, want %s", got, pages)
+			}
+			if out := leftOutHeader(f.inventory(t.Context())); out != "v1;one=credits_available" {
+				t.Error("left out:", out)
+			}
+			kept := getSnapshot(t, f.pool).Capabilities[0]
+			if age := time.Now().UnixMilli() - kept.ObservedAt; kept.Status != "paid_usage" || age > 2000 {
+				t.Errorf("the capture says %s, %d ms old", kept.Status, age)
+			}
+		}
+		check("v1;one=learning")
+		c.set(func() { c.trouble = withStatus(500) })
+		last := c.asked[len(c.asked)-1]
+		f.live(t, a, gptModel, 4*time.Minute, 0)
+		check("v1;one=learning")
+		silent := fmt.Sprintf("v1;one=learning,silent,%d", last.UnixMilli())
+		f.live(t, a, gptModel, 3*time.Minute, 0)
+		check(silent)
+		begin := time.Now()
+		f.live(t, a, gptModel, 6*time.Hour, 0)
+		check(silent)
+		// Nobody is served meanwhile, so the page is asked as often as ever.
+		if n := c.questions(begin); n < 350 || n > 370 {
+			t.Errorf("asked %d times in six hours", n)
+		}
+		if f.send(t, a, gptModel); c.posts != 0 {
+			t.Error("a request went out")
+		}
+		// A refused sign-in is said instead, for as long as it is refused.
+		c.set(func() { c.trouble = withStatus(403) })
+		f.live(t, a, gptModel, 2*time.Minute, 0)
+		if out := leftOutHeader(f.inventory(t.Context())); out != "v1" {
+			t.Error("left out, although the page refuses the sign-in:", out)
+		}
+		c.set(func() { c.trouble = withStatus(500) })
+		f.live(t, a, gptModel, 2*time.Minute, 0)
+		check(silent)
+		c.set(func() { c.trouble, c.credits = nil, false })
+		f.live(t, a, gptModel, 2*time.Minute, 0)
+		if out := leftOutHeader(f.inventory(t.Context())); out != "v1" || !serves(f.row(t, gptModel), time.Now()) || f.answers(time.Now()) != "v1;one=learning" {
+			t.Error("not back with the page:", out, f.answers(time.Now()))
+		}
+	})
+}
+
 // It stops well before the end of a limit, whichever comes first, and is back
 // by itself after that end.
 func TestChatGPTStopsBeforeALimitEnds(t *testing.T) {
@@ -621,6 +678,29 @@ func TestWhoMayNotServeWithoutThePage(t *testing.T) {
 			}
 			if pages := f.answers(time.Now()); !strings.HasPrefix(pages, "v1;one=learning,never,") || f.usagePages(time.Now()) != "v1" {
 				t.Fatal(pages)
+			}
+		})
+	})
+	t.Run("after a page with only a monthly limit", func(t *testing.T) {
+		t.Parallel()
+		withProven(t, func(t *testing.T, c *strictChatGPT, f *lab, a *slot) {
+			c.set(func() {
+				c.trouble, c.pageField = nil, `"spend_control":{"reached":false,"individual_limit":{"limit":"5"}}`
+			})
+			f.live(t, a, gptModel, 15*time.Minute, 0)
+			if out := leftOutHeader(f.inventory(t.Context())); out != "v1;one=credits_available" {
+				t.Fatal(out)
+			}
+			c.set(func() { c.trouble = withStatus(500) })
+			posts := c.posts
+			f.live(t, a, gptModel, 2*time.Hour, 20*time.Second)
+			f.send(t, a, gptModel)
+			if c.posts != posts || serves(f.row(t, gptModel), time.Now()) {
+				t.Fatalf("%d requests while nobody knows what they cost", c.posts-posts)
+			}
+			// No answer has said that there are credits, so this one counts as unread.
+			if kept := getSnapshot(t, f.pool).Capabilities[0]; kept.Status != "unknown_quota" || leftOutHeader(f.inventory(t.Context())) != "v1" {
+				t.Fatal(kept.Status)
 			}
 		})
 	})
