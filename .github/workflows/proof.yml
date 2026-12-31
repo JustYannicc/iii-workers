@@ -11,13 +11,13 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - commit: 18119f7f8dccbc70da7b847fcccc025e6ec55065
+          - commit: 4d3b9889b5f48888442d813b5fc545b4f785ebf7
             run: cargo test --locked -p iii --no-fail-fast --lib --bins
-          - commit: 18119f7f8dccbc70da7b847fcccc025e6ec55065
+          - commit: 4d3b9889b5f48888442d813b5fc545b4f785ebf7
             run: cargo test --locked -p iii --no-fail-fast --test '*'
-          - commit: 18119f7f8dccbc70da7b847fcccc025e6ec55065
+          - commit: 4d3b9889b5f48888442d813b5fc545b4f785ebf7
             run: cargo fmt --all -- --check && git diff --exit-code
-          - commit: 18119f7f8dccbc70da7b847fcccc025e6ec55065
+          - commit: 4d3b9889b5f48888442d813b5fc545b4f785ebf7
             run: |
               set -o pipefail
               lint() { cargo clippy --locked -p iii --lib --tests --no-deps --message-format json | jq -r 'select(.reason == "compiler-message" and .message.code != null) | .message | "\(.level) \(.code.code) \(.spans[0].file_name) \(.message)"' | sort > "$1"; }
@@ -27,12 +27,26 @@ jobs:
               echo "findings here: $(wc -l < "$RUNNER_TEMP/this"), at the base: $(wc -l < "$RUNNER_TEMP/base")"; cat "$RUNNER_TEMP/base"
               comm -23 "$RUNNER_TEMP/this" "$RUNNER_TEMP/base" > "$RUNNER_TEMP/new"; echo "only here:"; cat "$RUNNER_TEMP/new"
               [ ! -s "$RUNNER_TEMP/new" ]
+          - commit: 4d3b9889b5f48888442d813b5fc545b4f785ebf7
+            run: |
+              python3 - <<'CONTROL'
+              p = "engine/src/workers/configuration/writers.rs"
+              t = open(p).read()
+              a = "Some((namespace, name)) => Self::Worker { namespace, name },"
+              assert t.count(a) == 1
+              open(p, "w").write(t.replace(a, "Some(_) => Self::Registering,"))
+              CONTROL
+              for test in "worker_handover_e2e a_replacement_writes" "compose_daemon_e2e take_over_writes_settings"; do
+                set -- $test
+                if cargo test --locked -p iii --test "$1" "$2"; then echo "PASSED WITHOUT THE FIX: $test"; exit 1; fi
+                echo "fails without the fix, as it should: $test"
+              done
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/iii
       COMMIT: ${{ matrix.commit }}
-      BASE: d3a7e86be1ed4a089ff837d53da87cde826ce662
+      BASE: 2ae568d1979431b01bc76a7855be8472607cf002
       FOLDER: "."
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
