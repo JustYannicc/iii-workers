@@ -1,0 +1,133 @@
+name: One style for the console
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 5bb845f6ae4612ea642730d3edab390260dcb015
+  BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
+jobs:
+  console:
+    name: the console's checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:new-findings.mjs" > "$RUNNER_TEMP/new-findings.mjs"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - name: Style of the changed files, against iii's main
+        if: always()
+        working-directory: ade/web
+        run: mapfile -t c < <(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '\.(ts|tsx|css|json)$'); node "$RUNNER_TEMP/new-findings.mjs" "$BASE" "${c[@]}"
+      - name: Design rules
+        if: always()
+        run: pnpm --filter chat-app lint:design
+      - name: Build, with the types
+        if: always()
+        run: pnpm --filter chat-app build
+  tests:
+    name: the console's tests, half ${{ matrix.half }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { half: [1, 2] } }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - run: pnpm --filter chat-app exec vitest run --shard=${{ matrix.half }}/2
+  rust:
+    name: ade, with an engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: An engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - run: cargo fmt --check
+        working-directory: ade
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        if: always()
+        working-directory: ade
+      - name: Tests, the one of the entries by name so that it can't be skipped in silence
+        if: always()
+        working-directory: ade
+        run: |
+          cargo test --locked --all-features -- --nocapture 2>&1 | tee "$RUNNER_TEMP/out.txt"; test "${PIPESTATUS[0]}" = 0
+          grep -E "the_chosen_chat_list_outlives.*ok" "$RUNNER_TEMP/out.txt"; ! grep -iE "^skip|skipping|skipped:" "$RUNNER_TEMP/out.txt"
+  policy:
+    name: who may call what
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE
+      - id: changed
+        run: git diff --quiet $BASE HEAD -- iii-permissions.yaml && echo "The rules are iii's own, nothing to check." || echo "yes=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: steps.changed.outputs.yes
+        with: { node-version: 22, package-manager-cache: false }
+      - if: steps.changed.outputs.yes
+        run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - if: steps.changed.outputs.yes
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  look:
+    name: in a running console, ${{ matrix.scheme }}
+    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { scheme: [dark, light] } }
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit and the look
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          for f in look.mjs; do git show "$GITHUB_SHA:$f" > ade/web/$f; done; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: iii's engine and its released workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: Packages and a browser
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+          sed -i 's/^const DevAgentation = import.meta.env.DEV$/const DevAgentation = false/' src/main.tsx && grep -q '^const DevAgentation = false' src/main.tsx
+          pnpm exec playwright install --with-deps chromium
+      - name: The console, from this commit's source
+        working-directory: ade/web
+        run: |
+          for i in $(seq 200); do $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && break; sleep 2; done
+          $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+          # The released ADE worker doesn't have this entry yet: as parts.rs registers it.
+          $III call --engine ws://127.0.0.1:27630 configuration::ensure --json '{"id":"console-style","name":"Style","description":"Which look is drawn.","initial_value":null,"metadata":{"iii_console":"part"},"schema":{"type":["string","null"],"maxLength":200,"default":null}}'
+          # A made-up provider with one model, iii's own test one: without a model there's no picker to open.
+          NAMESPACED_PROVIDER_FIXTURE_ROOT="$RUNNER_TEMP" III_ENGINE_URL=ws://127.0.0.1:27630 nohup node e2e/provider-fixture.mjs > "$RUNNER_TEMP/provider.log" 2>&1 &
+          for i in $(seq 30); do [ -e "$RUNNER_TEMP/fixture-ready.json" ] && break; sleep 1; done; [ -e "$RUNNER_TEMP/fixture-ready.json" ] || { cat "$RUNNER_TEMP/provider.log"; exit 1; }
+          III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/vite.log"; exit 1
+      - name: Look
+        working-directory: ade/web
+        env: { PICKER: "" }
+        run: timeout 900 node look.mjs "$RUNNER_TEMP/pictures" ${{ matrix.scheme }} || { tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: "pictures-${{ matrix.scheme }}", path: "${{ runner.temp }}/pictures", retention-days: 3 }
