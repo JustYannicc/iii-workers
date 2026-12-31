@@ -14,6 +14,7 @@ import { itemsLive } from "./inventory.ts";
 import { keeperLayer } from "./keeper.ts";
 import { listKeysLive, releaseKeyLive } from "./keys.ts";
 import { findLoginsLive, releaseLoginLive } from "./logins.ts";
+import { newsLayer, newsLive, newsSchedule } from "./news.ts";
 import { roundTripLive } from "./round-trip.ts";
 import { settings } from "./settings.ts";
 import { handingLayer } from "./told.ts";
@@ -28,18 +29,22 @@ const worker = layer({
 });
 
 runMain(
-  serve(
-    putLive,
-    getLive,
-    itemsLive,
-    removeLive,
-    statusLive,
-    callerCheckLive,
-    roundTripLive,
-    listKeysLive,
-    releaseKeyLive,
-    findLoginsLive,
-    releaseLoginLive
+  Layer.mergeAll(
+    serve(
+      putLive,
+      getLive,
+      itemsLive,
+      removeLive,
+      statusLive,
+      callerCheckLive,
+      roundTripLive,
+      listKeysLive,
+      releaseKeyLive,
+      findLoginsLive,
+      releaseLoginLive,
+      newsLive
+    ),
+    newsSchedule
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -48,7 +53,8 @@ runMain(
         loginsLayer(manifest.version),
         callersLayer,
         handingLayer,
-        keeperLayer
+        keeperLayer,
+        newsLayer
       )
     ),
     Layer.provide(worker)

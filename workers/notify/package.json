@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
+    "onepassword": "workspace:*",
     "person-approval": "workspace:*",
     "typescript": "7.1.2"
   },

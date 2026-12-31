@@ -326,6 +326,21 @@ export const releaseLogin = defineFunction({
     "the browser worker, which types it into the page's own form and returns it to nobody; never an agent, and this function answers no caller but browser",
 });
 
+export const loginNews = defineFunction({
+  description:
+    "Runs every minute from iii's cron while a keeper holds the website logins: tells the person what they should know of it, such as a login that went to another program than iii's browser. Calling it runs one round now.",
+  id: "onepassword::logins::news",
+  input: Schema.Struct({}),
+  internal: true,
+  onBehalf: "sends_to_person",
+  output: Schema.Struct({
+    away: Schema.Boolean.annotate({
+      description: "Whether the keeper or a vault isn't reached.",
+    }),
+    said: Schema.Int.annotate({ description: "How many notices went out." }),
+  }),
+});
+
 // Connect connects a key the person already keeps in the vault, or copies it for another worker,
 // asked for by its name (connect::vault-keys::*). A failure is a reply, as for the secrets backend.
 const keyId = Schema.String.annotate({

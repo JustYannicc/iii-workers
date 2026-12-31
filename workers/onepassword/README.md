@@ -164,6 +164,25 @@ A token for a vault with all of a person's logins shouldn't lie where every prog
 - What may go where is the keeper's to decide. The limit of five logins an hour and `OP_LOGINS_TELL` concern the logins this worker reads itself.
 - Such an answer never offers an account that signs in with another one.
 
+### News of the keeper
+
+With a keeper the worker looks every minute, by iii's `cron`, at what the keeper says of itself, and tells the person through [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) what they should know without asking:
+
+| It tells | When |
+| --- | --- |
+| A login left the keeper, and not for iii's browser | At once. A login they picked themselves is never told of |
+| Something in the vault is no login, by title and category | At once, and taken back when it is out |
+| A key for another vault was handed in, and turned away | Once |
+| Logins for too many different addresses were asked for, so the keeper stopped | Once, when this worker meets it |
+| 1Password or the keeper isn't reached | After half an hour, and taken back when it is again |
+| How many logins are held back, and which | Once the number has stood still for half an hour, and again when it has passed 2, 4, 8, 16 and so on |
+
+- Titles go into the notice's `details`, which a device never gets.
+- To see something that doesn't belong in the vault on a day nobody signs in, the worker has the keeper look for a login for `example.com` every two hours. That lists the vault.
+- What the worker asked for itself is kept in memory. After a restart it judges only what goes from then on, so a login that went to somebody else while it was away isn't told of; the keeper's own lines have it. What still lasts is told once more then, and the older notice stays.
+- A login that goes to somebody else for the same host, in the same seconds as one the person picked, is taken for theirs. When the keeper's answer to theirs failed, that holds for two more minutes, since it may have been given all the same.
+- Whoever can stand in for the `browser` worker is taken for it here too.
+
 ### Telling them first
 
 The picker hands out a login only after the person's click. With `OP_LOGINS_TELL=yes` they also hear of each one, before it's used, through [`notify`](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify): "iii is signing in at example.com", and how to stop it.

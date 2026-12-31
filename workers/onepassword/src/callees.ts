@@ -13,7 +13,9 @@ export const notifyPerson = defineFunction({
     deliveryId: Schema.String,
     details: Schema.String,
     title: Schema.String,
+    urgency: Schema.optionalKey(Schema.Literals(["normal", "urgent"])),
   }),
+  onBehalf: "sends_to_person",
   output: Schema.Unknown,
 });
 
@@ -22,5 +24,6 @@ export const withdrawNotice = defineFunction({
   description: "Takes back one of the calling worker's own notices.",
   id: "notify::withdraw",
   input: Schema.Struct({ deliveryId: Schema.String }),
+  onBehalf: "nobody_else",
   output: Schema.Unknown,
 });

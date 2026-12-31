@@ -3011,6 +3011,9 @@ importers:
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.4
+      onepassword:
+        specifier: workspace:*
+        version: link:../onepassword
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval
