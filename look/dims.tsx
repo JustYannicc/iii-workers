@@ -28,6 +28,15 @@ const Question = ({ skipped }: { skipped: boolean }) => (
     </div>
   </div>
 )
+const OnlyText = ({ skipped }: { skipped: boolean }) => (
+  <div className="harness-ui-ask-q" data-skipped={skipped ? '' : undefined} data-look={skipped ? 'text-skipped' : 'text-open'} style={{ padding: 24, width: 420 }}>
+    <div className="harness-ui-ask-options">
+      <div className="harness-ui-ask-option" data-other>
+        <Input className="harness-ui-ask-other-input" value="By Friday" disabled={skipped} onChange={none} aria-label="Your answer" />
+      </div>
+    </div>
+  </div>
+)
 createRoot(document.getElementById('root') as HTMLElement).render(
-  <TooltipProvider><div data-iii-ui="harness"><Question skipped={false} /><Question skipped /></div></TooltipProvider>,
+  <TooltipProvider><div data-iii-ui="harness"><Question skipped={false} /><Question skipped /><OnlyText skipped={false} /><OnlyText skipped /></div></TooltipProvider>,
 )
