@@ -1,0 +1,50 @@
+name: usage over a window
+on:
+  push:
+    branches: ["proof/usage-counts-3"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  worker:
+    name: "${{ matrix.worker }}: ${{ matrix.part }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [harness, acp-client, context-manager]
+        part: [tests, clippy]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy --no-self-update
+      - name: Build the pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - name: Get the engine
+        if: matrix.part == 'tests'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); [ -x "$bin" ] && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Tests
+        if: matrix.part == 'tests'
+        working-directory: ${{ matrix.worker }}
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Format and Clippy
+        if: matrix.part == 'clippy'
+        working-directory: ${{ matrix.worker }}
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The integration tests compile
+        if: matrix.part == 'clippy' && matrix.worker == 'harness'
+        run: cargo check --locked --all-targets --manifest-path harness/Cargo.toml -p harness-integration
