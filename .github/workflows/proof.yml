@@ -1,12 +1,12 @@
-name: What a file link in a chat offers
+name: Files open as what they are
 on:
   push:
-    branches: ["proof/menu-topic-2"]
+    branches: ["proof/kinds-topic-2"]
 permissions:
   contents: read
   actions: read
 env:
-  COMMIT: ec80f7c011188d27765a18d5af727221d11d774f
+  COMMIT: 7d065b63c9bc68ccfecefd0f71b7a21a7e8bbd91
 jobs:
   types:
     name: types, style and words
@@ -16,7 +16,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-      - run: cd ade/web && { pnpm exec biome check src/App.tsx src/components/chat/AttachmentChip.tsx src/components/chat/ChatView.tsx src/components/chat/FileLinkMenu.tsx src/components/chat/FileWindow.test.tsx src/components/chat/FileWindow.tsx src/components/chat/Message.tsx src/components/shadcn/dropdown-menu.tsx src/components/ui/ConfirmDialog.tsx src/lib/download-file.test.ts src/lib/download-file.ts src/lib/engine-storage.ts src/lib/file-link-target.test.ts src/lib/file-link-target.ts src/lib/file-mention-token.ts src/lib/file-navigation.test.ts src/lib/file-navigation.tsx src/lib/file-window.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/last-change.test.ts src/lib/last-change.ts src/lib/markdown-file-menu.test.tsx src/lib/markdown-file-navigation.test.tsx src/lib/markdown.tsx src/lib/save-blob.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/FileLinksRow.test.tsx src/pages/Configuration/tabs/FileLinksRow.tsx src/pages/Ext/index.tsx src/types/injectable-ui.ts vite.config.ts || { pnpm exec biome check --write src/App.tsx src/components/chat/AttachmentChip.tsx src/components/chat/ChatView.tsx src/components/chat/FileLinkMenu.tsx src/components/chat/FileWindow.test.tsx src/components/chat/FileWindow.tsx src/components/chat/Message.tsx src/components/shadcn/dropdown-menu.tsx src/components/ui/ConfirmDialog.tsx src/lib/download-file.test.ts src/lib/download-file.ts src/lib/engine-storage.ts src/lib/file-link-target.test.ts src/lib/file-link-target.ts src/lib/file-mention-token.ts src/lib/file-navigation.test.ts src/lib/file-navigation.tsx src/lib/file-window.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/last-change.test.ts src/lib/last-change.ts src/lib/markdown-file-menu.test.tsx src/lib/markdown-file-navigation.test.tsx src/lib/markdown.tsx src/lib/save-blob.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/FileLinksRow.test.tsx src/pages/Configuration/tabs/FileLinksRow.tsx src/pages/Ext/index.tsx src/types/injectable-ui.ts vite.config.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+      - run: cd ade/web && { pnpm exec biome check src/components/ui/CodeBlock.tsx src/lib/console-api.ts src/lib/console-ui-conformance.test.ts src/lib/ide-reference-loading.test.tsx src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/inert-markdown.test.tsx src/lib/inert-markdown.tsx src/lib/markdown.tsx src/lib/syntax.tsx vite.config.ts || { pnpm exec biome check --write src/components/ui/CodeBlock.tsx src/lib/console-api.ts src/lib/console-ui-conformance.test.ts src/lib/ide-reference-loading.test.tsx src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/inert-markdown.test.tsx src/lib/inert-markdown.tsx src/lib/markdown.tsx src/lib/syntax.tsx vite.config.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
       - run: pnpm --filter chat-app lint:design
   web:
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
@@ -72,7 +72,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: look, tests: "e2e/zz-menu.spec.ts" }
+          - { name: look, tests: "e2e/zz-kinds.spec.ts" }
           - { name: "iii's own 1", tests: "--shard=1/3" }
           - { name: "iii's own 2", tests: "--shard=2/3" }
           - { name: "iii's own 3", tests: "--shard=3/3" }
@@ -82,7 +82,7 @@ jobs:
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - if: matrix.name == 'look'
-        run: git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for t in zz-menu; do git show FETCH_HEAD:$t.spec.ts > ade/web/e2e/$t.spec.ts; done
+        run: git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for t in zz-kinds; do git show FETCH_HEAD:$t.spec.ts > ade/web/e2e/$t.spec.ts; done
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         # The workers this change doesn't touch, as an earlier run built them.
         with: { pattern: "bin-*", path: got/1, run-id: 52894495831, github-token: "${{ github.token }}" }
