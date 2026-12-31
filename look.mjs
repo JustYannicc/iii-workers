@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 const require = createRequire(process.cwd() + '/')
-const { chromium } = require('playwright')
+const { chromium } = require('@playwright/test')
 const out = process.argv[2]; mkdirSync(out, { recursive: true })
 const browser = await chromium.launch(); let bad = 0
 for (const theme of ['light', 'dark']) for (const width of [1100, 390]) {
