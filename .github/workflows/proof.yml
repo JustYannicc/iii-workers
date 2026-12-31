@@ -1,0 +1,152 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 9fa79879aee25dacb5dab602795abcba079dbbb4
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Types, build and tests of the page
+        run: cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/computer-ui... && code=0; pnpm --dir computer/ui exec tsc --noEmit || code=1; (cd computer/ui && node build.mjs) || code=1; pnpm --dir computer/ui test || code=1; exit $code
+      - name: Style of the changed files, and retired words
+        if: always()
+        run: |
+          cd code && npx --yes @biomejs/biome@2.5.4 check $(git diff --name-only HEAD^ HEAD -- '*.ts' '*.tsx' '*.css')
+          sudo apt-get install -y ripgrep > /dev/null && bash scripts/check-terminology.sh $(git diff --name-only HEAD^ HEAD)
+      - name: Get the engine, as ci.yml does
+        if: always()
+        run: |
+          mkdir engine && cd engine; at=https://github.com/iii-hq/iii/releases/download/iii/v0.27.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz; echo "$(dirname "$(find "$PWD" -name iii -type f | head -1)")" >> "$GITHUB_PATH"
+      - name: Clicked through in a real console
+        if: always()
+        timeout-minutes: 12
+        run: |
+          mkdir tools && cd tools && npm init -y > /dev/null && npm install --silent iii-sdk@0.27.0 @playwright/test@1.61.1 && npx playwright install --with-deps chromium > /dev/null; cd ..
+          mkdir run && cp worker-compose.yaml run/ && (cd run && iii compose --up -f worker-compose.yaml > ../compose.log 2>&1 &)
+          for i in $(seq 180); do curl -fsS -m 2 -o /dev/null http://127.0.0.1:29731/ 2>/dev/null && break; sleep 1; done
+          curl -fsS -m 2 -o /dev/null http://127.0.0.1:29731/ || { tail -40 compose.log; exit 1; }
+          SDK=$PWD/tools/node_modules/iii-sdk PW=$PWD/tools node look.mjs ws://127.0.0.1:29730 http://127.0.0.1:29731 "$PWD/code" "$PWD/run"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: run/shots, retention-days: 3 }
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { path: proof, persist-credentials: false }
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the page
+        run: cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/computer-ui... --filter "./ade/ui..." && pnpm --dir computer/ui build && pnpm --dir computer/ui test
+      - name: Get the engine, as ci.yml does
+        run: |
+          mkdir engine && cd engine
+          case "$(uname -sm)" in "Darwin arm64") t=aarch64-apple-darwin ;; Darwin*) t=x86_64-apple-darwin ;; *) t=x86_64-unknown-linux-gnu ;; esac
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.27.0/iii-$t
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | shasum -a 256 -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; "$bin" --version; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          cd code/computer && cargo test --locked --all-features --no-fail-fast
+      - name: Format and Clippy
+        if: always()
+        run: cd code/computer && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The settings form
+        run: cd code/ade/ui && node --test configuration-forms.test.mjs
+      - name: The lists that name agents' permissions
+        if: always()
+        run: cd code/fp && SKIP_UI_BUILD=1 cargo test --locked --lib pipe
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { path: proof, persist-credentials: false }
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the page
+        run: cd code && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter @iii-workers/computer-ui... --filter "./ade/ui..." && pnpm --dir computer/ui build && pnpm --dir computer/ui test
+      - name: Get the engine, as ci.yml does
+        run: |
+          mkdir engine && cd engine
+          case "$(uname -sm)" in "Darwin arm64") t=aarch64-apple-darwin ;; Darwin*) t=x86_64-apple-darwin ;; *) t=x86_64-unknown-linux-gnu ;; esac
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.27.0/iii-$t
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | shasum -a 256 -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; "$bin" --version; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          cd code/computer && cargo test --locked --all-features --no-fail-fast
+      - name: Format and Clippy
+        if: always()
+        run: cd code/computer && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The committed try on this Mac, three times
+        if: always()
+        run: |
+          cd code/computer; failed=
+          for n in 1 2 3; do cargo test --locked --all-features --test snapshots_live -- --ignored --nocapture || failed="$failed $n"; done
+          [ -z "$failed" ] || { echo "::error::failed in run$failed"; exit 1; }
+  simulators:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { COMMIT: 01006f0bb75270068206edc9487c130c91774a23 }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Build the page
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ios-simulator session-manager
+      - name: Tests
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+          cd code/ios-simulator && cargo test --locked --all-features --no-fail-fast
+      - name: Two chats on one simulator, with a real engine
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version
+          cd code/ios-simulator
+          cargo build --locked --manifest-path ../session-manager/Cargo.toml --bin session-manager
+          export III_ENGINE_BIN=$(command -v iii) III_SESSION_MANAGER_BIN=$PWD/../session-manager/target/debug/session-manager
+          cargo test --locked --all-features --test simctl -- --ignored
+      - name: Format and Clippy
+        if: always()
+        run: cd code/ios-simulator && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: What reads iii-permissions.yaml
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"

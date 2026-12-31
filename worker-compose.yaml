@@ -1,0 +1,23 @@
+namespace: default
+startup_timeout: 180s
+stop_timeout: 10s
+engine:
+  url: ws://127.0.0.1:29730
+containers:
+  state:
+    worker: package://state
+    version: "0.23.5"
+  queue:
+    worker: package://queue
+    version: "0.22.6"
+  ade:
+    worker: package://ade
+    version: "1.18.1"
+    start_after: [state, queue]
+    config_override:
+      http_host: 127.0.0.1
+      http_port: 29731
+      http_port_up_to: 29731
+    environment:
+      III_CONSOLE_ONBOARDING_AUTO_OPEN: "false"
+      III_TELEMETRY_ENABLED: "false"
