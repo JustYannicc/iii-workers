@@ -1,7 +1,7 @@
 name: The empty new chat, all of it
 on:
   push:
-    branches: ["proof/new-chat-topic-8"]
+    branches: ["proof/new-chat-topic-9"]
 permissions:
   contents: read
   actions: read
@@ -17,12 +17,16 @@ jobs:
       matrix:
         include:
           - { name: "types and lint", kind: lint }
-          - { name: "tests of keys, palette and chat pane", kind: test, tests: "src/lib/keybindings src/lib/new-chat src/lib/palette src/components/PaletteHost src/components/CommandPalette src/components/Shortcuts src/components/chat/ChatPanel src/components/projects src/components/sidebar" }
+          - { name: "all tests 1", kind: test, tests: "--shard=1/5" }
+          - { name: "all tests 2", kind: test, tests: "--shard=2/5" }
+          - { name: "all tests 3", kind: test, tests: "--shard=3/5" }
+          - { name: "all tests 4", kind: test, tests: "--shard=4/5" }
+          - { name: "all tests 5", kind: test, tests: "--shard=5/5" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6016b5e9e3ec904b68c156fd04dd29c4fdaf84e9 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 47594a30a6189d77dc172ebeb9636d0e7db50203 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -33,7 +37,7 @@ jobs:
         working-directory: ade/web
         run: |
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:topic-files.txt > "$RUNNER_TEMP/files" && git show FETCH_HEAD:lint.sh > "$RUNNER_TEMP/lint.sh" || exit 1
-          bash "$RUNNER_TEMP/lint.sh" 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2; a=$?
+          bash "$RUNNER_TEMP/lint.sh" 02c64e0d661bf6bd51f631f5cf475a3d3c618934; a=$?
           pnpm lint:design && [ $a = 0 ]
       - name: Tests
         if: always() && matrix.kind == 'test'
@@ -44,7 +48,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "the link shows its key|no project yet", commit: 6016b5e9e3ec904b68c156fd04dd29c4fdaf84e9, name: "the key and no project" }
+          - { kind: new, on: "rows", commit: 47594a30a6189d77dc172ebeb9636d0e7db50203, name: "chats and what was left off" }
+          - { kind: new, on: "pulls", commit: 47594a30a6189d77dc172ebeb9636d0e7db50203, name: "pull requests" }
+          - { kind: new, on: "help", commit: 47594a30a6189d77dc172ebeb9636d0e7db50203, name: "suggestion" }
+          - { kind: new, on: "the link shows its key|no project yet", commit: 47594a30a6189d77dc172ebeb9636d0e7db50203, name: "the key and no project" }
+          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: 47594a30a6189d77dc172ebeb9636d0e7db50203, name: "looks" }
+          - { kind: new, on: "first message", commit: 47594a30a6189d77dc172ebeb9636d0e7db50203, name: "first message" }
+          - { kind: new, on: "an empty chat", commit: 47594a30a6189d77dc172ebeb9636d0e7db50203, name: "first look" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -73,6 +83,10 @@ jobs:
         if: always() && matrix.kind == 'erase'
         working-directory: ade/web
         run: pnpm exec vitest run src/hooks/zz-erase.test.tsx
+      - name: The box at three widths
+        if: always() && matrix.name == 'looks'
+        working-directory: ade/web
+        run: pnpm exec playwright test e2e/composer-width.spec.ts --browser=chromium --reporter=line --workers=1
       - name: Try
         if: always()
         working-directory: ade/web
