@@ -14,11 +14,11 @@ jobs:
           - { name: "typed text: its pages", commit: 11e3dd8adb7a44d2242c8b40034705fd99759a6b, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && touched 02c64e0d661bf6bd51f631f5cf475a3d3c618934" }
           - { name: "typed text tests 1", commit: 11e3dd8adb7a44d2242c8b40034705fd99759a6b, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
           - { name: "typed text tests 2", commit: 11e3dd8adb7a44d2242c8b40034705fd99759a6b, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "names tests 1", commit: 2c850125fc3ada62ce61bc6aa341036dc7348c8f, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "names tests 2", commit: 2c850125fc3ada62ce61bc6aa341036dc7348c8f, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "names types, style, question card", commit: 2c850125fc3ada62ce61bc6aa341036dc7348c8f, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && pnpm --dir harness/ui build && pnpm --dir harness/ui test && node --test packages/console-ui/*.test.mjs" }
-          - { name: "names pictures 1", commit: 2c850125fc3ada62ce61bc6aa341036dc7348c8f, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 0 2" }
-          - { name: "names pictures 2", commit: 2c850125fc3ada62ce61bc6aa341036dc7348c8f, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 1 2" }
+          - { name: "names tests 1", commit: 9b52979fca0e847c2633abc1e4be5c0a4c08b56c, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "names tests 2", commit: 9b52979fca0e847c2633abc1e4be5c0a4c08b56c, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "names types, style, question card", commit: 9b52979fca0e847c2633abc1e4be5c0a4c08b56c, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && pnpm --dir harness/ui build && pnpm --dir harness/ui test && node --test packages/console-ui/*.test.mjs" }
+          - { name: "names pictures 1", commit: 9b52979fca0e847c2633abc1e4be5c0a4c08b56c, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 0 2" }
+          - { name: "names pictures 2", commit: 9b52979fca0e847c2633abc1e4be5c0a4c08b56c, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 1 2" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
