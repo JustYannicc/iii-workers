@@ -11,10 +11,7 @@ import { declarationsAcross } from "./previous-release/declarations.ts";
 import { directoryAcross } from "./previous-release/directory.ts";
 import { documents, readAlike } from "./previous-release/documents.ts";
 import { emptiedAcross } from "./previous-release/emptied.ts";
-import {
-  runningAcross,
-  seatRunningBetween,
-} from "./previous-release/family-week.ts";
+import { runningAcross } from "./previous-release/family-week.ts";
 import { everyColumnRead } from "./previous-release/pool.ts";
 import { current, previous } from "./previous-release/release.ts";
 import { renewalAcross, stops } from "./previous-release/renewals.ts";
@@ -51,12 +48,22 @@ describe.each([
     await overlapAcross(writes, reads);
   });
 
-  test("a request cut off by the takeover is charged as booked, and its account serves", async () => {
-    await runningAcross(writes, reads);
-  });
+  test.each([
+    ["Claude account", "claude"],
+    ["Claude seat without a common week", "seat"],
+  ] as const)(
+    "a request cut off by the takeover is charged as booked, and its %s serves",
+    async (_which, account) => {
+      await runningAcross(account, writes, reads);
+    }
+  );
 
   test("every request is counted once", async () => {
     await usageAcross(writes, reads);
+  });
+
+  test("requests refused together arrive once", async () => {
+    await refusalsAcross(writes, reads);
   });
 
   test("a sealed quarter and its prices mean the same", async () => {
@@ -99,12 +106,20 @@ describe.each([
     }
   );
 
+  test("an account that is used again after the takeover is told once, and not days later", async () => {
+    await paidUsageEndsBetween(writes, reads);
+  });
+
   test("figures from a Claude account's answers read the same", async () => {
     await answersAcross(writes, reads);
   });
 
   test("the reading of a Claude seat without a weekly limit is kept", async () => {
     await seatAcross(writes, reads);
+  });
+
+  test("a start waits once for its first reading, whichever release waited before", async () => {
+    await waitAcross(writes, reads);
   });
 
   test("the forecast keeps the weeks the other release measured", async () => {
@@ -126,10 +141,6 @@ describe.each([
 
 test("this release changes nothing of the database the previous one does not know", async () => {
   await sameSchema();
-});
-
-test("a start that waited for its first reading means nothing to the previous release", async () => {
-  await waitAcross(previous);
 });
 
 test("a database with recorded clean stops passes the restore check", async () => {
@@ -159,16 +170,4 @@ test.each([
 // Last: it looks at what all tests above stored.
 test("the previous release saw a value in every stored column", () => {
   everyColumnRead();
-});
-
-test("an account that is used again under the previous release is not told days later", async () => {
-  await paidUsageEndsBetween(previous);
-});
-
-test("a request left running on a seat without a common week is settled by the previous release", async () => {
-  await seatRunningBetween(previous);
-});
-
-test("requests refused together arrive once at the previous release", async () => {
-  await refusalsAcross(current, previous);
 });
