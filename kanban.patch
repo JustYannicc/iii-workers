@@ -1,0 +1,114 @@
+diff --git a/kanban/ui/board-state.check.ts b/kanban/ui/board-state.check.ts
+index 1b5be35da9..b16d818098 100644
+--- a/kanban/ui/board-state.check.ts
++++ b/kanban/ui/board-state.check.ts
+@@ -1,12 +1,15 @@
+ // Self-check for src/board-state.ts: `node board-state.check.ts` (Node 24 strips types).
+ import assert from 'node:assert/strict'
++import { formatRelative } from '@iii-dev/console-ui/format'
+ import {
+   applyRead,
+   applyWrite,
+   buildSwimlanes,
+   CELL_LIMIT,
++  cardClock,
+   cellWindow,
+   coerceGroup,
++  columnNames,
+   dropRefusal,
+   dropResurrected,
+   flattenLanes,
+@@ -68,6 +71,19 @@ const lane = (data: BoardData, id: string) =>
+     .join(' ')
+ const fresh = (): Tombstones => new Map()
+ 
++// a write leaves what every other card gets alone: the memoised cards on the board stand still
++{
++  const before = board({ todo: [tk('a', 'todo', 1, 1), tk('b', 'todo', 2, 1)], done: [tk('c', 'done', 1, 1)] })
++  const after = applyWrite(before, tk('a', 'todo', 1, 2, false, { title: 'new' }), fresh())
++  assert.notEqual(after.columns, before.columns)
++  assert.equal(columnNames(after.columns), columnNames(before.columns), 'the same columns by name')
++  assert.equal(after.columns[0].tickets[1], before.columns[0].tickets[1], 'the ticket beside it is the same object')
++  assert.equal(after.columns[1].tickets[0], before.columns[1].tickets[0], 'and so is one in another column')
++  const now = Date.UTC(2026, 9, 14, 10, 0, 7)
++  assert.equal(cardClock(now), cardClock(now + 52_000), 'the clock of the cards goes by the minute')
++  assert.equal(formatRelative(now, cardClock(now)), 'just now', 'a change of this minute is not in the future')
++}
++
+ // insertion by the server's `order`: gaps left by deletes are kept, not renumbered
+ {
+   const todo = [tk('a', 'todo', 1, 1), tk('b', 'todo', 2, 1), tk('d', 'todo', 4, 1), tk('g', 'todo', 7, 1)]
+diff --git a/kanban/ui/src/board-state.ts b/kanban/ui/src/board-state.ts
+index fc79a2a694..17bd217d0e 100644
+--- a/kanban/ui/src/board-state.ts
++++ b/kanban/ui/src/board-state.ts
+@@ -90,6 +90,14 @@ export function applyWrite(
+   }
+ }
+ 
++/**
++ * What the cards get of the columns and of the clock. Every write makes a new list of columns and reads the clock
++ * again; these stay the same, so that a write redraws the ticket it changed and not every card on the board.
++ */
++export const columnNames = (columns: readonly Column[]) =>
++  JSON.stringify(columns.map(({ id, label }) => ({ id, label })))
++export const cardClock = (now: number) => Math.floor(now / 60_000) * 60_000
++
+ /**
+  * A board read from the worker may predate a deletion this tab saw: drop the
+  * tickets that were deleted after the version it holds (and count them as
+diff --git a/kanban/ui/src/board.tsx b/kanban/ui/src/board.tsx
+index 19b065348e..70d2ac389f 100644
+--- a/kanban/ui/src/board.tsx
++++ b/kanban/ui/src/board.tsx
+@@ -24,7 +24,9 @@ import {
+   applyRead,
+   applyWrite,
+   buildSwimlanes,
++  cardClock,
+   coerceGroup,
++  columnNames,
+   dropRefusal,
+   flattenLanes,
+   fullIndex,
+@@ -67,6 +69,7 @@ import {
+   BOARD_PAGE_ID,
+   type BoardColumn,
+   type BoardData,
++  type Column,
+   CONFIG_EVENT,
+   noteOwnWrite,
+   OWN_WRITES,
+@@ -815,6 +818,10 @@ export const BoardPage = withBoards(function BoardPage({
+     return filtering ? `${visibleCards(column).length} of ${total}` : String(total)
+   }
+ 
++  const names = columnNames(columns)
++  const cardColumns = useMemo<Column[]>(() => JSON.parse(names), [names])
++  const cardNow = cardClock(ctx.now)
++
+   // Everything below up to the swimlane props keeps its identity while a card is dragged over the board, so the
+   // memoised cards, cells and swimlanes are only redrawn where the drop target moves.
+   const renderCard = useCallback(
+@@ -826,10 +833,10 @@ export const BoardPage = withBoards(function BoardPage({
+         doneStatus={doneStatus}
+         dragging={dragging}
+         highlight={filters.labels}
+-        now={ctx.now}
++        now={cardNow}
+         onDragStart={handleDragStart}
+         canceledStatus={canceledStatus}
+-        columns={columns}
++        columns={cardColumns}
+         onOpen={openDialog}
+         onOpenPane={openTicket}
+         onStatus={changeStatus}
+@@ -844,6 +851,8 @@ export const BoardPage = withBoards(function BoardPage({
+     [
+       agents,
+       canOpenPane,
++      cardColumns,
++      cardNow,
+       ctx,
+       doneStatus,
+       filters.labels,

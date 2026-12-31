@@ -6,11 +6,11 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 832d2db784293b630d1eec176e69c56d314c9a78
+  COMMIT: ea2d4e0be32ac2ec25dd9556229f7e59285b18d8 # with kanban.patch: f5e2ae5112ba8a6ffb62e11852aae8e7b8c275c9
   PAGES: "kanban:kanban"
 jobs:
   measure:
-    name: Kanban with 200 tickets, with and without
+    name: Kanban with 200 tickets, before and after
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -20,7 +20,7 @@ jobs:
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git show "$GITHUB_SHA:measure.mjs" > ade/web/measure.mjs; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
+        with: { node-version: 24, package-manager-cache: false }
       - name: iii's engine and its released workers
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -35,17 +35,13 @@ jobs:
           pnpm exec playwright install --with-deps chromium
       - name: Each page built twice
         run: |
-          mkdir -p "$RUNNER_TEMP/plain" "$RUNNER_TEMP/compiled"
-          for pair in $PAGES; do
-            w=${pair%%:*}; s=${pair#*:}; cd "$GITHUB_WORKSPACE/$w/ui"
-            sed -i '/^  reactCompiler:/d' build.mjs; cp build.mjs "$RUNNER_TEMP/build.mjs"
-            for how in plain compiled; do
-              cp "$RUNNER_TEMP/build.mjs" build.mjs
-              [ $how = plain ] || sed -i "0,/scope: '$s'/s//reactCompiler: true, scope: '$s'/" build.mjs
-              rm -rf dist; if node build.mjs > "$RUNNER_TEMP/$how-$s.log" 2>&1; then cp -r dist "$RUNNER_TEMP/$how/$s"; else echo "NOT BUILT $how $s"; tail -5 "$RUNNER_TEMP/$how-$s.log"; fi
-            done
-            a=$(cat "$RUNNER_TEMP/plain/$s"/*.js | wc -c); b=$(cat "$RUNNER_TEMP/compiled/$s"/*.js | wc -c); echo "SIZE $s $a $b $(grep -oE '[0-9]+ place\(s\) left out' "$RUNNER_TEMP/compiled-$s.log" | tail -1)"
+          git show "$GITHUB_SHA:kanban.patch" > "$RUNNER_TEMP/kanban.patch"; cd kanban/ui
+          for how in plain compiled; do
+            [ $how = plain ] || (cd ../.. && git apply "$RUNNER_TEMP/kanban.patch")
+            rm -rf dist; pnpm run build && pnpm run check && mkdir -p "$RUNNER_TEMP/$how" && cp -r dist "$RUNNER_TEMP/$how/kanban"
           done
+          echo "SIZE kanban $(cat "$RUNNER_TEMP/plain/kanban"/*.js | wc -c) $(cat "$RUNNER_TEMP/compiled/kanban"/*.js | wc -c)"
+          cd ../.. && pnpm exec biome check kanban/ui/src/board.tsx kanban/ui/src/board-state.ts kanban/ui/board-state.check.ts || npx --yes @biomejs/biome@2.4.10 check kanban/ui/src/board.tsx kanban/ui/src/board-state.ts kanban/ui/board-state.check.ts
       - name: Measure
         working-directory: ade/web
         run: |
