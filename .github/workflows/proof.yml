@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests, #3213", commit: 3cfb3b99c768caf37c131575b3dda66afcb31287, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
-          - { name: "harness tests, #3471", commit: 178698691382af37aff656769d10c46cb2bbd2ac, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
-          - { name: "harness Clippy and format", commit: 3cfb3b99c768caf37c131575b3dda66afcb31287, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness tests, #3213", commit: 32a6f63e1dd36852e01408c0d0d39a9195208c75, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: "harness tests, #3471", commit: 5b98cab7c5b34dee9e5370a7f4576b2062ac55ad, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: "harness Clippy and format", commit: 32a6f63e1dd36852e01408c0d0d39a9195208c75, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
@@ -44,12 +44,6 @@ jobs:
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
       - name: Build the pages
         run: bash "$RUNNER_TEMP/pages.sh" "${{ matrix.folder }}"
-      - name: Schema files, written anew
-        if: contains(matrix.name, 'tests') && matrix.folder != 'home' && matrix.folder != 'acp-client'
-        working-directory: ${{ matrix.folder }}
-        run: |
-          UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas
-          echo "PATCH-BEGIN"; git diff --binary | gzip -9 | base64 -w 200; echo "PATCH-END"; git diff --stat
       - name: Run it
         working-directory: ${{ matrix.folder }}
         run: ${{ matrix.run }}
