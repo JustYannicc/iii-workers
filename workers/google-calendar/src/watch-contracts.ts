@@ -176,7 +176,7 @@ export type EventChange = typeof EventChange.Type;
 // something observes.
 export const eventChanged = defineFunction({
   description:
-    "Called by google-calendar once per event created, changed or cancelled in the calendar its settings name. Observe it and filter on input.kind; read the event with google-calendar::events::get. Only google-calendar calls it.",
+    "Called by google-calendar once per event created, changed or cancelled in the calendars its settings name, of one account: the default one, unless watchAccount names another. A change in any other connected account raises nothing. Observe it and filter on input.kind; read the event with google-calendar::events::get. Only google-calendar calls it.",
   id: "google-calendar::on-event-changed",
   input: EventChange,
   output: EventChange,
