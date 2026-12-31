@@ -19,6 +19,8 @@ jobs:
           - { name: "names types, style, question card", commit: 9b52979fca0e847c2633abc1e4be5c0a4c08b56c, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && pnpm --dir harness/ui build && pnpm --dir harness/ui test && node --test packages/console-ui/*.test.mjs" }
           - { name: "names pictures 1", commit: 9b52979fca0e847c2633abc1e4be5c0a4c08b56c, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 0 2" }
           - { name: "names pictures 2", commit: 9b52979fca0e847c2633abc1e4be5c0a4c08b56c, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 1 2" }
+          - { name: "whatsapp in Go", commit: 52729da16e76a82442b3629903200a16b7a78015, run: "cd whatsapp && test -z \"$(gofmt -l *.go)\" && go vet ./... && go test ./... && go test -race -count=3 -run 'Told|Config' ." }
+          - { name: "whatsapp page", commit: 52729da16e76a82442b3629903200a16b7a78015, run: "page whatsapp/ui && cmp whatsapp/ui/dist/page.js whatsapp/assets/page.js && cmp whatsapp/ui/dist/styles.css whatsapp/assets/styles.css" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
