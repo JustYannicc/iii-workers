@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Run } from "./context.ts";
-import { chatBody, logical, marker } from "./drill-lib.ts";
+import { allRows, chatBody, logical, marker } from "./drill-lib.ts";
 import {
   observe,
   postSocket,
@@ -167,6 +167,12 @@ const probeSlot = async (
   held: boolean
 ) => {
   const mark = marker("renewal-slot");
+  const earlier = await allRows(run);
+  const before = new Set(earlier.map((row) => row.delivery));
+  const added = async () => {
+    const rows = await allRows(run);
+    return rows.filter((row) => !before.has(row.delivery));
+  };
   const answer = await send(owner.socket, {
     path: "/v1/chat/completions",
     key,
@@ -176,6 +182,18 @@ const probeSlot = async (
       prompt_cache_key: mark,
     },
   });
+  if (held) {
+    // A refusal gets its record about a second later. The next request must not
+    // take it for one of its own.
+    await until(
+      "refusal-recorded",
+      async () => {
+        const rows = await added();
+        return rows.length > 0 ? true : undefined;
+      },
+      30_000
+    );
+  }
   await run.flushed();
   const requests = run.transmissions().filter((row) => row.marker === mark);
   run.check(
@@ -189,6 +207,17 @@ const probeSlot = async (
           requests[0]?.account === "a1",
     { status: answer.status, dispatches: requests.length }
   );
+  if (held) {
+    const rows = await added();
+    run.check(
+      "the held slot's refusal has one record of its own",
+      rows.length === 1 &&
+        rows[0]?.turn.model === "held-model" &&
+        rows[0].turn.status === "failed" &&
+        rows[0].turn.final,
+      rows.map(({ turn }) => ({ model: turn.model, status: turn.status }))
+    );
+  }
 };
 
 const serving = async (run: Run, owner: PoolsInstance, key: string) => {

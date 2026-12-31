@@ -13,6 +13,7 @@
   "pools-lease": "Pools lease",
   "pools-ready": "Pools ready",
   "readback-released": "readback released",
+  "refusal-recorded": "a refusal to be recorded",
   "replacement-read": "vault read of the newly written replacement",
   "stand-ins-registered": "vault backend and egress stand-ins registered",
   "statement-log": "statement log to catch up",
