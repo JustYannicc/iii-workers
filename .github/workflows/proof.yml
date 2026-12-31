@@ -1,11 +1,11 @@
-name: Quiet replies, with today's main, the claude-code worker
+name: Quiet replies, with today's main
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  SOURCE: 643fce3bf7884c1a90dc0161cf8abb27fe9828eb
+  SOURCE: b927a773707c94ac628f622881474c3dd339a23f
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [claude-code]
+        check: [types, console, claude-code]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -47,3 +47,38 @@ jobs:
           pnpm install --frozen-lockfile
           npm run typecheck
           npm test
+  rust:
+    name: ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: ids of the harness, dir: harness, test: "--lib ids::"}
+          - {name: session-manager on a real engine, dir: session-manager, test: "--test bdd"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.of.dir }}
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Test
+        working-directory: ${{ matrix.of.dir }}
+        run: |
+          set -o pipefail
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add rustfmt
+          cargo fmt --all -- --check
+          cargo test --locked --all-features --no-run ${{ matrix.of.test }}
+          engine=$(mktemp -d); printf 'workers: []\n' > "$engine/config.yaml"
+          (cd "$engine" && exec "$III" --config config.yaml --no-update-check > engine.log 2>&1) &
+          for _ in $(seq 60); do (exec 3<>/dev/tcp/127.0.0.1/49134) 2>/dev/null && break; sleep 1; done
+          export III_ENGINE_WS_URL=ws://127.0.0.1:49134 III_E2E_REQUIRE=1
+          cargo test --locked --all-features ${{ matrix.of.test }} 2>&1 | tee "$RUNNER_TEMP/out"
+          ! grep -q "^\[skip\]" "$RUNNER_TEMP/out" || { tail -20 "$engine/engine.log"; exit 1; }
