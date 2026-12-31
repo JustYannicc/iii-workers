@@ -1,0 +1,124 @@
+name: The chat's three layouts, chosen for every device
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { III_TELEMETRY_ENABLED: "false" }
+jobs:
+  tests:
+    name: tests ${{ matrix.part }} of 3
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3] }
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - &code
+        run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git 5f46d6d8a84624be85fad458b0ba1d6ad2634d2f && git checkout -q FETCH_HEAD
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - &packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}/3
+        working-directory: ade/web
+  checks:
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *code
+      - *node
+      - *packages
+      - name: types
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+        working-directory: ade/web
+      - name: style of the changed files
+        if: always()
+        run: |
+          F=$(git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
+          # Two of these files have older lint findings on iii's main: only their format counts here.
+          pnpm exec biome check $(echo "$F" | grep -vE 'chat/ChatAside.tsx|shadcn/slider.tsx') && pnpm exec biome format src/components/chat/ChatAside.tsx src/components/shadcn/slider.tsx
+        working-directory: ade/web
+      - name: design rules
+        if: always()
+        run: pnpm lint:design
+        working-directory: ade/web
+      - name: words
+        if: always()
+        run: sudo apt-get install -y -q ripgrep > /dev/null && bash scripts/check-terminology.sh
+      - name: build
+        if: always()
+        run: pnpm run build
+        working-directory: ade/web
+  rust:
+    name: ade, format, clippy and tests
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5f46d6d8a84624be85fad458b0ba1d6ad2634d2f && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
+      - run: cargo fmt --all -- --check
+        working-directory: ade
+      - if: always()
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: ade
+      - if: always()
+        run: cargo test --locked --all-features
+        working-directory: ade
+      - if: always()
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+      - name: with a real engine, and red without one
+        if: always()
+        run: |
+          unset III_URL III_ENGINE_WS_URL
+          export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) III_E2E_REQUIRE=1; $III_ENGINE_BIN --version
+          cargo test --locked --all-features --test integration the_chosen_chat_list_outlives_a_restart_of_the_worker -- --nocapture 2>&1 | tee out; grep -q "1 passed" out; ! grep -q skipping out
+          cargo test --locked --all-features --test integration
+        working-directory: ade
+  look:
+    name: An approval, Stop and a side chat in each layout, at three widths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit and the look
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5f46d6d8a84624be85fad458b0ba1d6ad2634d2f && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs; git show "$GITHUB_SHA:model.mjs" > "$RUNNER_TEMP/model.mjs"; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: iii's engine and its released workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
+          nohup node "$RUNNER_TEMP/model.mjs" > "$RUNNER_TEMP/model.log" 2>&1 &
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: Packages and a browser
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+          # The dev server's own annotation toolbar stands over Send on a phone; no build has it.
+          sed -i 's/^const DevAgentation = import.meta.env.DEV$/const DevAgentation = false/' src/main.tsx && grep -q '^const DevAgentation = false' src/main.tsx
+          pnpm exec playwright install --with-deps chromium
+      - name: The console, from this commit's source
+        working-directory: ade/web
+        run: |
+          for i in $(seq 200); do $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && break; sleep 2; done
+          $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+          III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/vite.log"; exit 1
+      - name: Look
+        working-directory: ade/web
+        run: timeout 900 node look.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/model.log"; tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
