@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "harness tests (#3034)", commit: b5508990675c9022e3eb7bdfb38414ca5463e115, worker: harness, run: tests }
-          - { what: "harness clippy (#3034)", commit: b5508990675c9022e3eb7bdfb38414ca5463e115, worker: harness, run: clippy }
-          - { what: "harness titles and suggestion (#3064)", commit: 0782d99a4bc8ed9ac3f4cff060c482902eaf70bf, worker: harness, run: titles }
-          - { what: "router's cases (#3064)", commit: 0782d99a4bc8ed9ac3f4cff060c482902eaf70bf, worker: llm-router, run: cases }
+          - { what: "harness tests (#3034)", commit: 60f1938c7a8d8d4300a8108ed25b9bba684d6a64, worker: harness, run: tests }
+          - { what: "harness clippy (#3034)", commit: 60f1938c7a8d8d4300a8108ed25b9bba684d6a64, worker: harness, run: clippy }
+          - { what: "harness titles and suggestion (#3064)", commit: 4ad73e4eda7d3627e9e0c0ad48c9d049cb6db060, worker: harness, run: titles }
+          - { what: "router's cases (#3064)", commit: 4ad73e4eda7d3627e9e0c0ad48c9d049cb6db060, worker: llm-router, run: cases }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
