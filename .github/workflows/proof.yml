@@ -18,7 +18,7 @@ jobs:
           - { name: "web: tests 3 of 3", dir: ade/web, run: "pnpm exec vitest run --shard=3/3 --maxWorkers=4" }
           - { name: "ade: fmt and clippy", dir: ade, rust: true, run: "pnpm --dir web build && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: "ade: tests", dir: ade, rust: true, run: "pnpm --dir web build && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "icons and words", dir: ., run: "python3 .github/scripts/iii_mark.py check && pip install -q pytest && python3 -m pytest -q .github/scripts/tests/test_iii_mark.py && sudo apt-get install -y -qq ripgrep && scripts/check-terminology.sh" }
+          - { name: "icons and words", dir: ., run: "python3 .github/scripts/iii_mark.py check && pip install -q pytest && python3 -m pytest -q .github/scripts/tests/test_iii_mark.py && sudo apt-get install -y -qq ripgrep && scripts/check-terminology.sh .github/scripts/iii_mark.py ade/CHANGELOG.md ade/NOTICE ade/src/server.rs ade/web/src" }
           - { name: "pictures", dir: ade/web, pictures: true, run: "pnpm exec playwright install --with-deps --only-shell chromium && NODE_WEB=$PWD node $RUNNER_TEMP/shots.mjs $RUNNER_TEMP/out" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -26,7 +26,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1ed273a03868c625bc2a15f87f3bca23827590b5 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 646f53363b80c0b27be0bc9181d00102c5381d7d && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         if: matrix.dir != '.'
