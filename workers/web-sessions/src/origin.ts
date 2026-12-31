@@ -197,7 +197,7 @@ export const signedInThere = (
   return Effect.fail(
     new NeedsPerson({
       account,
-      fix: `signed in on ${on.length === 0 ? "no origin" : on.join(" and ")} and not on ${there}: sign in on ${there} with web-sessions::accounts::sign-in (origin ${there}), then finish in iii's Browser app`,
+      fix: `signed in on ${on.length === 0 ? "no origin" : on.join(" and ")} and not on ${there}: the person signs in on ${there} on Connections and finishes in iii's Browser app`,
       site: site.id,
       why: "never_signed_in",
     })

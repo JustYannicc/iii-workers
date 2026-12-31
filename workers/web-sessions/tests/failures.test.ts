@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { test } from "vitest";
 
 import { MaybeDone } from "../src/failures.ts";
 import type { MaybeDoneCause as MaybeDoneCauseValue } from "../src/failures.ts";
+import { boundTo } from "../src/saved.ts";
+import { FIX } from "../src/session.ts";
+import { describeStandIn } from "./stand-in/site.ts";
 
 test("MaybeDone accepts its producer values and rejects a free-form cause", () => {
   const causes: readonly MaybeDoneCauseValue[] = [
@@ -53,4 +56,28 @@ test("MaybeDone accepts its producer values and rejects a free-form cause", () =
       step: 1,
     })
   );
+});
+
+test("no sentence on what to do names a function, since whoever reads it may be an agent", () => {
+  for (const sentence of Object.values(FIX)) {
+    assert.doesNotMatch(sentence, /::/u);
+  }
+  for (const why of ["captcha", "never_signed_in", "signed_out"] as const) {
+    assert.match(FIX[why], /the person signs in .*on Connections/u);
+  }
+});
+
+test("a session for other hosts than the site names is said to the person too", () => {
+  const refused = Effect.runSync(
+    Effect.flip(
+      boundTo(describeStandIn("https://shop.example.com"), "personal", {
+        cookies: [{ name: "sid", value: "s-1" }],
+        hosts: ["https://elsewhere.example.com"],
+        saved_at: "2026-12-31T00:00:00.000Z",
+        storage: {},
+      })
+    )
+  );
+  assert.match(refused.fix, /the person signs in again on Connections/u);
+  assert.doesNotMatch(refused.fix, /::/u);
 });

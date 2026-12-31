@@ -87,7 +87,8 @@ export const usable = (
     return Effect.fail(
       new SiteUnavailable({
         site: site.id,
-        reason: "Sign-in has not finished. Check the account or sign in again.",
+        reason:
+          "A sign-in is open for this account and not finished: the person finishes it in iii's Browser app, or starts again on Connections when no tab is open.",
       })
     );
   }

@@ -486,7 +486,7 @@ export const registerLive = implement(register, (site) =>
         ? Effect.fail(
             new NotAllowed({
               code: "hosts_move_while_signed_in",
-              reason: `the description moves ${site.id} to other hosts while ${accounts.length} account(s) are signed in there; forget them first (web-sessions::accounts::forget)`,
+              reason: `the description moves ${site.id} to other hosts while ${accounts.length} account(s) are signed in there; the person removes them on Connections first, then the site's worker is restarted, and only then they sign in again`,
               site: site.id,
             })
           )

@@ -228,6 +228,11 @@ test("a run on an origin the session never signed in on is refused before any pa
     assert.ok(result.failure._tag === "NeedsPerson");
     assert.equal(result.failure.why, "never_signed_in");
     assert.match(result.failure.fix, /not on https:\/\/www\.market\.de/u);
+    assert.match(
+      result.failure.fix,
+      /the person signs in on .* on Connections/u
+    );
+    assert.doesNotMatch(result.failure.fix, /::/u);
     assert.deepEqual(h.seen, []);
     assert.equal(h.tabs.count, opened);
     // The account itself is not marked: it is still signed in on the first store.

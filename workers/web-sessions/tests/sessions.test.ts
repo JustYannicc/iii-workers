@@ -1191,6 +1191,11 @@ test("a site with accounts cannot be moved to other hosts by registering it agai
     "hosts_move_while_signed_in",
     JSON.stringify(result.success)
   );
+  assert.match(
+    result.success.message,
+    /the person removes them on Connections/u
+  );
+  assert.doesNotMatch(result.success.message, /::/u);
 });
 
 test("Set-Cookie follows RFC 6265: no name, an empty or foreign domain, a bad max-age", () => {

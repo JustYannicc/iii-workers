@@ -217,7 +217,7 @@ export const boundTo = (site: Site, account: string, saved: Saved) => {
     : Effect.fail(
         new NeedsPerson({
           account,
-          fix: `the site's description names ${strays.join(", ")}, where this session was never signed in, so nothing was sent; if that is right, sign in again with web-sessions::accounts::sign-in in iii's Browser app`,
+          fix: `the site's description names ${strays.join(", ")}, where this session was never signed in, so nothing was sent; if that is right, the person signs in again on Connections and finishes in iii's Browser app`,
           site: site.id,
           why: "signed_out",
         })
