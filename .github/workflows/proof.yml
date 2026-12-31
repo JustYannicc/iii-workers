@@ -6,12 +6,13 @@ permissions:
   contents: read
 jobs:
   try:
-    name: ${{ matrix.what }} in a console with the rich composer${{ matrix.lost && ', lost on main' || '' }}
+    name: ${{ matrix.what }} in a console with the rich composer${{ matrix.lost && ', the fault before the fix' || '' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: rec, commit: ff25d3fe3dd121ea0ead465668a93a925b2dc771, voice: "" }
+          - { what: rec, commit: c1d0cd865deb6ae8025f2213f6a56a7de6d00ff4, voice: "" }
+          - { what: rec, commit: ff25d3fe3dd121ea0ead465668a93a925b2dc771, voice: "", lost: "1" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -50,14 +51,14 @@ jobs:
         run: bash try/on-runner.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pictures ${{ matrix.what }}${{ matrix.lost && ' main' || '' }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
+        with: { name: "pictures ${{ matrix.what }}${{ matrix.lost && ' before' || '' }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
   checks:
     name: "Console: types, design rules, style of the changed files"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ff25d3fe3dd121ea0ead465668a93a925b2dc771 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c1d0cd865deb6ae8025f2213f6a56a7de6d00ff4 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
@@ -69,16 +70,22 @@ jobs:
         run: pnpm lint:design
       - if: "!cancelled()"
         working-directory: ade/web
-        run: pnpm exec biome check src/components/chat/Composer.tsx src/components/chat/composer/use-finish-first.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/Composer.finish-first.test.ts src/lib/composer-insert.ts src/components/chat/Composer.finish-first.test.tsx
+        run: pnpm exec biome check src/components/chat/composer/tiptap/hold-place.ts src/components/chat/place-cases.fixture.tsx src/components/chat/Composer.place.test.tsx src/components/chat/Composer.tsx src/components/chat/composer/use-finish-first.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/Composer.finish-first.test.ts src/lib/composer-insert.ts src/components/chat/Composer.finish-first.test.tsx
   tests:
     name: "Console: all tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ff25d3fe3dd121ea0ead465668a93a925b2dc771 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c1d0cd865deb6ae8025f2213f6a56a7de6d00ff4 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
       - working-directory: ade/web
         run: pnpm test
+      - name: Without the fix its two tests are red
+        working-directory: ade/web
+        run: |
+          sed -i 's/^ *readCaret(editor)$//; s/^  if (saved === undefined) readCaret(editor)$//' src/components/chat/composer/tiptap/hold-place.ts
+          [ "$(grep -c 'readCaret(editor)' src/components/chat/composer/tiptap/hold-place.ts)" = 0 ]
+          ! pnpm exec vitest run src/components/chat/composer/tiptap/RichComposer.place.test.tsx -t 'editor missed' > /tmp/red.txt 2>&1; tail -60 /tmp/red.txt; grep -q '2 failed' /tmp/red.txt

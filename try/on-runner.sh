@@ -18,5 +18,5 @@ mkdir -p pics
 timeout 900 node "$T/voice.mjs" "http://127.0.0.1:$CONSOLE_PORT/" "ws://127.0.0.1:$ENGINE_PORT" "$tree/pics" "${page[words]}" "${page[mic]}" "${page[rec]}" "http://127.0.0.1:$WEB_PORT/" "${page[player]}" "${page[settings]}" | tee /tmp/said.txt; code=$?
 [ ! -f /tmp/web.log ] || [ $code = 0 ] || tail -20 /tmp/web.log
 # Where the fault is to be seen, that and nothing else is what is wanted.
-if [ -n "${LOST:-}" ]; then [ $code = 1 ] && grep -q "^FAIL.*\(a tap on Finish: nothing came\|a capital letter ends no recording: the recording ended\)" /tmp/said.txt; exit; fi
+if [ -n "${LOST:-}" ]; then [ $code = 1 ] && grep -q "^FAIL.*\(a tap on Finish: nothing came\|a capital letter ends no recording: the recording ended\|right after a key: BEHIND THE CARET\)" /tmp/said.txt; exit; fi
 exit $code

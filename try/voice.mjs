@@ -189,6 +189,26 @@ async function rec(scheme, phone) {
     const newChat = async () => { await box.click(); await p.keyboard.press('ControlOrMeta+Shift+o'); await until(async () => !(await p.locator('[data-message-role="user"]').locator('visible=true').count()), 'no new chat'); await p.waitForTimeout(500) }
     const back = async () => { const rows = p.locator('[aria-label^="open "]').locator('visible=true'); for (let i = 0; i < await rows.count(); i++) { await rows.nth(i).click(); await p.waitForTimeout(700); if (await p.locator('[data-message-role="user"]').locator('visible=true').count()) return } throw new Error('the first chat is not in the list') }
     await step('the words go in where the caret is, and Send takes the whole sentence', async () => { heard = 'fresh'; await wipe(); await box.click(); await p.keyboard.type('Bring bread now'); await caretBefore('bread'); await start(); await press(await mid(name('Send with what you said'))); await user('Bring fresh bread now').waitFor() })
+    // As fast as the browser takes it: the caret on the page at the press is what counts, whatever keys got there.
+    await step('the words go in where the caret is, right after a key', async () => {
+      heard = 'fresh'
+      await p.evaluate(() => { if (window.__watched) return; window.__watched = true; addEventListener('pointerdown', () => { const el = [...document.querySelectorAll('.composer-rich[contenteditable="true"]')].find((e) => e.contains(getSelection().anchorNode)); if (!el) { window.__at = -1; return } const s = getSelection().getRangeAt(0), r = document.createRange(); r.selectNodeContents(el); r.setEnd(s.startContainer, s.startOffset); window.__at = r.toString().length }, true) })
+      const line = 'Bring bread now', saw = []
+      for (let round = 0; round < 10; round++) {
+        await wipe(); await p.keyboard.type(line); await p.waitForTimeout(200)
+        const mic = await mid(p.locator('.voice-composer-btn').locator('visible=true').first())
+        for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowLeft')
+        await press(mic); const at = await p.evaluate(() => window.__at)
+        await name('Finish dictation').waitFor(); await p.waitForTimeout(400); await press(await mid(name('Finish dictation')))
+        await until(async () => /fresh/.test(await text()), 'nothing came')
+        saw.push([at, (await text()).indexOf('fresh')])
+      }
+      await wipe()
+      const all = saw.map(([at, put]) => `${at}>${put}`).join(' ')
+      need(saw.every(([at]) => at === 6), `THE KEYS: the caret was elsewhere at the press: ${all}`)
+      need(saw.every(([at, put]) => at === put), `BEHIND THE CARET: ${all}`)
+      return all
+    })
     await step('a dictation into a text box that failed goes back into that box', async () => { await wipe(); await put(); await p.keyboard.type('Buy '); const own = p.locator('.voice-field-mic').getByRole('button', { name: 'Dictate' }); await p.waitForTimeout(1500); heard = 'half'; breaks = 'service'; await press(await mid(own)); await p.locator('.voice-field-mic .is-listening').waitFor(); await p.waitForTimeout(700); await press(await mid(own)); await name('Try again').waitFor(); breaks = ''; heard = 'some milk'; await press(await mid(name('Try again'))); await until(async () => /some milk/.test(await p.locator('#note').inputValue()), 'it did not come back to the box'); need(!(await text()), `the chat has ${await text()}`); await p.evaluate(() => document.getElementById('note').remove()) })
     await step('a dictation that failed in one chat goes there, also from another', async () => { await wipe(); await p.keyboard.type('First chat:'); heard = 'half'; breaks = 'service'; await start(); await press(await mid(name('Finish dictation'))); await name('Try again').waitFor(); breaks = ''; heard = 'for the first'; await newChat(); await press(await mid(name('Try again'))); await p.waitForTimeout(1500); need(!/for the first/.test(await text()), 'the other chat got it'); await back(); await until(async () => /First chat: for the first/.test(await text()), `the first chat has ${await text()}`) })
     await step('a chat that is left while the words come sends nothing without them', async () => { await wipe(); heard = 'and butter'; slow = 1500; await p.keyboard.type('Only bread'); await start(); await box.focus(); await p.keyboard.press('Enter'); await p.waitForTimeout(200); await newChat(); await p.waitForTimeout(2200); slow = 0; await back(); need(!(await user('Only bread').count()), 'the old draft was sent'); await until(async () => /Only bread and butter/.test(await text()), `the draft has ${await text()}`) })
