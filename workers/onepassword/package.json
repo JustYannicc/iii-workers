@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./callees": "./src/callees.ts",
     "./contracts": "./src/contracts.ts",
     "./login-provider": "./src/login-provider.ts"
   },
