@@ -1,7 +1,7 @@
 name: Claude Code's questions, stops and starts (#3288, #3509, #3553)
 on:
   push:
-    branches: ["proof/claude-questions-group"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never, III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
