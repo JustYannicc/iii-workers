@@ -1,0 +1,44 @@
+name: The suggested next message in one pull request, page and harness
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  COMMIT: 09c5d6ee5b7415e1b0bdb60a5545451cde634604
+jobs:
+  page:
+    strategy:
+      fail-fast: false
+      matrix: { run: [checks, tests-1, tests-2, tests-3] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - shell: bash
+        working-directory: ade/web
+        run: |
+          red=0
+          case ${{ matrix.run }} in
+          checks) pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check e2e/context-drawer-phone.spec.ts src/App.tsx src/components/PaletteHost.tsx src/components/TitleNotice.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.next-prompt.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.tsx src/components/chat/ConversationDetailsDialog.autocompact.test.tsx src/components/chat/ConversationDetailsDialog.stories.tsx src/components/chat/ConversationDetailsDialog.test.tsx src/components/chat/ConversationDetailsDialog.tsx src/components/chat/LexicalShell.tsx src/components/chat/composer-height.ts src/components/chat/composer/host.ts src/components/chat/composer/lexical-props.ts src/components/chat/composer/next-prompt/NextPromptHint.tsx src/components/chat/composer/next-prompt/next-prompt.test.tsx src/components/chat/composer/next-prompt/use-next-prompt-keys.ts src/components/chat/composer/next-prompt/use-suggestion-room.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/props.fixture.tsx src/components/chat/conversation-design.css src/components/chat/side-chats.tsx src/components/sidebar/ChatProjects.stories.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ConversationSidebar.stories.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.worst.stories.tsx src/components/sidebar/RowTitle.tsx src/components/sidebar/conversation-tree.css src/components/ui/ActivityShimmerOverlay.tsx src/components/ui/activity-shimmer.css src/hooks/use-conversations.heading.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.projects.test.ts src/hooks/use-conversations.ts src/hooks/use-next-prompt.ts src/index.css src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/chat-handoff.ts src/lib/conversation-details.test.ts src/lib/conversation-details.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/next-prompt.ts src/lib/sessions/entry-mapper.ts src/lib/title-regeneration.test.tsx src/lib/title-regeneration.ts src/lib/visible-animation.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/NextPromptRow.tsx src/types/chat.ts vite.config.ts || red=1 ;;
+          tests-*) n=${{ matrix.run }}; pnpm exec vitest run --shard=${n#tests-}/3 || red=1 ;;
+          esac
+          [ $red = 0 ]
+  harness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness llm-router
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          (cd harness && cargo fmt --all -- --check && cargo test --locked --lib titles::)
+          (cd llm-router && cargo test --locked --test writing_prompts)
