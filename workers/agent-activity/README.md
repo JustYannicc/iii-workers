@@ -1,6 +1,6 @@
 # agent-activity
 
-List agent session outcomes, outstanding waits and activity on pull requests opened by configured agents. The answer contains timestamps, outcomes and evidence references. It has no conversation text, arguments, pull request bodies or failure messages.
+What the agents did in a stretch of time: one item for each chat that worked in it, with its title, its agent and how it stood at the end, beside what waits on the person and the pull requests of configured agents. The answer holds titles, times, outcomes and ids. It has no message, question, argument or failure text.
 
 ## Install
 
@@ -8,49 +8,61 @@ List agent session outcomes, outstanding waits and activity on pull requests ope
 iii call compose::add worker=agent-activity
 ```
 
-Install iii's session-manager, harness and approval-gate for session activity. GitHub activity needs the stock github worker with access to the configured repositories. An unavailable source has its own coverage entry.
+It needs iii's harness, session-manager and state. Held calls come with approval-gate, pull requests with the stock github worker and access to the configured repositories. Every source has its own coverage entry, so one that is away costs only its own part.
 
 ## Quickstart
 
 ```sh
-end=$(date +%s)
-iii call agent-activity::list from=$(((end - 3600) * 1000)) to=$((end * 1000))
+iii call agent-activity::list from=2026-01-30T00:00:00+01:00 to=2026-01-31T00:00:00+01:00
 ```
 
-Check `coverage` even when `items` is empty. A session updated twice has only its latest status and update time. An approved call can remain in the pending list until it resumes. The worker skips it as soon as it is marked approved.
+Look at `coverage` before saying that something did not happen.
 
 ## Configuration
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `maximumHours` | 24 | Longest accepted interval, from 1 to 168 hours |
+| `maximumHours` | 48 | Longest accepted interval, from 1 to 168 hours |
 | `github` | `[]` | Up to four pairs of `repo` (owner/repository) and `author` (dedicated agent login) |
 
-A shared login cannot distinguish a person's work from an agent's. Leave GitHub disabled unless a login identifies an agent.
+A shared login cannot tell a person's work from an agent's. Leave GitHub off unless a login belongs to an agent.
 
 ## Functions
 
-`agent-activity::list` accepts Unix milliseconds from `from` inclusive to `to` exclusive. Until the worker loads its settings, calls fail with `SettingsNotReady`. Empty, reversed or overlong intervals fail with `InvalidWindow`. Items sort by time and stable id. Each carries its source, kind, outcome, time (`at`) and evidence. An outstanding wait names `person`, `agent` or `checks` in `waiting_on`.
+`agent-activity::list` takes two ISO 8601 times that name their zone: `from` is in the stretch, `to` is not. Until the worker has its settings, calls fail with `SettingsNotReady`. A time without a zone, and an empty, reversed or overlong stretch, fail with `InvalidWindow`. Items sort by time and id, with times in UTC.
 
-| Source | Evidence and time |
+| Source | What it gives |
 | --- | --- |
-| Sessions | `session::list` gives the session id and last update. A session marked done can still be waiting. Explicit waits take precedence over a finished or running status in the same window. Idle sessions are omitted. |
-| Approvals and questions | `approval::list-pending` and `harness::ask::list` give the session, turn and call or question id. The time is when the outstanding request began. An expired blocking question still needs an answer. |
-| Children | `harness::observers::list` gives the parent, observer and child ids. An unfired, unexpired one-shot report for all child outcomes counts from its creation. Failure-only notifications do not count. |
-| GitHub | `github::pr::list` supplies the opener and creation time. `github::pr::view` supplies merge time. The merger is unknown. `github::pr::checks` supplies pending start times and failure or cancellation times on open pull requests. Checks on the same pull request with the same bucket and timestamp share one item. Its `check_count` gives the number of checks observed in that group. Links point to the pull request or its checks. |
+| `chats` | One item per main chat of any harness, whatever happened in it afterwards. `turns` counts the turns that ran in the stretch, those over its edges too, and `outcome` says how the chat stood at its end: `running`, `finished`, `failed`, `stopped`, `asked` (the turn ended on a question) or `continues` (a helper or an observer goes on). Sub-agents, side chats, test chats (iii's kind `e2e`) and chats deleted since are left out. |
+| `waiting` | What waits on the person now and began before the stretch ended, from `harness::needs-you::list`: `waiting_for` says what kind it is, such as `question`, `permission` or `approval`. It says nothing of what waited then and is answered by now. |
+| `github` | Pull requests a configured agent opened, their merges, and checks that failed or are pending on the open ones. `github::pr::list` gives ten per pair. The merger is unknown. Checks of one pull request with the same state and time share an item, with their number in `check_count`. |
 
-`finished` describes the session status at its latest update. A title edit can move that timestamp after the agent finished. If a child wait began just before the interval, it falls outside the window and a later `done` update can appear as `finished` while the parent still waits.
+iii's chat list knows each chat's latest state only. So the worker observes `harness::on-turn-started` and `harness::on-turn-completed` and notes each as it happens. `agent-activity::on-turn` is where they arrive. It acts only on the engine's delivery to those two observers.
 
-Each coverage entry has a source, status and reason. Current snapshots are always partial. Sessions and approvals each stop after four pages of 25. Open and expired questions each get two pages of 50. Child reports cover at most 25 recent sessions. Each observer or check response contributes at most 100 rows. A cut marks the source partial with `row_limit`, so counts can be low. GitHub search takes up to ten results per pair and cannot establish complete history. Broken pages, unavailable sources and missing details reduce coverage. T3 always reports unknown and is never queried.
+### Coverage of `chats`
+
+| Status and reason | Meaning |
+| --- | --- |
+| `complete`, `recorded` | The worker listened the whole time and the day before. |
+| `partial`, `not_recorded_yet` | The stretch begins less than a day after the worker first ran, or more than eight days ago. The day before it is needed to know what was running. |
+| `partial`, `interrupted` | For some of it, or of the day before, the worker was away or could not write. `gaps` says when. Each is up to two minutes longer than the break itself. A turn whose end fell into one stays `running` until the chat's next turn. |
+| `partial`, `row_limit` or `page_limit` | More than 2,000 starts and ends in an hour, or more than 1,000 chats changed since. |
+| `partial`, `snapshot_only` | The state worker did not answer, so only the latest states are known. |
+| `unknown`, `unavailable` | iii's chat list did not answer. Nothing else tells a chat from a sub-agent, so none is named. |
+
+Wherever it is partial, a chat without a note is given by its latest state in iii's list. Such a chat can stand at the wrong time when its title changed, and one that went on afterwards can be missing. Turns that end in the moments the harness itself restarts, and turns that began more than a day before the stretch and outlast it, can be missing without a mark.
+
+## What it keeps
+
+One record per hour in a private scope of iii's state worker: for each start and end of a turn the chat id, turn id, time and outcome. No title and no text. Records are removed when they are nine to ten days old. A second small record says when the worker listened, and is written once a minute.
 
 ## Permissions
 
-Agent-guard denies `agent-activity::list` by default because it includes other sessions' pending approvals. A trusted briefing worker calls the function and gives the agent only the summary. A deployment that overrides the guard's deny list must include this function in its own list to keep that restriction.
+Agent-guard denies `agent-activity::list` to agents by default, because it names every chat. A deployment that lets a person ask for it in a chat takes it off the deny list and puts it in agent-guard's `personTurns`, so that only a turn which goes back to the person may call it. The titles then go to the model of the chat that asks. This worker sends nothing to a model and nothing out of the engine.
 
 ## What calling this can cause
 
 The function leaves the work it reports on unchanged and sends no notifications. Stock workers can have these side effects.
 
-- After the state worker restarts, `harness::ask::list` and `harness::observers::list` can reclaim a private state namespace.
 - GitHub stays off until configured. When the GitHub worker resolves a referenced token, the secrets worker records the resolution time and caller.
 - When observed, a GitHub call emits `github::on-called` with a preview that can include pull request titles, small bodies and check names. The stock live Git graph reacts by running `git log`.

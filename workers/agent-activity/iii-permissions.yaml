@@ -1,5 +1,7 @@
 version: 1
 rules:
   - "!agent-activity::on-config-change"
-  # Cross-session activity includes other sessions' pending approvals.
+  # Runs on the harness's events alone.
+  - "!agent-activity::on-turn"
+  # Titles of every chat: a deployment opens it only to a person's own turns.
   - "!agent-activity::list"

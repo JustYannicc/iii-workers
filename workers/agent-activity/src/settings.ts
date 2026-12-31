@@ -30,7 +30,7 @@ export const settings = defineSettings({
         title: "Maximum interval (hours)",
         description: "Reject longer requests, up to a maximum of seven days.",
       })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(24))),
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(48))),
     github: Schema.Array(ScopeSchema)
       .check(Schema.isMaxLength(4))
       .annotate({

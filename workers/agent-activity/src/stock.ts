@@ -1,69 +1,40 @@
-// Project stock responses at the call boundary. In particular, never copy a
-// session, approval, question, observer or pull request into the answer.
+// Project stock responses at the call boundary: of a chat its title and agent, of what waits its kind,
+// and never a message, a question, a call's arguments or a pull request's text.
 import { Schema, SchemaGetter } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { Id, Millis } from "./contracts.ts";
 
 const Cursor = Schema.optionalKey(Schema.NonEmptyString);
-const Page = { limit: Schema.Int, cursor: Cursor };
+
+const SessionRow = Schema.Struct({
+  session_id: Id,
+  title: Schema.String,
+  updated_at: Millis,
+  // Text, so a status iii adds shows as an unknown outcome and never fails the whole page.
+  status: Schema.String,
+  status_reason: Schema.optionalKey(Schema.String),
+  harness: Schema.optionalKey(Schema.String),
+  // Any JSON: an app writes it, and one that wrote something else must not cost the page.
+  metadata: Schema.optionalKey(Schema.Json),
+});
+export type Session = typeof SessionRow.Type;
 
 export const sessions = defineFunction({
   id: "session::list",
   readOnly: true,
-  description: "Sessions ordered by latest update.",
-  input: Schema.Struct({ ...Page, order: Schema.Literal("updated_desc") }),
-  output: Schema.Struct({
-    sessions: Schema.Array(
-      Schema.Struct({
-        session_id: Id,
-        updated_at: Millis,
-        // Text, so a status iii adds shows as an unknown outcome and never fails the whole page.
-        status: Schema.String,
-        status_reason: Schema.optionalKey(Schema.String),
-      })
-    ),
-    next_cursor: Cursor,
-  }),
-});
-
-export const pending = defineFunction({
-  id: "approval::list-pending",
-  readOnly: true,
-  description: "Outstanding approvals, oldest first.",
-  input: Schema.Struct(Page),
-  output: Schema.Struct({
-    pending: Schema.Array(
-      Schema.Struct({
-        session_id: Id,
-        turn_id: Id,
-        function_call_id: Id,
-        pending_at: Millis,
-        approved: Schema.optionalKey(Schema.Boolean),
-      })
-    ),
-    next_cursor: Cursor,
-  }),
-});
-
-const Answerable = Schema.Literals(["open", "expired"]);
-
-export const questions = defineFunction({
-  id: "harness::ask::list",
-  readOnly: true,
-  description: "Answerable questions in session and question order.",
-  input: Schema.Struct({ ...Page, state: Answerable }),
-  output: Schema.Struct({
-    entries: Schema.Array(
-      Schema.Struct({
-        session_id: Id,
-        turn_id: Id,
-        question_id: Id,
-        asked_at: Millis,
-        state: Answerable,
-      })
-    ),
+  description: "Main chats ordered by latest update.",
+  input: Schema.Struct({
+    limit: Schema.Int,
     cursor: Cursor,
+    kinds: Schema.Array(Schema.Literals(["user", "automation"])),
+    order: Schema.Literal("updated_desc"),
+    roots: Schema.Literal(true),
+    side_chats: Schema.Literal(false),
+  }),
+  output: Schema.Struct({
+    sessions: Schema.Array(SessionRow),
+    next_cursor: Cursor,
   }),
 });
 
@@ -87,22 +58,21 @@ const bounded = <S extends Schema.Constraint>(row: S) =>
     )
   );
 
-export const observers = defineFunction({
-  id: "harness::observers::list",
+export const needsYou = defineFunction({
+  id: "harness::needs-you::list",
   readOnly: true,
-  description: "The current observers owned by a session.",
-  input: Schema.Struct({ session_id: Id }),
+  description: "Everything that waits on the person, oldest first.",
+  input: Schema.Struct({}),
   output: Schema.Struct({
-    observers: bounded(
+    items: bounded(
       Schema.Struct({
-        observer_id: Id,
-        created_at: Millis,
-        once: Schema.Boolean,
-        fires: Schema.Int,
-        function_id: Schema.optionalKey(Schema.String),
-        target: Schema.optionalKey(Schema.String),
-        expires_at: Schema.optionalKey(Millis),
-        args: Schema.optionalKey(Schema.Unknown),
+        id: Schema.String,
+        // Text, for the same reason as a chat's status.
+        kind: Schema.String,
+        root_session_id: Id,
+        since_ms: Millis,
+        harness: Schema.String,
+        title: Schema.optionalKey(Schema.String),
       })
     ),
   }),

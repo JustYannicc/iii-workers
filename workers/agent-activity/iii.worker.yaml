@@ -1,7 +1,7 @@
 iii: v1
 name: agent-activity
 language: javascript
-description: List agent outcomes and outstanding waits in a bounded time window.
+description: What the agents' chats did in a stretch of time, and what waits on the person.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0
