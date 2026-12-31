@@ -1,0 +1,27 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: topic design lint, commit: 45d7227420781eb05d11da5d377e5e94d0b35415, run: "pnpm lint:design" }
+          - { name: topic types, commit: 45d7227420781eb05d11da5d377e5e94d0b35415, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
+          - { name: topic style, commit: 45d7227420781eb05d11da5d377e5e94d0b35415, run: "pnpm exec biome check src/components/chat/AutocompactDialog.test.tsx src/components/chat/AutocompactDialog.tsx src/components/chat/BackgroundSummaryRow.tsx src/components/chat/ChatView.compact-before-send.test.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/CompactBeforeSendChip.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.stories.tsx src/components/chat/Composer.tsx src/components/chat/IdleCompactionRow.tsx src/hooks/use-chat-settings.skip.test.tsx src/hooks/use-chat-settings.ts src/hooks/use-deadline.ts src/hooks/use-keeps-history.ts src/lib/autocompact.ts src/lib/backend/harness-send.ts src/lib/backend/real.ts src/lib/backend/types.ts src/lib/background-summary.ts src/lib/completion-bell.test.ts src/lib/completion-bell.ts src/lib/finished-unseen.test.ts src/lib/finished-unseen.ts src/lib/idle-compaction.test.ts src/lib/idle-compaction.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/pages/Configuration/lib/general-settings-index.ts " }
+          - { name: topic chat tests, commit: 45d7227420781eb05d11da5d377e5e94d0b35415, run: "node node_modules/vitest/vitest.mjs run src/components/chat" }
+          - { name: auto-compact design lint, commit: 1b73668ffb28f1fcfe2ffc1f82a47cdcc7f3ec6d, run: "pnpm lint:design" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: ${{ matrix.run }}
