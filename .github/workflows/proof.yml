@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/pages-22"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env:
@@ -16,13 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "3435: types and style", at: 32b62b3ab784770dd10b5e2f825bde13224a3fde, folder: "ade", run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check cold-start.test.ts dev-origin.test.ts e2e/stress/cold-start-stack.ts e2e/stress/cold-start.config.ts e2e/stress/saved-chat-list.spec.ts src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.tsx src/components/chat/MessageList.tsx src/components/chat/SavedChat.test.tsx src/components/chat/SavedChat.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.saved.test.tsx src/components/sidebar/ConversationSidebar.tsx src/hooks/use-conversations.loading.test.tsx src/hooks/use-conversations.meta.test.tsx src/hooks/use-conversations.removal.test.tsx src/hooks/use-conversations.ts src/hooks/use-refresh-saved-chats.test.tsx src/hooks/use-refresh-saved-chats.ts src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chats.test.tsx src/hooks/use-saved-chats.ts src/lib/chat-pane-selection.ts src/lib/conversation-import.ts src/lib/conversations-context.tsx src/lib/engine-storage.ts src/lib/engines.ts src/lib/iii-client.ts src/lib/saved-copy/chat.test.ts src/lib/saved-copy/chat.ts src/lib/saved-copy/current.test.ts src/lib/saved-copy/current.ts src/lib/saved-copy/list.ts src/lib/saved-copy/mask.test.ts src/lib/saved-copy/mask.ts src/lib/saved-copy/memory-idb.ts src/lib/saved-copy/setting.ts src/lib/saved-copy/store.test.ts src/lib/saved-copy/store.ts src/lib/sessions/entry-mapper.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts vite.config.ts && pnpm lint:design) && bash ../scripts/check-terminology.sh" }
-          - { name: "3435: page tests 1", at: 32b62b3ab784770dd10b5e2f825bde13224a3fde, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=1/3)" }
-          - { name: "3435: page tests 2", at: 32b62b3ab784770dd10b5e2f825bde13224a3fde, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=2/3)" }
-          - { name: "3435: page tests 3", at: 32b62b3ab784770dd10b5e2f825bde13224a3fde, folder: "ade", run: "(cd web && pnpm exec vitest run --shard=3/3)" }
-          - { name: "3550: types and style", at: 6c23b8472c9fb6646bcc504ce6a37be05411faba, folder: "ade", run: "(cd web && pnpm exec tsc -b && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check cold-start.test.ts dev-origin.test.ts e2e/stress/address.ts e2e/stress/chat-traffic.spec.ts e2e/stress/cold-start-stack.ts e2e/stress/cold-start.config.ts e2e/stress/saved-chat-list.spec.ts src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.tsx src/components/chat/MessageList.tsx src/components/chat/SavedChat.test.tsx src/components/chat/SavedChat.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.saved.test.tsx src/components/sidebar/ConversationSidebar.tsx src/hooks/use-conversations.loading.test.tsx src/hooks/use-conversations.meta.test.tsx src/hooks/use-conversations.removal.test.tsx src/hooks/use-conversations.ts src/hooks/use-refresh-saved-chats.test.tsx src/hooks/use-refresh-saved-chats.ts src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chats.test.tsx src/hooks/use-saved-chats.ts src/lib/chat-pane-selection.ts src/lib/conversation-import.ts src/lib/conversations-context.tsx src/lib/engine-storage.ts src/lib/engines.ts src/lib/iii-client.ts src/lib/saved-copy/chat.test.ts src/lib/saved-copy/chat.ts src/lib/saved-copy/current.test.ts src/lib/saved-copy/current.ts src/lib/saved-copy/list.ts src/lib/saved-copy/mask.test.ts src/lib/saved-copy/mask.ts src/lib/saved-copy/memory-idb.ts src/lib/saved-copy/setting.ts src/lib/saved-copy/store.test.ts src/lib/saved-copy/store.ts src/lib/sessions/entry-mapper.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts vite.config.ts && pnpm lint:design) && bash ../scripts/check-terminology.sh" }
-          - { name: "3550: an open chat keeps its limits, three times", cold: true, at: 6c23b8472c9fb6646bcc504ce6a37be05411faba, folder: "ade", run: "(cd web && pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic --repeat-each 3)" }
-          - { name: "3550: everything the cold start step runs", cold: true, at: 6c23b8472c9fb6646bcc504ce6a37be05411faba, folder: "ade", run: "(cd web && pnpm test:cold-start)" }
+          - { name: "traffic by name: the joined version, step B", cold: true, at: d3e6ed2ca5ac04d86f6073d9abb4051bdf5abfee, folder: "ade", run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic)" }
+          - { name: "traffic by name: the joined version, step E", cold: true, at: d8b0429c318568ee6ba97c890d5208afdcc9173f, folder: "ade", run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic)" }
+          - { name: "traffic by name: 3550, for comparison", cold: true, at: 6c23b8472c9fb6646bcc504ce6a37be05411faba, folder: "ade", run: "(cd web && STRESS_BASELINE=1 pnpm exec playwright test --config e2e/stress/cold-start.config.ts chat-traffic)" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -32,7 +28,6 @@ jobs:
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
-          command -v rg >/dev/null || sudo apt-get install -y ripgrep >/dev/null
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for w in ${{ matrix.folder }} llm-router ${{ matrix.also }}; do for p in "$w/ui" "$w/native-ui"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
       - name: Get the engine some tests start
