@@ -1,0 +1,41 @@
+name: Proof of a public commit of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { BASE: 86853abdc8c92067785e7fa14feb006f512ea949, COMMIT: c1f0797e440414bdaad6aa30a9f51b5972f6fa2a, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+jobs:
+  prove:
+    name: home, the test is red on iii's main and green with the line, then every test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = $COMMIT && test "$(git rev-parse HEAD^)" = $BASE && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Rust, the worker's page and an engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$BIN" && "$BIN" --version
+          echo "III_ENGINE_BIN=$BIN" >> "$GITHUB_ENV"; echo "$(dirname "$BIN")" >> "$GITHUB_PATH"
+      - name: Red on iii's main, for this one line
+        working-directory: home
+        run: |
+          git checkout -q $BASE -- tests/golden/lines.txt
+          cargo test --locked --all-features every_function_of_the_repository > "$RUNNER_TEMP/red.txt" 2>&1 && { echo "::error::green on main"; exit 1; }
+          grep -E '^error' -A12 "$RUNNER_TEMP/red.txt" | head -40 || true; grep -E '^ *left:' "$RUNNER_TEMP/red.txt"
+          grep -qF 'left: ["browser::steps::read  each time"]' "$RUNNER_TEMP/red.txt"
+          git checkout -q $COMMIT -- tests/golden/lines.txt && git diff --quiet HEAD
+      - name: Every test of home, and the golden file as the test itself writes it
+        working-directory: home
+        run: |
+          cargo test --locked --all-features --no-fail-fast > "$RUNNER_TEMP/tests.txt" 2>&1 || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -200; tail -20 "$RUNNER_TEMP/tests.txt"; exit 1; }
+          grep '^test result' "$RUNNER_TEMP/tests.txt"
+          UPDATE_GOLDENS=1 cargo test --locked --all-features every_function_of_the_repository > /dev/null 2>&1 && git diff --exit-code HEAD -- tests/golden/lines.txt
