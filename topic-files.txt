@@ -27,9 +27,11 @@ src/components/chat/ChatView.first-message.test.tsx
 src/components/chat/ChatView.folder-row.test.tsx
 src/components/chat/ChatView.no-project.test.tsx
 src/components/chat/ChatView.not-sent.test.tsx
+src/components/chat/ChatView.permission-note.test.tsx
 src/components/chat/ChatView.subagent-project.test.tsx
 src/components/chat/ChatView.tsx
 src/components/chat/Composer.insert.test.tsx
+src/components/chat/Composer.phone-permissions.test.tsx
 src/components/chat/Composer.project-strip.test.tsx
 src/components/chat/Composer.suggestions.test.tsx
 src/components/chat/Composer.tsx
@@ -68,6 +70,11 @@ src/components/chat/useProjectCloneBanner.stories.tsx
 src/components/chat/useProjectCloneBanner.tsx
 src/components/engine/EngineOverlayCard.tsx
 src/components/onboarding/example-prompt.test.tsx
+src/components/permissions/PermissionButton.tsx
+src/components/permissions/PermissionModePicker.test.tsx
+src/components/permissions/PermissionModePicker.tsx
+src/components/permissions/PermissionNotePill.test.ts
+src/components/permissions/PermissionNotePill.tsx
 src/components/projects/AskProject.test.tsx
 src/components/projects/AskProject.tsx
 src/components/projects/AskProject.waiting.test.tsx
@@ -168,6 +175,7 @@ src/components/ui/DotMatrix.tsx
 src/components/ui/FormDialog.tsx
 src/components/ui/Select.test.tsx
 src/components/ui/Select.tsx
+src/components/ui/SheetNavigation.tsx
 src/components/ui/Toast.stories.tsx
 src/components/ui/Toast.test.tsx
 src/components/ui/Toast.tsx
@@ -179,6 +187,8 @@ src/hooks/lib/serialized-config-writer.test.ts
 src/hooks/lib/serialized-config-writer.ts
 src/hooks/use-ask-request.ts
 src/hooks/use-chat-projects.ts
+src/hooks/use-claude-permission-mode.test.tsx
+src/hooks/use-claude-permission-mode.ts
 src/hooks/use-clock-value.ts
 src/hooks/use-conversations.draft-elsewhere.test.tsx
 src/hooks/use-conversations.draft-saves.test.tsx
@@ -206,6 +216,9 @@ src/hooks/use-stable-actions.ts
 src/hooks/use-unsent-chats.ts
 src/hooks/use-unsent-rows.test.tsx
 src/hooks/use-unsent-rows.ts
+src/hooks/use-worker-presence.test.tsx
+src/hooks/use-worker-presence.ts
+src/hooks/use-worktree-status.test.ts
 src/index.css
 src/lib/ask-project.test.ts
 src/lib/ask-project.ts
@@ -226,11 +239,14 @@ src/lib/backend/real.ts
 src/lib/backend/repositories.ts
 src/lib/backend/types.ts
 src/lib/browser-list-state.ts
+src/lib/chat-aside.ts
 src/lib/chat-capabilities.test.ts
 src/lib/chat-capabilities.ts
 src/lib/chat-draft-seeds.ts
 src/lib/chat-list-arrangement.ts
 src/lib/chat-list-arrangement.unsaved.test.tsx
+src/lib/chat-permissions.test.ts
+src/lib/chat-permissions.ts
 src/lib/chat-requests.ts
 src/lib/chat-row-activity.test.ts
 src/lib/chat-row-activity.ts
