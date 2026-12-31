@@ -1,11 +1,11 @@
 name: pi and OpenCode run directly
 on:
   push:
-    branches: ["proof/n26-direct"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  SOURCE: 06e6bce522cc8dd3df3fca3f740d6fe384682017
+  SOURCE: d869a5b9651dda691acd24d4f178ca7afa5776c6
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
