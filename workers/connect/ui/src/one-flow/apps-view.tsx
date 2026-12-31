@@ -207,7 +207,12 @@ export const AccountsAndApps = ({
           ))}
         </fieldset>
       )}
-      <div hidden={shown !== "accounts"}>{children}</div>
+      <div
+        className={shown === "accounts" ? "flex flex-col gap-4" : undefined}
+        hidden={shown !== "accounts"}
+      >
+        {children}
+      </div>
       {shown === "apps" && (
         <Apps give={give} locked={locked} problems={problems} suites={suites} />
       )}
