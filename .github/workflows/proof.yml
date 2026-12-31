@@ -7,7 +7,7 @@ permissions:
 env:
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
-  COMMIT: 8dd692594b781c51a5ed4a8a30871eb33855797d
+  COMMIT: ac24a1ae4a9676dbd98782b0fed4187444d6431b
 jobs:
   page:
     strategy:
@@ -40,5 +40,5 @@ jobs:
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness llm-router
       - run: |
           rustup show active-toolchain || rustup toolchain install
-          (cd harness && cargo fmt --all -- --check && cargo test --locked --lib titles::)
+          (cd harness && cargo fmt --all -- --check && cargo test --locked --lib titles:: && cargo clippy --locked --lib --tests -- -D warnings)
           (cd llm-router && cargo test --locked --test writing_prompts)
