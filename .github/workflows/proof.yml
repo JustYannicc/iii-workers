@@ -1,27 +1,35 @@
-name: "Joined: no draft that was sent comes back"
+name: "No draft that was sent comes back: random runs and all tests"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  web:
+  drafts:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { pr: web, at: 56a92bfcc33e0b74f43dd2856ae840d267266568, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: web, at: 56a92bfcc33e0b74f43dd2856ae840d267266568, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: web, at: 56a92bfcc33e0b74f43dd2856ae840d267266568, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: web, at: 56a92bfcc33e0b74f43dd2856ae840d267266568, what: "style (two test files of iii's aside, written in another version's format)", run: "pnpm exec biome check src/components/chat/LexicalShell.tsx src/hooks/lib/draft-sync.ts src/hooks/use-conversations.draft-saves.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/lib/unsent-elsewhere.ts" }
-    name: "${{ matrix.pr }}: ${{ matrix.what }}"
+          - { what: "repaired, joined, answers up to 3000 ms", at: "56a92bfcc33e0b74f43dd2856ae840d267266568", from: 0, slow: 3000 }
+          - { what: "repaired, #2740, answers up to 3000 ms", at: "0a33976cdf0be9c8fc81f68535d0662f3f65c31d", from: 0, slow: 3000 }
+          - { what: "repaired, joined, answers up to 800 ms", at: "56a92bfcc33e0b74f43dd2856ae840d267266568", from: 1000, slow: 800 }
+          - { what: "repaired, #2740, answers up to 800 ms", at: "0a33976cdf0be9c8fc81f68535d0662f3f65c31d", from: 1000, slow: 800 }
+          - { what: "repaired, joined, answers up to 6000 ms", at: "56a92bfcc33e0b74f43dd2856ae840d267266568", from: 2000, slow: 6000 }
+          - { what: "repaired, #2740, answers up to 6000 ms", at: "0a33976cdf0be9c8fc81f68535d0662f3f65c31d", from: 2000, slow: 6000 }
+          - { what: "control, joined before, answers up to 3000 ms", at: "8cd9cde95b78bdac3d99d3e4a2025dfb716309e0", from: 0, slow: 3000 }
+          - { what: "control, #2740 before, answers up to 3000 ms", at: "42beb9171f58f144251883476154adfa1a0d1db9", from: 0, slow: 3000 }
+    name: "${{ matrix.what }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+          curl -fsSL --retry 6 --retry-all-errors -o ade/web/src/hooks/draft-fuzz.test.tsx https://raw.githubusercontent.com/JustYannicc/workers/bcec4891fd6be0cf8f8a4012a3983675af583ed4/ade/web/src/hooks/draft-fuzz.test.tsx
       - name: Run it
         working-directory: ade/web
-        run: ${{ matrix.run }}
+        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", RUNS: "300", FROM: "${{ matrix.from }}", SLOW: "${{ matrix.slow }}" }
+        run: pnpm exec vitest run src/hooks/draft-fuzz.test.tsx --silent=false
