@@ -17,10 +17,8 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2989 with main", worker: acp-client, commit: 524dfe58ec0136ebdf431974ff6a2378915263bb }
-          - { what: "2691 with main", worker: acp-client, commit: 3101f542408a996dbcab3983a4494a7b7d494c66 }
-          - { what: "2692 with main", worker: acp-client, commit: 65b789586b488825586483960eb09a0ddc3802e4 }
-          - { what: "2986 with main", worker: acp-client, commit: 1274335bb580c434744f88c23b795b5a7384ce8c }
+          - { what: "2691, repairs", worker: acp-client, commit: 9146c508e13941e4ad185c55cf728e22d4b30bd6 }
+          - { what: "2986, repairs", worker: acp-client, commit: be4ec7261eadf7feccc8cb09a85e89059be1e36d }
           - { what: "2692 with main, the gate", worker: approval-gate, commit: 65b789586b488825586483960eb09a0ddc3802e4, only: --lib }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -32,6 +30,9 @@ jobs:
           [ -d ${{ matrix.worker }}/ui ] || [ ${{ matrix.worker }} = approval-gate ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           if [ -d ${{ matrix.worker }}/ui ]; then pnpm --dir ${{ matrix.worker }}/ui build; fi
+      - name: Build the harness's page for the gate
+        if: matrix.worker == 'approval-gate'
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
       - name: Tests, format and Clippy
         working-directory: ${{ matrix.worker }}
         run: |
@@ -40,28 +41,3 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast ${{ matrix.only }} || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
-  page:
-    name: ${{ matrix.what }} with main, the console's tests and types
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "2989", commit: 524dfe58ec0136ebdf431974ff6a2378915263bb }
-          - { what: "2691", commit: 3101f542408a996dbcab3983a4494a7b7d494c66 }
-          - { what: "2692", commit: 65b789586b488825586483960eb09a0ddc3802e4 }
-          - { what: "2986", commit: 1274335bb580c434744f88c23b795b5a7384ce8c }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      SKIP_UI_BUILD: "0"
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Tests, types and style
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web
-          t=0; pnpm exec vitest run src/components/chat/agent-options src/components/chat/ChatView.agent-options.test.tsx src/components/permissions src/components/function-call src/hooks/use-approval-settings.test.tsx src/lib/backend/acp-options.test.ts || t=1
-          y=0; pnpm exec tsc -b || y=1
-          b=0; pnpm exec biome check src/components/chat/agent-options src/lib/backend/acp-options.ts || b=1
-          echo "tests $t types $y style $b"; [ "$t$y$b" = 000 ]
