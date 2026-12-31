@@ -14,7 +14,7 @@ jobs:
         name: [voice]
         what: [test, clippy]
         include:
-          - { name: voice, commit: ba70c2485596a02d56908b49d0963918eaa67bff }
+          - { name: voice, commit: 05db7c5de25042ae1cc13e8cc91e5d385b922168 }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ba70c2485596a02d56908b49d0963918eaa67bff && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 05db7c5de25042ae1cc13e8cc91e5d385b922168 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir voice/ui build
       - if: always()
@@ -97,7 +97,7 @@ jobs:
     timeout-minutes: 25
     defaults: { run: { shell: bash } }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ba70c2485596a02d56908b49d0963918eaa67bff && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 05db7c5de25042ae1cc13e8cc91e5d385b922168 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           cd voice && (rustup show active-toolchain || rustup toolchain install) && rustup target add ${{ matrix.target }}
           cargo build --locked --release --target ${{ matrix.target }} -p symphonia -p symphonia-adapter-libopus
@@ -117,7 +117,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq cmake g++ libvulkan-dev glslc spirv-headers ffmpeg
       - uses: actions/checkout@v4
         with: { path: try }
-      - run: mkdir code && cd code && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ba70c2485596a02d56908b49d0963918eaa67bff && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: mkdir code && cd code && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 05db7c5de25042ae1cc13e8cc91e5d385b922168 && git checkout -q FETCH_HEAD && git log --oneline -1
       - working-directory: code
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir voice/ui build
       - name: One sentence and a second of silence, again and again
