@@ -91,7 +91,7 @@ export const authorized = (
           AND o.delivery_id=${item.eventId} AND o.status='claimed'
           AND o.lease_owner=${item.owner} AND o.attempts=${item.attempt}
           AND o.lease_until>extract(epoch FROM clock_timestamp())*1000+6500
-        FOR SHARE OF l,o`;
+        FOR KEY SHARE OF l FOR SHARE OF o`;
     if (rows.length !== 1 || performance.now() >= deadline) {
       return yield* new LeaseLost();
     }

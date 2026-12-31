@@ -11,9 +11,9 @@ import grace
 
 
 def prepare(cluster, delivery):
-    # The normal skip-heartbeat trigger runs *after* FOR UPDATE. It cannot
-    # fire while Watch holds FOR SHARE. In this disposable cluster filter
-    # only the renewal statement, before locking, without changing the lease.
+    # In this disposable cluster filter only the renewal statement, before it
+    # locks anything, without changing the lease. Watch holds the row meanwhile.
+    # A renewal passes such a lock, so without the filter the lease would go on.
     cluster.admin(f"""
         BEGIN;
         SET LOCAL lock_timeout = '5s';

@@ -1,5 +1,17 @@
 // A PostgreSQL writer lease. Only the task supervisor acquires it. Workers
 // receive their own task id out of band and never borrow the winning id.
+//
+// Who locks the row, and how:
+// - Work under the lease holds it FOR KEY SHARE until its transaction ends.
+// - A renewal takes it FOR NO KEY UPDATE. The two do not exclude each other: a
+//   renewal only moves the end further away, which takes nothing from anybody.
+//   With FOR SHARE it had to wait until no work was left, and PostgreSQL lets new
+//   work in meanwhile, so five bookings at once could keep it waiting for good.
+// - Whatever ends or replaces a lease takes it FOR UPDATE and waits for all work
+//   that holds it. That must stay so for a second reason: FOR KEY SHARE is content
+//   with the version of the row its statement saw if only its other columns have
+//   changed since. FOR UPDATE marks the change as one it must not overlook, or old
+//   work could pass its check on a lease that has a new owner.
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -81,9 +93,15 @@ export const acquire = (pool: string, owner: string, ttlMs: number) =>
       return yield* lost;
     }
     const sql = yield* SqlClient.SqlClient;
+    // The lock of ON CONFLICT alone would not wait for work of the expired lease.
+    // Counting its rows makes PostgreSQL run the query that takes the lock.
     const rows = yield* sql<Row>`
+      WITH held AS MATERIALIZED (
+        SELECT pool FROM pool_leases WHERE pool = ${pool} FOR UPDATE
+      )
       INSERT INTO pool_leases (pool, owner, generation, expires_at)
-      VALUES (${pool}, ${owner}, 1, clock_timestamp() + ${ttlMs}::bigint * interval '1 millisecond')
+      SELECT ${pool}, ${owner}, 1, clock_timestamp() + ${ttlMs}::bigint * interval '1 millisecond'
+      WHERE (SELECT count(*) FROM held) >= 0
       ON CONFLICT (pool) DO UPDATE SET
         owner = excluded.owner, generation = pool_leases.generation + 1,
         expires_at = clock_timestamp() + ${ttlMs}::bigint * interval '1 millisecond'
@@ -131,11 +149,13 @@ export const takeOver = (previous: Generation, owner: string, ttlMs: number) =>
 const extend = (token: Generation, ttlMs: number) =>
   Effect.gen(function* updateExpiry() {
     const sql = yield* SqlClient.SqlClient;
+    // Without any time left this is the end of the lease, no renewal.
+    const lock = ttlMs > 0 ? sql`FOR NO KEY UPDATE` : sql`FOR UPDATE`;
     const rows = yield* sql<Row>`
       WITH held AS MATERIALIZED (
         SELECT pool, expires_at FROM pool_leases
         WHERE pool = ${token.pool} AND owner = ${token.owner}
-          AND generation = ${token.generation}::bigint FOR UPDATE
+          AND generation = ${token.generation}::bigint ${lock}
       )
       UPDATE pool_leases AS lease
       SET expires_at = clock_timestamp() + ${ttlMs}::bigint * interval '1 millisecond'
@@ -158,7 +178,7 @@ export const lookup = (pool: string, owner: string) =>
     const rows = yield* sql<Row>`
       WITH held AS MATERIALIZED (
         SELECT generation, expires_at FROM pool_leases
-        WHERE pool = ${pool} AND owner = ${owner} FOR SHARE
+        WHERE pool = ${pool} AND owner = ${owner} FOR KEY SHARE
       )
       SELECT generation::text FROM held WHERE expires_at > clock_timestamp()`;
     return yield* tokenFrom(pool, owner, rows);
@@ -183,8 +203,8 @@ const databaseCheck = (token: Generation) =>
     token.generation === lease.generation ? Effect.void : lost
   );
 
-// Never wait for a renewal while holding FOR SHARE. The heartbeat needs
-// that very row. A started transaction and its savepoints finish under
+// Never wait for a renewal while holding the row. The heartbeat does not need it
+// alone, but a successor does. A started transaction and its savepoints finish under
 // PostgreSQL's entry and exit checks. A new transaction must wait outside
 // the lock, including when suspension begins during the first lookup.
 export const check = (token: Generation) => {

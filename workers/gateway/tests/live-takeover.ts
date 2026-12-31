@@ -51,7 +51,7 @@ const behindLock = <A, E>(
         if (hold === "shared") {
           // Expiry alone cannot dislodge a backend holding a shared lock.
           const held = yield* sql`SELECT 1 FROM pool_leases
-            WHERE pool=${previous.pool} AND expires_at <= clock_timestamp() FOR SHARE`;
+            WHERE pool=${previous.pool} AND expires_at <= clock_timestamp() FOR KEY SHARE`;
           assert.equal(held.length, 1);
         } else {
           yield* renew(previous, ttl);
