@@ -37,8 +37,10 @@ const around = async (name, parts) => { // the menu and the box, without the res
   const x = Math.min(...boxes.map((b) => b.x)) - 12, y = Math.min(...boxes.map((b) => b.y)) - 12
   await page.screenshot({ path: join(shots, `${name}.png`), clip: { x, y, width: Math.max(...boxes.map((b) => b.x + b.width)) + 12 - x, height: Math.max(...boxes.map((b) => b.y + b.height)) + 12 - y } })
 }
-await page.goto(url, { timeout: 120_000 }); await box.waitFor({ timeout: 120_000 })
-await page.getByText('Sonnet 5 6').first().waitFor({ state: 'attached', timeout: 60_000 }); await page.waitForTimeout(1500)
+await part('the page', async () => {
+  await page.goto(url, { timeout: 120_000 }); await box.waitFor({ timeout: 120_000 })
+  await page.getByText(/Sonnet 5[. ]6/).first().waitFor({ state: 'attached', timeout: 60_000 }); await page.waitForTimeout(1500)
+})
 
 await part('the menu', async () => {
   await box.click(); await page.keyboard.type('Log in with $'); await row('Add a secret').click()
