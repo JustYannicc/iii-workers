@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: "fabefe12af48470050a61a44a90df80016daaa01"
+  COMMIT: "b17681b7f483fbd690ba529aa13320dab080a05d"
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   III_URL: "ws://127.0.0.1:9"
@@ -46,7 +46,9 @@ jobs:
           # The tests that need a real copy skip themselves where there is none. Here that is a failure.
           real() {
             III_TEST_MUST_CLONE=1 cargo test --locked --lib worktree:: -- --nocapture 2>&1 | tee "$RUNNER_TEMP/out"
-            grep -E '^test result: ok' "$RUNNER_TEMP/out"
+            grep -E '^test result: ok' "$RUNNER_TEMP/out" || return 1
+            # These look for what runs in a worktree, right after one was made.
+            for n in $(seq 10); do cargo test --locked --lib worktree::aside -- --quiet >"$RUNNER_TEMP/again" 2>&1 || { tail -n 30 "$RUNNER_TEMP/again"; echo "red in round $n of 10"; return 1; }; done
             if grep -n 'skipped: no copy-on-write' "$RUNNER_TEMP/out"; then echo "a test skipped itself"; return 1; fi
             for t in the_disks_own_copy_works_where_there_is_one a_new_worktree_gets_them_without_being_asked what_is_missing_comes_the_next_time no_program_of_the_repository_runs; do grep -q "$t" "$RUNNER_TEMP/out" || { echo "$t did not run"; return 1; }; done
           }
@@ -55,15 +57,16 @@ jobs:
               cargo fmt --all -- --check; cargo clippy --locked --all-targets --all-features -- -D warnings
               cargo test --locked --all-features --no-fail-fast ;;
             disks)
-              sudo apt-get install -y -qq btrfs-progs xfsprogs >/dev/null
+              sudo apt-get update -qq && sudo apt-get install -y -qq btrfs-progs xfsprogs >/dev/null
+              red=0
               for fs in btrfs xfs; do
                 truncate -s 3G "$RUNNER_TEMP/$fs.img"; "mkfs.$fs" -q "$RUNNER_TEMP/$fs.img"
                 sudo mkdir "/mnt/$fs"; sudo mount -o loop "$RUNNER_TEMP/$fs.img" "/mnt/$fs"; sudo chmod 1777 "/mnt/$fs"
-                echo "== $fs"; TMPDIR="/mnt/$fs" real
-              done ;;
+                echo "== $fs"; TMPDIR="/mnt/$fs" real || { echo "red on $fs"; red=1; }
+              done; exit $red ;;
             mac) cargo clippy --locked --all-targets --all-features -- -D warnings; real ;;
             targets)
-              sudo apt-get install -y -qq gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf musl-tools >/dev/null
+              sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf musl-tools >/dev/null
               export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc CC_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-gcc CC_x86_64_unknown_linux_musl=musl-gcc
               for t in aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf x86_64-unknown-linux-musl; do rustup target add "$t"; echo "== $t"; cargo check --locked --target "$t"; done ;;
             windows) cargo check --locked ;;
