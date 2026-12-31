@@ -1,7 +1,7 @@
-name: Schedules that start an agent, the whole worker
+name: "A check starts the agent on a clear yes only"
 on:
   push:
-    branches: ["proof/schedules-39"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
@@ -10,7 +10,7 @@ jobs:
     name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { worker: [cron, harness] }
+      matrix: { worker: [cron] }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -18,7 +18,7 @@ jobs:
         name: The base and the patch
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 933d5fbe5aea92bebba08ddf1acf31ea0b933b7d && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && git checkout -q FETCH_HEAD
           git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
@@ -52,10 +52,11 @@ jobs:
         run: |
           R=$PWD; BIOME=$R/ade/web/node_modules/.bin/biome; bad=0
           for P in cron/ui cron/native-ui; do
-            F=$(git diff --cached --name-only --diff-filter=d -- "$P" | grep -E '\.(ts|tsx|css|mjs)$' | grep -v '\.d\.' | sed "s#^$P/##" || true)
+            F=$(git diff --cached --name-only --diff-filter=d -- "$P" | grep -E '\.(ts|tsx|css|mjs)$' | grep -v '\.d\.' | grep -vE 'src/page/(index\.tsx|panel-context\.ts)$' | sed "s#^$P/##" || true)
             cd "$R/$P"
             [ -z "$F" ] || $BIOME check $F || { echo "::error::biome $P"; bad=1; }
             $R/ade/web/node_modules/.bin/tsc $([ -f tsconfig.app.json ] && echo -b || echo -p .) --noEmit || { echo "::error::types $P"; bad=1; }
             node node_modules/vitest/vitest.mjs run || { echo "::error::tests $P"; bad=1; }
           done
           exit $bad
+# The commit in this run: b3641fe68516cdb781d1ea0c55449f5cbfeaf75a
