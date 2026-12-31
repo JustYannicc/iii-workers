@@ -10,15 +10,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Stop, queue and held Enter of both sides
+          - name: a new chat's drafts, style, and red without the repair
             run: |
-              pnpm exec vitest run src/components/chat/ChatView.queue-read.test.tsx src/components/chat/ChatView.lost-enter.test.tsx src/components/chat/ChatView.starting-model.test.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/use-queued-edits.test.tsx src/components/chat/use-harness-switch.test.tsx src/components/chat/use-model-switch.test.tsx src/components/chat/stop-queued.test.ts src/components/EngineDisconnectOverlay.test.tsx src/hooks/use-conversations src/hooks/use-model-picker-source.test.tsx src/components/chat/ChatView src/lib/backend/real src/lib/sessions src/lib/attachments
+              T="src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.save-draft.test.tsx"
+              pnpm exec vitest run $T
+              pnpm exec biome check src/hooks/use-conversations.new-draft.test.tsx
+              sed -i '/saveNewDraftRef.current?.(id, conv.draftText)/d' src/hooks/use-conversations.ts
+              ! git diff --quiet
+              if NO_COLOR=1 pnpm exec vitest run src/hooks/use-conversations.new-draft.test.tsx > /tmp/red.log 2>&1; then echo "green without the repair"; exit 1; fi
+              grep -E "Tests |FAIL " /tmp/red.log | sort -u
+              grep -qE "Tests +3 failed" /tmp/red.log
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c429c21f7d37cfbd8f1e97f5091210b233bc33aa && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0eaa2dac2020ba322a3f9a399f3af2e621bf281c && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Install
