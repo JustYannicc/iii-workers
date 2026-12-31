@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "before the last repair: B has the rich box", key: before-rich, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: rich, judged: "yes" }
-          - { what: "step F: B has the classic box", key: f-classic, commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, a: rich, b: classic, judged: "yes" }
+          - { what: "Sunday's last version: B has the rich box", key: last-rich, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, judged: "yes" }
+          - { what: "Sunday's last version: B has the classic box", key: last-classic, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: classic, judged: "yes" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env: { COMMIT: "${{ matrix.commit }}", BOX_A: "${{ matrix.a }}", BOX_B: "${{ matrix.b }}" }
