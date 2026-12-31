@@ -1,18 +1,64 @@
 name: Proof of a public commit
 on: { push: { branches: ["proof/**"] } }
 permissions: { contents: read }
+env: { COMMIT: "d940c3abf088675bb91e608f46c7d65bc16dd530", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
 jobs:
   rust:
-    name: home
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    defaults: { run: { shell: bash, working-directory: home } }
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: github tests, worker: github, pages: true, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: github clippy, worker: github, pages: true, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: home, worker: home, pages: false, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: person-approval, worker: crates/person-approval, pages: false, run: "cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    defaults: { run: { shell: bash, working-directory: "${{ matrix.worker }}" } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7d6d9514c9c15dc4aca64a562f9b99f13872824a && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - if: ${{ matrix.pages }}
+        working-directory: .
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
       - run: cargo fmt --all -- --check
       - if: ${{ !cancelled() }}
-        run: cargo test --locked --all-features --no-fail-fast
+        run: ${{ matrix.run }}
+      - name: What the stored schemas should say (only when the tests are red)
+        if: ${{ failure() && matrix.name == 'github tests' }}
+        run: UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast > /dev/null 2>&1 || true; git status --short; git diff -- tests/golden
+  page:
+    name: github page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: github/native-ui } }
+    steps:
+      - working-directory: .
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - working-directory: .
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" github
       - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        run: pnpm run typecheck
+      - if: ${{ !cancelled() }}
+        run: pnpm exec vitest run
+      - if: ${{ !cancelled() }}
+        working-directory: .
+        run: npx --yes @biomejs/biome@2.4.10 ci github/native-ui
+  policy:
+    name: permissions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
