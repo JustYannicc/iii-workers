@@ -61,14 +61,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: away, run: types, commit: 7d62d7b11de6e04a7e7c0787b066e3eb315686f4 }
-          - { part: away, run: rest, commit: 7d62d7b11de6e04a7e7c0787b066e3eb315686f4 }
-          - { part: away, run: tests-1, commit: 7d62d7b11de6e04a7e7c0787b066e3eb315686f4 }
-          - { part: away, run: tests-2, commit: 7d62d7b11de6e04a7e7c0787b066e3eb315686f4 }
-          - { part: devices, run: types, commit: df584bb64a2057ed3b994c2b277aa604ffc3bda9 }
-          - { part: devices, run: rest, commit: df584bb64a2057ed3b994c2b277aa604ffc3bda9 }
-          - { part: devices, run: tests-1, commit: df584bb64a2057ed3b994c2b277aa604ffc3bda9 }
-          - { part: devices, run: tests-2, commit: df584bb64a2057ed3b994c2b277aa604ffc3bda9 }
+          - { part: away, run: types, commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
+          - { part: away, run: rest, commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
+          - { part: away, run: tests-1, commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
+          - { part: away, run: tests-2, commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
+          - { part: devices, run: types, commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
+          - { part: devices, run: rest, commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
+          - { part: devices, run: tests-1, commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
+          - { part: devices, run: tests-2, commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -129,8 +129,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest", commit: 7d62d7b11de6e04a7e7c0787b066e3eb315686f4 }
-          - { part: devices, whats: "pinkeys:keys sweep:rest pins:pins reads:reads", commit: df584bb64a2057ed3b994c2b277aa604ffc3bda9 }
+          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest", commit: a030ceddc5f4c61da5ddcc1893572fef5ee62007 }
+          - { part: devices, whats: "pinkeys:keys sweep:rest pins:pins reads:reads", commit: 47d5ca1a0639ffb0684a8302e981983eb6a1e21c }
     name: try (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
