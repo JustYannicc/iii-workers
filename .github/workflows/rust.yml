@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 80067375f0b88483bab3a733857f5784b4da674c
+      COMMIT: a036d701a17f9cedc6775cae3d3d72cef54127b6
       FOLDER: ${{ matrix.name }}
       ALSO: ""
       SKIP_UI_BUILD: "1"
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 80067375f0b88483bab3a733857f5784b4da674c && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a036d701a17f9cedc6775cae3d3d72cef54127b6 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir voice/ui build
       - if: always()
