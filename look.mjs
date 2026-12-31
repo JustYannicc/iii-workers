@@ -7,7 +7,7 @@ mkdirSync(OUT, { recursive: true })
 const call = (f, d) => JSON.parse(execFileSync(process.env.III, ['call', '--engine', E, f, '--json', JSON.stringify(d)], { encoding: 'utf8', timeout: 30000 }))
 const { session_id } = call('session::create', { title: 'Plant a pear tree', kind: 'user', metadata: {} })
 for (const [role, text] of [['user', 'Where does a pear tree grow best?'], ['assistant', 'In full sun, in deep soil that drains well. Plant it in autumn.']])
-  call('session::append', { session_id, message: { role, timestamp: Date.now(), content: [{ type: 'text', text }], ...(role === 'assistant' ? { stop_reason: 'end_turn', provider: 'openai', model: 'gpt-6-luna' } : {}) } })
+  call('session::append', { session_id, message: { role, timestamp: Date.now(), content: [{ type: 'text', text }], ...(role === 'assistant' ? { stop_reason: 'end', provider: 'openai', model: 'gpt-6-luna' } : {}) } })
 const failed = [], errors = new Set(), browser = await chromium.launch()
 const step = async (what, f) => { try { const r = await f(); console.log('ok    ', what, r === undefined ? '' : JSON.stringify(r)) } catch (e) { failed.push(what); console.log('FAILED', what, String(e.message).split('\n').slice(0, 2).join(' ').slice(0, 260)) } }
 const OUT_OF_BOX = JSON.stringify({ 'judge-provider': false, agent: false, memory: false, permissions: false })

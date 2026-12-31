@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { which: before, repo: iii-hq/workers, commit: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 }
-          - { which: after, repo: JustYannicc/workers, commit: e37497a8e898028e6259349246bc9e744f2c7cbc }
+          - { which: before, repo: iii-hq/workers, commit: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
+          - { which: after, repo: JustYannicc/workers, commit: 2003c6c700986d604a4c1b57989ac19ffa7eb09a }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
