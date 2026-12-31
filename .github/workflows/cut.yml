@@ -1,0 +1,61 @@
+name: A writer that ends right before a booking
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  EARLIER_SHA: "a39aeb67510d24fb049273b02c689a4dc6d9de0d"
+  LATER_SHA: "0412ede3c37a788b93af4e9345dd0429e733097e"
+jobs:
+  cut:
+    name: cut
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out both releases and put the same script into each
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD^)" = "$LATER_SHA"
+          test -z "$(git diff --name-only --diff-filter=a "$LATER_SHA" HEAD)"
+          for name in candidate:$LATER_SHA earlier:$EARLIER_SHA; do
+            git worktree add --detach "$RUNNER_TEMP/${name%%:*}" "${name#*:}"
+            test "$(git -C "$RUNNER_TEMP/${name%%:*}" rev-parse HEAD)" = "${name#*:}"
+            cp examples/pool-runtime/managed/tests/release_pass/cut.ts "$RUNNER_TEMP/${name%%:*}/workers/gateway/tests/zz-cut.ts"
+          done
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install both releases' locked packages and PostgreSQL 18
+        run: |
+          set -euo pipefail
+          # A download that fails is tried once more.
+          again() { "$@" || { sleep 15; "$@"; }; }
+          for name in candidate earlier; do
+            (cd "$RUNNER_TEMP/$name" && again pnpm install --frozen-lockfile --reporter=append-only)
+          done
+          again sudo -n /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          echo 'create_main_cluster = false' | sudo -n tee -a /etc/postgresql-common/createcluster.conf
+          again sudo -n apt-get install -y --no-install-recommends postgresql-18
+      - name: Start a disposable PostgreSQL on this machine only
+        run: |
+          set -euo pipefail
+          bin=/usr/lib/postgresql/18/bin
+          "$bin/initdb" -D "$RUNNER_TEMP/db" -U postgres -A trust >/dev/null
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/db" -l "$RUNNER_TEMP/db.log" -w \
+            -o "-c listen_addresses=127.0.0.1 -c unix_socket_directories= -p 25480" start >/dev/null
+          "$bin/postgres" --version
+      - name: Measure
+        env:
+          PGBASE: postgres://postgres@127.0.0.1:25480/postgres
+        run: bash examples/pool-runtime/managed/tests/release_pass/cut.sh "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/earlier"
+      - name: Stop PostgreSQL
+        if: always()
+        run: /usr/lib/postgresql/18/bin/pg_ctl -D "$RUNNER_TEMP/db" -m fast -w stop >/dev/null
