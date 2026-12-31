@@ -1,0 +1,33 @@
+name: A failed call says why
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 6c91ff623bd705006e7b37fa7a4d041feaef64a8
+  BASE: 86853abdc8c92067785e7fa14feb006f512ea949
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  III_URL: "ws://127.0.0.1:9"
+jobs:
+  console:
+    name: "the console with iii's main, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: tests 1 of 2, run: "pnpm exec vitest run --shard=1/2" }
+          - { name: tests 2 of 2, run: "pnpm exec vitest run --shard=2/2" }
+          - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: design rules, run: "pnpm lint:design" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git checkout -q $COMMIT
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
