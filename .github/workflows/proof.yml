@@ -19,6 +19,8 @@ jobs:
         include:
           - { worker: harness, what: the chat titles, commit: 971dfa0a57d74ba7bba52cee4176a46800842bec }
           - { worker: session-manager, what: the chat titles, commit: 971dfa0a57d74ba7bba52cee4176a46800842bec }
+          - { worker: llm-router, what: the check of a goal, commit: 75351551e46ed759257f7f22d646dd276101d8d5 }
+          - { worker: home, what: the check of a goal, commit: 75351551e46ed759257f7f22d646dd276101d8d5 }
           - { worker: harness, what: the switches, commit: f34b10a828ad6a1219b7d13ae753ddfd7bd1ee85 }
           - { worker: harness, what: the switches and their page, commit: 43fb9846c6d6ee288792ffe7be33cc979ef193a0 }
     env: { SKIP_UI_BUILD: "1" }
@@ -65,3 +67,21 @@ jobs:
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
       - run: make -C harness integration-test III_BIN="$III_ENGINE_BIN" INTEGRATION_SCENARIO=INT-092
+  goal:
+    name: the check of a goal, on a real engine and the policy's tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 75351551e46ed759257f7f22d646dd276101d8d5 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router state provider-openai
+      - name: The engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - run: llm-router/tests/writing_e2e/run-tests.sh
+      - if: always()
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
