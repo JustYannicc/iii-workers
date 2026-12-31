@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: rec, commit: c1d0cd865deb6ae8025f2213f6a56a7de6d00ff4, voice: "" }
+          - { what: rec, commit: e5fa12acd924b445eb876d50f463e26521bb0772, voice: "" }
           - { what: rec, commit: ff25d3fe3dd121ea0ead465668a93a925b2dc771, voice: "", lost: "1" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -58,7 +58,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c1d0cd865deb6ae8025f2213f6a56a7de6d00ff4 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5fa12acd924b445eb876d50f463e26521bb0772 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
@@ -70,14 +70,14 @@ jobs:
         run: pnpm lint:design
       - if: "!cancelled()"
         working-directory: ade/web
-        run: pnpm exec biome check src/components/chat/composer/tiptap/hold-place.ts src/components/chat/place-cases.fixture.tsx src/components/chat/Composer.place.test.tsx src/components/chat/Composer.tsx src/components/chat/composer/use-finish-first.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/Composer.finish-first.test.ts src/lib/composer-insert.ts src/components/chat/Composer.finish-first.test.tsx
+        run: pnpm exec biome check src/components/chat/composer/tiptap/keys.ts src/components/chat/writing-key.ts src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/composer/tiptap/hold-place.ts src/components/chat/place-cases.fixture.tsx src/components/chat/Composer.place.test.tsx src/components/chat/Composer.tsx src/components/chat/composer/use-finish-first.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/Composer.finish-first.test.ts src/lib/composer-insert.ts src/components/chat/Composer.finish-first.test.tsx
   tests:
     name: "Console: all tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c1d0cd865deb6ae8025f2213f6a56a7de6d00ff4 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5fa12acd924b445eb876d50f463e26521bb0772 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
