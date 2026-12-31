@@ -1,8 +1,7 @@
-# 3f5d61e83fa8276bc72f1e4092522f6b3ae7e251 (#3125) and both workers were green in run 52783344073; since then only one test file has changed.
 name: The three terminal pull requests, each with everything that came into it
 on:
   push:
-    branches: ["proof/terminal-groups-3"]
+    branches: ["proof/terminal-groups-4"]
 permissions:
   contents: read
 jobs:
@@ -12,8 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: "a terminal in every chat", sha: b21363d4a6287be2ecd9ccecce941feae0665ad1 }
-          - { name: "the other terminals", sha: 1468c8681af30dd5254e8e10a68913f91f25709d }
+          - { name: "the shared terminal", sha: 752c6fe34a4e769592b1df219212c7641d81ece8 }
+          - { name: "a terminal in every chat", sha: 0639d39245f5761530a1de3e5f31c81d05066800 }
+          - { name: "the other terminals", sha: e9799418d2b44ea6636f32e234331112776aa877 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -45,3 +45,41 @@ jobs:
       - name: Words iii doesn't use any more
         if: always()
         run: sudo apt-get install -y ripgrep > /dev/null && scripts/check-terminology.sh
+  worker:
+    name: the IDE worker, ${{ matrix.part.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: "the shared terminal", sha: 752c6fe34a4e769592b1df219212c7641d81ece8 }
+          - { name: "with all three", sha: e9799418d2b44ea6636f32e234331112776aa877 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.sha }} && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - name: Format, tests of the terminals, clippy
+        working-directory: ide
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked --lib "pty::"
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+  ade:
+    name: the console's worker, with all three
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e9799418d2b44ea6636f32e234331112776aa877 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt
+      - run: cargo fmt --manifest-path ade/Cargo.toml -- --check
+      - run: cargo test --locked --manifest-path ade/Cargo.toml
+      - run: cargo clippy --locked --manifest-path ade/Cargo.toml --all-targets -- -D warnings
