@@ -30,7 +30,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Slides per description",
         description:
-          "How many slides the description of a presentation covers before the rest are only counted.",
+          "How many slides one answer describes at most before the rest is left for a further call.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.slideLimit))),
     textLimit: Schema.Int.check(
@@ -39,7 +39,7 @@ export const settings = defineSettings({
       .annotate({
         title: "Text per presentation (characters)",
         description:
-          "How much text of a presentation, speaker notes included, one answer holds before the rest is cut off.",
+          "How much text of a presentation, speaker notes included, one answer holds before the rest is left for a further call.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULTS.textLimit))),
   }),

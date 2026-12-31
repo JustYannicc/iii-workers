@@ -2,7 +2,7 @@
 // event gets counts, never what anyone
 // wrote or who they are.
 import { Effect } from "effect";
-import { bytesOf, MOST_BYTES } from "google-suite/answer-size";
+import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { listComments, listSuggestions } from "./comments.ts";
@@ -54,7 +54,14 @@ const fitted = <A extends Thread & { readonly quote?: string | null }>(
   }
   const quote =
     typeof thread.quote === "string" && total > most
-      ? thread.quote.slice(0, Math.max(0, thread.quote.length - (total - most)))
+      ? thread.quote.slice(
+          0,
+          fitting(
+            thread.quote,
+            thread.quote.length,
+            most - (total - bytesOf(JSON.stringify(thread.quote)))
+          )
+        )
       : thread.quote;
   return {
     ...thread,

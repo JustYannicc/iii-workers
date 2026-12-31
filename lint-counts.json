@@ -836,7 +836,6 @@
     "workers/google-docs/live/fake/model.ts": 3,
     "workers/google-docs/live/fake/more.ts": 2,
     "workers/google-docs/live/fake/threads.ts": 2,
-    "workers/google-docs/src/comments-live.ts": 1,
     "workers/google-docs/src/document.ts": 1,
     "workers/google-docs/tests/files.test.ts": 1,
     "workers/google-drive/live/fake-kit.ts": 1,

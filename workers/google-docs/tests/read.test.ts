@@ -204,6 +204,24 @@ test.each([
   }
 );
 
+test("a match too long for an answer is given with its beginning, and still says where it ends", async () => {
+  const { run: ask } = withConnect(
+    functions(),
+    documentWith([
+      { endIndex: 1, sectionBreak: {} },
+      lineAt(1, `${"\u6F22".repeat(30_000)}\n`),
+    ])
+  );
+  const result = await ask(
+    call(findText, { document_id: "doc2", find: "\u6F22+", regex: true })
+  );
+  assert.ok(result._tag === "Success");
+  const [match] = result.success.matches;
+  assert.equal(match?.end_index, 30_001);
+  assert.ok((match?.text.length ?? 0) > 5000);
+  assert.ok(bytesOf(JSON.stringify(result.success)) < 90_000);
+});
+
 test("a document with undecided suggestions says that new and old text are both in it", async () => {
   const run1 = { ...textRun(1, "old"), endIndex: 4 };
   const { textRun: old } = run1;
@@ -364,7 +382,7 @@ test("get answers at most getMaxChars per part, the parts meet, and an element t
         ? {
             endIndex: 1700,
             omitted:
-              "too large for one answer: read its text with google-docs::documents::text, or raise the getMaxChars setting",
+              "too large for one answer: read its text with google-docs::documents::text",
             startIndex: 1621,
           }
         : element

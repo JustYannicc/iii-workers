@@ -134,7 +134,7 @@ export const getDocument = defineFunction({
     header_ids: Schema.Array(Schema.String),
     lists_cut: Schema.Boolean.annotate({
       description:
-        "named_ranges or footnote_ids were longer than a quarter of an answer and were cut; raising the getMaxChars setting shows more.",
+        "named_ranges or footnote_ids were longer than a quarter of an answer and were cut: there are more than these.",
     }),
     named_ranges: Schema.Array(NamedRange).annotate({
       description:
@@ -221,7 +221,10 @@ export const findText = defineFunction({
       Schema.Struct({
         end_index: Schema.Int,
         start_index: Schema.Int,
-        text: Schema.String,
+        text: Schema.String.annotate({
+          description:
+            "The text matched, of a very long match only its beginning.",
+        }),
       })
     ),
     revision_id: Schema.NullOr(Schema.String),

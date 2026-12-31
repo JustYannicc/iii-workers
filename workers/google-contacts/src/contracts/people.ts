@@ -42,7 +42,7 @@ export const searchPeople = defineFunction({
     search_again: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
         description:
-          "Accounts for which Google may have answered from an old list, as on the first search in a while: before saying that somebody is not there, search once more in about five seconds.",
+          "Accounts for which Google may have answered from an old list, as on the first search in a minute: before saying that somebody is not there, search once more in about five seconds. Somebody added since the last search can be missing all the same.",
       })
     ),
   }),
