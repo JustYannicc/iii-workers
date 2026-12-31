@@ -1,7 +1,7 @@
 name: A file in a linked folder gets one card (#3508)
 on:
   push:
-    branches: ["proof/linked-files-3"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never, III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: The pull request
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 615fcf96f9dfc589ae486f37078bf767b0b383d8 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fd49113dc04053afa54300886212a45ab99b95ff && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Pages
