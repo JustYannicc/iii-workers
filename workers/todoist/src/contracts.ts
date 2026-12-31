@@ -504,7 +504,7 @@ export type TaskChange = typeof TaskChange.Type;
 
 export const taskChanged = defineFunction({
   description:
-    "Called by todoist once per task created, changed, completed or deleted in the account its settings name. Observe it and filter on input.kind or input.project_id. Only todoist calls it. Read it with `todoist::tasks::get` { id: task_id, account }.",
+    "Called by todoist once per task created, changed, completed or deleted in one account: the default one, unless events_account in its settings names another. A change in any other connected account raises nothing. Observe it and filter on input.kind or input.project_id. Only todoist calls it. Read it with `todoist::tasks::get` { id: task_id, account }.",
   id: "todoist::on-task-changed",
   input: TaskChange,
   output: TaskChange,
