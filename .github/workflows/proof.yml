@@ -1,4 +1,4 @@
-name: The harness decides what the person is told, together
+name: Putting chats away, the workers together
 on:
   push:
     branches: ["proof/**"]
@@ -15,11 +15,11 @@ jobs:
           - { what: "harness: clippy", page: "harness", run: "cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { what: "session-manager: tests", page: "", run: "cd session-manager && cargo test --locked --all-features" }
           - { what: "session-manager: clippy", page: "", run: "cd session-manager && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "the lock files of approval-gate and eval fit", page: "", run: "cargo metadata --locked --format-version 1 --manifest-path approval-gate/Cargo.toml > /dev/null && cargo metadata --locked --format-version 1 --manifest-path eval/Cargo.toml > /dev/null" }
+          - { what: "code-runner: tests and clippy", page: code-runner, run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && unset III_ENGINE_WS_URL III_URL && cd code-runner && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
+          - { what: "harness: the scenarios are counted right", page: harness, run: "cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration" }
           - { what: "home: all tests", page: "", run: "cd home && cargo test --locked" }
-          - { what: "code-runner: tests and clippy", page: code-runner, run: "cd code-runner && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
           - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
-    name: "notices: ${{ matrix.what }}"
+    name: "away: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -31,7 +31,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fa8293232d61fb6f45c62a7cd97f972222ed05b5 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c6d337d08f346e56d7a2b17d61013821786230f0 && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
