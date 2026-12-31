@@ -12,7 +12,7 @@ env:
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
   L4: 23b4c2e2487218df3c88d2b7cdb522618f09d928
-  L5: 500a29ba5e3ad065ac0632953649eba360872a19
+  L5: 70a456470a1e35bdc3f3b7f411f14cbd4b1f460e
   L6: d0070bd98405529462bc01cd1ef8aa9f1f41e239
   L7: d2fd073add93bb98fb88357b8e1c0a1e468e0e98
   L8: 70b4ff555d7de1d3f8e3fac70f77852be26a8df5
@@ -35,14 +35,14 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { name: claude-code-and-acp-client, layers: "9", kind: merged, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: harness, layers: "9", kind: harness, pages: harness, engine: true }
-          - { name: llm-router, layers: "9", kind: router, pages: llm-router, engine: true }
-          - { name: openai-codex-anthropic, layers: "9", kind: crates, crates: "provider-openai provider-openai-codex provider-anthropic", pages: "llm-router provider-openai provider-openai-codex provider-anthropic", engine: true }
-          - { name: providers-a, layers: "9", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
-          - { name: providers-b, layers: "9", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
-          - { name: web, layers: "9", kind: web }
-          - { name: checks, layers: "9", kind: checks }
+          - { name: harness, layers: "5", kind: harness, pages: harness, engine: true }
+          - { name: llm-router, layers: "5", kind: router, pages: llm-router, engine: true }
+          - { name: openai-codex-anthropic, layers: "5", kind: crates, crates: "provider-openai provider-openai-codex provider-anthropic", pages: "llm-router provider-openai provider-openai-codex provider-anthropic", engine: true }
+          - { name: providers-a, layers: "5", kind: crates, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
+          - { name: providers-b, layers: "5", kind: crates, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
+          - { name: programs, layers: "5", kind: programs, pages: "llm-router provider-openai provider-anthropic" }
+          - { name: web, layers: "5", kind: web }
+          - { name: checks, layers: "5", kind: checks }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -58,9 +58,9 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L9"
+          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L5"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
-          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L9" | wc -l
+          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L5" | wc -l
       - name: Build the pages the crates carry
         if: matrix.pages
         run: |
@@ -189,6 +189,13 @@ jobs:
               step "$name tests" crate "$name" cargo test --locked --all-features --no-fail-fast -- --show-output --test-threads=1
             done
           }
+          programs() {
+            mkdir -p "$RUNNER_TEMP/programs"
+            for name in llm-router provider-openai provider-anthropic; do
+              step "$name program" crate "$name" cargo build --release --locked
+              cp "$CARGO_TARGET_DIR/release/$name" "$RUNNER_TEMP/programs/"
+            done
+          }
           linted() { for name in $CRATES; do lint "$name"; done; }
           evals() {
             lint eval
@@ -232,3 +239,7 @@ jobs:
             "$KIND"
           done
           exit "$failed"
+      - name: Keep the programs, for a try with real models
+        if: matrix.kind == 'programs'
+        uses: actions/upload-artifact@v4
+        with: { name: programs, path: "${{ runner.temp }}/programs", retention-days: 2 }
