@@ -12,18 +12,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: joined, run: types, commit: c5c213ab6059eab4fc4907c924a032fe2bbae99f, base: c0c6c45770927919b744cf06b489f7f08c8d226d }
-          - { part: joined, run: rest, commit: c5c213ab6059eab4fc4907c924a032fe2bbae99f, base: c0c6c45770927919b744cf06b489f7f08c8d226d }
-          - { part: joined, run: new, commit: c5c213ab6059eab4fc4907c924a032fe2bbae99f, base: c0c6c45770927919b744cf06b489f7f08c8d226d }
-          - { part: joined, run: tests-1, commit: c5c213ab6059eab4fc4907c924a032fe2bbae99f, base: c0c6c45770927919b744cf06b489f7f08c8d226d }
-          - { part: joined, run: tests-2, commit: c5c213ab6059eab4fc4907c924a032fe2bbae99f, base: c0c6c45770927919b744cf06b489f7f08c8d226d }
-          - { part: joined, run: tests-3, commit: c5c213ab6059eab4fc4907c924a032fe2bbae99f, base: c0c6c45770927919b744cf06b489f7f08c8d226d }
-          - { part: main, run: types, commit: 0400a1f9681bfe2f6338cb60a3920eda017bfa0d, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
-          - { part: main, run: rest, commit: 0400a1f9681bfe2f6338cb60a3920eda017bfa0d, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
-          - { part: main, run: new, commit: 0400a1f9681bfe2f6338cb60a3920eda017bfa0d, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
-          - { part: main, run: tests-1, commit: 0400a1f9681bfe2f6338cb60a3920eda017bfa0d, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
-          - { part: main, run: tests-2, commit: 0400a1f9681bfe2f6338cb60a3920eda017bfa0d, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
-          - { part: main, run: tests-3, commit: 0400a1f9681bfe2f6338cb60a3920eda017bfa0d, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
+          - { part: joined, run: types, commit: 35909dc1bee8baaecc92032ec2c4f948d756b48a, base: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0 }
+          - { part: joined, run: rest, commit: 35909dc1bee8baaecc92032ec2c4f948d756b48a, base: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0 }
+          - { part: joined, run: new, commit: 35909dc1bee8baaecc92032ec2c4f948d756b48a, base: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0 }
+          - { part: joined, run: tests-1, commit: 35909dc1bee8baaecc92032ec2c4f948d756b48a, base: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0 }
+          - { part: joined, run: tests-2, commit: 35909dc1bee8baaecc92032ec2c4f948d756b48a, base: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0 }
+          - { part: joined, run: tests-3, commit: 35909dc1bee8baaecc92032ec2c4f948d756b48a, base: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0 }
+          - { part: main, run: types, commit: ebb676571c0dcc36a989f00955197b4e00628cbb, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
+          - { part: main, run: rest, commit: ebb676571c0dcc36a989f00955197b4e00628cbb, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
+          - { part: main, run: new, commit: ebb676571c0dcc36a989f00955197b4e00628cbb, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
+          - { part: main, run: tests-1, commit: ebb676571c0dcc36a989f00955197b4e00628cbb, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
+          - { part: main, run: tests-2, commit: ebb676571c0dcc36a989f00955197b4e00628cbb, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
+          - { part: main, run: tests-3, commit: ebb676571c0dcc36a989f00955197b4e00628cbb, base: 86853abdc8c92067785e7fa14feb006f512ea949 }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -46,13 +46,31 @@ jobs:
             pnpm exec biome check --write src/components/chat/ChatView.stopped-first-turn.test.tsx src/components/chat/ChatView.tsx src/lib/backend/turn-held.ts > /dev/null 2>&1; git diff | sed 's/^/FIX /' ;;
           new)
             cd ade/web
-            step with pnpm exec vitest run src/components/chat/ChatView.stopped-first-turn.test.tsx
-            # Without the repair exactly two of the five are red.
+            D=src/components/chat; V=$D/ChatView.tsx; A=$D/ChatView.agent-options.test.tsx; N=$D/ChatView.stopped-first-turn.test.tsx
+            run() { pnpm exec vitest run "$@" --reporter=verbose > "$RUNNER_TEMP/out.txt" 2>&1 || true; sed 's/\[[0-9;]*m//g' "$RUNNER_TEMP/out.txt" > "$RUNNER_TEMP/plain.txt"; grep -E '×|✓|Tests |Error:' "$RUNNER_TEMP/plain.txt" | head -60; }
+            red() { grep -qE "× .*$1" "$RUNNER_TEMP/plain.txt"; }
+            green() { ! grep -qE '×|FAIL|no tests' "$RUNNER_TEMP/plain.txt" && grep -qE 'Tests +[0-9]+ passed' "$RUNNER_TEMP/plain.txt"; }
+            echo "== with the repair, the older test file unchanged"; run $N $A; step with green
+            cp $V "$RUNNER_TEMP/new.tsx"
+            echo "== Stop that gives no words back has to be red"
+            python3 -c "p='$V'; s=open(p).read(); a='=== stopsBefore) return false
+'; assert s.count(a)==1; i=s.index(a)+len(a); assert s[i:].lstrip().startswith('restoreDraft(payload)'); j=s.index('restoreDraft(payload)', i); open(p,'w').write(s[:j]+s[j+21:])"
+            run $A -t stop_while; step guard red stop_while_a_send_is_prepared
             git fetch -q --depth 1 https://github.com/iii-hq/workers.git ${{ matrix.base }} || git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.base }}
-            git show FETCH_HEAD:ade/web/src/components/chat/ChatView.tsx > src/components/chat/ChatView.tsx
-            pnpm exec vitest run src/components/chat/ChatView.stopped-first-turn.test.tsx > "$RUNNER_TEMP/without.txt" 2>&1 || true
-            cat "$RUNNER_TEMP/without.txt" | grep -E '×|✓|Tests'
-            step without grep -qE 'Tests .*2 failed' "$RUNNER_TEMP/without.txt" ;;
+            git show FETCH_HEAD:ade/web/$V > $V
+            if [ ${{ matrix.part }} = main ]; then
+              echo "== without the repair"; run $N; step without red 'goes on without the agent'
+            else
+              echo "== the version before, with a harness that answers in the older test"
+              python3 -c "s=open('$A').read(); a='const ctx = vi.hoisted(() => ({ value: null as unknown }))
+'; assert s.count(a)==1; open('$D/zz-answered.test.tsx','w').write(s.replace(a, a+'vi.mock('@/lib/iii-client', async (original) => ({
+  ...(await original<object>()),
+  getIiiClient: async () => ({ call: async () => null }),
+}))
+'))"
+              run $D/zz-answered.test.tsx; echo "(for the record only)"
+            fi
+            cp "$RUNNER_TEMP/new.tsx" $V ;;
           tests-*) n=${{ matrix.run }}; cd ade/web; step tests pnpm exec vitest run --shard=${n#tests-}/3 ;;
           *) exit 1 ;;
           esac
@@ -62,7 +80,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c5c213ab6059eab4fc4907c924a032fe2bbae99f && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 35909dc1bee8baaecc92032ec2c4f948d756b48a && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: cd ade/web && pnpm exec vite build && ls dist | head && tar --zstd -C dist -cf "$RUNNER_TEMP/page.tar.zst" .
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
