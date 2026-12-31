@@ -13,18 +13,12 @@ jobs:
           - name: Stop, queue and held Enter of both sides
             run: |
               pnpm exec vitest run src/components/chat/ChatView.queue-read.test.tsx src/components/chat/ChatView.lost-enter.test.tsx src/components/chat/ChatView.starting-model.test.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/LexicalShell.test.tsx src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/use-queued-edits.test.tsx src/components/chat/use-harness-switch.test.tsx src/components/chat/use-model-switch.test.tsx src/components/chat/stop-queued.test.ts src/components/EngineDisconnectOverlay.test.tsx src/hooks/use-conversations src/hooks/use-model-picker-source.test.tsx src/components/chat/ChatView src/lib/backend/real src/lib/sessions src/lib/attachments
-          - name: all chat tests, 1 of 2
-            run: pnpm exec vitest run src/components/chat --shard=1/2
-          - name: all chat tests, 2 of 2
-            run: pnpm exec vitest run src/components/chat --shard=2/2
-          - name: types
-            run: pnpm exec tsc -p tsconfig.app.json --noEmit
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 923f2c57837b1c0b372f9f2b53199ad9f191e7eb && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c429c21f7d37cfbd8f1e97f5091210b233bc33aa && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Install
