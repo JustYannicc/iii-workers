@@ -1,0 +1,157 @@
+name: iii with everything joined
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: d1e7fa8cd0f0128713d8d180ec9097c947d4afab
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-1.json" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-2.json" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-3.json" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-4.json" }
+          - { name: tests 5, run: "pnpm exec vitest run --shard=5/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-5.json" }
+    name: "web: ${{ matrix.part.name }}"
+    steps:
+      - run: echo "III_ENGINE_WS_URL=ws://127.0.0.1:9" >> "$GITHUB_ENV"; echo "III_URL=ws://127.0.0.1:9" >> "$GITHUB_ENV"
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "web-${{ strategy.job-index }}", path: "${{ runner.temp }}/tests-*.json", retention-days: 5, if-no-files-found: ignore }
+  rust:
+    name: "rust: ${{ matrix.workers }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        workers:
+          - session-manager
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.workers }}
+      - name: An engine for the tests that ask for one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" >/dev/null
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+          sudo apt-get update >/dev/null; sudo apt-get install -y cmake libvulkan-dev glslc spirv-headers libcap-ng-dev ripgrep >/dev/null || true
+      - name: Compile and test, each worker by itself, all of them even when one is red
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          red=""
+          case " ${{ matrix.workers }} " in *" approval-gate "*)
+            bash "$RUNNER_TEMP/pages.sh" state queue session-manager harness >/dev/null
+            mkdir -p "$RUNNER_TEMP/bins"
+            for b in state queue session-manager harness; do (cd $b && cargo build --locked --bin $b && cp target/debug/$b "$RUNNER_TEMP/bins/" && rm -rf target); done
+            export III_STATE_BIN="$RUNNER_TEMP/bins/state" III_QUEUE_BIN="$RUNNER_TEMP/bins/queue" III_SESSION_MANAGER_BIN="$RUNNER_TEMP/bins/session-manager" III_HARNESS_BIN="$RUNNER_TEMP/bins/harness" ;;
+          esac
+          if [ -z "${III_STATE_BIN:-}" ] && [[ " ${{ matrix.workers }} " =~ " "(backup|cron|email|github|home|ios-simulator|llm-router|notifications|tailscale|usage|harness|workflow)" " ]]; then
+            bash "$RUNNER_TEMP/pages.sh" state >/dev/null; mkdir -p "$RUNNER_TEMP/bins"
+            (cd state && cargo build --locked --bin state && cp target/debug/state "$RUNNER_TEMP/bins/" && rm -rf target); export III_STATE_BIN="$RUNNER_TEMP/bins/state"
+          fi
+          case " ${{ matrix.workers }} " in *" harness "*)
+            bash "$RUNNER_TEMP/pages.sh" queue session-manager >/dev/null
+            for b in queue session-manager; do (cd $b && cargo build --locked --bin $b && cp target/debug/$b "$RUNNER_TEMP/bins/" && rm -rf target); done
+            export III_WORKER_BIN_DIR="$RUNNER_TEMP/bins" ;;
+          esac
+          case " ${{ matrix.workers }} " in *" browser "*) (cd browser && scripts/fetch_curl_impersonate_artifacts.sh x86_64-unknown-linux-gnu && scripts/fetch_chromium_artifacts.sh fetch x86_64-unknown-linux-gnu); export PYTHONHASHSEED=0 SCRAPLING_CHROMIUM_EXECUTABLE="$PWD/browser/target/scrapling-chromium/x86_64-unknown-linux-gnu/chrome-linux64/chrome" ;; esac
+          for w in ${{ matrix.workers }}; do
+            echo "::group::$w"
+            (cd "$w" && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings) || red="$red $w:lint"
+            (cd "$w" && cargo test --locked --all-features --no-fail-fast) > "$RUNNER_TEMP/$w.log" 2>&1 || red="$red $w:tests"
+            grep -E '^test .*FAILED|^error|: error|panicked at|^test result' "$RUNNER_TEMP/$w.log" | sort | uniq -c | sort -rn | head -80
+            stored=$(sed -n 's/^test \(.*[Gg]olden[^ ]*\|.*schema[^ ]*\|.*lines[^ ]*\) \.\.\. FAILED$/\1/p' "$RUNNER_TEMP/$w.log" | sort -u)
+            if [ -d "$w/tests/golden" ] && [ -n "$stored" ]; then
+              (cd "$w" && (UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast -- $stored >/dev/null 2>&1 || true); git diff --binary -- . ':!*.lock' > "$RUNNER_TEMP/$w.goldens.log"; git checkout -q -- .)
+            fi
+            [ -d "$w/target" ] && rm -rf "$w/target"
+            echo "::endgroup::"
+          done
+          echo "red:$red"; test -z "$red"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "tests-${{ strategy.job-index }}", path: "${{ runner.temp }}/*.log", retention-days: 5, if-no-files-found: ignore }
+  start:
+    name: "one command, from nothing"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env: { III_ENGINE_WS_URL: "", III_URL: "" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The helpers of this run
+        run: |
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
+          for f in look.cjs look-ten.cjs look-link.cjs try.patch; do git show FETCH_HEAD:$f > "$RUNNER_TEMP/$f"; done
+          if [ -s "$RUNNER_TEMP/try.patch" ]; then git apply "$RUNNER_TEMP/try.patch"; fi
+      - name: The one command, with the time it takes
+        run: time try/start.sh
+      - name: Write down every name that is looked up from here on
+        run: |
+          sudo apt-get install -y tcpdump >/dev/null 2>&1 || true
+          (sudo tcpdump -i any -l -n udp port 53 > "$RUNNER_TEMP/names.txt" 2>/dev/null &) ; sleep 2
+      - name: A second start, with everything built
+        run: try/start.sh stop && time try/start.sh
+      - name: Pictures
+        run: |
+          mkdir -p /tmp/look && cd /tmp/look && npm init -y >/dev/null && npm install playwright@1.61.1 >/dev/null && npx playwright install chromium >/dev/null
+          cp "$RUNNER_TEMP"/look*.cjs . && mkdir pics
+          bad=0; PW=playwright node look-ten.cjs 18113 pics || bad=1
+          mkdir pics/start && PW=playwright node look.cjs 18113 pics/start || bad=1
+          node look-link.cjs "$GITHUB_WORKSPACE/.try" || bad=1
+          exit $bad
+      - name: Which names were looked up (GitHub's own runner is among them)
+        if: always()
+        run: grep -oE ' (A|AAAA|HTTPS)\? [^ ]+' "$RUNNER_TEMP/names.txt" | awk '{print $2}' | sort | uniq -c | sort -rn | head -40
+      - if: always()
+        run: tail -60 .try/compose.log || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics, path: "/tmp/look/pics/", retention-days: 5, if-no-files-found: ignore }
+  container:
+    name: "the container, as the guide says it"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; df -h / | tail -1
+      - name: Build the image
+        run: time docker build -t iii-try -f try/Dockerfile .
+      - name: Run it, until the page answers
+        run: |
+          docker run -d --name try -p 127.0.0.1:18113:18113 -v iii-try:/iii/.try iii-try
+          t=$SECONDS
+          until docker logs try 2>&1 | grep -q '^Ready: '; do
+            [ "$(docker inspect -f '{{.State.Running}}' try)" = true ] || { docker logs --tail 60 try; echo "it ended by itself"; exit 1; }
+            [ $((SECONDS - t)) -lt 5400 ] || { docker logs --tail 60 try; echo "not ready after 90 minutes"; exit 1; }
+            sleep 10
+          done
+          echo "ready after $((SECONDS - t)) s"; docker exec try id; docker port try
+          J=$(curl -fsS http://127.0.0.1:18113/ | grep -oE 'assets/[A-Za-z0-9_.-]+\.js' | head -1); test "$(curl -fsS "http://127.0.0.1:18113/$J" | wc -c)" -gt 10000 && echo "the page loads"
+      - name: Stop it and start it again
+        run: |
+          time docker stop -t 60 try; docker rm try; docker run -d --name try -p 127.0.0.1:18113:18113 -v iii-try:/iii/.try iii-try; t=$SECONDS
+          until docker logs try 2>&1 | grep -q '^Ready: '; do [ $((SECONDS - t)) -lt 300 ] || { docker logs --tail 40 try; exit 1; }; sleep 1; done; echo "again after $((SECONDS - t)) s"
