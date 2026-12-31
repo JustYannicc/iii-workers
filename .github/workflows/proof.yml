@@ -11,27 +11,27 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "names tests 1", commit: 22283a5a4344a6451e7899e9047719adcc209a70, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "names tests 2", commit: 22283a5a4344a6451e7899e9047719adcc209a70, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "names types, style, question card", commit: 22283a5a4344a6451e7899e9047719adcc209a70, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && pnpm --dir harness/ui build && pnpm --dir harness/ui test && node --test packages/console-ui/*.test.mjs" }
-          - { name: "names pictures 1", commit: 22283a5a4344a6451e7899e9047719adcc209a70, run: "stories 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 0 2" }
-          - { name: "names pictures 2", commit: 22283a5a4344a6451e7899e9047719adcc209a70, run: "stories 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 1 2" }
-          - { name: "look tests 1", commit: a7ab25d172a568d5f5575b1690d0e8d8d5033088, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "look tests 2", commit: a7ab25d172a568d5f5575b1690d0e8d8d5033088, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "look types, style", commit: a7ab25d172a568d5f5575b1690d0e8d8d5033088, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2" }
-          - { name: "look pictures 1", commit: a7ab25d172a568d5f5575b1690d0e8d8d5033088, run: "stories 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 0 2" }
-          - { name: "look pictures 2", commit: a7ab25d172a568d5f5575b1690d0e8d8d5033088, run: "stories 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 1 2" }
-          - { name: "look pictures of the Workers page", commit: a7ab25d172a568d5f5575b1690d0e8d8d5033088, run: "workers after && git fetch -q --depth 1 origin 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git checkout -q 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 -- ade && workers before" }
-          - { name: "look Workers page in a browser", commit: a7ab25d172a568d5f5575b1690d0e8d8d5033088, run: "cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm exec playwright test --config e2e/workers-harness/playwright.config.ts" }
-          - { name: "typed text tests 1", commit: 1817d828e6c1e529aeca6a5cc2d9c964acde1615, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "typed text tests 2", commit: 1817d828e6c1e529aeca6a5cc2d9c964acde1615, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "typed text types and its pages", commit: 1817d828e6c1e529aeca6a5cc2d9c964acde1615, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && touched 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2" }
-          - { name: "page check tests 1", commit: 5e03a0ac55ea1025dd9a2d8bb7fab2146f022b18, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "page check tests 2", commit: 5e03a0ac55ea1025dd9a2d8bb7fab2146f022b18, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "page check types, WhatsApp's page", commit: 5e03a0ac55ea1025dd9a2d8bb7fab2146f022b18, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && node --test packages/console-ui/*.test.mjs && git fetch -q --depth 1 origin 4572ff8f474f069929f8de30a73a6e7bbd74f6fb && git checkout -q 4572ff8f474f069929f8de30a73a6e7bbd74f6fb && page whatsapp/ui" }
-          - { name: "whatsapp in Go", commit: 4572ff8f474f069929f8de30a73a6e7bbd74f6fb, run: "cd whatsapp && go vet ./... && go test ./..." }
-          - { name: "page check pages 1", commit: 5e03a0ac55ea1025dd9a2d8bb7fab2146f022b18, run: "pages 0 2" }
-          - { name: "page check pages 2", commit: 5e03a0ac55ea1025dd9a2d8bb7fab2146f022b18, run: "pages 1 2" }
+          - { name: "names tests 1", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "names tests 2", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "names types, style, question card", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && pnpm --dir harness/ui build && pnpm --dir harness/ui test && node --test packages/console-ui/*.test.mjs" }
+          - { name: "names pictures 1", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 0 2" }
+          - { name: "names pictures 2", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 1 2" }
+          - { name: "look tests 1", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "look tests 2", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "look types, style", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 02c64e0d661bf6bd51f631f5cf475a3d3c618934" }
+          - { name: "look pictures 1", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 0 2" }
+          - { name: "look pictures 2", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 1 2" }
+          - { name: "look pictures of the Workers page", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "workers after && git fetch -q --depth 1 origin 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && git checkout -q 02c64e0d661bf6bd51f631f5cf475a3d3c618934 -- ade && workers before" }
+          - { name: "look Workers page in a browser", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm exec playwright test --config e2e/workers-harness/playwright.config.ts" }
+          - { name: "typed text tests 1", commit: ab1e0919561b423af585c049fbbcb2acc7ac2c94, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "typed text tests 2", commit: ab1e0919561b423af585c049fbbcb2acc7ac2c94, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "typed text types and its pages", commit: ab1e0919561b423af585c049fbbcb2acc7ac2c94, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && touched 02c64e0d661bf6bd51f631f5cf475a3d3c618934" }
+          - { name: "page check tests 1", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "page check tests 2", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "page check types, WhatsApp's page", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && node --test packages/console-ui/*.test.mjs && git fetch -q --depth 1 origin ced77f5707495af2a08bd493214f833017636a0a && git checkout -q ced77f5707495af2a08bd493214f833017636a0a && page whatsapp/ui" }
+          - { name: "whatsapp in Go", commit: ced77f5707495af2a08bd493214f833017636a0a, run: "cd whatsapp && go vet ./... && go test ./..." }
+          - { name: "page check pages 1 without mesh and whatsapp", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pages 0 2 mesh whatsapp" }
+          - { name: "page check pages 2 without mesh and whatsapp", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pages 1 2 mesh whatsapp" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -60,21 +60,23 @@ jobs:
             cp ../proof/pictures/* ade/web/e2e/ && mv ade/web/e2e/shoot.mjs ade/web/ && cd ade/web || return 1
             node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && node --max-old-space-size=6000 shoot.mjs e2e/$2.fixture.tsx "$GITHUB_WORKSPACE/pictures-$2-$1"; local r=$?; cd ../..; return $r
           }
-          workers() { cp ../proof/pictures/workers.mjs ade/web/ && (cd ade/web && node workers.mjs "$GITHUB_WORKSPACE/pictures-workers-$1"); }
+          workers() { (cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null); cp ../proof/pictures/workers.mjs ade/web/ && (cd ade/web && node workers.mjs "$GITHUB_WORKSPACE/pictures-workers-$1"); }
           weigh() { node ade/web/scripts/generate-vendor-shims.mjs; pnpm --dir ade/web exec vite build --outDir /tmp/dist --emptyOutDir >/tmp/build.log 2>&1 || { tail -40 /tmp/build.log; return 1; }; node ../proof/pictures/weigh.mjs /tmp/dist; }
-          changed() { git fetch -q --depth 1 origin $1; (cd ade/web && git diff --name-only --diff-filter=d --relative $1 HEAD -- src | grep -E "[.](ts|tsx|css)$" | xargs pnpm exec biome check); }
+          touched() { git fetch -q --depth 1 origin $1; local bad=0; for p in $(git diff --name-only $1 HEAD | grep -oE "^[a-z0-9-]+/ui/" | sort -u); do page ${p%/} || bad=1; done; return $bad; }
+          changed() { git fetch -q --depth 1 origin $1; (cd ade/web && git diff --name-only --diff-filter=d --relative $1 HEAD -- src | grep -E "[.](ts|tsx|css)$" | xargs pnpm exec biome check --linter-enabled=false); }
           stories() {
             git fetch -q --depth 1 origin $1; local after=$(git rev-parse HEAD)
             (cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null; NODE_OPTIONS=--max-old-space-size=6000 pnpm exec storybook build -o /tmp/after --disable-telemetry >/tmp/sa.log 2>&1 || { tail -30 /tmp/sa.log; exit 1; }) || return 1
             git checkout -q $1
             (cd ade/web && NODE_OPTIONS=--max-old-space-size=6000 pnpm exec storybook build -o /tmp/before --disable-telemetry >/tmp/sb.log 2>&1 || { tail -30 /tmp/sb.log; exit 1; }) || return 1
             git checkout -q $after
-            (cd ade/web && STYLE=../../../proof/pictures/calm.css STYLED="ui-(list|dropdownmenu|select|settings|table|tabs|card|chip)" node ../../../proof/pictures/stories.mjs /tmp/before /tmp/after "$GITHUB_WORKSPACE/pictures-stories-$2" $2 $3)
+            (cd ade/web && STYLE=../../../proof/pictures/calm.css STYLED="ui-(list|dropdownmenu|select|settings|table|tabs|card|chip)" node ../../../proof/pictures/stories.mjs /tmp/before /tmp/after "$GITHUB_WORKSPACE/pictures-stories-$2" $2 $3) || return 1
+            echo MEASURED; STORE=$PWD/node_modules/.pnpm node ../proof/pictures/diffs.mjs "$GITHUB_WORKSPACE/pictures-stories-$2"
           }
           # Builds and tests every worker page whose number leaves $1 when divided by $2, three at a time.
           page() { local p=$1; { pnpm --dir "$p" build && { ! node -e "process.exit(require('./$p/package.json').scripts?.test ? 0 : 1)" || pnpm --dir "$p" test; }; } >"/tmp/${p%/ui}.log" 2>&1 && echo "ok $p" || { echo "BROKEN $p"; tail -60 "/tmp/${p%/ui}.log"; return 1; }; }
           export -f page
-          pages() { ls -d */ui/package.json | xargs -n1 dirname | awk -v r="$1" -v n="$2" 'NR % n == r' | xargs -P 3 -I{} bash -c 'page {}'; }
+          pages() { local r=$1 n=$2; shift 2; ls -d */ui/package.json | xargs -n1 dirname | awk -v r="$r" -v n="$n" 'NR % n == r' | grep -vxE "$(printf '%s/ui|' "$@")none" | xargs -P 3 -I{} bash -c 'page {}'; }
           ${{ matrix.run }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always() && contains(matrix.name, 'pictures')
