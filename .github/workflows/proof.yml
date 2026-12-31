@@ -17,12 +17,14 @@ jobs:
       matrix:
         include:
           - { name: "types and lint", kind: lint }
-          - { name: "tests of the projects and the palette", kind: test, tests: "src/components/projects src/components/PaletteHost src/components/CommandPalette src/components/chat/ChatPanel" }
+          - { name: "tests of lib", kind: test, tests: "src/lib" }
+          - { name: "tests of hooks", kind: test, tests: "src/hooks" }
+          - { name: "tests of the chat and its box", kind: test, tests: "src/components/chat/ChatView src/components/chat/Composer" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 58ed20c67b8a9ab0c15dcb1d2ec90f65dbeb4a1c && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5d8f273b5ec891e8aa9626a24ddaf84a2db4c764 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -39,52 +41,3 @@ jobs:
         if: always() && matrix.kind == 'test'
         working-directory: ade/web
         run: pnpm exec vitest run ${{ matrix.tests }}
-  try:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { kind: new, on: "the link shows its key|no project yet", commit: 58ed20c67b8a9ab0c15dcb1d2ec90f65dbeb4a1c, name: "the key and no project" }
-    name: try, ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - name: Get the commit and the script
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for f in zz-new.spec.ts zz-start.ts zz-erase.spec.ts; do git show FETCH_HEAD:$f > ade/web/e2e/$f; done && git show FETCH_HEAD:zz-worktree.mjs > ade/web/zz-worktree.mjs && git show FETCH_HEAD:zz-erase.test.tsx > ade/web/src/hooks/zz-erase.test.tsx
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, path: got, run-id: "52897734800", github-token: "${{ github.token }}" }
-      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/* && ls bin
-      - run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
-      - name: The page, and a test stack that lives longer
-        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/stack" }
-        run: |
-          O=$GITHUB_WORKSPACE; sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' $O/harness/tests/integration/src/types/scenario/compiled.rs; git -C $O diff --stat | grep compiled.rs
-          pnpm --dir harness/ui build && test -s harness/ui/dist/page.js
-          (cd $O/harness && { rustup show active-toolchain || rustup toolchain install; })
-          (cd $O/harness && cargo build --locked -p harness -p harness-integration) > "$RUNNER_TEMP/stack.log" 2>&1 & stack=$!
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && test -f dist/index.html)
-          wait $stack || { tail -40 "$RUNNER_TEMP/stack.log"; exit 1; }
-          cp target/stack/debug/harness-integration bin/harness-integration && cp target/stack/debug/harness bin/harness
-      - name: What the session keeps, without a browser
-        if: always() && matrix.kind == 'erase'
-        working-directory: ade/web
-        run: pnpm exec vitest run src/hooks/zz-erase.test.tsx
-      - name: The box at three widths
-        if: always() && matrix.name == 'looks'
-        working-directory: ade/web
-        run: pnpm exec playwright test e2e/composer-width.spec.ts --browser=chromium --reporter=line --workers=1
-      - name: Try
-        if: always()
-        working-directory: ade/web
-        run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics TRY_KIND=${{ matrix.kind }}
-          pnpm exec playwright test e2e/${{ matrix.kind == 'erase' && 'zz-erase' || 'zz-new' }}.spec.ts -g "${{ matrix.on }}" --browser=chromium --reporter=line --workers=1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: "pics-${{ matrix.name }}", path: "pics/\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: warn }
