@@ -11,7 +11,9 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "typed text: its pages", commit: e9b2b2da433fceaa1fb3d6ae312d9261bc60663e, run: "touched 02c64e0d661bf6bd51f631f5cf475a3d3c618934" }
+          - { name: "typed text: its pages", commit: 11e3dd8adb7a44d2242c8b40034705fd99759a6b, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && touched 02c64e0d661bf6bd51f631f5cf475a3d3c618934" }
+          - { name: "typed text tests 1", commit: 11e3dd8adb7a44d2242c8b40034705fd99759a6b, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "typed text tests 2", commit: 11e3dd8adb7a44d2242c8b40034705fd99759a6b, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
