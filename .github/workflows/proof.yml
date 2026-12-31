@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 9e4320440c9efe66e88ecaa0e948ce67c8103e3c
+      COMMIT: 3a3f93be891bec40452b0a1bd659ca3f09ad9995
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -21,14 +21,14 @@ jobs:
       - name: Run
         run: |
           cd work/ade/web; set +e
-          npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/composer/tiptap/RichComposer.test.tsx e2e/dictated-lines.spec.ts e2e/dictated-lines.fixture.tsx src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts; b=$?; npx eslint --quiet $(for f in src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/composer/tiptap/RichComposer.test.tsx e2e/dictated-lines.spec.ts e2e/dictated-lines.fixture.tsx src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts; do case $f in *test*|e2e/*) ;; *) echo $f;; esac; done); e=$?
+          npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx e2e/dictated-lines.spec.ts e2e/dictated-lines.fixture.tsx src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts; b=$?; npx eslint --quiet $(for f in src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx e2e/dictated-lines.spec.ts e2e/dictated-lines.fixture.tsx src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts; do case $f in *test*|e2e/*) ;; *) echo $f;; esac; done); e=$?
           echo "types $y $z biome $b eslint $e"; [ $((y + z + b + e)) = 0 ]
   tests:
     name: "what is typed or attached goes behind a chip: the tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 9e4320440c9efe66e88ecaa0e948ce67c8103e3c
+      COMMIT: 3a3f93be891bec40452b0a1bd659ca3f09ad9995
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 9e4320440c9efe66e88ecaa0e948ce67c8103e3c
+      COMMIT: 3a3f93be891bec40452b0a1bd659ca3f09ad9995
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1

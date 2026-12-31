@@ -1,6 +1,6 @@
 import sys
 N=sys.argv[1]
-F='src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/composer/tiptap/RichComposer.test.tsx e2e/dictated-lines.spec.ts e2e/dictated-lines.fixture.tsx src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts'
+F='src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx e2e/dictated-lines.spec.ts e2e/dictated-lines.fixture.tsx src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts'
 def job(id,name,run): return f'''  {id}:
     name: "{name}"
     runs-on: ubuntu-24.04
