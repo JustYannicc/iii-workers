@@ -1,4 +1,4 @@
-name: The page for installing agents, with today's main: the console
+name: The page for installing agents, the console's part
 on:
   push:
     branches: ["proof/**"]
