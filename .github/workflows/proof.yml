@@ -17,7 +17,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2986 with main, and a chat goes on after a command", worker: acp-client, commit: b54ef97e4b1c7944bdf97125364905e792434753 }
+          - { what: "2989 with main", worker: acp-client, commit: 524dfe58ec0136ebdf431974ff6a2378915263bb }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -37,14 +37,14 @@ jobs:
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
   page:
-    name: 2986 with main, the console's tests and types
+    name: 2989 with main, the console's tests and types
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       SKIP_UI_BUILD: "0"
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b54ef97e4b1c7944bdf97125364905e792434753 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 524dfe58ec0136ebdf431974ff6a2378915263bb && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Tests, types and style
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
