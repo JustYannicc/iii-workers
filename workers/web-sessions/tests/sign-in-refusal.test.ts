@@ -87,7 +87,7 @@ test("a check recovers a sign-in an earlier worker left without an attempt", asy
   const { blocked, checked } = result.success;
   assert.ok(blocked._tag === "Failure");
   assert.ok(blocked.failure._tag === "SiteUnavailable");
-  assert.match(blocked.failure.reason, /Check the account/u);
+  assert.match(blocked.failure.reason, /starts again on Connections/u);
   assert.equal(checked.state, "needs_person");
   assert.equal(checked.why, "never_signed_in");
   assert.equal(h.browser.opened.count, 0);

@@ -71,34 +71,39 @@ export const classify = (matched: readonly string[]): Seen => {
   return "fine";
 };
 
+/**
+ * What to do about each reason, in words a service worker hands on as they are. The person does it,
+ * on Connections: whoever reads this may be an agent, which reaches no function here.
+ */
 export const FIX: Record<Why, string> = {
   captcha:
-    "the site shows a security check: sign the account in again once with web-sessions::accounts::sign-in, for the person to finish the check in iii's Browser app; when it comes back, the site does not let this sign-in through in iii's browser for now, so do not ask them again, nor when they have just tried",
+    "the site shows a security check: the person signs in again once on Connections and finishes the check in iii's Browser app; when it comes back, the site does not let this sign-in through in iii's browser for now, so do not ask them again, nor when they have just tried",
   confirm_identity:
-    "the site wants the person to confirm it is them: sign in again with web-sessions::accounts::sign-in and confirm in iii's Browser app",
+    "the site wants the person to confirm it is them: they sign in again on Connections and confirm it in iii's Browser app",
   consent:
-    "the site wants the person to agree to something or choose an account: sign in again with web-sessions::accounts::sign-in and answer it in iii's Browser app",
+    "the site wants the person to agree to something or choose an account: they sign in again on Connections and answer it in iii's Browser app",
   unexpected_redirect:
-    "Open the site in the Browser app and check where it sent you before trying again.",
+    "the site sent the sign-in somewhere unexpected: the person opens the site in iii's Browser app and looks where it leads before trying again",
   payment_confirmation:
     "a payment waits for the person to confirm it (3-D Secure, an app on their phone); nothing more was done, and the service worker reads the order's state once they have",
   never_signed_in:
-    "the account has never been signed in: web-sessions::accounts::sign-in, then finish in iii's Browser app",
+    "the account has never been signed in: the person signs in on Connections and finishes in iii's Browser app",
   second_factor:
-    "the site asks for a second factor: sign in again with web-sessions::accounts::sign-in and enter it in iii's Browser app",
+    "the site asks for a second factor: the person signs in again on Connections and enters it in iii's Browser app",
   account_not_found:
-    "Add this account on Connect's page, then finish signing in there.",
-  sign_in_incomplete: "The wait ended or the tab closed. Sign in again.",
+    "Add this account on Connections, then finish signing in there.",
+  sign_in_incomplete:
+    "The wait ended or the tab closed. The person signs in again on Connections.",
   check_refused:
     "The site refused the sign-in check. Wait and try again later.",
   sign_in_unavailable:
     "This server could not check or save the sign-in. Try again, and ask the operator for help if it keeps happening.",
   not_confirmed:
-    "The sign-in is kept but could not be confirmed. Check the account again with web-sessions::accounts::check, or sign in again.",
+    "The sign-in is kept but could not be confirmed. The person checks the account again on Connections, or signs in again there.",
   sign_in_failed:
-    "the sign-in did not leave the account signed in: sign in again with web-sessions::accounts::sign-in, and finish it in iii's Browser app (without a login, to type it yourself)",
+    "the sign-in did not leave the account signed in: the person signs in again on Connections and types the login themselves in iii's Browser app",
   signed_out:
-    "the site signed the account out: web-sessions::accounts::sign-in, then finish in iii's Browser app",
+    "the site signed the account out: the person signs in again on Connections and finishes in iii's Browser app",
 };
 
 export const checkStatus = (status?: number) =>
