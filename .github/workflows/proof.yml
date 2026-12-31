@@ -1,0 +1,27 @@
+name: The held first message, its test 20 times
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  COMMIT: 16a0b9456b0dac60cfc89d1948ab5d8af0c69287
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          F=src/components/chat/ChatView.first-send-held.test.tsx
+          pnpm exec biome check --diagnostic-level=error $F
+          pnpm typecheck
+          # A busy machine is what a fixed wait fails on.
+          for i in 1 2 3 4 5 6 7 8; do (timeout 1200 sh -c 'while :; do :; done' &) ; done
+          for i in $(seq 1 20); do pnpm exec vitest run $F || exit 1; done
