@@ -19,8 +19,8 @@ jobs:
         include:
           - { worker: harness, what: the chat titles, commit: 971dfa0a57d74ba7bba52cee4176a46800842bec }
           - { worker: session-manager, what: the chat titles, commit: 971dfa0a57d74ba7bba52cee4176a46800842bec }
-          - { worker: llm-router, what: the check of a goal, commit: 75351551e46ed759257f7f22d646dd276101d8d5 }
-          - { worker: home, what: the check of a goal, commit: 75351551e46ed759257f7f22d646dd276101d8d5 }
+          - { worker: llm-router, what: the check of a goal, commit: 1cb72552e862cf83b1a3a21fa66599c73936b0ed }
+          - { worker: home, what: the check of a goal, commit: 1cb72552e862cf83b1a3a21fa66599c73936b0ed }
           - { worker: harness, what: the switches, commit: f34b10a828ad6a1219b7d13ae753ddfd7bd1ee85 }
           - { worker: harness, what: the switches and their page, commit: 43fb9846c6d6ee288792ffe7be33cc979ef193a0 }
     env: { SKIP_UI_BUILD: "1" }
@@ -72,7 +72,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 75351551e46ed759257f7f22d646dd276101d8d5 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1cb72552e862cf83b1a3a21fa66599c73936b0ed && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router state provider-openai
@@ -85,3 +85,20 @@ jobs:
       - if: always()
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  router-page:
+    name: the router's page with the settings for texts, types, tests, build, style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f080dffa91fdc4519b0df30570cb5306447684ae && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: llm-router/ui
+        shell: bash {0}
+        run: |
+          pnpm exec tsc --noEmit; a=$?
+          pnpm test; b=$?
+          pnpm run build; c=$?
+          npx --yes @biomejs/biome@2.4.10 check src/writing page.tsx styles.css; d=$?
+          echo "types $a, tests $b, build $c, style $d"; exit $((a + b + c + d))
