@@ -100,3 +100,23 @@ jobs:
           pnpm --filter chat-app lint:design; a=$?
           (cd ade/web && pnpm typecheck); b=$?
           echo "types $b, design $a"; exit $((a + b))
+  limits:
+    name: ade/web with /usage-limits on the newest menu, the chat's tests, design lint, types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9d87a03605132fa8d53d01784a3ce70c96a09fbf && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec vitest run src/components/chat src/lib/account-limits.test.ts src/lib/slash-lists.test.ts src/lib/chat-capabilities.test.ts
+      - name: iii's design lint, and types
+        if: always()
+        shell: bash {0}
+        run: |
+          pnpm --filter chat-app lint:design; a=$?
+          (cd ade/web && pnpm typecheck); b=$?
+          echo "types $b, design $a"; exit $((a + b))
