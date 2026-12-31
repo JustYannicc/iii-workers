@@ -17,18 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: "#3044: harness, format, Clippy, every test"
-            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+          - name: "#3003: harness, format, Clippy, every test"
+            commit: 9ca2768f0b0f9dd69fe19e405fb84945749ac308
             dir: harness
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
-          - name: "#3044: harness-tui, format, Clippy, every test"
-            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
-            dir: harness-tui
-            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
-          - name: "#3044: home, every test"
-            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
-            dir: home
-            run: cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -66,26 +58,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: "#3044: types"
-            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+          - name: "#3003: types"
+            commit: 9ca2768f0b0f9dd69fe19e405fb84945749ac308
             run: pnpm typecheck
-          - name: "#3044: style of the changed files (ChatAside.tsx without Biome, main has the same findings)"
-            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
-            run: F=$(git -C ../.. diff --name-only --diff-filter=d a9285c5b277bed9f9896b238c3bd89cea0de71f7 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $(echo "$F" | grep -v "/ChatAside.tsx$"); b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; echo "biome $b eslint $e"; [ $((b + e)) = 0 ]
-          - name: "#3044: tests, sidebar"
-            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+          - name: "#3003: style of the changed files (ChatAside.tsx without Biome, main has the same findings)"
+            commit: 9ca2768f0b0f9dd69fe19e405fb84945749ac308
+            run: F=$(git -C ../.. diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $(echo "$F" | grep -v "/ChatAside.tsx$"); b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; echo "biome $b eslint $e"; [ $((b + e)) = 0 ]
+          - name: "#3003: tests, sidebar"
+            commit: 9ca2768f0b0f9dd69fe19e405fb84945749ac308
             run: pnpm exec vitest run src/components/sidebar
-          - name: "#3044: tests, the chat"
-            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+          - name: "#3003: tests, the chat"
+            commit: 9ca2768f0b0f9dd69fe19e405fb84945749ac308
             run: pnpm exec vitest run src/components/chat
-          - name: "#3044: tests, everything else"
-            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+          - name: "#3003: tests, everything else"
+            commit: 9ca2768f0b0f9dd69fe19e405fb84945749ac308
             run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git a9285c5b277bed9f9896b238c3bd89cea0de71f7
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 22
