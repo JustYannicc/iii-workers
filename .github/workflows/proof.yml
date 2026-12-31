@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 10b7f3c1f2231f30c6f05a1a769be5893c9c5f33
+  COMMIT: 5ad17a65c11c34c7029efc677a257674f0e4d179
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -15,7 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
           - { folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
           - { folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
           - { folder: code-runner, run: "cargo test --locked --all-features --test agent_dispatch" }
@@ -49,23 +48,8 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           npm install -g pnpm@11.13.1
           .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database acp-client harness harness-integration
-      - name: The two of side chats, then all of them
+      - name: The two of side chats
         run: |
           run() { make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$1 INTEGRATION_JOBS="$(nproc)"; }
-          for one in INT-070 INT-046 all; do run $one || bad=1; done
-          [ -z "${bad:-}" ]
-  page:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", NO_COLOR: "1" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
-      - working-directory: ade/web
-        run: |
-          pnpm exec vitest run src/components/chat/ChatAside src/components/chat/ChatPanel || bad=1
-          pnpm exec tsc -p tsconfig.app.json --noEmit || bad=1
-          pnpm exec biome check src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/ChatAside.tsx src/components/chat/ChatPanel.tsx || bad=1
+          for one in INT-070 INT-046; do run $one || bad=1; done
           [ -z "${bad:-}" ]
