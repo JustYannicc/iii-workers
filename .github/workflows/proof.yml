@@ -45,32 +45,8 @@ jobs:
             step style pnpm exec biome check src/components/chat/ChatView.stopped-first-turn.test.tsx src/components/chat/ChatView.tsx src/lib/backend/turn-held.ts
             pnpm exec biome check --write src/components/chat/ChatView.stopped-first-turn.test.tsx src/components/chat/ChatView.tsx src/lib/backend/turn-held.ts > /dev/null 2>&1; git diff | sed 's/^/FIX /' ;;
           new)
-            cd ade/web
-            D=src/components/chat; V=$D/ChatView.tsx; A=$D/ChatView.agent-options.test.tsx; N=$D/ChatView.stopped-first-turn.test.tsx
-            run() { pnpm exec vitest run "$@" --reporter=verbose > "$RUNNER_TEMP/out.txt" 2>&1 || true; sed 's/\[[0-9;]*m//g' "$RUNNER_TEMP/out.txt" > "$RUNNER_TEMP/plain.txt"; grep -E '×|✓|Tests |Error:' "$RUNNER_TEMP/plain.txt" | head -60; }
-            red() { grep -qE "× .*$1" "$RUNNER_TEMP/plain.txt"; }
-            green() { ! grep -qE '×|FAIL|no tests' "$RUNNER_TEMP/plain.txt" && grep -qE 'Tests +[0-9]+ passed' "$RUNNER_TEMP/plain.txt"; }
-            echo "== with the repair, the older test file unchanged"; run $N $A; step with green
-            cp $V "$RUNNER_TEMP/new.tsx"
-            echo "== Stop that gives no words back has to be red"
-            python3 -c "p='$V'; s=open(p).read(); a='=== stopsBefore) return false
-'; assert s.count(a)==1; i=s.index(a)+len(a); assert s[i:].lstrip().startswith('restoreDraft(payload)'); j=s.index('restoreDraft(payload)', i); open(p,'w').write(s[:j]+s[j+21:])"
-            run $A -t stop_while; step guard red stop_while_a_send_is_prepared
-            git fetch -q --depth 1 https://github.com/iii-hq/workers.git ${{ matrix.base }} || git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.base }}
-            git show FETCH_HEAD:ade/web/$V > $V
-            if [ ${{ matrix.part }} = main ]; then
-              echo "== without the repair"; run $N; step without red 'goes on without the agent'
-            else
-              echo "== the version before, with a harness that answers in the older test"
-              python3 -c "s=open('$A').read(); a='const ctx = vi.hoisted(() => ({ value: null as unknown }))
-'; assert s.count(a)==1; open('$D/zz-answered.test.tsx','w').write(s.replace(a, a+'vi.mock('@/lib/iii-client', async (original) => ({
-  ...(await original<object>()),
-  getIiiClient: async () => ({ call: async () => null }),
-}))
-'))"
-              run $D/zz-answered.test.tsx; echo "(for the record only)"
-            fi
-            cp "$RUNNER_TEMP/new.tsx" $V ;;
+            git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:new-checks.sh > "$RUNNER_TEMP/new-checks.sh"
+            cd ade/web; step new bash "$RUNNER_TEMP/new-checks.sh" ${{ matrix.part }} ${{ matrix.base }} ;;
           tests-*) n=${{ matrix.run }}; cd ade/web; step tests pnpm exec vitest run --shard=${n#tests-}/3 ;;
           *) exit 1 ;;
           esac
