@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 1bb7aa29652e5561b907f418a03258bd6b1e7425
+  COMMIT: 7af5158560e5437e362c8cf19d4237e6c52a05a1
 jobs:
   scenarios:
     name: the scenarios fit their own rules
