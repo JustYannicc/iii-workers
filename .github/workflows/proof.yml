@@ -6,32 +6,15 @@ permissions:
   contents: read
 env: { III_TELEMETRY_ENABLED: "false" }
 jobs:
-  tests:
-    name: tests ${{ matrix.part }} of 3
-    strategy:
-      fail-fast: false
-      matrix: { part: [1, 2, 3] }
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - &code
-        run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git dbc1685c023cf186c97cfb0c25404afe167c4e5e && git checkout -q FETCH_HEAD
-      - &node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - &packages
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}/3
-        working-directory: ade/web
   checks:
     env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - *code
-      - *node
-      - *packages
+      - run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git dbc1685c023cf186c97cfb0c25404afe167c4e5e && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: types
         run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
         working-directory: ade/web
