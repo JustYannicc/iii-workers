@@ -12,8 +12,11 @@ jobs:
     timeout-minutes: 40
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 77e3cc753a4be4d6df9e6c60358295ff6e78e9d2 && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 7434e1bc4b2fa92b6aeec8ca9983fba1bfb27ae6
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 415a0378a738e4ce0edaac45664ad2975b5f70c6 && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 7434e1bc4b2fa92b6aeec8ca9983fba1bfb27ae6
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The file with the two red tests, alone, three times
+        working-directory: ade/web
+        run: for n in 1 2 3; do pnpm exec vitest run src/App.chat-panels.test.tsx --reporter=verbose || exit 1; done
       - run: pnpm --dir ade/web exec tsc -b --noEmit
       - if: ${{ !cancelled() }}
         run: pnpm --dir ade/web test
@@ -28,91 +31,3 @@ jobs:
         run: python3 -m venv v && v/bin/pip -q install pyyaml ruamel.yaml && PYTHONDONTWRITEBYTECODE=1 v/bin/python -m unittest template/tests/test_template.py
       - if: ${{ !cancelled() }}
         run: sudo apt-get install -y -q ripgrep && scripts/check-terminology.sh
-  ade:
-    name: "ADE worker and calling-chat: tests, Clippy, format"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 77e3cc753a4be4d6df9e6c60358295ff6e78e9d2 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
-      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; cargo build --locked --manifest-path ade/Cargo.toml && ls -la ade/target/debug/ade
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: new-ade, path: ade/target/debug/ade, retention-days: 3 }
-      - run: cargo test --locked --manifest-path ade/Cargo.toml && cargo test --manifest-path crates/calling-chat/Cargo.toml
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --manifest-path ade/Cargo.toml --all-targets -- -D warnings
-      - if: ${{ !cancelled() }}
-        run: cargo fmt --manifest-path ade/Cargo.toml -- --check
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      SKIP_WEB_BUILD: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 77e3cc753a4be4d6df9e6c60358295ff6e78e9d2 && git checkout -q FETCH_HEAD
-      - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; mkdir -p bin && cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
-          for w in harness queue iii-directory session-manager context-manager cron state database ide browser; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
-          pnpm --dir ade/ui build
-      - name: Workers
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          for w in harness queue iii-directory session-manager context-manager cron state database ide browser ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
-          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
-          # A debug build of the console reads its pages from ade/web/dist, so that folder goes along.
-          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
-          ls -la bin; tar --zstd -cf bin.tar.zst bin ade/web/dist
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: bin, path: bin.tar.zst, compression-level: 0, retention-days: 14 }
-  try:
-    needs: build
-    name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [panels, preview, owner, whose, closed, stays, full] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit and the script
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 77e3cc753a4be4d6df9e6c60358295ff6e78e9d2 && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, path: got }
-      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
-      # They are only fetched when the browser doesn't start without them.
-      - name: The browser
-        timeout-minutes: 20
-        working-directory: ade/web
-        run: |
-          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
-          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
-      # A debug build of the console reads its pages from this folder, they aren't in the binary.
-      - name: The console's pages
-        working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
-      - name: Try
-        working-directory: ade/web
-        run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1 --grep "^.*${{ matrix.part }}:"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: "pics-${{ matrix.part }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
