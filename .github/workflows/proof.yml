@@ -1,12 +1,12 @@
-name: Notebooks, Office files and PDFs open as what they are
+name: Find a file, take it with you, show it to the agent
 on:
   push:
-    branches: ["proof/documents-topic-1"]
+    branches: ["proof/find-topic-2"]
 permissions:
   contents: read
   actions: read
 env:
-  COMMIT: 180cc38328639cb88bad01c8c9d10c8251d73824
+  COMMIT: ded130af80271b43634bf8d45969cac003897405
 jobs:
   types:
     name: types, style and words
@@ -16,7 +16,7 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-      - run: cd ade/web && { pnpm exec biome check src/components/ui/CodeBlock.tsx src/lib/console-api.ts src/lib/console-ui-conformance.test.ts src/lib/ide-notebook.test.tsx src/lib/ide-reference-loading.test.tsx src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/inert-markdown.test.tsx src/lib/inert-markdown.tsx src/lib/markdown.tsx src/lib/syntax.tsx vite.config.ts || { pnpm exec biome check --write src/components/ui/CodeBlock.tsx src/lib/console-api.ts src/lib/console-ui-conformance.test.ts src/lib/ide-notebook.test.tsx src/lib/ide-reference-loading.test.tsx src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/inert-markdown.test.tsx src/lib/inert-markdown.tsx src/lib/markdown.tsx src/lib/syntax.tsx vite.config.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+      - run: cd ade/web && { pnpm exec biome check src/components/chat/Composer.replace.test.tsx src/components/chat/Composer.tsx src/components/chat/lexical/AttachmentNode.tsx src/lib/attachments/copies.test.ts src/lib/attachments/copies.ts src/lib/attachments/prompt-clipboard.test.ts src/lib/composer-insert.ts src/lib/export-session.test.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/mention-search.test.ts src/lib/mention-search.ts src/lib/ui-loader.test.tsx src/lib/ui-loader.tsx src/types/chat.ts src/types/injectable-ui.ts vite.config.ts || { pnpm exec biome check --write src/components/chat/Composer.replace.test.tsx src/components/chat/Composer.tsx src/components/chat/lexical/AttachmentNode.tsx src/lib/attachments/copies.test.ts src/lib/attachments/copies.ts src/lib/attachments/prompt-clipboard.test.ts src/lib/composer-insert.ts src/lib/export-session.test.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/mention-search.test.ts src/lib/mention-search.ts src/lib/ui-loader.test.tsx src/lib/ui-loader.tsx src/types/chat.ts src/types/injectable-ui.ts vite.config.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
       - run: pnpm --filter chat-app lint:design
   web:
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
@@ -38,31 +38,26 @@ jobs:
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ide/ui test && pnpm --dir ide/ui build
       - run: pnpm --dir ade/ui test && pnpm --dir ade/ui build
-  real:
-    strategy: { fail-fast: false, matrix: { engine: ["0.27.1", "0.28.0"] } }
-    name: Office files with the real worker and Compose, engine ${{ matrix.engine }}
+  worker:
+    name: the ide worker
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    timeout-minutes: 60
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Engine
-        run: |
-          cd "$RUNNER_TEMP" && at=https://github.com/iii-hq/iii/releases/download/iii/v${{ matrix.engine }}/iii-x86_64-unknown-linux-gnu && curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c - && mkdir -p e && tar xzf e.tar.gz -C e && cp "$(find "$PWD/e" -name iii -type f | head -1)" iii && ./iii --version
-      - name: Build both workers
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          pnpm --dir ide/ui build && SKIP_UI_BUILD=1 cargo build --locked --manifest-path ide/Cargo.toml --bin ide && cargo build --locked --manifest-path document/Cargo.toml --bin document
-      - name: Office files with the real document worker and Compose
-        env: { III_E2E_REQUIRE: "1" }
-        run: III_IDE_BIN=$PWD/ide/target/debug/ide III_DOCUMENT_BIN=$PWD/document/target/debug/document III_BIN=$RUNNER_TEMP/iii pnpm --dir ide/ui exec vitest run e2e
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cd ide && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+      - run: cd ide && cargo test --locked
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: ide, workers: "ide document" }
+          - { name: ide, workers: "ide" }
           - { name: console, workers: "ade" }
     name: build ${{ matrix.name }}
     runs-on: ubuntu-24.04
@@ -91,7 +86,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: look, tests: "e2e/zz-docs.spec.ts" }
           - { name: "iii's own 1", tests: "--shard=1/3" }
           - { name: "iii's own 2", tests: "--shard=2/3" }
           - { name: "iii's own 3", tests: "--shard=3/3" }
@@ -101,7 +95,7 @@ jobs:
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - if: matrix.name == 'look'
-        run: git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for t in zz-docs; do git show FETCH_HEAD:$t.spec.ts > ade/web/e2e/$t.spec.ts; done
+        run: git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for t in -; do git show FETCH_HEAD:$t.spec.ts > ade/web/e2e/$t.spec.ts; done
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         # The workers this change doesn't touch, as an earlier run built them.
         with: { pattern: "bin-*", path: got/1, run-id: 52894495831, github-token: "${{ github.token }}" }
