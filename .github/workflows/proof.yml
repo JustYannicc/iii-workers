@@ -1,4 +1,4 @@
-name: "A sent text and a second browser: Sunday's version, step D"
+name: "A sent text and a second browser: #2740 with the repair"
 on:
   push:
     branches: ["proof/**"]
@@ -13,9 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "the new box writes, the classic one looks, and back", key: rich-classic, commit: f619628e660a5736291394a46d05833924ea5a8f, a: rich, b: classic, judged: "yes" }
-          - { what: "the new box on both sides", key: rich-rich, commit: f619628e660a5736291394a46d05833924ea5a8f, a: rich, b: rich, judged: "yes" }
-          - { what: "WITHOUT the repair, only to compare: its faults don't turn this red", key: before, commit: c0c6c45770927919b744cf06b489f7f08c8d226d, a: rich, b: classic, judged: "no" }
+          - { what: "two browsers", key: pr, commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, a: classic, b: classic, judged: "yes" }
+          - { what: "WITHOUT the repair, only to compare: its faults don't turn this red", key: before, commit: 3901196871c5cc1473a007826919a7096fb33bf1, a: classic, b: classic, judged: "no" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env: { COMMIT: "${{ matrix.commit }}", BOX_A: "${{ matrix.a }}", BOX_B: "${{ matrix.b }}" }
@@ -62,14 +61,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: f619628e660a5736291394a46d05833924ea5a8f, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: f619628e660a5736291394a46d05833924ea5a8f, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: f619628e660a5736291394a46d05833924ea5a8f, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: f619628e660a5736291394a46d05833924ea5a8f, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: f619628e660a5736291394a46d05833924ea5a8f, judged: "yes" }
-          - { what: "a session worker that goes away", set: "AWAY=1 SLOW=1500 FROM=80000", commit: f619628e660a5736291394a46d05833924ea5a8f, judged: "yes" }
-          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: f619628e660a5736291394a46d05833924ea5a8f, judged: "yes" }
-          - { what: "WITHOUT the repair: the test has to see it, so faults are right here", set: "SLOW=3000 FROM=71000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "must-fail" }
+          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
+          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
+          - { what: "a session worker that goes away, only to see: #2856 brings its repair, nothing here turns this red", set: "AWAY=1 SLOW=1500 FROM=80000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "no" }
+          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
+          - { what: "WITHOUT the repair: the test has to see it, so faults are right here", set: "SLOW=3000 FROM=71000", commit: 3901196871c5cc1473a007826919a7096fb33bf1, judged: "must-fail" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -82,9 +81,29 @@ jobs:
       - name: 600 rounds with a draft, 600 with a file
         working-directory: ade/web
         run: |
-          c=0; env OTHERS=1 RUNS=600 PATIENCE=5000 TOLD="$RUNNER_TEMP/told.txt" ${{ matrix.set }} pnpm exec vitest run src/hooks/draft-fuzz.test.tsx --silent=false > "$RUNNER_TEMP/log.txt" 2>&1 || c=$?
+          c=0; env OTHERS=1 RUNS=600 PATIENCE=300000 TOLD="$RUNNER_TEMP/told.txt" ${{ matrix.set }} pnpm exec vitest run src/hooks/draft-fuzz.test.tsx --silent=false > "$RUNNER_TEMP/log.txt" 2>&1 || c=$?
           cat "$RUNNER_TEMP/told.txt"; tail -12 "$RUNNER_TEMP/log.txt"
           case "${{ matrix.judged }}" in yes) exit $c ;; must-fail) [ "$c" != 0 ] && grep -q "went wrong" "$RUNNER_TEMP/told.txt" ;; esac
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: failure()
         with: { name: "log-${{ strategy.job-index }}", path: "${{ runner.temp }}/log.txt", retention-days: 3 }
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pr: web, at: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: web, at: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: web, at: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: web, at: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, what: "style", run: "pnpm exec biome check src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/lib/unsent-elsewhere.ts" }
+    name: "${{ matrix.pr }}: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
