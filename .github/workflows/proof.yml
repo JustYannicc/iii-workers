@@ -1,0 +1,99 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  mine:
+    name: "Less stack (#3016) on main of 31 December: harness, everything"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 720173a7fef552f67c671288a265b444bfe20104 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: An engine for the tests that need one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-fail-fast
+
+  style:
+    name: "Less stack (#3016) on main of 31 December: format and Clippy"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 720173a7fef552f67c671288a265b444bfe20104 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+
+  join-a:
+    name: "Less stack together with rules (#3424) and once a chat is done (#3554): do their tests fit again (a try)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bb00c13e6d4171a2070ed39c46c22285bad2c7cf && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: An engine for the tests that need one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --lib --no-run
+          for t in turn_loop::stack_tests functions::send::tests_delivery; do echo "== $t"; cargo test --locked --all-features --lib --no-fail-fast $t 2>&1 | grep -E "^test result|overflowed|FAILED|stands_alone|gate_away" ; [ "${PIPESTATUS[0]}" = 0 ] || bad=1; done
+          echo "== everything"; cargo test --locked --all-features --lib --no-fail-fast 2>&1 | grep -E "^test result|overflowed|FAILED|panicked" | head -40; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+          exit ${bad:-0}
+
+  join-b:
+    name: "Less stack together with the queue topic: do its tests fit again (a try)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 287783c672e4420db29d61970ff67ff756653673 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: An engine for the tests that need one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --lib --no-run
+          for t in turn_loop::stack_tests functions::send::tests_delivery; do echo "== $t"; cargo test --locked --all-features --lib --no-fail-fast $t 2>&1 | grep -E "^test result|overflowed|FAILED|stands_alone|gate_away" ; [ "${PIPESTATUS[0]}" = 0 ] || bad=1; done
+          echo "== everything"; cargo test --locked --all-features --lib --no-fail-fast 2>&1 | grep -E "^test result|overflowed|FAILED|panicked" | head -40; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+          exit ${bad:-0}
