@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  COMMIT: 68f3a08b7f09bb65db1d3ff6fad32efe03753359
+  COMMIT: 28e422bf36645abd35880b3a95824559df3977e1
 jobs:
   types:
     name: types, style and words
