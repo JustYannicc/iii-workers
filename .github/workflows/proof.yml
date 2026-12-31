@@ -1,4 +1,4 @@
-name: "Without the one line these tests are red, with it they are green"
+name: "Is a text lost in a new chat after a reload? Red without the half line, green with it"
 on:
   push:
     branches: ["proof/**"]
@@ -6,25 +6,22 @@ permissions:
   contents: read
 jobs:
   once:
-    name: "red without the line, green with it"
+    name: "without the repair and with it"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Get the version with the line
+      - name: Get the version with the repair
         run: |
-          git init -q . && git fetch -q --depth 6 https://github.com/JustYannicc/workers.git 21fa09523c4ec3578b3324085c38465ee66fed8a && git checkout -qf FETCH_HEAD && git log --oneline -4
+          git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git bbdad551167ae3318ef666783ebcf41670b69c1f && git checkout -qf FETCH_HEAD && git log --oneline -3
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - name: The tests, first as they are, then without the line, then without the stash's repair only
+      - name: The new-draft tests without the repair, then with it
         working-directory: ade/web
         run: |
-          F=src/hooks/use-conversations.ts; T="src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.stash.test.tsx"
-          run() { echo "=== $1"; pnpm exec vitest run $T > "$RUNNER_TEMP/$2.txt" 2>&1; c=$?; sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/$2.txt" | grep -E "^ *(×|FAIL|Tests)|^ FAIL" | sort -u; return $c; }
-          has() { sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/$1.txt" | grep -E "FAIL .*$2" > /dev/null; }
-          run "with the line" with || { echo "red WITH the line"; exit 1; }
-          git checkout -q 846e73b65dff70b6b01e2a2421eee6dd22481490 -- $F && git diff --stat HEAD
-          run "WITHOUT the line" without && { echo "green without the line: the test shows nothing"; exit 1; }
-          has without "saves nothing when a slow answer meets a box that was only filled" || { echo "another test was red, not this one"; exit 1; }
-          git checkout -q 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d -- $F
-          run "with the line, WITHOUT the stash's repair" stash && { echo "green without the stash's repair: the test shows nothing"; exit 1; }
-          has stash "lets go at that report, and saves nothing for it" || { echo "another test was red, not this one"; exit 1; }
-          echo "both are red for the right reason, and green with the whole repair"
+          N="gives a text from before a reload to the session that came all the same"
+          run() { echo "=== $1"; pnpm exec vitest run src/hooks/use-conversations.new-draft.test.tsx > "$RUNNER_TEMP/$2.txt" 2>&1; c=$?; sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/$2.txt" | grep -E "^ *(×|Tests)|^ FAIL|AssertionError" | sort -u; return $c; }
+          git checkout -q c5b3a0a0e4e4f7692dcf48ea36c723503dec976d -- src/hooks/use-conversations.ts && git diff --stat HEAD
+          run "WITHOUT the repair" without; W=$?
+          git checkout -q HEAD -- src/hooks/use-conversations.ts
+          run "WITH the repair" with || { echo "RED WITH THE REPAIR"; exit 1; }
+          if [ $W = 0 ]; then echo "NOT REAL: green without the repair as well"; exit 1; fi
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/without.txt" | grep -E "FAIL .*$N" > /dev/null && echo "REAL: exactly this test is red without the repair" || { echo "another test was red, not this one"; exit 1; }
