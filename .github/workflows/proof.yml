@@ -2,7 +2,7 @@
 name: oauth with iii's main
 on:
   push:
-    branches: ["proof/own-workers-oauth-3"]
+    branches: ["proof/own-workers-oauth-4"]
 permissions:
   contents: read
 env:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c6f2c69bbf714e7563611039408dba3c113501a8 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2bf02f410ccba3a5d341dc62947de62456418b7 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -53,7 +53,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c6f2c69bbf714e7563611039408dba3c113501a8 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2bf02f410ccba3a5d341dc62947de62456418b7 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -67,7 +67,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c6f2c69bbf714e7563611039408dba3c113501a8 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2bf02f410ccba3a5d341dc62947de62456418b7 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -78,3 +78,6 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
           bash "$RUNNER_TEMP/policy.sh"
+      - name: fp's format and clippy
+        working-directory: fp
+        run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
