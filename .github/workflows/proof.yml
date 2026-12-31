@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: c96c3027e7b70014099e1b2275175fed0a94db32, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: 70b617d8812f318cc6f0bbd3696b8ec46f8c43cc, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
 jobs:
   router:
     name: llm-router, ${{ matrix.part }}
