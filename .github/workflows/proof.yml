@@ -7,10 +7,10 @@ permissions:
 env:
   III_TELEMETRY_ENABLED: "false"
   COMMIT: 832d2db784293b630d1eec176e69c56d314c9a78
-  PAGES: "ade:console kanban:kanban cron:cron state:state database:database ide:ide iii-directory:iii-directory browser:browser mcp-client:mcp-client"
+  PAGES: "kanban:kanban"
 jobs:
   measure:
-    name: Nine pages, with and without
+    name: Kanban with 200 tickets, with and without
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -51,7 +51,7 @@ jobs:
         run: |
           for i in $(seq 200); do $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && break; sleep 2; done
           $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
-          for round in 1 2; do for how in plain compiled; do
+          for round in 1 2 3; do for how in plain compiled; do
             over=; for pair in $PAGES; do s=${pair#*:}; [ -d "$RUNNER_TEMP/$how/$s" ] && over+="${over:+,}$s=$RUNNER_TEMP/$how/$s"; done
             III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 III_WORKER_UI_OVERRIDES=$over node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 & V=$!
             for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && break; sleep 1; done
