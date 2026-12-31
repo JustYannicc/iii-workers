@@ -23,7 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let seed = 7; const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
 const failed = []
 const say = (ok, what, more = '') => { if (!ok) failed.push(`${what} ${more}`); console.log(ok ? 'ok    ' : 'FAILED', what, ok ? '' : more) }
-const chat = (title) => { const { session_id } = call('session::create', { title, kind: 'user', metadata: { cwd: '/work/garden', working_dir: '/work/garden' } }); call('harness::send', { session_id, message: 'Which plants need water?', model: 'codex/provider-fixture', provider: 'openai-codex' }); return session_id }
+const chat = (title) => { const { session_id } = call('session::create', { title, kind: 'user', metadata: { cwd: '/work/garden', working_dir: '/work/garden' } }); call('harness::send', { session_id, message: 'Which plants need water?', model: 'gpt-5.2', provider: 'openai' }); return session_id }
 const stored = (session_id) => { const got = call('session::get', { session_id }), meta = got.meta ?? got.session ?? got; return { text: meta.draft ?? '', files: (meta.draft_attachments ?? []).length } }
 const until = async (what, ask, ms = 15000) => { const end = Date.now() + ms; let last; do { last = await ask(); if (last === true) return say(true, what); await sleep(250) } while (Date.now() < end); say(false, what, JSON.stringify(last)) }
 const browser = await chromium.launch()
@@ -41,6 +41,9 @@ let a, b
 try {
   const T = { read: 'Water the beds', both: 'Plan the paths', cut: 'Paint the fence', file: 'Order the seeds', kept: 'Move the bench', many: 'Sweep the yard' }
   const id = Object.fromEntries(Object.entries(T).map(([k, t]) => [k, chat(t)]))
+  const state = (one) => { const got = call('session::get', { session_id: one }); return (got.meta ?? got.session ?? got).status }
+  for (const [k, one] of Object.entries(id)) await until(`the made-up model answered in "${T[k]}"`, () => { const now = state(one); return now === 'done' || now === 'idle' || now }, 60000)
+  if (failed.length) { console.log(JSON.stringify(call('session::messages', { session_id: id.read })).slice(0, 3000)); throw new Error('no chat to try with') }
   a = await open(A_URL); b = await open(B_URL)
 
   console.log('\nB only reads what A writes, and A sends it')

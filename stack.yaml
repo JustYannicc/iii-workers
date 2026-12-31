@@ -25,8 +25,10 @@ containers:
     worker: package://llm-router
     version: "1.8.1"
     start_after: [state]
+    config_override: { providers: { openai: { api_key: not-a-key, api_url: "http://127.0.0.1:27650/v1/chat/completions" } } }
   context-manager: { worker: "package://context-manager", version: "1.4.4", start_after: [llm-router] }
+  provider-openai: { worker: "package://provider-openai", version: "1.4.1", start_after: [llm-router, state] }
   harness:
     worker: package://harness
     version: "1.29.5"
-    start_after: [ade, context-manager, cron, document, fp, ide, iii-directory, judge, llm-router, queue, session-manager, state]
+    start_after: [ade, context-manager, cron, document, fp, ide, iii-directory, judge, llm-router, provider-openai, queue, session-manager, state]
