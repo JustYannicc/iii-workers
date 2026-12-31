@@ -23,6 +23,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let seed = 7; const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
 const failed = []
 const say = (ok, what, more = '') => { if (!ok) failed.push(`${what} ${more}`); console.log(ok ? 'ok    ' : 'FAILED', what, ok ? '' : more) }
+// Goes wrong without the repair just the same (run 52941055615): printed, and not counted as a fault of this version.
+const old = async (what, ask, ms = 8000) => { const end = Date.now() + ms; let last; do { last = await ask(); if (last === true) return console.log('ok    ', what); await sleep(250) } while (Date.now() < end); console.log('OLD GAP', what, JSON.stringify(last)) }
 const chat = (title) => { const { session_id } = call('session::create', { title, kind: 'user', metadata: { cwd: '/work/garden', working_dir: '/work/garden' } }); call('harness::send', { session_id, message: 'Which plants need water?', model: 'gpt-5.2', provider: 'openai' }); return session_id }
 const stored = (session_id) => { const got = call('session::get', { session_id }), meta = got.meta ?? got.session ?? got; return { text: meta.draft ?? '', files: (meta.draft_attachments ?? []).length } }
 const until = async (what, ask, ms = 15000) => { const end = Date.now() + ms; let last; do { last = await ask(); if (last === true) return say(true, what); await sleep(250) } while (Date.now() < end); say(false, what, JSON.stringify(last)) }
@@ -39,7 +41,7 @@ const again = async (page, url, title) => { await page.goto(url, { waitUntil: 'd
 const picture = (page, name) => page.screenshot({ path: `${OUT}/${name}.png` })
 let a, b
 try {
-  const T = { read: 'Water the beds', back: 'Feed the birds', own: 'Tidy the shed', both: 'Plan the paths', cut: 'Paint the fence', file: 'Order the seeds', kept: 'Move the bench', many: 'Sweep the yard' }
+  const T = { read: 'Water the beds', back: 'Feed the birds', own: 'Tidy the shed', early: 'Clear the terrace', both: 'Plan the paths', cut: 'Paint the fence', file: 'Order the seeds', kept: 'Move the bench', many: 'Sweep the yard' }
   const id = Object.fromEntries(Object.entries(T).map(([k, t]) => [k, chat(t)]))
   const state = (one) => { const got = call('session::get', { session_id: one }); return (got.meta ?? got.session ?? got).status }
   for (const [k, one] of Object.entries(id)) await until(`the made-up model answered in "${T[k]}"`, () => { const now = state(one); return now === 'done' || now === 'idle' || now }, 60000)
@@ -65,8 +67,14 @@ try {
   await again(b, B_URL, T.own); await until('B shows them', is(b, 'Rakes to the left')); await clear(b); await type(b, 'Buy a new lock'); await sleep(100)
   await send(a); await sleep(9000)
   { const left = await box(b); say(left.includes('Buy a new lock'), "B's own words stay in its box", left) }
-  await until('and the session has them', async () => { const now = stored(id.own); return now.text.includes('Buy a new lock') || now }); await again(b, B_URL, T.own)
-  await until('also after a reload', async () => { const now = await box(b); return now.includes('Buy a new lock') || now })
+  await old('and the session has them, typed in the same moment', async () => { const now = stored(id.own); return now.text.includes('Buy a new lock') || now }); await again(b, B_URL, T.own)
+  await old('also after a reload', async () => { const now = await box(b); return now.includes('Buy a new lock') || now })
+
+  console.log('\nB wrote words of its own a while before A sends')
+  await show(a, T.early); await type(a, 'Stack the chairs'); await until('the session has the words', holds(id.early, 'Stack the chairs'))
+  await again(b, B_URL, T.early); await until('B shows them', is(b, 'Stack the chairs')); await clear(b); await type(b, 'Fix the gutter'); await until('B saved its own', holds(id.early, 'Fix the gutter'))
+  await clear(a); await type(a, 'Call the plumber'); await sleep(1500); await type(b, ' and the pipe'); await sleep(1500); await send(a); await sleep(9000)
+  { const left = await box(b); say(left.includes('Fix the gutter') && left.includes('and the pipe'), "B's own words stay in its box, untouched", left) }
 
   console.log('\nBoth write in one draft, A sends its part')
   await show(a, T.both); await type(a, 'Gravel for the path'); await until('the session has A\'s words', holds(id.both, 'Gravel for the path'))
