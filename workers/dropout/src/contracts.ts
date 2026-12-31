@@ -41,7 +41,7 @@ export const watchingVersion = watching.version;
 export const watchingLists = defineFunction({
   ...watching.lists,
   description:
-    "My List and Continue Watching for the selected Dropout account. Both are read-only.",
+    "My List and Continue Watching for the selected Dropout account. Both are read-only. Names them without opening Dropout, so only reading a list tells whether the session still works.",
 });
 export const watchingListItems = defineFunction({
   ...watching.listItems,

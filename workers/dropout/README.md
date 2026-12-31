@@ -37,7 +37,7 @@ iii call dropout::episodes::list series=game-changer season=8
 iii call dropout::videos::search query="game changer"
 ```
 
-The two lists need one. In the console, open **Connections → Dropout → Connect**. Sign in on Dropout in iii's Browser. The account connects by itself once you're in, unless you set a viewer profile below; if it doesn't, press **I'm signed in**. The lists have not been read with a real account yet. The sign-in counts when Dropout's Browse page says the viewer is logged in, whatever is on their lists. Connect keeps the saved session for that account. Add another account on the same row for a separate sign-in.
+The two lists need one. In the console, open **Connections → Dropout → Connect**. Sign in on Dropout in iii's Browser. The account connects by itself once you're in, unless you set a viewer profile below; if it doesn't, press **I'm signed in**. The sign-in counts when Dropout's Browse page says the viewer is logged in, whatever is on their lists. Connect keeps the saved session for that account. Add another account on the same row for a separate sign-in.
 
 ```sh
 iii call watching::lists::list services='["dropout"]'
@@ -45,7 +45,7 @@ iii call watching::list-items::list service=dropout list=my-list
 iii call watching::list-items::list service=dropout list=continue-watching account=home
 ```
 
-Omit `account` to read Connect's default. To list several accounts' collections together, pass `accounts='{"dropout":["home","second"]}'` to `watching::lists::list`. The layer reports a failed service under `problems` on that call. A single list read fails with `ServiceFailed` and `sign_in_required` when the session expires. Open the returned `sign_in_url` to sign in again.
+Omit `account` to read Connect's default. To list several accounts' collections together, pass `accounts='{"dropout":["home","second"]}'` to `watching::lists::list`. The layer reports a failed service under `problems` on that call. Naming the lists opens no page on Dropout: an account Connect calls connected gets both, and an expired session shows when a list is read. A single list read fails with `ServiceFailed` and `sign_in_required` when the session expires. Open the returned `sign_in_url` to sign in again.
 
 ## Configuration
 
@@ -82,7 +82,7 @@ The four public reads were tried on Dropout signed out on 26 December 2026: all 
 
 An id is made from what a card shows, so the same series can have another id in a list than from `dropout::series::get`. Its link is the same.
 
-The public login form, Browse scripts, Continue Watching page and the Series and New Releases grids informed the selectors. The sign-in check reads the `logged-in` and `logged-out` classes the storefront puts on its body: visitors' pages carry the second, and saved signed-in pages of the same platform the first. The address and the empty grid of My List come from the notes of a public browser extension for Dropout. That an empty Continue Watching looks the same to a signed-in viewer is inferred from the page a visitor gets. The same notes say Continue Watching holds progress from Dropout's Roku and Android apps, so it can be empty for someone who watches on the web. Tests use synthetic accounts. The signed-in My List page, a populated Continue Watching page, the account menu and the current profile label have not been verified with a real viewer. Different headings, including translated ones, can prevent a read.
+The public login form, Browse scripts, Continue Watching page and the Series and New Releases grids informed the selectors. The sign-in check reads the `logged-in` and `logged-out` classes the storefront puts on its body: visitors' pages carry the second, and saved signed-in pages of the same platform the first. The address and the empty grid of My List come from the notes of a public browser extension for Dropout. That an empty Continue Watching looks the same to a signed-in viewer is inferred from the page a visitor gets. The same notes say Continue Watching holds progress from Dropout's Roku and Android apps, so it can be empty for someone who watches on the web. Tests use synthetic accounts. A real viewer's My List with items on it was read on 28 December 2026, so its page and the account menu look as expected. A populated Continue Watching page and the current profile label have not been verified with a real viewer. Different headings, including translated ones, can prevent a read.
 
 List edits, playback changes, membership changes, membership reads, releases, progress, history and profile enumeration return `NotOffered`. For example, adding an item returns the following message.
 

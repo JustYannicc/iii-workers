@@ -26,6 +26,10 @@ const sourceOf = ({ name, path }: (typeof lists)[number]) => ({
   title: name,
 });
 
+/**
+ * The lists are always these two, so naming them opens no page: a visit to each left a caller no
+ * time to read one. Whether the account's session still works, reading a list says.
+ */
 export const listsLive = implement(
   watchingLists,
   ({ account, cursor, limit = 50 }) =>
@@ -35,20 +39,15 @@ export const listsLive = implement(
         return yield* invalid();
       }
       const viewer = yield* resolve(account);
-      const selected = lists.slice(start, start + limit);
-      const found: List[] = [];
-      for (const list of selected) {
-        yield* readCollection(viewer, sourceOf(list), 1);
-        found.push({
-          account: viewer.account,
-          editable: false,
-          id: list.id,
-          kind: list.kind,
-          name: list.name,
-          service: web.id,
-          url: storefront + list.path,
-        });
-      }
+      const found = lists.slice(start, start + limit).map((list): List => ({
+        account: viewer.account,
+        editable: false,
+        id: list.id,
+        kind: list.kind,
+        name: list.name,
+        service: web.id,
+        url: storefront + list.path,
+      }));
       const log = yield* EvlogLogger;
       log.set({ dropout: { lists: found.length } });
       return {

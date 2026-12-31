@@ -11,7 +11,7 @@ The public pages (series, seasons, episodes, search) need no account. For My Lis
 
 - Call `dropout::videos::search` to find a series or video by words, and `dropout::series::list` to go through all series.
 - Call `dropout::series::get` for a series' seasons, then `dropout::episodes::list` with a `season` number for what it holds. `series` is the last part of the series' link, such as `game-changer`.
-- Call `watching::lists::list` for the available lists.
+- Call `watching::lists::list` for the available lists. Getting their names does not show that the sign-in still works; reading a list does.
 - Call `watching::list-items::list` with `list` set to `my-list` or `continue-watching`. Use the requested `account` or omit it for the default. Pass `next_cursor` back as `cursor` for the same account and list.
 
 ## Boundaries

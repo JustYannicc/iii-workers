@@ -18,7 +18,7 @@ import { settings } from "../src/settings.ts";
 import { dropout, myList, watching, storefront } from "../src/site.ts";
 
 // Dropout's public Series and New Releases collections show these cards and paging links.
-// Continue Watching shows the empty grid. The signed-in menu is inferred from the site stylesheet.
+// Continue Watching shows the empty grid. The signed-in menu follows the site stylesheet.
 export const member =
   '<nav class="user-dropdown"><span class="user-profile-name">Viewer</span></nav>';
 export const grid = (title: string, items: string, more = "") =>
@@ -86,22 +86,20 @@ export const open = async (
     ),
   });
 
-export const expectBothToFail = async (
+/** Reading My List fails with `code`, while naming the lists asks nothing of the page. */
+export const expectReadToFail = async (
   h: Awaited<ReturnType<typeof open>>,
-  code: string,
-  account = "home"
+  code: string
 ) => {
-  const discovery = await h.run(call(watchingLists, { account }));
-  const items = await h.run(
-    call(watchingListItems, { list: "my-list", account })
+  const named = await h.run(call(watchingLists, {}));
+  assert.ok(named._tag === "Success");
+  assert.deepEqual(h.seen, []);
+  const result = await h.run(call(watchingListItems, { list: "my-list" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceFailed
   );
-  for (const result of [discovery, items]) {
-    assert.ok(
-      result._tag === "Failure" && result.failure instanceof ServiceFailed
-    );
-    assert.equal(result.failure.code, code);
-    if (code !== "unexpected") {
-      assert.ok(result.failure.sign_in_url !== undefined);
-    }
+  assert.equal(result.failure.code, code);
+  if (code !== "unexpected") {
+    assert.ok(result.failure.sign_in_url !== undefined);
   }
 };
