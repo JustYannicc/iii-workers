@@ -1,0 +1,70 @@
+name: An attached file's text in a shell message
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 2d6707ebbab21b448e1beeed91a294d12f7ca71f
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    name: ${{ matrix.folder }} · ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { folder: provider-claude-code, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: provider-claude-code, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
+          - folder: provider-claude-code
+            name: the new tests are red without the change
+            run: |
+              cargo test --locked --all-features --lib attachments || exit 1
+              sed -i 's/let Some(runs) = runs(&words) else {/let Some(runs) = None::<Runs> else {/' src/cli/attachments.rs
+              git diff --quiet && { echo "nothing was changed"; exit 1; }
+              cargo test --locked --all-features --lib attachments > /tmp/out 2>&1 && { echo "green without the change"; exit 1; }
+              grep -E "^test .*FAILED|test result" /tmp/out
+              grep -q "a_shell_message_has_the_path_of_a_file_and_not_its_text ... FAILED" /tmp/out
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FOLDER: ${{ matrix.folder }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          need="$FOLDER"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          set +e
+          ${{ matrix.run }}
