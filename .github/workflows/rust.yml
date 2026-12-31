@@ -11,10 +11,11 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        name: [dictating]
+        name: [dictating, writing]
         what: [test, clippy]
         include:
           - { name: dictating, commit: 6cbcd496b47fd50d9381bb29363a5d74c6acbe29 }
+          - { name: writing, commit: 766aeca37a0b359d532e8f65a8940a8fcabaac4f }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
