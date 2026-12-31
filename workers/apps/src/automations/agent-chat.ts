@@ -21,7 +21,7 @@ import { ChatCounts } from "./chat-counts.ts";
 import type { LeftOut } from "./chat-counts.ts";
 import { NoChat, onAccess, startChat } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
-import { everyStep } from "./definition.ts";
+import { everyStep, startsChats } from "./definition.ts";
 import type { ChatStep } from "./definition.ts";
 import { counted } from "./describe-save.ts";
 import { appendEntry, harnessStart } from "./harness.ts";
@@ -236,6 +236,7 @@ export const startChatLive = implement(startChat, () =>
 /** What the person is told: how many items got no chat, how many runs ended early, and where they are. */
 const wordOf = (
   { count, runs }: LeftOut,
+  hasChats: boolean,
   most: { readonly all: number; readonly day: number; readonly run: number }
 ) => ({
   body: [
@@ -247,9 +248,11 @@ const wordOf = (
     ...(runs.length === 0
       ? []
       : [
-          `${runs.length === 1 ? "One run" : `${runs.length} runs`} ended early, and what came after that got no chat either.`,
+          `${runs.length === 1 ? "One run" : `${runs.length} runs`} ended early${hasChats ? ", and what came after that got no chat either" : ""}.`,
         ]),
-    "You find them in Apps, in the runs of this automation.",
+    count === 0
+      ? "The reason is in Apps, in the runs of this automation."
+      : "You find them in Apps, in the runs of this automation.",
   ].join(" "),
   said: [
     ...counted(count, "item left out", "items left out"),
@@ -273,7 +276,7 @@ const mayHaveGoneOut = (failed: typeof Failure.Type): boolean => {
   );
 };
 
-/** Tells the person of the items without a chat; what did not go out is tried again an hour later. */
+/** Tells the person of failed runs and items without a chat; what did not go out is tried again an hour later. */
 export const tellLeftOut = (automation: Automation) =>
   Effect.gen(function* tellCount() {
     const counts = yield* ChatCounts;
@@ -284,7 +287,7 @@ export const tellLeftOut = (automation: Automation) =>
     }
     const { mostChatsOfAll, mostChatsPerDay, mostChatsPerRun } =
       yield* settings.get;
-    const { body, said } = wordOf(left, {
+    const { body, said } = wordOf(left, startsChats(automation.steps), {
       all: mostChatsOfAll,
       day: mostChatsPerDay,
       run: mostChatsPerRun,

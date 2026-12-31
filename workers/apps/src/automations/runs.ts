@@ -20,7 +20,6 @@ import { changed } from "../contracts.ts";
 import { announce } from "./announce.ts";
 import { ChatCounts } from "./chat-counts.ts";
 import type { Automation, RunRow } from "./contracts.ts";
-import { startsChats } from "./definition.ts";
 import {
   approvalsPending,
   getSession,
@@ -237,18 +236,15 @@ export const messagesOf = (
 export const SWITCHED_OFF = "It was switched off.";
 const STOPPED = "It was stopped.";
 
-/** Whether a run ended before its end, by nobody's wish, and it starts chats: some may be missing. */
-const lacksChats = (run: Run, why: string | undefined): boolean =>
-  why !== undefined &&
-  why !== SWITCHED_OFF &&
-  why !== STOPPED &&
-  startsChats(run.steps);
+/** Whether a run ended before its end, by nobody's wish: the person hears of it. */
+const isFailure = (why: string | undefined): boolean =>
+  why !== undefined && why !== SWITCHED_OFF && why !== STOPPED;
 
 /** Writes how a run ended. */
 export const finish = (run: Run, why?: string) =>
   Effect.gen(function* finishRun() {
     const at = yield* Clock.currentTimeMillis;
-    if (lacksChats(run, why)) {
+    if (isFailure(why)) {
       // Before its end is written: a stop between the two tells of it twice at worst, never not at all.
       yield* (yield* ChatCounts).leaveOut(run.automation, at, run.id);
     }

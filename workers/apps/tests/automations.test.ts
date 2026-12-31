@@ -25,6 +25,8 @@ import {
 } from "notify/contracts";
 import { test } from "vitest";
 
+import { tellLeftOut } from "../src/automations/agent-chat.ts";
+import { ChatCounts } from "../src/automations/chat-counts.ts";
 import {
   describeRun,
   describeSave,
@@ -558,6 +560,55 @@ test("a run the harness forgot in a hard stop goes on, and makes no call twice",
       const { runs } = yield* call(getAutomation, { id });
       assert.equal(runs[0]?.state, "failed");
       assert.match(runs[0]?.why ?? "", /may have run/u);
+    })
+  );
+});
+
+test("a failed run is told once, a steady failure once a day, and one the person stopped not at all", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* failing() {
+      const { id, run, seen } = yield* running(world);
+      const { automation } = yield* call(getAutomation, { id });
+      const counts = yield* ChatCounts;
+      world.status = { status: "cancelled" };
+      yield* lookAfter(run);
+      assert.deepEqual(yield* seen, ["failed", "It was stopped."]);
+      assert.equal(yield* counts.untold(id), 0);
+      const again = yield* call(runAutomation, { event: {}, id });
+      const store = yield* Store;
+      const second = yield* waitFor(
+        "the harness to have the second run",
+        store.run({ automation: id, id: again.run }).pipe(
+          Effect.map(
+            (kept) => Option.getOrUndefined(kept)?.state === "running"
+          ),
+          Effect.orDie
+        )
+      ).pipe(Effect.andThen(store.run({ automation: id, id: again.run })));
+      world.status = null;
+      world.runBy = null;
+      yield* lookAfter(Option.getOrThrow(second));
+      assert.equal(yield* counts.untold(id), 1);
+      // Another one failed a while ago, so nothing more is waited for.
+      yield* counts.leaveOut(id, Date.now() - 5 * 60_000, "earlier");
+      const telling = tellLeftOut(automation).pipe(
+        Effect.provide(settings.of(SETTINGS))
+      );
+      yield* telling;
+      yield* telling;
+      assert.equal(world.told.length, 1);
+      assert.match(
+        world.told[0] ?? "",
+        /"Invoices, please!": 2 runs ended early: 2 runs ended early\. The reason is in Apps/u
+      );
+      const soon = Date.now() + 2 * 60_000;
+      yield* counts.leaveOut(id, soon, "later");
+      assert.equal(yield* counts.due(id, soon + 5 * 60 * 60_000), undefined);
+      assert.deepEqual((yield* counts.due(id, soon + 25 * 60 * 60_000))?.runs, [
+        "later",
+      ]);
     })
   );
 });

@@ -1,5 +1,5 @@
-// How many chats each automation started, and how many items got none, so that nothing is left out
-// without a word. One record per automation, every change a compare-and-set that is on disk first.
+// How many chats each automation started, how many items got none and which runs failed, so that
+// neither goes without a word. One record per automation, every change a compare-and-set that is on disk first.
 import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import type { IIIWorker } from "iii-effect";
 import { makeStateJournal } from "iii-effect-workflow/journal";
@@ -14,7 +14,7 @@ const DAY = 24 * HOUR;
 const LeftOutSchema = Schema.Struct({
   /** The items without a chat. */
   count: Schema.Int,
-  /** The runs that ended before their end, so nobody knows how many items they left. */
+  /** The runs that ended before their end. */
   runs: Schema.Array(Schema.String),
   since: Schema.Finite,
 });
@@ -97,11 +97,13 @@ const due = (was: Chats, now: number): Changed<LeftOut | undefined> => {
       : [was.saying, { ...was, saying: { ...was.saying, triedAt: now } }];
   }
   const { left, ...rest } = was;
-  // Not while more may follow at once, unless they keep coming, and once an hour at most.
+  // Not while more may follow at once, unless they keep coming, and once an hour at most. Failed runs
+  // alone once a day: one that fails every hour would else say so every hour.
+  const pause = left?.count === 0 ? DAY : HOUR;
   const isDue =
     left !== undefined &&
     (left.last <= now - MINUTE || left.since <= now - 10 * MINUTE) &&
-    (was.saidAt === undefined || was.saidAt <= now - HOUR);
+    (was.saidAt === undefined || was.saidAt <= now - pause);
   if (!isDue) {
     return [undefined];
   }
