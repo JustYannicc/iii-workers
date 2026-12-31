@@ -1,0 +1,48 @@
+name: iii with everything joined
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 608ca619ba17f93898387586c799e816b030a1f2
+jobs:
+  container:
+    name: "the container: Ctrl+C, another port, space, deleting"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; docker image prune -af >/dev/null; docker system df
+      - run: docker build -q -t iii-try -f try/Dockerfile .
+      - name: Run it as the guide says, on another port, then Ctrl+C
+        run: |
+          ready() { local t=$SECONDS; until docker logs try 2>&1 | grep -q '^Ready: '; do [ "$(docker inspect -f '{{.State.Running}}' try)" = true ] || { docker logs --tail 40 try; exit 1; }; [ $((SECONDS - t)) -lt 2400 ] || exit 1; sleep 3; done; echo "ready after $((SECONDS - t)) s"; }
+          docker run -d -t --name try -p 127.0.0.1:18200:18113 -v iii-try:/iii/.try iii-try; ready
+          curl -fsS -o /dev/null -w 'page on 18200: %{http_code}\n' http://127.0.0.1:18200/
+          docker exec try du -sh /iii/.try /iii/.try/target /iii/node_modules 2>/dev/null; docker system df -v | grep -E "iii-try|REPOSITORY|VOLUME|^SIZE" | head
+          docker exec try .try/bin/iii call session::list -n try-everything --engine ws://127.0.0.1:18134 --json '{}' | grep -o '"title":"[^"]*"' | sort > /tmp/before
+          t=$SECONDS; docker kill -s INT try >/dev/null; timeout 60 docker wait try; echo "Ctrl+C: ended after $((SECONDS - t)) s"; docker logs --tail 3 try; docker rm try >/dev/null
+          docker run -d -t --name try -p 127.0.0.1:18200:18113 -v iii-try:/iii/.try iii-try; ready
+          docker exec try .try/bin/iii call session::list -n try-everything --engine ws://127.0.0.1:18134 --json '{}' | grep -o '"title":"[^"]*"' | sort > /tmp/after; wc -l < /tmp/before; cmp /tmp/before /tmp/after && echo "the same chats"
+      - name: Delete everything as the guide says
+        run: |
+          docker kill -s INT try >/dev/null; timeout 60 docker wait try; docker rm try >/dev/null
+          docker volume rm iii-try && docker rmi iii-try >/dev/null && docker system df; docker volume ls; docker images
+  direct:
+    name: "directly: space, stop without a port, what delete leaves"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { III_ENGINE_WS_URL: "", III_URL: "" }
+    steps:
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          git clone -q --depth 1 --branch try/joined-all https://github.com/JustYannicc/workers.git /tmp/iii-try && cd /tmp/iii-try && git log -1 --format='%H' && git rev-parse HEAD | grep -q $COMMIT
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          cd /tmp/iii-try && TRY_PORT=18200 try/start.sh | tail -4; curl -fsS -o /dev/null -w 'page on 18200: %{http_code}\n' http://127.0.0.1:18200/
+          du -sh . .try .try/target .git 2>/dev/null; du -sch $(find . -name node_modules -prune -not -path './.try/*') | tail -1
+          try/start.sh stop; sleep 2; ps -eo args | grep -F /tmp/iii-try | grep -v grep || echo "nothing of it runs"
+          try/start.sh delete; echo "left beside the checkout's own files:"; git status --short --ignored | sort | uniq | head -60; du -sh .
+          ls -A ~ | head -40
