@@ -6,7 +6,6 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   COMMIT: ea097d1b8ccd84fa8da3f3a5689e0f25fe51c47f
 jobs:
   code-runner:
@@ -18,9 +17,12 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" code-runner
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
       - run: |
           rustup show active-toolchain || rustup toolchain install
           cd code-runner
           cargo fmt -- --check
-          cargo test --locked --test agent_dispatch
           cargo test --locked
