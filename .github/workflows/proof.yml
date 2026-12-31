@@ -2,7 +2,7 @@
 name: oauth with iii's main
 on:
   push:
-    branches: ["proof/own-workers-oauth-4"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2bf02f410ccba3a5d341dc62947de62456418b7 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bbac6c972ce62702d7ec16b4fd741456c6fa816d && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -44,6 +44,8 @@ jobs:
         run: |
           export III_WORKERS_BIN="$RUNNER_TEMP/workers/debug"
           cargo test --locked --no-fail-fast
+          # The waits for spans: ten times in a row.
+          for i in $(seq 1 10); do cargo test --locked --test end_to_end --test on_an_engine; done
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo fmt -- --check
   repository:
@@ -53,7 +55,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2bf02f410ccba3a5d341dc62947de62456418b7 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bbac6c972ce62702d7ec16b4fd741456c6fa816d && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -67,7 +69,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d2bf02f410ccba3a5d341dc62947de62456418b7 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bbac6c972ce62702d7ec16b4fd741456c6fa816d && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
