@@ -1,12 +1,12 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/machine-section-1"]
+    branches: ["proof/**"]
 permissions:
   contents: read
   actions: read
 env:
-  COMMIT: 828057924fd8f6a3f2c497c4f9dc8982e7a38965
+  COMMIT: 8e420a9726242f829ba958248b860613abbc96f3
 jobs:
   worker:
     strategy:
@@ -60,7 +60,7 @@ jobs:
         run:
           - pnpm --filter chat-app test
           - pnpm --filter chat-app typecheck
-          - pnpm --filter chat-app lint:design && cd ade/web && npx --yes @biomejs/biome@2.4.10 ci e2e/machine-section.spec.ts src/lib/context-groups.ts src/lib/ui-slots.ts src/types/injectable-ui.ts src/components/chat/ChatContextPanel.choose.test.tsx src/lib/pane-visibility.ts src/components/chat/ChatAside.test.tsx
+          - pnpm --filter chat-app lint:design && cd ade/web && pnpm exec biome format src/components/chat/ChatAside.tsx && pnpm exec biome check e2e/machine-section.spec.ts src/App.tsx src/lib/context-groups.ts src/lib/ui-slots.ts src/types/injectable-ui.ts src/components/chat/ChatContextPanel.choose.test.tsx src/lib/pane-visibility.ts src/components/chat/ChatAside.test.tsx
           - pnpm --filter @iii-workers/system-ui test && pnpm --filter @iii-workers/system-ui build
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -79,21 +79,23 @@ jobs:
   # The section in a console, from the real worker: the pull request's own test, then pictures.
   panel:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false" }
     steps:
       - name: Get the commit and the scripts
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
           git show FETCH_HEAD:zz-load.spec.ts > ade/web/e2e/zz-load.spec.ts
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
-      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/*
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir system/ui build && pnpm --dir system/native-ui build
-      - name: The worker
-        working-directory: system
-        run: (rustup show active-toolchain || rustup toolchain install) && cargo build --locked && ls -la target/debug/system
+      - name: The engine, as iii's CI takes it
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
+          mkdir -p bin && cp "$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" bin/iii && bin/iii --version
+      - name: The harness stack of this commit, with the system worker
+        uses: ./.github/actions/harness-stack
+        with: { profile: ci, bin-dir: bin, compile-cache: "false" }
+      - run: pnpm install --frozen-lockfile --ignore-scripts && ls -la bin
       - name: The console's pages and the browser
         working-directory: ade/web
         run: |
@@ -106,7 +108,7 @@ jobs:
         run: |
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics SYSTEM_BIN=$GITHUB_WORKSPACE/system/target/debug/system
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics SYSTEM_BIN=$B/system
           pnpm exec playwright test e2e/machine-section.spec.ts e2e/zz-load.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
