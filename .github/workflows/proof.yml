@@ -17,8 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { worker: harness, what: the switches, commit: fff6c523f36a93d04fdaa4032443cbe6201ae230 }
-          - { worker: harness, what: the switches and their page, commit: 99d39a7f0b860d7d16ed0c7b1aba63698c93db3c }
+          - { worker: harness, what: the chat titles, commit: 971dfa0a57d74ba7bba52cee4176a46800842bec }
+          - { worker: session-manager, what: the chat titles, commit: 971dfa0a57d74ba7bba52cee4176a46800842bec }
+          - { worker: harness, what: the switches, commit: f34b10a828ad6a1219b7d13ae753ddfd7bd1ee85 }
+          - { worker: harness, what: the switches and their page, commit: 43fb9846c6d6ee288792ffe7be33cc979ef193a0 }
     env: { SKIP_UI_BUILD: "1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -53,7 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fff6c523f36a93d04fdaa4032443cbe6201ae230 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f34b10a828ad6a1219b7d13ae753ddfd7bd1ee85 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness queue session-manager context-manager iii-directory state database
