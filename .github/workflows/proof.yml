@@ -26,3 +26,63 @@ jobs:
           pnpm run build; c=$?
           npx --yes @biomejs/biome@2.4.10 check src/writing page.tsx styles.css; d=$?
           echo "types $a, tests $b, build $c, style $d"; exit $((a + b + c + d))
+  phrases:
+    name: ade/web with the phrases that light up, tests ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a66abdd9719ca915be5c17cbba1016dd603a8194 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec vitest run --shard=${{ matrix.part }}/4
+      - name: types and style, also after a red test
+        if: always() && matrix.part == 1
+        working-directory: ade/web
+        shell: bash {0}
+        run: |
+          pnpm typecheck; a=$?
+          pnpm exec biome check e2e/skill-phrases.fixture.tsx e2e/skill-phrases.spec.ts src/components/chat/ChatView.tsx src/components/chat/composer/host.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/SkillPhraseCard.tsx src/components/chat/composer/tiptap/extensions.ts src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/skill-phrases.test.tsx src/components/chat/composer/tiptap/skill-phrases.ts src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/queue-history.ts src/components/chat/use-queued-edits.test.tsx src/components/chat/use-queued-edits.ts src/lib/backend/directory-prompts.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/phrase-words.ts src/lib/quoted-ranges.test.ts src/lib/quoted-ranges.ts src/lib/skill-phrase-source.ts src/lib/skill-phrases.test.ts src/lib/skill-phrases.ts src/lib/slash-commands.test.ts src/lib/slash-commands.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts vite.config.ts; b=$?
+          echo "types $a, style $b"; exit $((a + b))
+      - name: the phrases in Chromium, also after a red test
+        if: always() && matrix.part == 2
+        working-directory: ade/web
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm exec playwright test e2e/skill-phrases.spec.ts --project=chromium || pnpm exec playwright test e2e/skill-phrases.spec.ts
+  phrases-worker:
+    name: iii-directory with the phrases, all tests, Clippy, its page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 516903bd03ea340cefb5329dfdffb2be9e201912 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" iii-directory
+      - working-directory: iii-directory/ui
+        run: pnpm exec tsc --noEmit && pnpm test
+      - name: The engine, with an address for the tests that want one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          BIN="$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)"
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 49234 }\n' > config.yaml
+          nohup "$BIN" --no-update-check --config config.yaml > engine.log 2>&1 &
+          for i in $(seq 40); do (echo > /dev/tcp/127.0.0.1/49234) 2>/dev/null && break; sleep 0.5; done
+          (echo > /dev/tcp/127.0.0.1/49234) || { cat engine.log; exit 1; }
+          echo "III_ENGINE_BIN=$BIN" >> "$GITHUB_ENV"; echo "III_ENGINE_WS_URL=ws://127.0.0.1:49234" >> "$GITHUB_ENV"
+      - working-directory: iii-directory
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; a=$?
+          cargo test --locked --all-features --no-fail-fast; b=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          echo "formatting $a, tests $b, Clippy $c"
+          exit $((a + b + c))
