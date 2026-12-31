@@ -13,6 +13,7 @@ src/components/PaletteHost.tsx
 src/components/chat/ActiveSubagentChips.test.tsx
 src/components/chat/ActiveSubagentChips.tsx
 src/components/chat/AttachmentButton.tsx
+src/components/chat/ChatAside.test.tsx
 src/components/chat/ChatAside.tsx
 src/components/chat/ChatContextPanel.test.tsx
 src/components/chat/ChatContextPanel.tsx
@@ -36,6 +37,7 @@ src/components/chat/Composer.project-strip.test.tsx
 src/components/chat/Composer.suggestions.test.tsx
 src/components/chat/Composer.tsx
 src/components/chat/DirectoryPicker.focus.test.tsx
+src/components/chat/DirectoryPicker.hidden.test.tsx
 src/components/chat/DirectoryPicker.keys.test.tsx
 src/components/chat/DirectoryPicker.tsx
 src/components/chat/EmptyState.test.tsx
