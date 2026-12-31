@@ -204,8 +204,8 @@ export const withQuota =
       if (config.expectedInventoryFile === undefined) {
         return yield* service(owner, config);
       }
-      // A capture can hold a shared lease lock for up to three seconds.
-      // Leave room for the heartbeat, whose deadline is one renewal.
+      // The sampler only starts with five seconds left on the lease, and a lease
+      // may be as short as three renewals.
       if (config.renewMs < 5000) {
         record("renewal_too_short");
         warn("renewal_too_short");

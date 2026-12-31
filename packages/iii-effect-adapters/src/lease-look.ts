@@ -1,5 +1,5 @@
 // Look at a pool's lease without a lock. `lookup` in generation.ts reads the row
-// FOR SHARE. That writes to the log, so it waits for a commit, and a disk that
+// FOR KEY SHARE. That writes to the log, so it waits for a commit, and a disk that
 // stalls for seconds holds up every look at a pool that is otherwise in order.
 //
 // Only for a status. It proves nothing about the moment after it: whatever
