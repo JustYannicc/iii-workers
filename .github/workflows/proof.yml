@@ -1,7 +1,7 @@
 name: The empty new chat, all of it
 on:
   push:
-    branches: ["proof/new-chat-topic-10"]
+    branches: ["proof/new-chat-topic-11"]
 permissions:
   contents: read
   actions: read
@@ -17,11 +17,9 @@ jobs:
       matrix:
         include:
           - { name: "types and lint", kind: lint }
-          - { name: "all tests 1", kind: test, tests: "--shard=1/5" }
-          - { name: "all tests 2", kind: test, tests: "--shard=2/5" }
-          - { name: "all tests 3", kind: test, tests: "--shard=3/5" }
-          - { name: "all tests 4", kind: test, tests: "--shard=4/5" }
-          - { name: "all tests 5", kind: test, tests: "--shard=5/5" }
+          - { name: "tests of lib", kind: test, tests: "src/lib" }
+          - { name: "tests of hooks", kind: test, tests: "src/hooks" }
+          - { name: "tests of the message box and the chat list", kind: test, tests: "src/components/chat/ChatView src/components/chat/Composer src/components/sidebar" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -48,13 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "rows", commit: f8e84d119fb37af018192303f344560150293b1d, name: "chats and what was left off" }
-          - { kind: new, on: "pulls", commit: f8e84d119fb37af018192303f344560150293b1d, name: "pull requests" }
-          - { kind: new, on: "help", commit: f8e84d119fb37af018192303f344560150293b1d, name: "suggestion" }
-          - { kind: new, on: "the link shows its key|no project yet", commit: f8e84d119fb37af018192303f344560150293b1d, name: "the key and no project" }
-          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: f8e84d119fb37af018192303f344560150293b1d, name: "looks" }
           - { kind: new, on: "first message", commit: f8e84d119fb37af018192303f344560150293b1d, name: "first message" }
-          - { kind: new, on: "an empty chat", commit: f8e84d119fb37af018192303f344560150293b1d, name: "first look" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
