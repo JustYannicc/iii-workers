@@ -51,7 +51,7 @@ class Machine {
   async boot(member) {
     const write = (name, text) => writeFileSync(join(this.folder, name), text)
     write('config.yaml', `workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: ${this.port} }\n`)
-    write('identity.yaml', 'provider: oidc\n')
+    write('identity.yaml', `provider: "${member ? '' : 'oidc'}"\n`) // a member's machine finds the only one itself
     write('http.yaml', `host: 127.0.0.1\nport: ${this.web}\n`)
     this.start('engine', ENGINE_BIN, ['--no-update-check', '-c', 'config.yaml'])
     this.person = registerWorker(this.url, { workerName: 'iii-cli:call' })
