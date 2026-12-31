@@ -1,0 +1,69 @@
+name: Voice, the dictating group
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  rust:
+    name: ${{ matrix.name }} rust ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        name: [dictating]
+        what: [test, clippy]
+        include:
+          - { name: dictating, commit: 0a6ff75ea0739a3a0c152a5da5c8d9a5edb760e0 }
+          - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: voice
+      ALSO: ""
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: What the speech engines need
+        run: sudo apt-get update -q && sudo apt-get install -yq cmake g++ libvulkan-dev glslc spirv-headers
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
