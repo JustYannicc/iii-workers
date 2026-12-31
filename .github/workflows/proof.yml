@@ -7,7 +7,7 @@ permissions:
 env:
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
-  COMMIT: d89497b751a7b4326ee102b2d87b457491b98276
+  COMMIT: 87993e2570cb7bb1ba88808f6fb702bd6b80c3e8
 jobs:
   page:
     strategy:
