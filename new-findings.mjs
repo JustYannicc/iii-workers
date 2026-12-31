@@ -1,12 +1,14 @@
 // new-findings.mjs BASE FILE...: Biome over these files here and as they are in BASE; red only for errors that are new.
 import { execFileSync, spawnSync } from 'node:child_process'
-const [base, ...files] = process.argv.slice(2)
+const [base, ...all] = process.argv.slice(2)
+// Not the package file: with BASE's in place pnpm finds that the lock file doesn't fit, and stops.
+const files = all.filter((f) => !/(^|\/)package\.json$/.test(f))
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8' })
 const errors = (list) => {
   const count = new Map()
   if (!list.length) return count
   const run = spawnSync('pnpm', ['exec', 'biome', 'check', '--reporter=json', '--max-diagnostics=5000', ...list], { encoding: 'utf8', maxBuffer: 1 << 28 })
-  const start = run.stdout.indexOf('{'); if (start < 0) { console.error(run.stdout, run.stderr); process.exit(2) }
+  const start = run.stdout.indexOf('{'); if (start < 0) throw new Error(`Biome said nothing: ${run.stdout}${run.stderr}`) // not exit: the files go back first
   for (const d of JSON.parse(run.stdout.slice(start)).diagnostics) {
     if (d.severity !== 'error' && d.severity !== 'fatal') continue
     const at = d.location?.path, key = `${typeof at === 'string' ? at : at?.file} ${d.category}`
