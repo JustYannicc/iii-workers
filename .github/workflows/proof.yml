@@ -1,0 +1,70 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: "fabefe12af48470050a61a44a90df80016daaa01"
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  III_URL: "ws://127.0.0.1:9"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "all of ide on Linux", os: ubuntu-24.04, run: whole }
+          - { name: "real copies on Btrfs and XFS", os: ubuntu-24.04, run: disks }
+          - { name: "real copies on macOS", os: macos-15, run: mac }
+          - { name: "compiles for the other Linux targets", os: ubuntu-24.04, run: targets }
+          - { name: "compiles on Windows", os: windows-2025, run: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git config core.longpaths true && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"; git --version
+      - name: Build the page
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ide
+      - name: Run it
+        working-directory: ide
+        run: |
+          # The tests that need a real copy skip themselves where there is none. Here that is a failure.
+          real() {
+            III_TEST_MUST_CLONE=1 cargo test --locked --lib worktree:: -- --nocapture 2>&1 | tee "$RUNNER_TEMP/out"
+            grep -E '^test result: ok' "$RUNNER_TEMP/out"
+            if grep -n 'skipped: no copy-on-write' "$RUNNER_TEMP/out"; then echo "a test skipped itself"; return 1; fi
+            for t in the_disks_own_copy_works_where_there_is_one a_new_worktree_gets_them_without_being_asked what_is_missing_comes_the_next_time no_program_of_the_repository_runs; do grep -q "$t" "$RUNNER_TEMP/out" || { echo "$t did not run"; return 1; }; done
+          }
+          case ${{ matrix.run }} in
+            whole)
+              cargo fmt --all -- --check; cargo clippy --locked --all-targets --all-features -- -D warnings
+              cargo test --locked --all-features --no-fail-fast ;;
+            disks)
+              sudo apt-get install -y -qq btrfs-progs xfsprogs >/dev/null
+              for fs in btrfs xfs; do
+                truncate -s 3G "$RUNNER_TEMP/$fs.img"; "mkfs.$fs" -q "$RUNNER_TEMP/$fs.img"
+                sudo mkdir "/mnt/$fs"; sudo mount -o loop "$RUNNER_TEMP/$fs.img" "/mnt/$fs"; sudo chmod 1777 "/mnt/$fs"
+                echo "== $fs"; TMPDIR="/mnt/$fs" real
+              done ;;
+            mac) cargo clippy --locked --all-targets --all-features -- -D warnings; real ;;
+            targets)
+              sudo apt-get install -y -qq gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf musl-tools >/dev/null
+              export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc CC_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-gcc CC_x86_64_unknown_linux_musl=musl-gcc
+              for t in aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf x86_64-unknown-linux-musl; do rustup target add "$t"; echo "== $t"; cargo check --locked --target "$t"; done ;;
+            windows) cargo check --locked ;;
+          esac
