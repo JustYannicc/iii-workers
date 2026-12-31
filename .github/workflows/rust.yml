@@ -79,7 +79,7 @@ jobs:
       - if: always()
         run: pnpm --dir voice/ui test
       - if: always()
-        run: pnpm exec biome check voice/ui/src/lib/to-wav.ts voice/ui/src/lib/to-wav.test.ts voice/ui/src/lib/transcribe-file.ts voice/ui/src/lib/transcribe-file.test.ts voice/ui/src/page/TranscribeSection.tsx
+        run: npx --yes @biomejs/biome@2.4.10 check voice/ui/src/lib/to-wav.ts voice/ui/src/lib/to-wav.test.ts voice/ui/src/lib/transcribe-file.ts voice/ui/src/lib/transcribe-file.test.ts voice/ui/src/page/TranscribeSection.tsx
       - if: always()
         run: cd voice && cargo fmt --all -- --check
       - if: always()
