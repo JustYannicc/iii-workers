@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f9fb3fe69657cda54cba131094d2a01d823ebbb8 && git checkout -q f9fb3fe69657cda54cba131094d2a01d823ebbb8
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a135c03cfce7a3a3405e362dd58535cff61cd519 && git checkout -q a135c03cfce7a3a3405e362dd58535cff61cd519
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f9fb3fe69657cda54cba131094d2a01d823ebbb8 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a135c03cfce7a3a3405e362dd58535cff61cd519 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
