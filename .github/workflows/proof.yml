@@ -12,12 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "final: the second browser alone is cut off, part 1", set: "ALONE=1 SLOW=3000 FROM=81000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "final: the second browser alone is cut off, part 2", set: "ALONE=1 SLOW=3000 FROM=82000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "final: the second browser alone is cut off, part 3", set: "ALONE=1 SLOW=3000 FROM=83000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "step F: the second browser alone is cut off, part 1", set: "ALONE=1 SLOW=3000 FROM=81000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
-          - { what: "step F: the second browser alone is cut off, part 2", set: "ALONE=1 SLOW=3000 FROM=82000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
-          - { what: "step F: the second browser alone is cut off, part 3", set: "ALONE=1 SLOW=3000 FROM=83000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
+          - { what: "final: sent during the cut, part 1", set: "ALONE=1 SLOW=3000 FROM=81000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
+          - { what: "final: sent during the cut, part 2", set: "ALONE=1 SLOW=3000 FROM=82000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
+          - { what: "final: sent less than a second before the cut, part 1", set: "ALONE=1 EARLY=1 SLOW=3000 FROM=81000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
+          - { what: "final: sent less than a second before the cut, part 2", set: "ALONE=1 EARLY=1 SLOW=3000 FROM=82000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
+          - { what: "step F: sent during the cut, part 1", set: "ALONE=1 SLOW=3000 FROM=81000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
+          - { what: "step F: sent during the cut, part 2", set: "ALONE=1 SLOW=3000 FROM=82000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
+          - { what: "step F: sent less than a second before the cut, part 1", set: "ALONE=1 EARLY=1 SLOW=3000 FROM=81000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
+          - { what: "step F: sent less than a second before the cut, part 2", set: "ALONE=1 EARLY=1 SLOW=3000 FROM=82000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
