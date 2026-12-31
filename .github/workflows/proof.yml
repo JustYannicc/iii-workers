@@ -1,4 +1,4 @@
-name: What the agent did reads as quiet lines
+name: The workers' pages say what a call did
 on:
   push:
     branches: ["proof/**"]
@@ -6,24 +6,35 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 7d05b7027b323c85d5da3e685e8e9cbd2b4589c0
-  BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
+  COMMIT: 31dd7b27a95e148d5c32dcdd529eb1cbf69f9a66
+  BASE: 7d05b7027b323c85d5da3e685e8e9cbd2b4589c0
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
 jobs:
-  console:
-    name: "the console with iii's main, ${{ matrix.part.name }}"
+  pages:
+    name: "the pages build and pass, ${{ matrix.part }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        part:
-          - { name: the rows and the held calls, run: "pnpm exec vitest run src/components/function-call src/lib/sessions" }
-          - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
-          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
+        part: [a2ui browser computer database, harness iii-cloud iii-directory ios-simulator, kanban pdf provider-openai provider-openai-codex, sentinel state workflow]
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git checkout -q $COMMIT
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: ${{ matrix.part.run }}
-        working-directory: ade/web
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - run: |
+          red=0
+          for w in ${{ matrix.part }}; do
+            echo "##### $w"; pnpm --dir $w/ui build || { echo "RED build $w"; red=1; }
+            if grep -q '"test":' $w/ui/package.json; then pnpm --dir $w/ui test || { echo "RED test $w"; red=1; }
+            elif ls $w/ui/src/function-call-message/words.test.ts > /dev/null 2>&1; then (cd $w/ui && ../../ade/web/node_modules/.bin/vitest run src/function-call-message/words.test.ts) || { echo "RED words $w"; red=1; }; fi
+          done; exit $red
+  words:
+    name: iii's own check of the words
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
+      - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
