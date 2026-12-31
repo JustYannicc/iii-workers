@@ -1,0 +1,99 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  router:
+    name: "Quiet stream log (#3365): llm-router, everything"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 94bd6a3aede05f2ff28f62dbda8ec415ba2ed9a3 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router
+      - name: An engine for the tests that need one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: llm-router
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+
+  live:
+    name: "Quiet stream log (#3365): llm-router beside a real engine, and the test fails without the change"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 94bd6a3aede05f2ff28f62dbda8ec415ba2ed9a3 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router
+      - name: An engine for the tests that need one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: llm-router
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path ../state/Cargo.toml --bin state && export III_STATE_BIN="$GITHUB_WORKSPACE/state/target/debug/state"
+          cargo test --locked --no-default-features --test integration --test request_retry -- --nocapture --test-threads=1
+          for n in 1 2 3; do cargo test --locked --no-default-features --test integration only_an_answer_that_broke_off_is_logged -- --nocapture; done
+          echo "And the test sees the fault that was reported: with the file as it was, it has to fail."
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1c433fc8f4fd643178dde233746eea61a5da5d2f && git checkout -q FETCH_HEAD -- src/channels.rs
+          if cargo test --locked --no-default-features --test integration only_an_answer_that_broke_off_is_logged -- --nocapture > "$RUNNER_TEMP/old.txt" 2>&1; then cat "$RUNNER_TEMP/old.txt"; echo "it passed with the old file"; exit 1; fi
+          grep -m3 "router stream" "$RUNNER_TEMP/old.txt"
+
+  harness-a:
+    name: "Quiet stream log (#3365): harness, format, Clippy and the client tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 94bd6a3aede05f2ff28f62dbda8ec415ba2ed9a3 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib --no-fail-fast clients::
+
+  harness-b:
+    name: "Less stack (#3016) on iii main of 31 December: harness, everything"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 549688dd22505b1eb242662d8666333acd102731 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: An engine for the tests that need one
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
