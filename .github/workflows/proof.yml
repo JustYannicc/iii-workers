@@ -1,37 +1,84 @@
-name: Dictation at the caret, in speak and send
+name: Dictation in the rich composer
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  page:
+  try:
+    name: ${{ matrix.what }} in a console with the rich composer${{ matrix.lost && ', lost on main' || '' }}
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
         include:
-          - { commit: 258c94a90cb2c8c7d6a5d7fe51b38174b3a0291a, name: "2868 joined, Voice's page: types, build, tests", folder: voice/ui, run: "pnpm build && pnpm test" }
-          - { commit: 258c94a90cb2c8c7d6a5d7fe51b38174b3a0291a, name: "2868 joined, Console: types, design rules, style of the merged files", folder: ade/web, run: "red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check src/lib/composer-place.ts src/lib/ui-loader.tsx src/components/chat/Composer.tsx src/components/chat/Composer.finish-first.test.tsx || red=1; exit $red" }
-          - { commit: 258c94a90cb2c8c7d6a5d7fe51b38174b3a0291a, name: "2868 joined, Console: all tests", folder: ade/web, run: "pnpm test" }
-          - { commit: 2133638b92d30ccf44de31634d779c9236e6c066, name: "2872, Voice's page: types, build, tests", folder: voice/ui, run: "pnpm build && pnpm test" }
-          - { commit: 2133638b92d30ccf44de31634d779c9236e6c066, name: "2872, Console: types, design rules, style of the merged files", folder: ade/web, run: "red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check src/components/chat/composer/tiptap/use-draft-state.ts src/lib/composer-place.ts src/lib/ui-loader.tsx || red=1; exit $red" }
-          - { commit: 2133638b92d30ccf44de31634d779c9236e6c066, name: "2872, Console: all tests", folder: ade/web, run: "pnpm test" }
-    name: ${{ matrix.name }}
+          - { what: rec, commit: ed0beff8846de3fc3b5d2228e7a801b7aaa45d1c, voice: "" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 40
     env:
-      COMMIT: ${{ matrix.commit }}
+      WHAT: ${{ matrix.what }}
+      VOICE: ${{ matrix.voice }}
+      WHO: ${{ matrix.what == 'rec' && '1' || '' }}
+      LOST: ${{ matrix.lost }}
       III_TELEMETRY_ENABLED: "false"
+      VITE_ADE_COMPOSER: rich
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          [ -z "$VOICE" ] || { git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$VOICE" && git checkout -q FETCH_HEAD -- voice; }
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git archive FETCH_HEAD try | tar x
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The page
+        run: pnpm --dir voice/ui build
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          [ "$WHAT" != taps ] || timeout 900 pnpm exec playwright install --with-deps webkit
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Try
+        run: bash try/on-runner.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pictures ${{ matrix.what }}${{ matrix.lost && ' main' || '' }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
+  checks:
+    name: "Console: types, design rules, style of the changed files"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ed0beff8846de3fc3b5d2228e7a801b7aaa45d1c && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - name: Install
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
-      - name: Run it
-        working-directory: ${{ matrix.folder }}
-        run: ${{ matrix.run }}
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
+      - if: "!cancelled()"
+        working-directory: ade/web
+        run: pnpm typecheck
+      - if: "!cancelled()"
+        working-directory: ade/web
+        run: pnpm lint:design
+      - if: "!cancelled()"
+        working-directory: ade/web
+        run: pnpm exec biome check src/components/chat/Composer.tsx src/components/chat/composer/use-finish-first.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/like-classic/Composer.finish-first.test.ts src/lib/composer-insert.ts
+  tests:
+    name: "Console: all tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ed0beff8846de3fc3b5d2228e7a801b7aaa45d1c && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
+      - working-directory: ade/web
+        run: pnpm test
