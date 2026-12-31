@@ -1,0 +1,68 @@
+name: "An agent's place for a chat row that isn't there is refused (#3325)"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 4faec6cc470d1d575faf21960a8774d025214137
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all tests but the integration", run: "cargo test --locked --lib --bins --test asks_for_a_look --test skills --test manifest" }
+          - { what: "clippy and format", run: "cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo fmt --check || c=1; exit $c" }
+          - { what: "the eval, built", run: "cargo test --locked --test asks_for_a_look --no-run --message-format=json | jq -er 'select(.reason == \"compiler-artifact\" and .target.name == \"asks_for_a_look\" and .profile.test) | .executable' > bin.txt && cp \"$(cat bin.txt)\" \"$RUNNER_TEMP/asks_for_a_look\"", keep: "yes" }
+          - { what: "integration, with an engine", engine: "yes", run: "III_E2E_REQUIRE=1 cargo test --locked --test integration" }
+    name: "ade: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -qf FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - name: An engine
+        if: matrix.engine == 'yes'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: The worker's page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - name: Run it
+        shell: bash
+        run: |
+          set +e -o pipefail
+          cd ade
+          ${{ matrix.run }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: matrix.keep == 'yes'
+        with: { name: asks_for_a_look, path: "${{ runner.temp }}/asks_for_a_look", retention-days: 3 }
+  web:
+    name: "page: rows, types, style, design lint"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - working-directory: ade/web
+        run: |
+          set +e; bad=0
+          F="src/lib/sidebar-row-arrange.ts src/lib/sidebar-row-arrange.test.ts src/lib/agent-chat-rows.ts src/lib/agent-chat-rows.test.ts src/components/sidebar/ConversationSidebar.rows.test.tsx"
+          pnpm exec vitest run src/lib/sidebar-row src/lib/agent-chat-rows src/components/sidebar src/components/ArrangedChatRows src/components/settings || bad=1
+          pnpm exec tsc -b || bad=1
+          pnpm exec biome check $F || bad=1
+          node_modules/.bin/eslint $F || bad=1
+          exit $bad
