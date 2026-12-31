@@ -1,0 +1,35 @@
+name: Every worker that hides something gets to
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 5e19be76de90c8863682f5d5035d2d16aa9b5bdf
+  BASE: ea2d4e0be32ac2ec25dd9556229f7e59285b18d8
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  III_URL: "ws://127.0.0.1:9"
+jobs:
+  part:
+    name: "${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: "the console, tests 1 of 2", dir: ade/web, run: "pnpm exec vitest run --shard=1/2" }
+          - { name: "the console, tests 2 of 2", dir: ade/web, run: "pnpm exec vitest run --shard=2/2" }
+          - { name: "the console, types", dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "the console, design rules", dir: ade/web, run: "pnpm lint:design" }
+          - { name: "the console, format", dir: ade/web, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
+          - { name: "the traces, tests and types", dir: packages/traces-ui, run: "pnpm exec vitest run && pnpm exec tsc --noEmit -p . && npx --yes @biomejs/biome@2.4.10 check src/host.tsx src/host.test.ts" }
+          - { name: "iii's own check of the words", dir: ".", run: "sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git checkout -q $COMMIT
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ${{ matrix.part.dir }}
