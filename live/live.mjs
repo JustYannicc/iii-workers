@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { chromium } from '@playwright/test'
 const E = 'ws://127.0.0.1:27630', OUT = process.argv[2]
 mkdirSync(OUT, { recursive: true })
+const MODEL = { model: 'gpt-6.3-astra', provider: 'openai' }
 const call = (f, d) => JSON.parse(execFileSync(process.env.III, ['call', '--engine', E, f, '--json', JSON.stringify(d)], { encoding: 'utf8', timeout: 30000 }))
 const failed = [], began = Date.now(), at = () => `${((Date.now() - began) / 1000).toFixed(1)} s`
 const check = async (what, wait) => { const t = Date.now(); try { await wait; console.log('ok    ', what, `after ${((Date.now() - t) / 1000).toFixed(1)} s`) } catch (e) { failed.push(what); console.log('FAILED', what, String(e.message).split('\n')[0]) } }
@@ -21,7 +22,7 @@ const everywhere = (text, timeout) => Promise.all(pages.map((p) => p.getByText(t
 try {
   await check('the page opens without runs', Promise.all(pages.map((p) => p.getByText('No workflow runs yet').waitFor({ timeout: 90000 }))))
   await page.waitForTimeout(3000)
-  const { run_id } = call('workflow::start', { title: 'Write and check the ferry note', model: 'gpt-6.3-astra', provider: 'openai', nodes: { draft: { task: 'Write one sentence about the ferry.' }, check: { task: 'Mark the note as checked with touch.', reads: 'draft' } } })
+  const { run_id } = call('workflow::start', { title: 'Write and check the ferry note', nodes: { draft: { task: 'Write one sentence about the ferry.', ...MODEL }, check: { task: 'Mark the note as checked with touch.', reads: 'draft', ...MODEL } } })
   console.log('      started', run_id, at())
   await check('the new run shows by itself', everywhere('Write and check the ferry note', 20000))
   await check('it says Running', everywhere('Running', 10000)); await shot('1-running')
