@@ -21,7 +21,8 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
-      - run: |
+      - env: { III_E2E_REQUIRE: "1" }
+        run: |
           rustup show active-toolchain || rustup toolchain install
           cd code-runner
           cargo fmt -- --check
