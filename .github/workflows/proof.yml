@@ -17,10 +17,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: "#2943: harness, format, Clippy, the repaired tests"
-            commit: a37733259529ca4e91162224564c0dd5696e9587
+          - name: "#3044: harness, format, Clippy, every test"
+            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
             dir: harness
-            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked -p harness --all-features --no-fail-fast --test delete_session_tree --test stop_released_call
+            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
+          - name: "#3044: harness-tui, format, Clippy, every test"
+            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+            dir: harness-tui
+            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
+          - name: "#3044: home, every test"
+            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+            dir: home
+            run: cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -52,3 +60,39 @@ jobs:
           ${{ matrix.run }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
+  page:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "#3044: types"
+            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+            run: pnpm typecheck
+          - name: "#3044: style of the changed files (ChatAside.tsx without Biome, main has the same findings)"
+            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+            run: F=$(git -C ../.. diff --name-only --diff-filter=d a9285c5b277bed9f9896b238c3bd89cea0de71f7 HEAD -- ade/web/src | grep -E "[.](ts|tsx|css)$" | sed "s#^ade/web/##"); echo "$F"; pnpm exec biome check $(echo "$F" | grep -v "/ChatAside.tsx$"); b=$?; pnpm exec eslint $(echo "$F" | grep -E "[.]tsx?$"); e=$?; echo "biome $b eslint $e"; [ $((b + e)) = 0 ]
+          - name: "#3044: tests, sidebar"
+            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+            run: pnpm exec vitest run src/components/sidebar
+          - name: "#3044: tests, the chat"
+            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+            run: pnpm exec vitest run src/components/chat
+          - name: "#3044: tests, everything else"
+            commit: 6b24d93c94d5e48455954004295f238fdd27ede5
+            run: pnpm exec vitest run --exclude "src/components/chat/**" --exclude "src/components/sidebar/**"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git a9285c5b277bed9f9896b238c3bd89cea0de71f7
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: sudo apt-get install -y ripgrep >/dev/null; npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        run: |
+          set +e
+          ${{ matrix.run }}
