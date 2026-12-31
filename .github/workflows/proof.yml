@@ -1,40 +1,27 @@
-name: The harness decides what the person is told, together
+name: "The chat list, its format"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  rust:
+  web:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: "harness: all library tests", page: "harness", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && cd harness && cargo test --locked --all-features --lib" }
-          - { what: "harness: all other tests", page: "harness", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && cd harness && cargo test --locked --all-features --tests" }
-          - { what: "harness: clippy", page: "harness", run: "cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "session-manager: tests", page: "", run: "cd session-manager && cargo test --locked --all-features" }
-          - { what: "session-manager: clippy", page: "", run: "cd session-manager && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "the lock files of approval-gate and eval fit", page: "", run: "cargo metadata --locked --format-version 1 --manifest-path approval-gate/Cargo.toml > /dev/null && cargo metadata --locked --format-version 1 --manifest-path eval/Cargo.toml > /dev/null" }
-          - { what: "home: all tests", page: "", run: "cd home && cargo test --locked" }
-          - { what: "code-runner: tests and clippy", page: code-runner, run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && unset III_ENGINE_WS_URL III_URL && cd code-runner && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
-          - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
-    name: "notices: ${{ matrix.what }}"
+          - { pr: web, at: 2b37ccf3d1e48ce24c7d8ebbfe5c20aeeb6991e3, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: web, at: 2b37ccf3d1e48ce24c7d8ebbfe5c20aeeb6991e3, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: web, at: 2b37ccf3d1e48ce24c7d8ebbfe5c20aeeb6991e3, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: web, at: 2b37ccf3d1e48ce24c7d8ebbfe5c20aeeb6991e3, what: "style", run: "pnpm exec biome check src/components/chat/ChatPanel.tsx src/components/sidebar/ConversationSidebar.pinned.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/UnreadPinned.tsx src/hooks/use-conversations.single.test.tsx src/hooks/use-conversations.ts src/hooks/use-single-conversations.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts" }
+    name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      GITHUB_TOKEN: ${{ github.token }}
-      III_ENGINE_WS_URL: ws://127.0.0.1:9
-      III_URL: ws://127.0.0.1:9
+    timeout-minutes: 30
     steps:
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fa8293232d61fb6f45c62a7cd97f972222ed05b5 && git checkout -qf FETCH_HEAD && git log --oneline -1
-          rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
-      - name: The worker's page
-        if: matrix.page != ''
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.page }}
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - name: Run it
+        working-directory: ade/web
         run: ${{ matrix.run }}
