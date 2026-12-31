@@ -65,7 +65,7 @@ export const settings = defineSettings({
           "How often to check MeteoSwiss for weather warnings while something listens for them, downloading about 9 MB each time, with 0 stopping the checks.",
         title: "Weather warning check interval (minutes)",
       })
-      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(30))),
     requests_per_host: count(1, 16)
       .annotate({
         description:

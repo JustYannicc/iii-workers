@@ -52,7 +52,7 @@ Reads Switzerland's open data: the national catalogue opendata.swiss (federal of
 
 ## Observing events
 
-`swiss-open-data::on-warning` is raised once for each new MeteoSwiss warning region, with `postcodes` (every postcode whose centre lies in it), `level` (1 to 5) and the warning's text. `swiss-open-data::on-disruption` is raised once for each new notice in SBB's rail traffic information, with `lines` (such as `S12`, `IC5`). Observe them to tell a person about weather or a train they care about without polling; they are raised only while watching is on (`watch_warnings_minutes`, `watch_disruptions_minutes`). Do not observe them to answer a question now: call `swiss-open-data::weather::warnings` or `swiss-open-data::transit::disruptions` instead.
+`swiss-open-data::on-warning` is raised once for each new MeteoSwiss warning region, with `postcodes` (every postcode whose centre lies in it), `level` (1 to 5) and the warning's text. `swiss-open-data::on-disruption` is raised once for each new notice in SBB's rail traffic information, with `lines` (such as `S12`, `IC5`). Observe them to tell a person about weather or a train they care about without polling; observing one starts its checks, as often as `watch_warnings_minutes` or `watch_disruptions_minutes` says, and `0` there means it is never raised. Do not observe them to answer a question now: call `swiss-open-data::weather::warnings` or `swiss-open-data::transit::disruptions` instead.
 
 Register a target function, then observe the event with a filter. A list field matches with `$any`:
 
