@@ -1,0 +1,135 @@
+name: Voice reads every usual recording
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  rust:
+    name: ${{ matrix.name }} rust ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        name: [voice]
+        what: [test, clippy]
+        include:
+          - { name: voice, commit: ba70c2485596a02d56908b49d0963918eaa67bff }
+          - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: voice
+      ALSO: ""
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: What the speech engines need
+        run: sudo apt-get update -q && sudo apt-get install -yq cmake g++ libvulkan-dev glslc spirv-headers
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+
+  page:
+    name: voice's page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ba70c2485596a02d56908b49d0963918eaa67bff && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - if: always()
+        run: pnpm --dir voice/ui test
+      - if: always()
+        run: pnpm exec biome check voice/ui/src/lib/to-wav.ts voice/ui/src/lib/to-wav.test.ts voice/ui/src/lib/transcribe-file.ts voice/ui/src/lib/transcribe-file.test.ts voice/ui/src/page/TranscribeSection.tsx
+      - if: always()
+        run: cd voice && cargo fmt --all -- --check
+      - if: always()
+        run: sudo apt-get install -yq ripgrep && scripts/check-terminology.sh
+  decoders:
+    name: the decoders build for ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15, target: x86_64-apple-darwin }
+          - { os: windows-2025, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ba70c2485596a02d56908b49d0963918eaa67bff && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          cd voice && (rustup show active-toolchain || rustup toolchain install) && rustup target add ${{ matrix.target }}
+          cargo build --locked --release --target ${{ matrix.target }} -p symphonia -p symphonia-adapter-libopus
+  memos:
+    name: long memos with ${{ matrix.model }}
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [parakeet-tdt-0.6b-v2, whisper-base]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SKIP_UI_BUILD: "1"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - run: sudo apt-get update -q && sudo apt-get install -yq cmake g++ libvulkan-dev glslc spirv-headers ffmpeg
+      - uses: actions/checkout@v4
+        with: { path: try }
+      - run: mkdir code && cd code && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ba70c2485596a02d56908b49d0963918eaa67bff && git checkout -q FETCH_HEAD && git log --oneline -1
+      - working-directory: code
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir voice/ui build
+      - name: One sentence and a second of silence, again and again
+        run: |
+          w=code/voice/tests/fixtures/why-five-tries.wav
+          ffmpeg -v error -i $w -af apad=pad_dur=1 one.wav
+          for m in 5 20 60; do ffmpeg -v error -stream_loop -1 -i one.wav -t $((m*60)) -ar 48000 -c:a aac -b:a 64k memo-$m.m4a; done
+          ffmpeg -v error -stream_loop -1 -i one.wav -t 1200 -c:a libopus -b:a 24k memo-20.ogg
+          ls -la memo-*; nproc; grep -m1 'model name' /proc/cpuinfo
+      - working-directory: code/voice
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cp ../../try/try/long_memos.rs tests/
+          w=$GITHUB_WORKSPACE
+          MEMO_MODEL=${{ matrix.model }} MEMO_FILES="$w/memo-5.m4a $w/memo-20.m4a $w/memo-20.ogg $w/memo-60.m4a" cargo test --release --all-features --test long_memos -- --nocapture
