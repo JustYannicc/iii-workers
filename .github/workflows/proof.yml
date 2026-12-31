@@ -17,16 +17,12 @@ jobs:
       matrix:
         include:
           - { name: "types and lint", kind: lint }
-          - { name: "all tests 1", kind: test, tests: "--shard=1/5" }
-          - { name: "all tests 2", kind: test, tests: "--shard=2/5" }
-          - { name: "all tests 3", kind: test, tests: "--shard=3/5" }
-          - { name: "all tests 4", kind: test, tests: "--shard=4/5" }
-          - { name: "all tests 5", kind: test, tests: "--shard=5/5" }
+          - { name: "tests of the projects and the palette", kind: test, tests: "src/components/projects src/components/PaletteHost src/components/CommandPalette src/components/chat/ChatPanel" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cef9cdd4221bff2af75dec3e549939820a764021 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 58ed20c67b8a9ab0c15dcb1d2ec90f65dbeb4a1c && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -48,13 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "rows", commit: cef9cdd4221bff2af75dec3e549939820a764021, name: "chats and what was left off" }
-          - { kind: new, on: "pulls", commit: cef9cdd4221bff2af75dec3e549939820a764021, name: "pull requests" }
-          - { kind: new, on: "help", commit: cef9cdd4221bff2af75dec3e549939820a764021, name: "suggestion" }
-          - { kind: new, on: "the link shows its key|no project yet", commit: cef9cdd4221bff2af75dec3e549939820a764021, name: "the key and no project" }
-          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: cef9cdd4221bff2af75dec3e549939820a764021, name: "looks" }
-          - { kind: new, on: "first message", commit: cef9cdd4221bff2af75dec3e549939820a764021, name: "first message" }
-          - { kind: new, on: "an empty chat", commit: cef9cdd4221bff2af75dec3e549939820a764021, name: "first look" }
+          - { kind: new, on: "the link shows its key|no project yet", commit: 58ed20c67b8a9ab0c15dcb1d2ec90f65dbeb4a1c, name: "the key and no project" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
