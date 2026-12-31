@@ -1,27 +1,38 @@
-name: "The address of a chat, with iii's main"
+name: "An unsent chat's files, with a clock of their own"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  web:
+  files:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { pr: web, at: 068bc92365cc3728224514af6232fe7361e7ee91, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: web, at: 068bc92365cc3728224514af6232fe7361e7ee91, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: web, at: 068bc92365cc3728224514af6232fe7361e7ee91, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: web, at: 068bc92365cc3728224514af6232fe7361e7ee91, what: "style", run: "pnpm exec biome check e2e/chat-address.spec.ts e2e/draft-files.spec.ts src/App.chat-window.test.tsx src/App.tsx src/components/PaletteHost.chat-window.test.tsx src/components/PaletteHost.tsx src/components/chat/AttachmentChip.test.tsx src/components/chat/AttachmentChip.tsx src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatInItsWindow.test.tsx src/components/chat/ChatInItsWindow.tsx src/components/chat/ChatPanel.own-window.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.draft-files.test.tsx src/components/chat/ChatView.held-answer.test.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.own-window.test.tsx src/components/chat/ChatView.refill.test.tsx src/components/chat/ChatView.sends.test.tsx src/components/chat/ChatView.tsx src/components/chat/ChatWindowNotice.tsx src/components/chat/ChatWindowStatus.test.tsx src/components/chat/ChatWindowStatus.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/chat/decision/DecisionSideChat.test.tsx src/components/chat/decision/DecisionSideChat.tsx src/components/chat/decision/host.test.tsx src/components/chat/decision/host.ts src/components/chat/use-queued-edits.test.tsx src/components/chat/use-queued-edits.ts src/components/onboarding/example-prompt.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.pinned.test.tsx src/components/sidebar/ConversationSidebar.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/UndoNotice.tsx src/components/sidebar/UnreadPinned.tsx src/components/sidebar/UnsentChatRow.tsx src/components/sidebar/unsent-chat-row.css src/components/sidebar/use-undoable-list.test.tsx src/components/sidebar/use-undoable-list.ts src/components/workspace/WindowTitle.test.tsx src/components/workspace/WindowTitle.tsx src/components/workspace/WorkspaceHeader.tsx src/hooks/lib/draft-join.ts src/hooks/lib/draft-sync.ts src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.draft-saves.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.own-window.test.tsx src/hooks/use-conversations.single.test.tsx src/hooks/use-conversations.test.ts src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/hooks/use-hash-route.test.ts src/hooks/use-hash-route.ts src/hooks/use-keybindings.ts src/hooks/use-single-conversations.ts src/hooks/use-unsent-chats.ts src/hooks/use-unsent-rows.test.tsx src/hooks/use-unsent-rows.ts src/hooks/use-workspace-tabs.ts src/lib/app-shell.test.ts src/lib/app-shell.ts src/lib/attachments/draft-attachments.test.ts src/lib/attachments/draft-attachments.ts src/lib/attachments/store.test.ts src/lib/attachments/store.ts src/lib/attachments/stored-name.test.ts src/lib/attachments/stored-name.ts src/lib/backend/real-harness.test.ts src/lib/backend/real.ts src/lib/backend/types.ts src/lib/browser-list-state.ts src/lib/chat-draft-seeds.ts src/lib/chat-list-arrangement.ts src/lib/chat-main-windows.ts src/lib/chat-places.ts src/lib/chat-sends.ts src/lib/chat-window-browser.test.ts src/lib/chat-window-browser.ts src/lib/chat-window-hint.ts src/lib/chat-window-identity.test.ts src/lib/chat-window-identity.ts src/lib/chat-window-layout.ts src/lib/chat-window-leaving.test.tsx src/lib/chat-window-leaving.ts src/lib/chat-window-messages.ts src/lib/chat-window-target.test.ts src/lib/chat-window-target.ts src/lib/chat-window-times.ts src/lib/chat-windows-context.tsx src/lib/chat-windows.drafts.test.ts src/lib/chat-windows.test.ts src/lib/chat-windows.testkit.ts src/lib/chat-windows.ts src/lib/composer-insert.ts src/lib/composer-refill.ts src/lib/conversations-context.tsx src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/join-drafts.test.ts src/lib/join-drafts.ts src/lib/keybindings/registry.ts src/lib/live-drafts.test.tsx src/lib/live-drafts.ts src/lib/pinned-conversations.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts src/lib/storage.ts src/lib/telemetry.test.ts src/lib/telemetry.ts src/lib/undo-offers.test.ts src/lib/undo-offers.ts src/lib/unsent-chats.ts src/lib/unsent-elsewhere.test.ts src/lib/unsent-elsewhere.ts src/lib/unsent-files.test.ts src/lib/unsent-files.ts src/lib/workspace-layout.test.ts src/lib/workspace-layout.ts src/lib/workspace-tabs.ts src/main.tsx src/types/chat.ts vite.config.ts && pnpm exec biome format src/components/chat/ChatAside.tsx" }
-    name: "${{ matrix.pr }}: ${{ matrix.what }}"
+          - { what: address, at: b2aa3587de7402f55a8a3bb18f0be52c2dfc71f3 }
+          - { what: drafts, at: 42beb9171f58f144251883476154adfa1a0d1db9 }
+    name: "files: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - name: Run it
+      - name: The file three times, the shared names, then with the machine busy
         working-directory: ade/web
-        run: ${{ matrix.run }}
+        run: |
+          set -e; t() { pnpm exec vitest run src/hooks/use-conversations.new-draft.test.tsx src/lib/attachments/stored-name.test.ts; }
+          t; t; for i in $(seq 8); do (timeout 400 sh -c 'while :; do :; done' &) ; done; t
+  names:
+    name: "session-manager: the shared names, and all its tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 42beb9171f58f144251883476154adfa1a0d1db9 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
+          cd session-manager && cargo test --locked --lib names && cargo test --locked --all-features && cargo clippy --locked --all-targets --all-features -- -D warnings
+          cd .. && pip install -q pytest && python3 -m pytest -q .github/scripts/tests/test_discover_changed_workers.py
