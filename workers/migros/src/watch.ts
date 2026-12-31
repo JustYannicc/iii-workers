@@ -6,7 +6,12 @@
 // tries again, never sooner. A change whose raise failed is not kept as seen, so the next look
 // finds and raises it again.
 import { DateTime, Duration, Effect, Layer, Schema } from "effect";
-import { EvlogLogger, implement, raise as raiseEvent } from "iii-effect";
+import {
+  EvlogLogger,
+  implement,
+  raise as raiseEvent,
+  sayOnChange,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
@@ -121,16 +126,24 @@ const skip =
 
 /**
  * Run one part of a look; its failure is noted and the rest goes on. A part that fails keeps what
- * the last look saw for it, so nothing is raised twice and nothing is lost.
+ * the last look saw for it, so nothing is raised twice and nothing is lost. The look itself then
+ * succeeds, so the log says by the failure's name when a part starts to fail and when it is over.
  */
 const part = <A, R>(
   name: string,
+  whose: string | undefined,
   skipped: Record<string, string>,
   effect: Effect.Effect<A, Failure, R>
 ) =>
   effect.pipe(
     Effect.map((value): A | undefined => value),
-    Effect.catch(skip(skipped, name))
+    Effect.catch(skip(skipped, name)),
+    Effect.tap(() =>
+      sayOnChange(
+        `looking at ${name} of ${whose ?? "the default account"}`,
+        skipped[name]
+      )
+    )
   );
 
 /**
@@ -145,7 +158,7 @@ const lookAtCart = (
 ) =>
   Effect.gen(function* cartLook() {
     const tag = account === undefined ? {} : { account };
-    const looked = yield* part("cart", skipped, cartLookedAt(account));
+    const looked = yield* part("cart", account, skipped, cartLookedAt(account));
     if (looked === undefined) {
       return wasOut;
     }
@@ -204,7 +217,12 @@ const lookAtSlots = (
         continue;
       }
       const known = told[watch.id] ?? [];
-      const found = yield* part(`watch ${watch.id}`, skipped, slotsOf(watch));
+      const found = yield* part(
+        `watch ${watch.id}`,
+        isVisitors(watch) ? "a visitor" : watch.account,
+        skipped,
+        slotsOf(watch)
+      );
       if (found === undefined) {
         seen[watch.id] = known;
         continue;
@@ -277,7 +295,12 @@ export const look = (
     const skipped: Record<string, string> = {};
     const tag = account === undefined ? {} : { account };
 
-    const orders = yield* part("orders", skipped, ordersOf(account, 20));
+    const orders = yield* part(
+      "orders",
+      account,
+      skipped,
+      ordersOf(account, 20)
+    );
     const seenOrders: Record<string, OrderState> =
       orders === undefined ? { ...before.orders } : {};
     const untold = orders === undefined ? [...(before.untold ?? [])] : [];

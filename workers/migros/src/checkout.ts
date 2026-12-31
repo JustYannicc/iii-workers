@@ -61,7 +61,7 @@ const price = (
   address: string | undefined
 ) =>
   Effect.gen(function* pricing() {
-    const cart = { id: yield* cartId(account) };
+    const cart = { id: String(yield* cartId(account)) };
     const request = routes.summary(account, {
       addressId: address,
       shoppingListId: cart.id,

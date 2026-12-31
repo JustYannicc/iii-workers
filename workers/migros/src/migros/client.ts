@@ -1,7 +1,7 @@
 // One request to the shop, its answer checked and decoded, and what it was about on the wide
 // event. Only the route's name and the status go on the event: never a body, which holds the
 // person's own data.
-import { Effect, Schema, SchemaIssue } from "effect";
+import { Effect, Predicate, Schema, SchemaIssue } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { NotFound, ShopRefused, UnexpectedAnswer } from "../contracts.ts";
@@ -98,19 +98,57 @@ export const answered =
 export const send = (request: ShopRequest, missing?: Missing) =>
   exchange(request).pipe(Effect.flatMap(answered(missing)));
 
-/** The fields that did not fit, by name alone: never the answer's own words. */
+/** The fields that did not fit, by name and by the kind of what stands there: never its words. */
 const misfits = SchemaIssue.makeFormatterStandardSchemaV1();
 /** Which entry of a list it was says nothing, and would name each of them. */
 const ENTRY = /^\d+$/u;
-const placesOf = (issue: SchemaIssue.Issue) =>
+
+/** What `web-sessions` puts in place of a value it takes for a credential. */
+const WITHHELD = "[withheld]";
+
+/** An answer comes as JSON; anything else stands for nothing. */
+const isJson = Schema.is(Schema.Json);
+
+/** What stands where something else was expected, by its kind alone. */
+const kindOf = (value: Schema.Json | undefined) => {
+  if (value === undefined) {
+    return "missing";
+  }
+  if (Predicate.isString(value)) {
+    return value === WITHHELD ? "withheld by web-sessions" : "text";
+  }
+  if (Predicate.isNumber(value)) {
+    return "a number";
+  }
+  if (Predicate.isBoolean(value)) {
+    return "yes or no";
+  }
+  if (Array.isArray(value)) {
+    return "a list";
+  }
+  return value === null ? "null" : "an object";
+};
+
+const placesOf = (issue: SchemaIssue.Issue, body: Schema.Json | undefined) =>
   [
     ...new Set(
-      misfits(issue).issues.map(({ path }) =>
-        (path ?? [])
-          .map(String)
+      misfits(issue).issues.flatMap(({ path }) => {
+        const keys = (path ?? []).map(String);
+        if (keys.length === 0) {
+          return [];
+        }
+        let found = body;
+        for (const key of keys) {
+          const next = Predicate.hasProperty(found, key)
+            ? found[key]
+            : undefined;
+          found = isJson(next) ? next : undefined;
+        }
+        const place = keys
           .map((key) => (ENTRY.test(key) ? "*" : key))
-          .join(".")
-      )
+          .join(".");
+        return [`${place}: ${kindOf(found)}`];
+      })
     ),
   ].slice(0, 10);
 
@@ -124,7 +162,7 @@ export const decode =
     Schema.decodeUnknownEffect(schema)(body, { errors: "all" }).pipe(
       // Never the issue's message: it quotes the answer, which holds the person's own data.
       Effect.mapError(({ issue }) => {
-        const places = placesOf(issue).filter((place) => place !== "");
+        const places = placesOf(issue, isJson(body) ? body : undefined);
         const at = places.length === 0 ? "" : ` (at ${places.join(", ")})`;
         return new UnexpectedAnswer({
           reason: `the answer is not in the shape this worker reads${at}`,
