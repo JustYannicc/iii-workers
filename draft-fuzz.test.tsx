@@ -25,8 +25,14 @@ vi.mock('@/lib/sessions/api', async (original) => ({
 type News = Record<string, (event: unknown) => void>
 /** Every browser that is open hears the news. */
 const heard = new Set<News>()
+/** ALONE=1: the other browser alone is cut off, and the first one sends meanwhile. */
+const ALONE = process.env.ALONE === '1'
+/** What the first browser listens with. Everything else is the other one's. */
+const mine = new Set<unknown>()
+let isOtherCut = false
 const news = (what: string, event: unknown) => {
-  for (const one of [...heard]) one[what]?.(event)
+  for (const one of [...heard])
+    if (!isOtherCut || mine.has(one)) one[what]?.(event)
 }
 vi.mock('@/lib/sessions/events', () => ({
   subscribeSessionDirectory: (_c: unknown, h: News) => {
@@ -217,6 +223,9 @@ async function run(seed: number, withFile: boolean) {
   await act(async () => {
     close = api.watchConversation('s_1')
   })
+  isOtherCut = false
+  mine.clear()
+  for (const one of [...heard, ...lines]) mine.add(one)
   const wait = (ms: number) =>
     act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
   const text = () => api.getDraftText('s_1') ?? ''
@@ -347,6 +356,38 @@ async function run(seed: number, withFile: boolean) {
       wrong += ` | ${seen.join(' | ')}`
     }
   }
+  let sentInCut = 0
+  /** The other browser's connection goes, this one sends, and it comes back. */
+  const cutOther = async () => {
+    const theirs = [...lines].filter((line) => !mine.has(line))
+    if (!theirs.length || [...mine].some((one) => !heard.has(one as News) && !lines.has(one as never)))
+      throw new Error('whose connection is whose is not clear')
+    const had = other.getDraftText('s_1') ?? ''
+    say(`CUT OTHER, it shows ${JSON.stringify(had)}`)
+    isOtherCut = true
+    await act(async () => {
+      for (const line of theirs) line('disconnected')
+    })
+    await wait(random() * 5_000)
+    if (random() < 0.3) await write(`words ${(n += 1)} of this run`)
+    if (typed && random() < 0.85) {
+      if (had && typed.startsWith(had)) sentInCut += 1
+      await send()
+    }
+    await wait(random() * 8_000)
+    if (random() < 0.3) await write(`words ${(n += 1)} of this run`)
+    isOtherCut = false
+    await act(async () => {
+      for (const line of [...lines].filter((one) => !mine.has(one))) line('connected')
+    })
+    say('BACK OTHER')
+    await wait(4 * SLOW + 12_000)
+    check('after the other was cut off')
+    const shown = other.getDraftText('s_1') ?? ''
+    say(`OTHER shows ${JSON.stringify(shown)}`)
+    if (!wrong && shown && shown !== typed && [...sent].some((one) => one.startsWith(shown)))
+      wrong = `the other browser shows SENT ${JSON.stringify(shown)} after it was cut off, typed ${JSON.stringify(typed)}`
+  }
   if (TWO) await lookThere()
   if (withFile) {
     await wait(random() * 6000)
@@ -356,6 +397,8 @@ async function run(seed: number, withFile: boolean) {
   for (let step = 0; step < 7 && !wrong; step++) {
     if (TWO && random() < 0.5) await lookThere()
     if (BREAKS && random() < 0.3) await breakOff()
+    if (ALONE && closeOther && random() < 0.6) await cutOther()
+    if (wrong) break
     if (process.env.AWAY && random() < 0.35) {
       awayUntil = Date.now() + 500 + random() * 12_000
       say(`AWAY for ${awayUntil - Date.now()}`)
@@ -398,7 +441,7 @@ async function run(seed: number, withFile: boolean) {
   // Or it stands in the session, and comes with the next reload.
   const sentHeld =
     wrong.startsWith('the session') && sent.has(draft ?? '')
-  return { wrong, log, sentBack, sentHeld, stale }
+  return { wrong, log, sentBack, sentHeld, stale, sentInCut }
 }
 
 for (const withFile of [false, true])
@@ -412,9 +455,9 @@ for (const withFile of [false, true])
     const apart = { intact: 0, intactWrong: 0, cut: 0, cutWrong: 0 }
     const keptAfterCut: string[] = []
     const faults: string[] = []
-    const did = { breaks: 0, phone: 0, sends: 0, others: 0 }
+    const did = { sentInCut: 0, cutAlone: 0, breaks: 0, phone: 0, sends: 0, others: 0 }
     for (let seed = FROM; seed < FROM + RUNS; seed++) {
-      const { wrong, log, sentBack, sentHeld, stale } = await run(seed, withFile)
+      const { wrong, log, sentBack, sentHeld, stale, sentInCut } = await run(seed, withFile)
       if (stale) unsent += 1
       for (const line of log) {
         if (line.endsWith(' BREAK')) did.breaks += 1
@@ -422,7 +465,9 @@ for (const withFile of [false, true])
         if (line.includes(' SEND ')) did.sends += 1
         if (line.includes(' OTHER ')) did.others += 1
       }
-      const wasCut = log.some((line) => line.endsWith(' BREAK'))
+      const wasCut = log.some((line) => line.endsWith(' BREAK') || line.includes(' CUT OTHER'))
+      did.sentInCut += sentInCut
+      if (log.some((line) => line.includes(' CUT OTHER'))) did.cutAlone += 1
       apart[wasCut ? 'cut' : 'intact'] += 1
       if (!wrong) continue
       apart[wasCut ? 'cutWrong' : 'intactWrong'] += 1

@@ -1,4 +1,4 @@
-name: "Sunday's final version: real browsers and random rounds, cut and intact connections counted apart"
+name: "The second browser is cut off while the first one sends: the final version beside step F"
 on:
   push:
     branches: ["proof/**"]
@@ -7,71 +7,17 @@ permissions:
 env:
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  look:
-    name: ${{ matrix.what }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "the new box writes, the classic one looks, and back", key: rich-classic, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: classic, judged: "yes" }
-          - { what: "the new box on both sides", key: rich-rich, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: rich, judged: "yes" }
-          - { what: "WITHOUT the repair, only to compare: its faults don't turn this red", key: before, commit: c0c6c45770927919b744cf06b489f7f08c8d226d, a: rich, b: classic, judged: "no" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { COMMIT: "${{ matrix.commit }}", BOX_A: "${{ matrix.a }}", BOX_B: "${{ matrix.b }}" }
-    steps:
-      - name: Get the commit and the look
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
-          git show "$GITHUB_SHA:two.mjs" > ade/web/two.mjs; git show "$GITHUB_SHA:model.mjs" > "$RUNNER_TEMP/model.mjs"; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: iii's engine and its released workers
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
-          nohup node "$RUNNER_TEMP/model.mjs" > "$RUNNER_TEMP/model.log" 2>&1 &
-          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
-      - name: Packages, a browser
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs
-          # The dev server's own annotation toolbar stands over Send on a phone; no build has it.
-          sed -i 's/^const DevAgentation = import.meta.env.DEV$/const DevAgentation = false/' src/main.tsx && grep -q '^const DevAgentation = false' src/main.tsx
-          pnpm exec playwright install --with-deps chromium
-      - name: The console, from this commit's source
-        working-directory: ade/web
-        run: |
-          for i in $(seq 200); do $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && break; sleep 2; done
-          $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
-          III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
-          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/vite.log"; exit 1
-      - name: Look
-        working-directory: ade/web
-        run: |
-          timeout 1500 node two.mjs "$RUNNER_TEMP/pictures" 14 && exit 0
-          tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; tail -8 "$RUNNER_TEMP/model.log"
-          [ "${{ matrix.judged }}" = no ]
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
-        with: { name: "pictures-${{ matrix.key }}", path: "${{ runner.temp }}/pictures", retention-days: 3 }
   rounds:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 3", set: "SLOW=3000 FROM=73000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "round 72062 alone: has to be clean now", set: "RUNS=1 SLOW=3000 FROM=72062", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "a session worker that goes away", set: "AWAY=1 SLOW=1500 FROM=80000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "WITHOUT the repair: the test has to see it, so faults are right here", set: "SLOW=3000 FROM=71000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "must-fail" }
+          - { what: "final: the second browser alone is cut off, part 1", set: "ALONE=1 SLOW=3000 FROM=81000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
+          - { what: "final: the second browser alone is cut off, part 2", set: "ALONE=1 SLOW=3000 FROM=82000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
+          - { what: "final: the second browser alone is cut off, part 3", set: "ALONE=1 SLOW=3000 FROM=83000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
+          - { what: "step F: the second browser alone is cut off, part 1", set: "ALONE=1 SLOW=3000 FROM=81000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
+          - { what: "step F: the second browser alone is cut off, part 2", set: "ALONE=1 SLOW=3000 FROM=82000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
+          - { what: "step F: the second browser alone is cut off, part 3", set: "ALONE=1 SLOW=3000 FROM=83000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
