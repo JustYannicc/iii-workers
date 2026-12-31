@@ -12,10 +12,7 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { name: "console checks, agents manage chats", commit: 6c6bfac3af64bba5697ad0422f55cab35fd6f864, dir: ade/web, run: "pnpm exec biome check src/hooks/use-chat-settings.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ManageChatsRow.stories.tsx src/pages/Configuration/tabs/ManageChatsRow.test.tsx src/pages/Configuration/tabs/ManageChatsRow.tsx; a=$?; pnpm typecheck; b=$?; pnpm exec eslint src/hooks/use-chat-settings.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ManageChatsRow.stories.tsx src/pages/Configuration/tabs/ManageChatsRow.test.tsx src/pages/Configuration/tabs/ManageChatsRow.tsx; exit $((a + b + $?))" }
-          - { name: "console tests 1, agents manage chats", commit: 6c6bfac3af64bba5697ad0422f55cab35fd6f864, dir: ade/web, run: "pnpm exec vitest run --shard=1/2" }
-          - { name: "console tests 2, agents manage chats", commit: 6c6bfac3af64bba5697ad0422f55cab35fd6f864, dir: ade/web, run: "pnpm exec vitest run --shard=2/2" }
-          - { name: "harness, agents manage chats", commit: 6c6bfac3af64bba5697ad0422f55cab35fd6f864, dir: harness, engine: 0.28.0, run: "cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "harness, agents manage chats", commit: a1b8dcadf4133c62e04c74038bd594ce7361155f, dir: harness, engine: 0.28.0, run: "cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
