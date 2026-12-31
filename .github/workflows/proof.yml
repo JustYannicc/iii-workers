@@ -24,6 +24,7 @@ jobs:
           - { worker: provider-claude-code, what: the chat titles, commit: 388f636d36d27ccc729ba7e23a013c10e8850f1f }
           - { worker: home, what: the chat titles, commit: 388f636d36d27ccc729ba7e23a013c10e8850f1f }
           - { worker: llm-router, what: the kinds of text, commit: b44d0b18eb2538962628ef21ea36a2024f89fba3 }
+          - { worker: llm-router, what: "the page for texts", commit: 3f1c088354c231c60dbc6cfd0d7220e285818ac2 }
           - { worker: harness, what: the switches, commit: ab5eafd39e28cde6df8749422dd0c9aaa24fb6f1 }
           - { worker: harness, what: the switches and their page, commit: 5ec64c0a603dbe16c278bb77125cff3d83dbc915 }
           - { worker: iii-directory, what: the switches, commit: ab5eafd39e28cde6df8749422dd0c9aaa24fb6f1 }
@@ -149,3 +150,20 @@ jobs:
       - run: pip install -q pytest pyyaml jsonschema && python3 -m pytest -q .github/scripts/tests/test_worker_compose.py .github/scripts/tests/test_rust_ci_workflows.py
       - env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  router-page:
+    name: the router's page with the settings for texts, types, tests, build, style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3f1c088354c231c60dbc6cfd0d7220e285818ac2 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: llm-router/ui
+        shell: bash {0}
+        run: |
+          pnpm exec tsc --noEmit; a=$?
+          pnpm test; b=$?
+          pnpm run build; c=$?
+          npx --yes @biomejs/biome@2.4.10 check src/writing page.tsx styles.css; d=$?
+          echo "types $a, tests $b, build $c, style $d"; exit $((a + b + c + d))
