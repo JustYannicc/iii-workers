@@ -19,7 +19,7 @@ const token = readFileSync(join(person, '.config/iii/secrets/manager.token'), 'u
 for (const [name, v] of [[NAME, value], ['SHOP_PASSWORD', `madeup-${randomBytes(9).toString('hex')}`]]) call('secrets::set', { name, value: v, consumers: ['github'], manager_token: token })
 
 const browser = await chromium.launch()
-const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, colorScheme: 'dark', deviceScaleFactor: 2 })
+const context = await browser.newContext({ viewport: { width: 2100, height: 900 }, colorScheme: 'dark', deviceScaleFactor: 2 })
 await context.addInitScript(() => localStorage.setItem('iii-composer', 'rich'))
 const page = await context.newPage(); page.setDefaultTimeout(20_000)
 page.on('pageerror', (e) => problems.push(e.message.slice(0, 300)))
