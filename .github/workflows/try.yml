@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: "the shared terminal", sha: 752c6fe34a4e769592b1df219212c7641d81ece8 }
-          - { name: "a terminal in every chat", sha: 0639d39245f5761530a1de3e5f31c81d05066800 }
-          - { name: "the other terminals", sha: e9799418d2b44ea6636f32e234331112776aa877 }
+          - { name: "the shared terminal", sha: f3c02d4e833be0a12338311a05268732f4a6d44a }
+          - { name: "a terminal in every chat", sha: 9f5c3a3692d4a44858b1eea94024c501b56ab481 }
+          - { name: "the other terminals", sha: a965d7fdab23d21db39004d2b212fc547c769b9d }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -51,8 +51,8 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: "the shared terminal", sha: 752c6fe34a4e769592b1df219212c7641d81ece8 }
-          - { name: "with all three", sha: e9799418d2b44ea6636f32e234331112776aa877 }
+          - { name: "the shared terminal", sha: f3c02d4e833be0a12338311a05268732f4a6d44a }
+          - { name: "with all three", sha: a965d7fdab23d21db39004d2b212fc547c769b9d }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
@@ -68,6 +68,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo test --locked --lib "pty::"
+          cargo test --locked --test traces
           cargo clippy --locked --all-targets --all-features -- -D warnings
   ade:
     name: the console's worker, with all three
@@ -75,7 +76,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e9799418d2b44ea6636f32e234331112776aa877 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a965d7fdab23d21db39004d2b212fc547c769b9d && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
