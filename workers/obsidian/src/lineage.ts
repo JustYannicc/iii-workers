@@ -6,6 +6,7 @@
 import { Effect } from "effect";
 
 import { agent, deviceAuthor } from "./context.ts";
+import { bringBack, restore } from "./contracts.ts";
 import { gitFields, gitText } from "./git.ts";
 import { MAIN } from "./repository.ts";
 
@@ -57,6 +58,8 @@ interface FileChange {
 
 interface Step {
   readonly by: Change;
+  /** Whether it brought a text back: only the worker writes such a message. */
+  readonly bringsBack: boolean;
   readonly changes: FileChange[];
 }
 
@@ -83,6 +86,9 @@ const removerOf = (email: string): Remover => {
   return email === AGENT ? "agent" : "folder";
 };
 
+/** How the message of a change begins that brought a text back (`write`, writes.ts). */
+const BROUGHT = [restore, bringBack].map(({ id }) => `${id} `);
+
 /** What each change that landed on main did to the files, the oldest first. */
 const stepsOf = (dir: string) =>
   gitFields(
@@ -96,7 +102,7 @@ const stepsOf = (dir: string) =>
       "--raw",
       "--no-renames",
       "--no-abbrev",
-      `--format=${RECORD}%ae${UNIT}%an${UNIT}%cI${UNIT}%H`,
+      `--format=${RECORD}%ae${UNIT}%an${UNIT}%cI${UNIT}%H${UNIT}%s`,
       MAIN,
     ],
     { accept: [128] }
@@ -116,9 +122,8 @@ const stepsOf = (dir: string) =>
           });
           raw = undefined;
         } else if (text.startsWith(RECORD)) {
-          const [email = "", name = "", time = "", commit = ""] = text
-            .slice(1)
-            .split(UNIT);
+          const [email = "", name = "", time = "", commit = "", said = ""] =
+            text.slice(1).split(UNIT);
           steps.push({
             by: {
               by: removerOf(email),
@@ -127,6 +132,7 @@ const stepsOf = (dir: string) =>
               order: steps.length,
               time: time.trim(),
             },
+            bringsBack: BROUGHT.some((begins) => said.startsWith(begins)),
             changes: [],
           });
         } else if (text.startsWith(":")) {
@@ -178,20 +184,28 @@ export const otherNames = (notes: readonly Note[], path: string) => {
 
 /**
  * The note that went and has this text: one that went with it is that note, moved; one that went
- * before is that note, brought back to a place of its own, or anywhere if the text tells it.
+ * before is that note, brought back to a place of its own, or anywhere if the text tells it. An
+ * older text of it tells it only when it was brought back: a note written anew from the same
+ * template is another one, and the one that was deleted has to stay in the bin.
  */
 const sameAs = (
   after: string,
   path: string,
   gone: readonly Note[],
   notes: readonly Note[],
-  telling: ReadonlySet<string>
+  { bringsBack, telling }: { bringsBack: boolean; telling: ReadonlySet<string> }
 ) => {
   const went = ({ blob, deleted }: Note) =>
     after !== EMPTY && blob === after && deleted !== undefined;
   return (
     gone.find(went) ??
     notes.findLast((each) => went(each) && each.paths.has(path)) ??
+    (bringsBack && after !== EMPTY
+      ? notes.findLast(
+          ({ blobs, deleted, paths }) =>
+            deleted !== undefined && paths.has(path) && blobs.has(after)
+        )
+      : undefined) ??
     (telling.has(after) ? notes.findLast(went) : undefined)
   );
 };
@@ -232,7 +246,7 @@ const follow = (steps: readonly Step[], telling: ReadonlySet<string>) => {
     note.deleted = undefined;
     live.set(path, note);
   };
-  for (const { by, changes } of steps) {
+  for (const { bringsBack, by, changes } of steps) {
     const gone: Note[] = [];
     for (const { after, path } of changes) {
       const note = after === undefined ? live.get(path) : undefined;
@@ -247,7 +261,10 @@ const follow = (steps: readonly Step[], telling: ReadonlySet<string>) => {
       if (after !== undefined && note !== undefined) {
         has(note, path, after, by);
       } else if (after !== undefined) {
-        const same = sameAs(after, path, gone, notes, telling);
+        const same = sameAs(after, path, gone, notes, {
+          bringsBack,
+          telling,
+        });
         const next = same ?? {
           blob: after,
           blobs: new Set<string>(),

@@ -240,6 +240,13 @@ test("a version comes back in one call, under the note's name now, as the person
   assert.equal(after.versions.length, versions.length + 1);
   const last = after.versions.at(-1);
   assert.deepEqual([last?.by, last?.name, last?.now], ["device", "iii", true]);
+  // The first one says the same, but it is not the one the note is at.
+  assert.deepEqual(
+    after.versions.filter(({ now }) => now).map(({ commit }) => commit),
+    [last?.commit]
+  );
+  assert.equal(after.versions[0]?.same, true);
+  assert.equal(after.versions[1]?.same, false);
   // And forward again: what was replaced is a version like any other.
   await page(
     root,
@@ -267,6 +274,13 @@ test("a deleted note comes back where it was, unless its place is taken", async 
   assert.equal(written.created, true);
   assert.equal(await inFolder(root, "Plan.md"), "one\n");
   const { notes } = await page(root, call(pageNotes, {}));
+  // It is that note again, not another one beside the deleted one.
+  assert.deepEqual(
+    notes
+      .filter(({ path }) => path === "Plan.md")
+      .map(({ deleted, id, versions }) => [deleted, id, versions]),
+    [[false, plan.id, 3]]
+  );
   const side = notes.find(({ deleted, path }) => deleted && path === "Side.md");
   const { versions } = await page(
     root,

@@ -217,7 +217,7 @@ const VersionRow = ({
               {isShown ? "Hide" : "Show"}
             </Button>
           )}
-          {version.now || version.erased ? null : (
+          {version.same || version.erased ? null : (
             <Button
               disabled={!fresh || bringing.waiting}
               onClick={() => {

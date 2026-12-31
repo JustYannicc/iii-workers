@@ -64,8 +64,12 @@ const VersionSchema = Schema.Struct({
   erased: Schema.Boolean.annotate({
     description: "Its text was erased for good",
   }),
-  now: Schema.Boolean.annotate({ description: "The text it has now" }),
+  now: Schema.Boolean.annotate({ description: "The one it is at now" }),
   path: Schema.String.annotate({ description: "Where it was then" }),
+  same: Schema.Boolean.annotate({
+    description:
+      "It says what the file says now, so bringing it back changes nothing",
+  }),
 });
 export type Version = typeof VersionSchema.Type;
 

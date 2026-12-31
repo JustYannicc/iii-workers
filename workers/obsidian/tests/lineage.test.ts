@@ -136,6 +136,43 @@ test("a note written anew under an old name is another one, and one brought back
   ]);
 });
 
+test("a deleted note brought back with an older text is that note, one written anew with it is not", async () => {
+  const root = await vault({});
+  await ok(
+    root,
+    Effect.gen(function* writtenAnew() {
+      yield* call(create, { content: "one\n", path: "Plan" });
+      yield* call(append, { path: "Plan", text: "two" });
+      yield* call(remove, { path: "Plan" });
+      yield* call(create, { content: "one\n", path: "Plan" });
+    })
+  );
+  assert.deepEqual(await told(root), [
+    "Plan.md | 1 texts",
+    "Plan.md | 2 texts | gone by agent Agent",
+  ]);
+  await ok(
+    root,
+    Effect.gen(function* olderTextBack() {
+      yield* call(create, { content: "a\n", path: "Bees" });
+      const { commit } = yield* call(append, { path: "Bees", text: "b" });
+      yield* call(append, { path: "Bees", text: "c" });
+      yield* call(remove, { path: "Bees" });
+      yield* call(restore, { path: "Bees", revision: commit });
+    })
+  );
+  assert.deepEqual(await told(root), [
+    "Bees.md | 3 texts",
+    "Plan.md | 1 texts",
+    "Plan.md | 2 texts | gone by agent Agent",
+  ]);
+  const { notes } = await ok(root, call(bin, {}));
+  assert.deepEqual(
+    notes.map(({ path, versions }) => [path, versions]),
+    [["Plan.md", 1]]
+  );
+});
+
 test("two notes made from one template stay two, whichever goes first", async () => {
   const template = "# Day\n\n- [ ] \n";
   const root = await vault({ "Mon.md": template });
