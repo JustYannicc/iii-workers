@@ -52,4 +52,7 @@ if got:
     show("now:", repr(text())); osa('tell application "Finder" to activate'); time.sleep(4); show("words:", hex_("vocabulary", "list", "--json")[1][:600])
 show("\n4. Text taken instead of pasted"); before = text(); osa('tell application "TextEdit" to activate'); time.sleep(1)
 show(hex_("dictation", "start")); subprocess.run(["afplay", "c1.wav"]); show("handed over:", hex_("dictation", "stop", "--print")); time.sleep(2); show("document unchanged:", before == text())
+show("\n5. Escape while its window is hidden")
+show(hex_("dictation", "start")); time.sleep(2); osa('tell application "System Events" to key code 53'); time.sleep(1)
+show("after Escape:", json.loads(hex_("status", "--json")[1])["capture"], hex_("dictation", "stop")); show("document unchanged:", before == text())
 subprocess.run(["screencapture", "-x", "screen.png"]); show(hex_("quit", "--force"))
