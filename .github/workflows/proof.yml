@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 31dd7b27a95e148d5c32dcdd529eb1cbf69f9a66
+  COMMIT: d00615664e1b57f46e73622356bbb70b157ca355
   BASE: 7d05b7027b323c85d5da3e685e8e9cbd2b4589c0
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
