@@ -16,7 +16,7 @@ jobs:
     steps:
       - &code
         name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8a7ef442464c8c1664677ac296a6b7a242f6503b && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 49ca9ac88440221389336eb02e566129e87b3047 && git checkout -q FETCH_HEAD && git log --oneline -1
       - &packages
         name: Packages
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd ade/web && node scripts/generate-vendor-shims.mjs)
@@ -27,7 +27,7 @@ jobs:
         if: success() || failure()
         working-directory: ade/web
         run: |
-          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 02c64e0d661bf6bd51f631f5cf475a3d3c618934
           F=$(git diff --name-only --relative --diff-filter=d FETCH_HEAD HEAD -- . | grep -E '\.(ts|tsx|css|mjs)$')
           echo "$F" | wc -l; pnpm exec biome format --write $F >/dev/null; echo "--- FORMATTING"; git diff; git checkout -q .; echo "--- END"; pnpm lint:design; pnpm exec biome check --max-diagnostics=60 $(echo "$F" | grep -v "ui/Select.tsx")
       - name: Words
@@ -62,3 +62,16 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with: { name: shots, path: "${{ runner.temp }}/shots", retention-days: 3 }
+  rust:
+    name: the ADE's settings on the engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *code
+      - *packages
+      - name: Its page
+        working-directory: ade/web
+        run: pnpm build
+      - name: Its tests
+        working-directory: ade
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo test --locked configuration
