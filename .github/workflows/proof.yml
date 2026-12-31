@@ -6,11 +6,11 @@ permissions:
   contents: read
 jobs:
   types:
-    name: "what is typed goes behind a chip: types and style"
+    name: "what is typed or attached goes behind a chip: types and style"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 3ab1348db17472ec2448cf31cd1a5987f8153c78
+      COMMIT: c18523746fb66e7c71fa364623e908fb8a211dc5
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -21,15 +21,15 @@ jobs:
       - name: Run
         run: |
           cd work/ade/web; set +e
-          npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts; b=$?; npx eslint --quiet $(echo src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts | tr ' ' '
+          npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts; b=$?; npx eslint --quiet $(echo src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/writing-key.ts | tr ' ' '
 ' | grep -v test); e=$?
           echo "types $y $z biome $b eslint $e"; [ $((y + z + b + e)) = 0 ]
   tests:
-    name: "what is typed goes behind a chip: the tests"
+    name: "what is typed or attached goes behind a chip: the tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 3ab1348db17472ec2448cf31cd1a5987f8153c78
+      COMMIT: c18523746fb66e7c71fa364623e908fb8a211dc5
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
