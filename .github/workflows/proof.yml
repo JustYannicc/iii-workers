@@ -17,7 +17,7 @@ jobs:
     defaults: { run: { shell: bash, working-directory: "${{ matrix.worker }}" } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 21b139913d0e37704ae4be0047f6e0eac19fb6a6 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 04a338820a5096c367459b352a0f38384bf2b340 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
