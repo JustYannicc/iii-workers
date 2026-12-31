@@ -1,86 +1,26 @@
-name: The three terminal pull requests, each with everything that came into it
+name: The sign-in window's dark terminal, a variant of the shared one
 on:
   push:
-    branches: ["proof/terminal-groups-4"]
+    branches: ["proof/terminal-groups-5"]
 permissions:
   contents: read
 jobs:
-  pages:
-    name: pages of ${{ matrix.part.name }}
+  page:
+    name: ${{ matrix.part.name }}
     strategy:
       fail-fast: false
       matrix:
         part:
-          - { name: "the shared terminal", sha: f3c02d4e833be0a12338311a05268732f4a6d44a }
-          - { name: "a terminal in every chat", sha: 9f5c3a3692d4a44858b1eea94024c501b56ab481 }
-          - { name: "the other terminals", sha: a965d7fdab23d21db39004d2b212fc547c769b9d }
+          - { name: "design lint, #3531", sha: 201ea7bfa69e7b49645f722e5b742a4a9758d593, run: "pnpm --filter chat-app lint:design" }
+          - { name: "design lint, #3516", sha: 9f5c3a3692d4a44858b1eea94024c501b56ab481, run: "pnpm --filter chat-app lint:design" }
+          - { name: "types and format", sha: 201ea7bfa69e7b49645f722e5b742a4a9758d593, run: "cd ade/web && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec biome check src/components/ui/terminal/SharedTerminal.tsx src/components/ui/terminal/SharedTerminal.test.tsx src/components/chat/AcpSignInTerminal.tsx src/components/chat/AcpSignInTerminal.test.tsx" }
+          - { name: "the console's tests", sha: 201ea7bfa69e7b49645f722e5b742a4a9758d593, run: "cd ade/web && pnpm test" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
+    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.sha }} && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: The IDE's page
-        if: always()
-        working-directory: ide/ui
-        run: |
-          pnpm exec vitest run
-          pnpm run build
-      - name: The console, types
-        if: always()
-        working-directory: ade/web
-        run: pnpm exec tsc --noEmit -p tsconfig.app.json
-      - name: The console, tests
-        if: always()
-        working-directory: ade/web
-        env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-        run: pnpm test
-      - name: The agents' and tmux's pages
-        if: always()
-        run: |
-          pnpm --dir packages/agent-terminal-ui exec vitest run
-          pnpm --dir tmux/ui exec vitest run
-          pnpm --dir tmux/ui run build
-      - name: Words iii doesn't use any more
-        if: always()
-        run: sudo apt-get install -y ripgrep > /dev/null && scripts/check-terminology.sh
-  worker:
-    name: the IDE worker, ${{ matrix.part.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - { name: "the shared terminal", sha: f3c02d4e833be0a12338311a05268732f4a6d44a }
-          - { name: "with all three", sha: a965d7fdab23d21db39004d2b212fc547c769b9d }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.sha }} && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
-      - name: Format, tests of the terminals, clippy
-        working-directory: ide
-        env: { SKIP_UI_BUILD: "1" }
-        run: |
-          cargo fmt --all -- --check
-          cargo test --locked --lib "pty::"
-          cargo test --locked --test traces
-          cargo clippy --locked --all-targets --all-features -- -D warnings
-  ade:
-    name: the console's worker, with all three
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a965d7fdab23d21db39004d2b212fc547c769b9d && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
-      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt
-      - run: cargo fmt --manifest-path ade/Cargo.toml -- --check
-      - run: cargo test --locked --manifest-path ade/Cargo.toml
-      - run: cargo clippy --locked --manifest-path ade/Cargo.toml --all-targets -- -D warnings
+      - run: ${{ matrix.part.run }}
