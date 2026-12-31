@@ -13,12 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: "#2856", at: 31b64d1bbb8f7779e86a50796e0e83f67c438616, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
-          - { pr: "#2856", at: 31b64d1bbb8f7779e86a50796e0e83f67c438616, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
-          - { pr: "#2856", at: 31b64d1bbb8f7779e86a50796e0e83f67c438616, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: "#2948", at: 52804002c778701f99fd93a991c4f4daa6c1ba03, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
-          - { pr: "#2948", at: 52804002c778701f99fd93a991c4f4daa6c1ba03, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
-          - { pr: "#2948", at: 52804002c778701f99fd93a991c4f4daa6c1ba03, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: "#2856", at: 1664cac530a80aec47993feda74f7b0619da0a84, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { pr: "#2856", at: 1664cac530a80aec47993feda74f7b0619da0a84, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { pr: "#2856", at: 1664cac530a80aec47993feda74f7b0619da0a84, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: "#2948", at: 81eb087a098b69fcd8586bb7cd341fcc4a4fddc7, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { pr: "#2948", at: 81eb087a098b69fcd8586bb7cd341fcc4a4fddc7, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { pr: "#2948", at: 81eb087a098b69fcd8586bb7cd341fcc4a4fddc7, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 52804002c778701f99fd93a991c4f4daa6c1ba03 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 81eb087a098b69fcd8586bb7cd341fcc4a4fddc7 && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
       - run: (cd session-manager && cargo test --locked --all-features && cargo clippy --locked --all-targets --all-features -- -D warnings)
