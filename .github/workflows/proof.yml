@@ -1,0 +1,36 @@
+name: iii with everything joined
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 497ae2a1bd3d7a55297f69912d736ab2bd9bf2d1
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  pages:
+    name: "fourteen worker pages: types, build, tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Each page, one after the other
+        run: |
+          # No package file changes before 1 January: two pages have tests, but no vitest of their own yet.
+          for w in kanban pdf; do [ -e $w/ui/node_modules/vitest ] || ln -s "$(realpath ade/web/node_modules/vitest)" $w/ui/node_modules/vitest; done
+          bad=""
+          try() { echo "::group::$1"; shift; if "$@"; then echo OK; else echo FAILED; bad="$bad $name"; fi; echo "::endgroup::"; }
+          for w in a2ui browser computer database iii-cloud iii-directory ios-simulator kanban pdf provider-openai provider-openai-codex sentinel state workflow; do
+            name="$w/build"; try "$name" pnpm --dir $w/ui build
+            if grep -q '"test":' $w/ui/package.json; then name="$w/test"; try "$name" pnpm --dir $w/ui test; fi
+          done
+          name=kanban/words; try "$name" bash -c 'cd kanban/ui && node node_modules/vitest/vitest.mjs run words.test.ts'
+          name=pdf/words; try "$name" bash -c 'cd pdf/ui && node node_modules/vitest/vitest.mjs run src/function-call-message/words.test.ts'
+          name=ios-simulator/words; try "$name" bash -c 'cd ios-simulator/ui && node --test test/words.test.ts'
+          name=sentinel/words; try "$name" bash -c 'cd sentinel/ui && node --test src/renderers/words.test.mjs'
+          echo "RED:${bad:- none}"; [ -z "$bad" ]
