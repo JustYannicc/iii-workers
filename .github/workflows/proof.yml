@@ -1,0 +1,31 @@
+name: Send and go to the next chat, with iii's main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  COMMIT: 252a6a7686791904e4574e4c9817214fa7dbc4e2
+jobs:
+  page:
+    strategy:
+      fail-fast: false
+      matrix: { run: [checks, tests-1, tests-2, tests-3] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - shell: bash
+        working-directory: ade/web
+        run: |
+          red=0
+          case ${{ matrix.run }} in
+          checks) pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check src/components/chat/ChatPanel.tsx src/components/chat/ChatView.start-in-background.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.background.test.tsx src/components/chat/Composer.tsx src/components/chat/LexicalShell.tsx src/components/chat/composer/host.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/use-draft-state.ts src/components/sidebar/ConversationSidebar.chat-order.test.tsx src/components/sidebar/ConversationSidebar.tsx src/lib/background-start-rules.test.ts src/lib/chat-order.test.ts src/lib/chat-order.ts src/lib/send-key.ts  || red=1 ;;
+          tests-*) n=${{ matrix.run }}; pnpm exec vitest run --shard=${n#tests-}/3 || red=1 ;;
+          esac
+          [ $red = 0 ]
