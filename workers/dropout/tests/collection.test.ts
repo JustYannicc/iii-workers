@@ -3,11 +3,15 @@ import assert from "node:assert/strict";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { watchingListItems } from "../src/contracts.ts";
+import {
+  ServiceFailed,
+  watchingListItems,
+  watchingLists,
+} from "../src/contracts.ts";
 import { myList } from "../src/site.ts";
 import {
   card,
-  expectBothToFail,
+  expectReadToFail,
   grid,
   member,
   open,
@@ -23,7 +27,17 @@ test.each([
     // The disconnected account still has a usable synthetic browser session.
     const h = await open();
     try {
-      await expectBothToFail(h, code, account);
+      const named = await h.run(call(watchingLists, { account }));
+      const read = await h.run(
+        call(watchingListItems, { account, list: "my-list" })
+      );
+      for (const result of [named, read]) {
+        assert.ok(
+          result._tag === "Failure" && result.failure instanceof ServiceFailed
+        );
+        assert.equal(result.failure.code, code);
+        assert.ok(result.failure.sign_in_url !== undefined);
+      }
       assert.equal(h.tabs.count, 0);
       assert.deepEqual(h.seen, []);
     } finally {
@@ -56,7 +70,7 @@ test.each([
       { home: "Viewer" }
     );
     try {
-      await expectBothToFail(h, "sign_in_required");
+      await expectReadToFail(h, "sign_in_required");
     } finally {
       await h.close();
     }
@@ -100,11 +114,11 @@ test.each([
   grid("My List", item, next.replace("/my-list?page=2", "")),
   grid("My List", item, next.replace("page=2", "page=2#more")),
 ])(
-  "ambiguous collections and malformed pagination fail both reads (%#)",
+  "ambiguous collections and malformed pagination fail the read (%#)",
   async (html) => {
     const h = await open({ ...pages, [myList]: html });
     try {
-      await expectBothToFail(h, "unexpected");
+      await expectReadToFail(h, "unexpected");
     } finally {
       await h.close();
     }

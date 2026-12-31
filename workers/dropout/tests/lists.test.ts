@@ -15,7 +15,7 @@ import {
 import { web } from "../src/service.ts";
 import { browse, myList, storefront, watching } from "../src/site.ts";
 import {
-  expectBothToFail,
+  expectReadToFail,
   card,
   grid,
   guest,
@@ -24,7 +24,7 @@ import {
   pages,
 } from "./storefront.ts";
 
-test("list discovery names both collections without claiming item counts", async () => {
+test("list discovery names both collections without opening a page or claiming item counts", async () => {
   const h = await open();
   try {
     const result = await h.run(call(watchingLists, {}));
@@ -37,10 +37,52 @@ test("list discovery names both collections without claiming item counts", async
       ]
     );
     assert.equal(result.success.account, "home");
+    const [first] = result.success.lists;
+    const pageOne = await h.run(call(watchingLists, { limit: 1 }));
+    assert.ok(pageOne._tag === "Success");
+    assert.deepEqual(pageOne.success.lists, [first]);
+    assert.equal(pageOne.success.next_cursor, "1");
+    const pageTwo = await h.run(call(watchingLists, { cursor: "1" }));
+    assert.ok(pageTwo._tag === "Success");
+    assert.deepEqual(pageTwo.success.lists, result.success.lists.slice(1));
+    assert.equal(pageTwo.success.next_cursor, null);
+    const refused = await h.run(call(watchingLists, { cursor: "2" }));
+    assert.ok(
+      refused._tag === "Failure" && refused.failure instanceof ServiceFailed
+    );
+    assert.equal(refused.failure.code, "refused");
+    assert.equal(h.tabs.count, 0);
+    assert.deepEqual(h.seen, []);
   } finally {
     await h.close();
   }
 });
+
+test.each([
+  ["changed", "<h1>Moved</h1>"],
+  ["gone", grid("Something else", "")],
+])(
+  "a list whose page is %s takes nothing from the other",
+  async (_what, html) => {
+    const h = await open({ ...pages, [watching]: html });
+    try {
+      const [named, mine, other] = await Promise.all([
+        h.run(call(watchingLists, {})),
+        h.run(call(watchingListItems, { list: "my-list" })),
+        h.run(call(watchingListItems, { list: "continue-watching" })),
+      ]);
+      assert.ok(named._tag === "Success" && mine._tag === "Success");
+      assert.equal(named.success.lists.length, 2);
+      assert.equal(mine.success.entries[0]?.item.title, "home");
+      assert.ok(
+        other._tag === "Failure" && other.failure instanceof ServiceFailed
+      );
+      assert.equal(other.failure.code, "unexpected");
+    } finally {
+      await h.close();
+    }
+  }
+);
 
 test("the default and a second account see only their own items, in order, across pages", async () => {
   const h = await open(pages, { home: "Viewer" });
@@ -269,14 +311,14 @@ test.each([
   '<form action="/login"><input type="email"></form>',
   '<form id="login-form-email"><input id="signin-email-input"></form>',
   '<input id="signin-password-input" type="password">',
-])("stale cards beside a guest marker fail both reads (%#)", async (marker) => {
+])("stale cards beside a guest marker fail the read (%#)", async (marker) => {
   const stale = grid("My List", card("Stale", "/stale")).replace(
     member,
     `<div hidden>${member}</div>`
   );
   const h = await open({ ...pages, [myList]: marker + stale });
   try {
-    await expectBothToFail(h, "sign_in_required");
+    await expectReadToFail(h, "sign_in_required");
   } finally {
     await h.close();
   }
