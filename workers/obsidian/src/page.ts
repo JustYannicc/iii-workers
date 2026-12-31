@@ -86,6 +86,7 @@ export const pageVersionsLive = implement(pageVersions, ({ id }) =>
     log.set({
       obsidian: { path: note.path, versions: note.versions.length },
     });
+    const isThere = note.deleted === undefined;
     return {
       deleted: note.deleted === undefined ? null : madeBy(note.deleted),
       path: note.path,
@@ -94,8 +95,9 @@ export const pageVersionsLive = implement(pageVersions, ({ id }) =>
           ...madeBy(at),
           commit: at.commit,
           erased: blob !== EMPTY && erased.has(blob),
-          now: note.deleted === undefined && blob === note.blob,
+          now: isThere && at === note.versions.at(-1)?.at,
           path,
+          same: isThere && blob === note.blob,
         }))
         .toReversed(),
     };
