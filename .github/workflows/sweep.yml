@@ -1,0 +1,98 @@
+name: The same made-up Claude pools on the release
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  sweep:
+    name: pools from ${{ matrix.from }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        # The 1,040 pools whose figures are known, line by line.
+        from:
+          [
+            20101,
+            20121,
+            20141,
+            20161,
+            20181,
+            20201,
+            20221,
+            20241,
+            20261,
+            20281,
+            20301,
+            20321,
+            20341,
+            20361,
+            20381,
+            20401,
+            20421,
+            20441,
+            20461,
+            20481,
+            20501,
+            20521,
+            20541,
+            20561,
+            20581,
+            20601,
+            20621,
+            20641,
+            20661,
+            20681,
+            20701,
+            20721,
+            20741,
+            20761,
+            20781,
+            20801,
+            20821,
+            20841,
+            20861,
+            20881,
+            20901,
+            20921,
+            20941,
+            20961,
+            20981,
+            21001,
+            21021,
+            21041,
+            21061,
+            21081,
+            21101,
+            21121,
+          ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      FROM: ${{ matrix.from }}
+    steps:
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Compare twenty pools with what their maker knows
+        working-directory: workers/watch
+        run: |
+          set +e
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/claude-big.ts "$((FROM + n * 5))" 5 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 5 of 5')" == 4 ]]
