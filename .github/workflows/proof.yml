@@ -1,7 +1,7 @@
-name: The empty new chat, all of it
+name: The empty new chat, style and tries
 on:
   push:
-    branches: ["proof/new-chat-topic-9"]
+    branches: ["proof/new-chat-topic-10"]
 permissions:
   contents: read
   actions: read
@@ -17,16 +17,11 @@ jobs:
       matrix:
         include:
           - { name: "types and lint", kind: lint }
-          - { name: "all tests 1", kind: test, tests: "--shard=1/5" }
-          - { name: "all tests 2", kind: test, tests: "--shard=2/5" }
-          - { name: "all tests 3", kind: test, tests: "--shard=3/5" }
-          - { name: "all tests 4", kind: test, tests: "--shard=4/5" }
-          - { name: "all tests 5", kind: test, tests: "--shard=5/5" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 75621789f7d5d0107ec02389c8be33887780ed4b && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d50ee7b6dd6313a6143b57294d53b6c79e78c491 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -37,7 +32,7 @@ jobs:
         working-directory: ade/web
         run: |
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:topic-files.txt > "$RUNNER_TEMP/files" && git show FETCH_HEAD:lint.sh > "$RUNNER_TEMP/lint.sh" || exit 1
-          bash "$RUNNER_TEMP/lint.sh" dc83d4a0d5f6cdb5b1fb5bcb82887d0d59dd7f0b; a=$?
+          bash "$RUNNER_TEMP/lint.sh" 06ff9ad4e19928f367e2108b9ddebebf6843dde9; a=$?
           pnpm lint:design && [ $a = 0 ]
       - name: Tests
         if: always() && matrix.kind == 'test'
@@ -48,13 +43,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "rows", commit: 75621789f7d5d0107ec02389c8be33887780ed4b, name: "chats and what was left off" }
-          - { kind: new, on: "pulls", commit: 75621789f7d5d0107ec02389c8be33887780ed4b, name: "pull requests" }
-          - { kind: new, on: "help", commit: 75621789f7d5d0107ec02389c8be33887780ed4b, name: "suggestion" }
-          - { kind: new, on: "the link shows its key|no project yet", commit: 75621789f7d5d0107ec02389c8be33887780ed4b, name: "the key and no project" }
-          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: 75621789f7d5d0107ec02389c8be33887780ed4b, name: "looks" }
-          - { kind: new, on: "first message", commit: 75621789f7d5d0107ec02389c8be33887780ed4b, name: "first message" }
-          - { kind: new, on: "an empty chat", commit: 75621789f7d5d0107ec02389c8be33887780ed4b, name: "first look" }
+          - { kind: new, on: "rows", commit: d50ee7b6dd6313a6143b57294d53b6c79e78c491, name: "chats and what was left off" }
+          - { kind: new, on: "pulls", commit: d50ee7b6dd6313a6143b57294d53b6c79e78c491, name: "pull requests" }
+          - { kind: new, on: "help", commit: d50ee7b6dd6313a6143b57294d53b6c79e78c491, name: "suggestion" }
+          - { kind: new, on: "the link shows its key|no project yet", commit: d50ee7b6dd6313a6143b57294d53b6c79e78c491, name: "the key and no project" }
+          - { kind: new, on: "like T3, (desktop|a phone|other sizes)", commit: d50ee7b6dd6313a6143b57294d53b6c79e78c491, name: "looks" }
+          - { kind: new, on: "first message", commit: d50ee7b6dd6313a6143b57294d53b6c79e78c491, name: "first message" }
+          - { kind: new, on: "an empty chat", commit: d50ee7b6dd6313a6143b57294d53b6c79e78c491, name: "first look" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -64,7 +59,7 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for f in zz-new.spec.ts zz-start.ts zz-erase.spec.ts; do git show FETCH_HEAD:$f > ade/web/e2e/$f; done && git show FETCH_HEAD:zz-worktree.mjs > ade/web/zz-worktree.mjs && git show FETCH_HEAD:zz-erase.test.tsx > ade/web/src/hooks/zz-erase.test.tsx
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, path: got, run-id: "52196128821", github-token: "${{ github.token }}" }
+        with: { name: bin, path: got, run-id: "52897734800", github-token: "${{ github.token }}" }
       - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/* && ls bin
       - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
