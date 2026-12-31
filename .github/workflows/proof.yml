@@ -5,29 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
-  tools:
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 20
+  mode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
-      COMMIT: "63797ae2ed5c3c3bfadc4bb7095a8ecc4e81795a"
+      COMMIT: "77c84910c2fa3fac2a79d7aa20d4b27f752cc671"
     steps:
-      - name: Get the commit
+      - name: Get the commit and the one before it
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii-workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1; podman --version
-      - name: Build the image
-        run: podman build -t localhost/command-line:1 workers/command-line/container
-      - name: Install
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/iii-workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git show HEAD~1:workers/command-line/container/Containerfile > before.Containerfile
+          podman --version; docker --version
+      - name: A program whose file only its owner may read, with the recipe before and after
         run: |
-          mkdir "$HOME/node26"
-          curl -fsSL https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/').tar.xz | tar -xJ -C "$HOME/node26" --strip-components=1
-          export PATH="$HOME/node26/bin:$PATH"; echo "$HOME/node26/bin" >> "$GITHUB_PATH"
-          node -v
-          npm install -g "$(node -p 'require("./package.json").packageManager.split("+")[0]')"
-          pnpm install --frozen-lockfile --ignore-scripts --filter "command-line..."
-      - name: The real tools in the real container
-        run: node workers/command-line/live/tools.ts
+          mkdir before after
+          cp before.Containerfile before/Containerfile; cp workers/command-line/container/Containerfile after/
+          for each in before after; do install -m 600 workers/command-line/container/inside.ts $each/inside.ts; chmod 600 $each/Containerfile; done
+          for tool in podman docker; do for each in before after; do
+            $tool build -t localhost/mode:$each $each > build.log 2>&1 || { tail -20 build.log; exit 1; }
+            $tool run --rm --network=none --read-only localhost/mode:$each stat -c '%a %U %n' /opt/command-line/inside.ts
+            if $tool run --rm --network=none --read-only localhost/mode:$each < /dev/null; then echo "$tool $each: starts"; [ $each = after ]; else echo "$tool $each: does not start"; [ $each = before ]; fi
+          done; done
