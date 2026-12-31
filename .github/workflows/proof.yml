@@ -11,8 +11,7 @@ jobs:
       max-parallel: 3
       matrix:
         run:
-          - 'cargo test --locked --test native_viewer'
-          - 'cargo test --locked --test native_viewer --no-run; r=0; for i in 1 2 3 4; do cargo test --locked --test native_viewer -- a_picture_leaves a_viewer_of_a_tab_asleep_does || r=1; done; exit $r'
+          - 'cargo test --locked --test native_viewer --no-run; r=0; for i in 1 2 3 4; do echo "round $i"; cargo test --locked --test native_viewer -- a_picture_leaves a_viewer_of_a_tab_asleep_does a_window_that_closes_at_once || r=1; done; exit $r'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
