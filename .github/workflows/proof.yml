@@ -1,0 +1,15 @@
+name: Program of a public commit
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+jobs:
+  web:
+    name: the web worker of 2755 as a program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8feda3869bf4d8403cab4508f6bda76e95ea9667 && git checkout -q FETCH_HEAD
+      - working-directory: web
+        run: cargo build --locked --bin web
+      - run: sha256sum web/target/debug/web && strip web/target/debug/web
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: web/target/debug/web, retention-days: 3 }
