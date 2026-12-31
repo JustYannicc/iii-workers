@@ -1,0 +1,27 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  j0:
+    name: a pasted key: tests, design lint, types and style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 91d3d32e1892306c4d8af20dc87a55c0fde8909f && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/components/chat/Composer src/components/chat/pasted-keys src/lib/pasted-keys && pnpm lint:design && pnpm typecheck && { errs(){ o=$(node_modules/.bin/biome check --colors=off --files-ignore-unknown=true --no-errors-on-unmatched "$1" 2>&1) && r=0 || r=1; n=$(echo "$o" | sed -nE "s/^Found ([0-9]+) errors?\..*/\1/p"); [ $r = 0 ] && n=0; echo "${n:-999}"; }; git fetch -q --depth 1 https://github.com/iii-hq/workers.git bc1a20bf13070028e3e0d63bb24991b055bc8507; bad=0; files=0; for f in $(git diff --relative --name-only --diff-filter=d bc1a20bf13070028e3e0d63bb24991b055bc8507 HEAD -- .); do files=$((files+1)); now=$(errs "$f"); [ "$now" = 0 ] && continue; was=0; if git cat-file -e "bc1a20bf13070028e3e0d63bb24991b055bc8507:./$f" 2>/dev/null; then cp "$f" "$RUNNER_TEMP/kept"; git show "bc1a20bf13070028e3e0d63bb24991b055bc8507:./$f" > "$f"; was=$(errs "$f"); cp "$RUNNER_TEMP/kept" "$f"; fi; echo "$f: $now errors, $was in main"; [ "$was" != 999 ] && [ "$now" -le "$was" ] || { bad=1; node_modules/.bin/biome check --colors=off "$f" || true; }; done; echo "$files files compared with main"; [ $files -gt 0 ] && [ $bad = 0 ]; }
