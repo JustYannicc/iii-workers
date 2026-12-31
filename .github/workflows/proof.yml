@@ -1,0 +1,43 @@
+name: Which chats are at work, and where
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "harness: all library tests", page: harness, run: "cd harness && cargo test --locked --all-features --lib --no-fail-fast" }
+          - { what: "harness: all other tests", page: harness, run: "cd harness && cargo test --locked --all-features --tests --no-fail-fast" }
+          - { what: "harness: format and clippy", page: harness, run: "cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "home: all tests", page: "", run: "cd home && cargo test --locked" }
+    name: "chats at work: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git 0e7caf9730d24b47b5e482750540767bfa86833e && git checkout -qf FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - name: The worker's page
+        if: matrix.page != ''
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.page }}
+      - name: iii's engine
+        if: matrix.page != ''
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+        run: ${{ matrix.run }}
