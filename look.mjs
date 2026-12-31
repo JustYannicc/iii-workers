@@ -1,5 +1,5 @@
-// The chat's three layouts in a running console with a made-up model: an approval,
-// a question, Stop and a side chat, at 1280, 700 and 360 px.
+// The chat's three layouts in a running console with a made-up model: a held call,
+// Stop and a side chat, at 1280, 700 and 360 px.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { chromium } from '@playwright/test'
@@ -57,8 +57,8 @@ for (const [size, viewport, phone] of SCREENS) {
     const covers = await page.locator('aside[data-drawer="open"], [data-side-panel-drawer], [aria-label="Close the context pane"]').count()
     check(`${at} the panel over the chat closed when the call was held`, covers === 0, `(a panel was open before: ${opened > 0})`)
     const row = page.locator('[data-chat-session-id]').first()
-    await allow.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${OUT}/${name}-${size}-approval.png` })
-    for (const button of await row.getByRole('button', { name: /^(approve|allow|deny|always)/i }).all()) { await button.scrollIntoViewIfNeeded(); check(`${at} "${(await button.innerText()).trim().slice(0, 24)}" is hit`, await hit(button)) }
+    await allow.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${OUT}/${name}-${size}-held.png` })
+    let n = 0; for (const button of await row.getByRole('button', { name: /^(approve|allow|deny|always)/i }).all()) { await button.scrollIntoViewIfNeeded(); check(`${at} button ${++n} of the held call is hit`, await hit(button)) }
     await page.screenshot({ path: `${OUT}/${name}-${size}-after.png` })
     // What is typed and the conversation stay when the layout changes.
     await box.click(); await page.keyboard.insertText('half a thought'); await box.evaluate((el) => { el.dataset.same = 'yes' })

@@ -84,7 +84,7 @@ jobs:
           cargo test --locked --all-features --test integration
         working-directory: ade
   look:
-    name: An approval, Stop and a side chat in each layout, at three widths
+    name: Stop, a held call and a side chat in each layout, at three widths
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
