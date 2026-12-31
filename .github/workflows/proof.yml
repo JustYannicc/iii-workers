@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 2c397029d2a9604ee0703fafad3324d65e4452f8
+  COMMIT: c7c398195c5d64fc3137179e5179a0372ade11f2
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -18,6 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: "iii's design lint", run: "pnpm run lint:design" }
+          - { name: widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-width composer-phone --browser=chromium" }
           - { name: types and style, run: "node_modules/.bin/tsc -b --noEmit" }
           - { name: tests of the changed files, run: "pnpm exec vitest run src/components/chat/composer src/components/chat/ChatSettingsSheet.test.tsx src/components/chat/Composer" }
     steps:
