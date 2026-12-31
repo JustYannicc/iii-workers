@@ -11,7 +11,7 @@ jobs:
     defaults: { run: { shell: bash, working-directory: "${{ matrix.worker }}" } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0a11f38fd7bdd8e0e1f8cc52d3a05ea26145aa96 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8feda3869bf4d8403cab4508f6bda76e95ea9667 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
@@ -36,6 +36,17 @@ jobs:
         run: |
           bash tests/run-page-reader-engine.sh 2>&1 | tee /tmp/engine.out
           ! grep -q skipping /tmp/engine.out
+      - name: Without .private() the test of a made-up event has to fail
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'P'
+          s = open('src/watch/mod.rs').read()
+          assert s.count('.private()') == 1
+          open('src/watch/mod.rs', 'w').write(s.replace('.private()', ''))
+          P
+          bash tests/run-page-reader-engine.sh > /tmp/open.out 2>&1 && { echo "it passed"; exit 1; }
+          grep "nobody_else_can_make_an_event_up .*FAILED" /tmp/open.out
+          git checkout -q src/watch/mod.rs
       - if: ${{ !cancelled() }}
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
   policy:
@@ -45,11 +56,11 @@ jobs:
     env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     defaults: { run: { shell: bash } }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0a11f38fd7bdd8e0e1f8cc52d3a05ea26145aa96 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8feda3869bf4d8403cab4508f6bda76e95ea9667 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
       - env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
       - if: ${{ !cancelled() }}
-        run: pip install -q pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_rust_ci_workflows.py
+        run: pip install -q pytest pytest-xdist pyyaml && python3 -m pytest -q -n auto .github/scripts/tests/
