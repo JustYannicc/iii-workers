@@ -1,0 +1,54 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - { commit: a76344a7818a858330565be1748d8b9048c7ff91, run: checks, files: "e2e/stress/workspaces.config.ts e2e/stress/workspaces.spec.ts src/App.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatAside.tsx src/components/chat/ChatPanel.narrow.test.tsx src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.hold-submit.test.tsx src/components/chat/Composer.tsx src/components/chat/LexicalShell.tsx src/components/chat/ModelPicker.selection.test.tsx src/components/chat/ModelPicker.tsx src/components/chat/background/BackgroundItemView.tsx src/components/chat/use-draft-on-return.test.tsx src/components/chat/use-draft-on-return.ts src/components/sidebar/ConversationSidebar.tsx src/components/ui/CodeEditor.test.tsx src/components/ui/CodeEditor.tsx src/components/ui/CommandCard.tsx src/components/ui/TerminalCommandLine.tsx src/components/workspace/kept-workspaces.test.tsx src/components/workspace/kept-workspaces.tsx src/hooks/use-saved-state.test.tsx src/hooks/use-saved-state.ts src/hooks/use-theme-on-return.test.tsx src/hooks/use-theme.ts src/lib/catalog-forms-on-return.test.tsx src/lib/chat-list-arrangement.ts src/lib/pinned-conversations.test.ts src/lib/pinned-conversations.ts src/lib/ui-loader.tsx src/lib/workspace-guards.ts src/pages/Workers/index.tsx src/pages/Workers/settings.tsx src/stress/workspaces-main.tsx src/stress/workspaces-sdk.ts src/types/injectable-ui.ts " }
+          - { commit: e58f3003245fe92e089b9bb7da6d0bc21e2a2ac8, run: types }
+          - { commit: e58f3003245fe92e089b9bb7da6d0bc21e2a2ac8, run: chat }
+          - { commit: a76344a7818a858330565be1748d8b9048c7ff91, run: web-1 }
+          - { commit: a76344a7818a858330565be1748d8b9048c7ff91, run: web-2 }
+          - { commit: a76344a7818a858330565be1748d8b9048c7ff91, run: switching }
+    name: ${{ matrix.run }} ${{ matrix.commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ matrix.commit }}
+      BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
+      RUN: ${{ matrix.run }}
+      FILES: ${{ matrix.files }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        working-directory: ade/web
+        run: |
+          set -o pipefail
+          case "$RUN" in
+            types) pnpm exec tsc -b ;;
+            checks) pnpm exec tsc -b && pnpm lint:design
+              style() { pnpm exec biome check --max-diagnostics=none "$@" > "$RUNNER_TEMP/style.txt" 2>&1 || true; grep -E 'lint/|assist/|format ' "$RUNNER_TEMP/style.txt" | sed -E 's/:[0-9]+:[0-9]+//; s/ +/ /g' | sort; }
+              style $FILES > "$RUNNER_TEMP/mine.txt"; grep -E '^Checked|^Found' "$RUNNER_TEMP/style.txt"
+              git fetch -q --depth 1 https://github.com/iii-hq/workers.git "$BASE"
+              OLD=""; for f in $FILES; do if git cat-file -e "$BASE:ade/web/$f" 2>/dev/null; then git show "$BASE:ade/web/$f" > "$f"; OLD="$OLD $f"; fi; done
+              style $OLD > "$RUNNER_TEMP/base.txt"; grep -E '^Checked|^Found' "$RUNNER_TEMP/style.txt"
+              comm -23 "$RUNNER_TEMP/mine.txt" "$RUNNER_TEMP/base.txt" | tee "$RUNNER_TEMP/new.txt"; test ! -s "$RUNNER_TEMP/new.txt" ;;
+            chat) pnpm exec vitest run src/components/chat src/components/ui src/hooks src/pages/Workers 2>&1 | tail -n 200 ;;
+            web-1) pnpm exec vitest run --shard=1/2 2>&1 | tail -n 200 ;;
+            web-2) pnpm exec vitest run --shard=2/2 2>&1 | tail -n 200 ;;
+            switching) pnpm exec playwright install --with-deps chromium && pnpm test:workspaces ;;
+          esac
