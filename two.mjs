@@ -1,4 +1,4 @@
-// One chat, two browsers, a real engine: what was sent never comes back, what was not sent is never lost.
+// The first browser sends less than a second before the second one's connection goes: does the text go there, too?
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -41,78 +41,42 @@ const again = async (page, url, title) => { await page.goto(url, { waitUntil: 'd
 const picture = (page, name) => page.screenshot({ path: `${OUT}/${name}.png` })
 let a, b
 try {
-  const T = { read: 'Water the beds', back: 'Feed the birds', own: 'Tidy the shed', early: 'Clear the terrace', both: 'Plan the paths', cut: 'Paint the fence', file: 'Order the seeds', kept: 'Move the bench', many: 'Sweep the yard' }
+  const T = { queue: 'Count the pots', idle: 'Mend the hose' }
   const id = Object.fromEntries(Object.entries(T).map(([k, t]) => [k, chat(t)]))
   const state = (one) => { const got = call('session::get', { session_id: one }); return (got.meta ?? got.session ?? got).status }
-  for (const [k, one] of Object.entries(id)) await until(`the made-up model answered in "${T[k]}"`, () => { const now = state(one); return now === 'done' || now === 'idle' || now }, 60000)
-  if (failed.length) { console.log(JSON.stringify(call('session::messages', { session_id: id.read })).slice(0, 3000)); throw new Error('no chat to try with') }
-  const BOX = { a: process.env.BOX_A || 'classic', b: process.env.BOX_B || 'classic' }; console.log('the box of A:', BOX.a, ' of B:', BOX.b)
+  const rests = (one) => () => { const now = state(one); return now === 'done' || now === 'idle' || now }
+  for (const [k, one] of Object.entries(id)) await until(`the made-up model answered in "${T[k]}"`, rests(one), 60000)
+  if (failed.length) throw new Error('no chat to try with')
+  const waits = (one) => { try { return (call('harness::status', { session_id: one, verbose: true })?.queued ?? []).length } catch (e) { return String(e.message).slice(0, 120) } }
+  const BOX = { a: process.env.BOX_A, b: process.env.BOX_B }; console.log('the box of A:', BOX.a, ' of B:', BOX.b)
   a = await open(A_URL, BOX.a); b = await open(B_URL, BOX.b)
-
-  const scene = async (from, to, urlFrom, urlTo, k, x, y) => {
-    console.log(`\n${y} only reads what ${x} writes, and ${x} sends it`)
-    await show(from, T[k]); await type(from, 'Only the roses, please'); await until('the session has the words', holds(id[k], 'Only the roses, please'))
-    await again(to, urlTo, T[k]); await until(`${y} shows them`, is(to, 'Only the roses, please')); await picture(to, `${y}-shows-the-draft`)
-    await send(from); await until(`sent: ${x} is empty`, is(from, '')); await until('the session has nothing left', holds(id[k], ''))
-    await until(`${y} is empty too, untouched`, is(to, ''), 12000); await picture(to, `${y}-after-the-send`)
-    await show(to, T.kept); await show(to, T[k]); await sleep(2500)
-    await until(`${y} looked elsewhere and came back: still empty`, is(to, '')); await until('and it saved nothing back', holds(id[k], ''))
-    await again(to, urlTo, T[k]); await again(from, urlFrom, T[k]); await until(`${x} empty after a reload`, is(from, '')); await until(`${y} empty after a reload`, is(to, ''))
+  const enter = async (page) => { await page.getByLabel('message composer').click(); await page.keyboard.press('Enter') }
+  const left = {}, seen = {}
+  const kinds = [
+    ['it waits in the queue, B is back before it goes out', 'queue', true, 2500],
+    ['it waits in the queue and goes out while B is away', 'queue', true, 24000],
+    ['the agent is free', 'idle', false, 3000],
+  ]
+  for (const [what, k, isBusy, away] of kinds) {
+    console.log(`\n${what}`); left[what] = 0; seen[what] = 0
+    await show(a, T[k]); await show(b, T[k])
+    for (let n = 1; n <= ROUNDS; n += 1) {
+      const words = `Also the lids, number ${n}`
+      if (isBusy) { await type(a, `Count them slowly, ${n}`); await enter(a); await until('the agent is busy', () => { const now = state(id[k]); return now === 'working' || now }, 10000); await sleep(1200) }
+      await type(a, words); await until('B shows the draft', is(b, words), 20000)
+      await enter(a); const gap = Math.round(100 + random() * 700); await sleep(gap); const queued = waits(id[k]), there = await box(b); breakOff()
+      const isSeen = there === words; if (isSeen) seen[what] += 1
+      console.log(`       ${gap} ms after the send: ${queued} waiting, B shows ${JSON.stringify(there)}`)
+      await sleep(away); cut = false; await sleep(9000)
+      console.log(`       B 9 s after its connection is back: ${JSON.stringify(await box(b))}`)
+      await until('the agent is done', rests(id[k]), 90000); await sleep(12000)
+      const now = { a: await box(a), b: await box(b), session: stored(id[k]) }
+      if (now.b) { left[what] += 1; console.log(`LEFT   ${n}: B still shows ${JSON.stringify(now.b)}`); await picture(b, `left-${k}-${away}-${n}`) }
+      say(!now.a && !now.session.text, `${n}: nothing back at A, nothing in the session`, JSON.stringify(now))
+      if (now.b) { await clear(b); await sleep(2500) } if (await box(a)) { await clear(a); await sleep(1500) }
+    }
   }
-  await scene(a, b, A_URL, B_URL, 'read', 'A', 'B')
-  await scene(b, a, B_URL, A_URL, 'back', 'B', 'A')
-
-  console.log('\nB has words of its own when A sends')
-  await show(a, T.own); await type(a, 'Rakes to the left'); await until('the session has the words', holds(id.own, 'Rakes to the left'))
-  await again(b, B_URL, T.own); await until('B shows them', is(b, 'Rakes to the left')); await clear(b); await type(b, 'Buy a new lock'); await sleep(100)
-  await send(a); await sleep(9000)
-  { const left = await box(b); say(left.includes('Buy a new lock'), "B's own words stay in its box", left) }
-  await old('and the session has them, typed in the same moment', async () => { const now = stored(id.own); return now.text.includes('Buy a new lock') || now }); await again(b, B_URL, T.own)
-  await old('also after a reload', async () => { const now = await box(b); return now.includes('Buy a new lock') || now })
-
-  console.log('\nB wrote words of its own a while before A sends')
-  await show(a, T.early); await type(a, 'Stack the chairs'); await until('the session has the words', holds(id.early, 'Stack the chairs'))
-  await again(b, B_URL, T.early); await until('B shows them', is(b, 'Stack the chairs')); await clear(b); await type(b, 'Fix the gutter'); await until('B saved its own', holds(id.early, 'Fix the gutter'))
-  await clear(a); await type(a, 'Call the plumber'); await sleep(1500); await type(b, ' and the pipe'); await sleep(1500); await send(a); await sleep(9000)
-  { const left = await box(b); say(left.includes('Fix the gutter') && left.includes('and the pipe'), "B's own words stay in its box, untouched", left) }
-
-  console.log('\nBoth write in one draft, A sends its part')
-  await show(a, T.both); await type(a, 'Gravel for the path'); await until('the session has A\'s words', holds(id.both, 'Gravel for the path'))
-  await again(b, B_URL, T.both); await until('B shows them', is(b, 'Gravel for the path')); await type(b, ' and a lamp'); await sleep(200)
-  await send(a); await sleep(6000); await picture(b, 'b-after-both-wrote')
-  const left = await box(b); say(left.includes('and a lamp'), "B's own words are there", left); console.log('       B holds:', JSON.stringify(left), ' the session:', JSON.stringify(stored(id.both)))
-
-  console.log('\nThe connection of B is away while A sends')
-  await show(a, T.cut); await type(a, 'Green, not blue'); await until('the session has the words', holds(id.cut, 'Green, not blue'))
-  await again(b, B_URL, T.cut); await until('B shows them', is(b, 'Green, not blue'))
-  breakOff(); await sleep(2500); await send(a); await until('sent: A is empty', is(a, '')); await sleep(3000); cut = false
-  await until('B is back, and empty', is(b, ''), 60000); await sleep(3000); await until('B saved nothing back', holds(id.cut, '')); await until('A stays empty', is(a, ''))
-
-  console.log('\nB writes while its connection is away')
-  await show(b, T.kept); await until('B is in the chat', is(b, '')); breakOff(); await sleep(150); await type(b, 'Closer to the pond'); await sleep(300); cut = false
-  await until('the words reach the session', holds(id.kept, 'Closer to the pond'), 60000); await show(a, T.kept); await until('A shows them', is(a, 'Closer to the pond'))
-  await clear(a); await type(a, 'Closer to the house'); await until('A wrote something else: that counts', holds(id.kept, 'Closer to the house')); await sleep(3000)
-  await until('B did not save the old words back', holds(id.kept, 'Closer to the house')); await again(b, B_URL, T.kept); await until('B shows the newer ones after a reload', is(b, 'Closer to the house'))
-
-  console.log('\nA file goes along')
-  await show(a, T.file); await a.locator('input[type="file"]').first().setInputFiles(`${OUT}/plan.txt`); await type(a, 'As in the plan')
-  await until('the session has the words and the file', async () => { const now = stored(id.file); return (now.text.includes('As in the plan') && now.files === 1) || now }, 30000)
-  await again(b, B_URL, T.file); await until('B shows the words', async () => { const now = await box(b); return now.includes('As in the plan') || now }); await picture(b, 'b-shows-the-file')
-  await send(a); await sleep(6000); await until('the session has neither', holds(id.file, '')); await until('A is empty', is(a, '')); await until('B is empty', is(b, ''))
-  await again(b, B_URL, T.file); await until('B is empty after a reload', is(b, '')); await picture(b, 'b-after-the-file')
-
-  console.log(`\n${ROUNDS} rounds at random: A writes and sends, B reloads, looks elsewhere, comes back or is cut off`)
-  await show(a, T.many); await show(b, T.many)
-  for (let n = 1; n <= ROUNDS; n += 1) {
-    const words = `Round ${n}, the ${['gate', 'steps', 'roof', 'well'][n % 4]}`, did = []
-    await type(a, words); await sleep(random() * 1800)
-    const other = async () => { const dice = random(); if (dice < 0.35) { did.push('reload'); await again(b, B_URL, T.many) } else if (dice < 0.65) { did.push('elsewhere'); await show(b, T.kept); await sleep(random() * 800); await show(b, T.many) } else { did.push('cut'); breakOff(); await sleep(500 + random() * 2500); cut = false } }
-    const going = other(); await sleep(random() * 2500); await send(a); await going; await sleep(3500)
-    const end = Date.now() + 45000; let now
-    do { now = { a: await box(a), b: await box(b), session: stored(id.many) }; if (!now.a && !now.b && !now.session.text && !now.session.files) break; await sleep(500) } while (Date.now() < end)
-    say(!now.a && !now.b && !now.session.text && !now.session.files, `round ${n} (${did})`, JSON.stringify(now))
-    if (now.a) await clear(a); if (now.b) await clear(b); await sleep(700)
-  }
+  for (const [what] of kinds) console.log(`RESULT ${what}: B still showed the draft at the cut in ${seen[what]} of ${ROUNDS}, the sent text stayed in B in ${left[what]} of ${ROUNDS}`)
 } catch (e) { failed.push(String(e.message).slice(0, 500)); for (const [name, page] of [['a', a], ['b', b]]) if (page) await picture(page, `stopped-here-${name}`).catch(() => {}) }
 console.log(failed.length ? `\nFAILED (${failed.length}):\n${failed.join('\n')}` : '\nall as it should be')
 await browser.close(); process.exit(failed.length ? 1 : 0)

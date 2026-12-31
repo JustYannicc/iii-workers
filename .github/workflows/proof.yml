@@ -1,4 +1,4 @@
-name: "Sunday's final version: real browsers and random rounds, cut and intact connections counted apart"
+name: "Sent less than a second before the second browser is cut off: the final version beside step F"
 on:
   push:
     branches: ["proof/**"]
@@ -13,9 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "the new box writes, the classic one looks, and back", key: rich-classic, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: classic, judged: "yes" }
-          - { what: "the new box on both sides", key: rich-rich, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: rich, judged: "yes" }
-          - { what: "WITHOUT the repair, only to compare: its faults don't turn this red", key: before, commit: c0c6c45770927919b744cf06b489f7f08c8d226d, a: rich, b: classic, judged: "no" }
+          - { what: "final: B has the rich box", key: final-rich, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: rich, judged: "yes" }
+          - { what: "final: B has the classic box", key: final-classic, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: classic, judged: "yes" }
+          - { what: "step F: B has the rich box", key: f-rich, commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, a: rich, b: rich, judged: "yes" }
+          - { what: "step F: B has the classic box", key: f-classic, commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, a: rich, b: classic, judged: "yes" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env: { COMMIT: "${{ matrix.commit }}", BOX_A: "${{ matrix.a }}", BOX_B: "${{ matrix.b }}" }
@@ -51,43 +52,9 @@ jobs:
       - name: Look
         working-directory: ade/web
         run: |
-          timeout 1500 node two.mjs "$RUNNER_TEMP/pictures" 14 && exit 0
+          timeout 1500 node two.mjs "$RUNNER_TEMP/pictures" 5 && exit 0
           tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; tail -8 "$RUNNER_TEMP/model.log"
           [ "${{ matrix.judged }}" = no ]
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: { name: "pictures-${{ matrix.key }}", path: "${{ runner.temp }}/pictures", retention-days: 3 }
-  rounds:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 3", set: "SLOW=3000 FROM=73000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "round 72062 alone: has to be clean now", set: "RUNS=1 SLOW=3000 FROM=72062", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "a session worker that goes away", set: "AWAY=1 SLOW=1500 FROM=80000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "WITHOUT the repair: the test has to see it, so faults are right here", set: "SLOW=3000 FROM=71000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "must-fail" }
-    name: "random rounds: ${{ matrix.what }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit and the test
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -qf FETCH_HEAD && git log --oneline -1
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:draft-fuzz.test.tsx" > ade/web/src/hooks/draft-fuzz.test.tsx
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - name: 600 rounds with a draft, 600 with a file
-        working-directory: ade/web
-        run: |
-          c=0; env OTHERS=1 RUNS=600 PATIENCE=5000 TOLD="$RUNNER_TEMP/told.txt" ${{ matrix.set }} pnpm exec vitest run src/hooks/draft-fuzz.test.tsx --silent=false > "$RUNNER_TEMP/log.txt" 2>&1 || c=$?
-          cat "$RUNNER_TEMP/told.txt"; tail -12 "$RUNNER_TEMP/log.txt"
-          # Round 72062 goes wrong without the repair as well: the other browser saves its copy back. Every other one counts.
-          case "${{ matrix.judged }}" in yes) exit $c ;; but-72062) [ "$c" = 0 ] || { grep -oE "[0-9]+ of 600 went wrong" "$RUNNER_TEMP/told.txt" | awk '{n+=$1} END{exit n!=1}' && grep -q '^72062: ' "$RUNNER_TEMP/told.txt"; } ;; must-fail) [ "$c" != 0 ] && grep -q "went wrong" "$RUNNER_TEMP/told.txt" ;; esac
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: failure()
-        with: { name: "log-${{ strategy.job-index }}", path: "${{ runner.temp }}/log.txt", retention-days: 3 }
