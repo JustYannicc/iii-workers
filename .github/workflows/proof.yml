@@ -1,0 +1,38 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  lint:
+    name: design lint ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: 1, heads: "2622:79aa00b0a0c7c9bb10d827cacebe76b230d3beef 2706:530bfab7c7f3ef1b4bb38e1e4c15b587d67ff907 2820:697101435b469e0c017f5c411642cdef3934ce98 2883:22c3449a93630a4adc6f9b8dac544e2a3704fb07 2976:e632bbcda0ab1ebce60888e8dfe8ab3ae3f0b772 3203:25c7c93f7c61c2cd8049a3aca4b70d1eeec5f0eb 3318:6cbcd496b47fd50d9381bb29363a5d74c6acbe29 3447:ec80f7c011188d27765a18d5af727221d11d774f 3622:f0a168f156282e87deffdb47123bc06bebfeac71" }
+          - { part: 2, heads: "2658:ab8a0192dab6d3eefb291c4489ca9be8ca58b973 2708:c529183e1586ef592b7123c8aaefe21ebe2628ff 2822:3557fef8d1eed0d3e218c0a8ae18a7519061c804 2886:a76344a7818a858330565be1748d8b9048c7ff91 3049:42a82871b33cd612f23f12b1805a52f5040b3ee7 3207:e77110f8cf62fdfae4b1ed729f5e28d8de3a2f47 3343:a8150230f24a1219246a097025540f399f9b87d3 3470:2763d307022b10e0e94b76aaf45bbfefefebbd80 3624:ec44b3ad14b34dafee864bb3da73e18471ade46c" }
+          - { part: 3, heads: "2666:f2f3bee1ff8e4ccfe595e0f649d49358e641504a 2726:760ad0ab0a9c6b43598dd0a87278d8b19df64832 2823:4e9fff9a6b4a5ad109993f2261f72c780228cf2c 2895:cad0cd9c10c6f110824adde2944a4c234681753c 3055:016c789fea7cb0056b8e62a860b0225961a8960d 3214:e32096ba8acd3bab81c4b54f7cb47287d16b513a 3359:a13fea75b1fa61dbfbb1ea644e91bab45b8b4a7d 3491:097a5dd0d69449812a9bfcda46e62cef318e1a85 3633:af82db17c33789eaf9aa9b42ca345f91617aa1cf" }
+          - { part: 4, heads: "2668:7d05b7027b323c85d5da3e685e8e9cbd2b4589c0 2734:7d065b63c9bc68ccfecefd0f71b7a21a7e8bbd91 2840:6ff7f2ccdb4f136789af36b0d4ae597d55f5a6af 2902:c6d337d08f346e56d7a2b17d61013821786230f0 3062:f9a51afbc8c389cbc34c07e7ae09614be537d13a 3296:b570b4496c83624ddb648b29095ba117875f8e23 3373:adb011a66780ef2c059f711f5cae418aa4fc3fd5 3499:fcf9fae083a88983c68c0569da1cacf708a37aee 3640:39673a49c85002614db9b60b825984e2c4e39ed2" }
+          - { part: 5, heads: "2681:2b37ccf3d1e48ce24c7d8ebbfe5c20aeeb6991e3 2739:ab1546a346ecae725e74e556c61d50127275b8e4 2842:6a25ecff25ac30d2b558c1d0209728ed59dc374f 2907:f055633d36946854fd6475a4f07e891a8196240e 3068:4d315706c300de2c18865e0535f00ee061d9ed06 3305:4e2789e9483be57f4fc8202b136aea49127129cf 3393:3b02355605fc93dbdd2b81e1f3a34c23954b767e 3516:9f5c3a3692d4a44858b1eea94024c501b56ab481 3650:93281b60a5f09a90975585631c9d3fd6a83beecc" }
+          - { part: 6, heads: "2684:618aa7476823b7ebf4b8b8d656b23c3f6155e91a 2740:42beb9171f58f144251883476154adfa1a0d1db9 2861:f6a8496e687915ed25512d77c428e93a290424e1 2914:6120b8934c2164b0ac146bad1f12cf9689a96d6c 3107:bb4517d56efa5c13994585992fbaf6a62a9e56b0 3307:3666bcfef5b9769528bd0fc6deba0dd46014a71c 3420:6f426848bb8d45f20987b5178f8e6f622e8b5e3e 3531:a965d7fdab23d21db39004d2b212fc547c769b9d 3691:29c32e303e2a025cdb1e80192e70df73adcee4d3" }
+          - { part: 7, heads: "2693:415a0378a738e4ce0edaac45664ad2975b5f70c6 2742:110a8760d5a4af2e53aed3cc7cbef95a010af8e3 2862:139aac09b6e6de3976fdce3ae8e51021fba0c815 2931:c12655af82878f1fab56d5501d10697afb04639c 3125:f3c02d4e833be0a12338311a05268732f4a6d44a 3309:40728a91f171e9b854a42445f98d6c6048ebbfc7 3422:8b0c700cb1956e61a97e10e23a6a11813be7a298 3554:e5b610ebdeb1663a0ccd725abd5c42d84c515763 3693:9acd0bb595e143bb3b21d595993d899aa415f5f4" }
+          - { part: 8, heads: "2705:e0a3dc3c3feb3cc93a927a337a0f6e0906cfc2ba 2781:149126f993d927cbf739373ab3fc9589562fea0f 2880:202c4149758138d4b120fa1595688252c45ff6de 2961:21696e16b8189190973e68914d44d50e54f88944 3201:e4bdf4b094893607acf30bcf01ad906c2ba5b385 3312:35dff04f97490c9324bda2543dc8e0aeb62d141b 3424:a54c183e8df63429d7611b73c286128650187a72 3603:185e5270d99d07e46404318e77dccbb2f3055628 3750:16b01383f00c7aa94612a4b7dcbec3ddd1bcc8ed" }
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Every head
+        env: { HEADS: "${{ matrix.heads }}" }
+        run: |
+          npm install -g pnpm@11.13.1 > /dev/null
+          git init -q code && cd code && bad=""
+          for x in $HEADS; do n=${x%%:*}; c=${x#*:}
+            git fetch -q --depth 1 https://github.com/iii-hq/workers.git $c && git checkout -qf FETCH_HEAD && git log --oneline -1
+            pnpm install --frozen-lockfile --silent > ../install.log 2>&1 || { tail -5 ../install.log; bad="$bad $n(install)"; continue; }
+            grep -q '"lint:design"' ade/web/package.json || { echo "RESULT $n no design lint in it yet"; continue; }
+            if pnpm --filter chat-app lint:design > ../lint.log 2>&1; then echo "RESULT $n ok"; else echo "RESULT $n RED"; grep -E "error|\.tsx?$" ../lint.log | cut -c1-200 | head -12; bad="$bad $n"; fi
+          done
+          [ -z "$bad" ] || { echo "RED:$bad"; exit 1; }
