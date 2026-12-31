@@ -41,6 +41,7 @@ import {
   updatePhotoLive,
 } from "./photos.ts";
 import { plannedLive } from "./planned.ts";
+import { SearchCache } from "./search-cache.ts";
 import { WarmedUp } from "./warm-up.ts";
 
 export const implementations = [
@@ -83,5 +84,6 @@ export const implementations = [
 
 /** The functions on a worker, each process with its own warm-up memory. */
 export const served = serve(...implementations).pipe(
-  Layer.provide(WarmedUp.layer)
+  Layer.provide(WarmedUp.layer),
+  Layer.provide(SearchCache.layer)
 );

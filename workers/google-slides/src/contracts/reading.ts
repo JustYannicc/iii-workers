@@ -11,13 +11,28 @@ import {
   presentationId,
 } from "./shared.ts";
 
+const fromSlide = Schema.optionalKey(
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+    description:
+      "Where to start: a next_slide from the part before; the first slide, 1, unless given.",
+  })
+);
+const nextSlide = Schema.NullOr(Schema.Int).annotate({
+  description:
+    "The number of the slide the rest starts at, counted from 1, to pass back as from_slide; null when this part ends the presentation.",
+});
+
 export const getPresentation = defineFunction({
   ...reads,
   description:
-    "Describes a Google Slides presentation: its title, page size, layouts, and each slide's elements with their kind, position, size and the start of their text. Use the object ids it gives to change the deck. Long decks are cut after slideLimit slides (50 unless changed); read the rest with google-slides::pages::get.",
+    "Describes a Google Slides presentation: its title, page size, layouts, and each slide's elements with their kind, position, size and the start of their text. Use the object ids it gives to change the deck. A long presentation comes in parts: pass next_slide back as from_slide.",
   error: Failure,
   id: "google-slides::presentations::get",
-  input: Schema.Struct({ account, presentation_id: presentationId }),
+  input: Schema.Struct({
+    account,
+    from_slide: fromSlide,
+    presentation_id: presentationId,
+  }),
   output: Schema.Struct({
     edit_link: Schema.String,
     height_pt: Schema.NullOr(Schema.Finite),
@@ -31,13 +46,13 @@ export const getPresentation = defineFunction({
       })
     ),
     locale: Schema.NullOr(Schema.String),
+    next_slide: nextSlide,
     presentation_id: Schema.String,
     revision_id: Schema.NullOr(Schema.String),
     slide_count: Schema.Int,
     slides: Schema.Array(PageSummary),
     slides_truncated: Schema.Boolean.annotate({
-      description:
-        "More slides than the slideLimit setting: the rest are left out.",
+      description: "More slides follow this part: read them from next_slide.",
     }),
     title: Schema.String,
     width_pt: Schema.NullOr(Schema.Finite),
@@ -47,12 +62,18 @@ export const getPresentation = defineFunction({
 export const readPresentation = defineFunction({
   ...reads,
   description:
-    "Reads the text of a Google Slides presentation, slide by slide in order: the text of each shape and table cell with its object id, and each slide's speaker notes.",
+    "Reads the text of a Google Slides presentation, slide by slide in order: the text of each shape and table cell with its object id, and each slide's speaker notes. A long presentation comes in parts: pass next_slide back as from_slide.",
   error: Failure,
   id: "google-slides::presentations::read",
-  input: Schema.Struct({ account, presentation_id: presentationId }),
+  input: Schema.Struct({
+    account,
+    from_slide: fromSlide,
+    presentation_id: presentationId,
+  }),
   output: Schema.Struct({
+    next_slide: nextSlide,
     presentation_id: Schema.String,
+    slide_count: Schema.Int,
     slides: Schema.Array(
       Schema.Struct({
         notes: Schema.NullOr(Schema.String),
@@ -71,7 +92,7 @@ export const readPresentation = defineFunction({
     title: Schema.String,
     truncated: Schema.Boolean.annotate({
       description:
-        "The text was longer than the textLimit setting (100,000 characters unless changed) and was cut there.",
+        "The first slide of this part alone holds more text than one answer may (the textLimit setting, 100,000 characters unless changed, and 80 KB), and was cut there. The slides after it are not why: they come from next_slide.",
     }),
   }),
 });

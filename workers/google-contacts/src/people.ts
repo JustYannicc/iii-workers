@@ -1,6 +1,6 @@
 // The handlers: each asks the People API through connect, decodes what Google answers and shapes
 // it into the function's output. Wide events get counts and ids, never names, addresses or numbers.
-import { Array as Arr, Effect, Schema } from "effect";
+import { Array as Arr, Clock, Effect, Schema } from "effect";
 import { everyAccount, getMany } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -17,6 +17,7 @@ import {
   PersonResponse,
   Text,
 } from "./person.ts";
+import { askedAt, SearchCache } from "./search-cache.ts";
 import { directory, directoryAccount, service } from "./service.ts";
 import { warmOnce } from "./warm-up.ts";
 
@@ -74,6 +75,12 @@ const searchSource = (
         query: { query: "", readMask: fields },
       })
     );
+    const key = JSON.stringify([account ?? null, source]);
+    const cache = yield* SearchCache;
+    if (warmUp) {
+      askedAt(cache, key, yield* Clock.currentTimeMillis);
+    }
+    const isReady = askedAt(cache, key, yield* Clock.currentTimeMillis);
     const answer = yield* service
       .send({
         account,
@@ -83,6 +90,7 @@ const searchSource = (
       })
       .pipe(service.as(SearchResponse));
     return {
+      isReady,
       people: (answer.results ?? []).map(({ person }) => ({
         source,
         ...personOf(person),
@@ -122,7 +130,14 @@ export const searchPeopleLive = implement(searchPeople, (input) =>
         warm_ups: answers.filter((each) => each.warmUp).length,
       },
     });
-    return { missed, people };
+    const early = results.flatMap(({ account, value }) =>
+      value.some((each) => !each.isReady) ? [account] : []
+    );
+    return {
+      missed,
+      people,
+      ...(early.length > 0 && { search_again: early }),
+    };
   })
 );
 

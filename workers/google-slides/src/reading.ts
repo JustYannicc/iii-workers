@@ -1,6 +1,7 @@
 // The handlers that read: one request each through connect, decoded with the parts of Google's
 // answer this worker reads, and described as the contract says.
 import { Effect } from "effect";
+import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { fetchPresentation, pagePath } from "./api.ts";
@@ -20,13 +21,14 @@ import {
   textOf,
 } from "./describe.ts";
 import { Page, Thumbnail } from "./google.ts";
+import { slidesFrom } from "./parts.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { imageAt } from "./thumbnail.ts";
 
 export const getPresentationLive = implement(
   getPresentation,
-  ({ account, presentation_id }) =>
+  ({ account, from_slide: from = 1, presentation_id }) =>
     Effect.gen(function* getPresentationHandler() {
       const log = yield* EvlogLogger;
       const { elementTextLimit, slideLimit } = yield* settings.get;
@@ -37,6 +39,17 @@ export const getPresentationLive = implement(
         "title,locale,revisionId,pageSize,layouts(objectId,layoutProperties),slides"
       );
       const slides = deck.slides ?? [];
+      const layouts = (deck.layouts ?? []).map((layout) => ({
+        display_name: layout.layoutProperties?.displayName ?? null,
+        name: layout.layoutProperties?.name ?? null,
+        object_id: layout.objectId,
+      }));
+      let used = bytesOf(JSON.stringify(layouts));
+      const part = slidesFrom(slides, from, slideLimit, (slide, isFirst) => {
+        const page = pageOf(slide, elementTextLimit);
+        used += bytesOf(JSON.stringify(page)) + 1;
+        return isFirst || used <= MOST_BYTES ? page : undefined;
+      });
       log.set({
         "google-slides": {
           presentation: deck.presentationId,
@@ -46,28 +59,67 @@ export const getPresentationLive = implement(
       return {
         edit_link: editLink(deck.presentationId),
         height_pt: pagePoints(deck.pageSize?.height),
-        layouts: (deck.layouts ?? []).map((layout) => ({
-          display_name: layout.layoutProperties?.displayName ?? null,
-          name: layout.layoutProperties?.name ?? null,
-          object_id: layout.objectId,
-        })),
+        layouts,
         locale: deck.locale ?? null,
+        next_slide: part.next,
         presentation_id: deck.presentationId,
         revision_id: deck.revisionId ?? null,
         slide_count: slides.length,
-        slides: slides
-          .slice(0, slideLimit)
-          .map((slide) => pageOf(slide, elementTextLimit)),
-        slides_truncated: slides.length > slideLimit,
+        slides: part.taken,
+        slides_truncated: part.next !== null,
         title: deck.title ?? "",
         width_pt: pagePoints(deck.pageSize?.width),
       };
     })
 );
 
+/** The texts of a slide, each with the object it is in, table cells and speaker notes included. */
+const textsOf = (slide: Page) => {
+  const notes = notesOf(slide);
+  return {
+    notes: notes?.text === undefined || notes.text === "" ? null : notes.text,
+    notes_object_id: notes?.id ?? null,
+    object_id: slide.objectId,
+    texts: flatten(slide.pageElements ?? [])
+      .flatMap((element) =>
+        (element.table === undefined
+          ? [{ column: null, row: null, text: textOf(element.shape?.text) }]
+          : cellsOf(element)
+        ).map((piece) => ({ ...piece, object_id: element.objectId }))
+      )
+      .filter((piece) => piece.text !== ""),
+  };
+};
+type SlideTexts = ReturnType<typeof textsOf>;
+
+const lengthOf = ({ notes, texts }: SlideTexts) =>
+  texts.reduce((sum, { text }) => sum + text.length, notes?.length ?? 0);
+
+/** A slide's first `most` characters of text, its notes last, and no more than an answer holds. */
+const cutTo = (slide: SlideTexts, most: number): SlideTexts => {
+  let left = most;
+  const take = (text: string) => {
+    const kept = text.slice(0, fitting(text, left, MOST_BYTES));
+    left = kept.length < text.length ? 0 : left - kept.length;
+    return kept;
+  };
+  const texts = slide.texts
+    .map((piece) => ({ ...piece, text: take(piece.text) }))
+    .filter((piece) => piece.text !== "");
+  const notes = take(slide.notes ?? "");
+  const cut = { ...slide, notes: notes === "" ? null : notes, texts };
+  const bytes = bytesOf(JSON.stringify(cut));
+  return bytes > MOST_BYTES && most > 1
+    ? cutTo(
+        slide,
+        Math.floor((Math.min(most, lengthOf(cut)) * MOST_BYTES) / bytes / 1.1)
+      )
+    : cut;
+};
+
 export const readPresentationLive = implement(
   readPresentation,
-  ({ account, presentation_id }) =>
+  ({ account, from_slide: from = 1, presentation_id }) =>
     Effect.gen(function* readPresentationHandler() {
       const log = yield* EvlogLogger;
       const { textLimit } = yield* settings.get;
@@ -76,37 +128,28 @@ export const readPresentationLive = implement(
         presentation_id,
         "title,slides(objectId,pageElements,slideProperties)"
       );
-      // What is left of textLimit; once it is spent, texts are cut and then left out.
       let left = textLimit;
+      let bytes = MOST_BYTES;
       let truncated = false;
-      const take = (text: string) => {
-        const kept = text.slice(0, left);
-        truncated ||= kept.length < text.length;
-        left -= kept.length;
-        return kept;
-      };
-      const slides = (deck.slides ?? []).map((slide) => {
-        const texts = flatten(slide.pageElements ?? []).flatMap((element) =>
-          (element.table === undefined
-            ? [{ column: null, row: null, text: textOf(element.shape?.text) }]
-            : cellsOf(element)
-          )
-            .map((piece) => ({
-              ...piece,
-              object_id: element.objectId,
-              text: take(piece.text),
-            }))
-            .filter((piece) => piece.text !== "")
-        );
-        const notes = notesOf(slide);
-        const kept = take(notes?.text ?? "");
-        return {
-          notes: kept === "" ? null : kept,
-          notes_object_id: notes?.id ?? null,
-          object_id: slide.objectId,
-          texts,
-        };
-      });
+      const { next, taken: slides } = slidesFrom(
+        deck.slides ?? [],
+        from,
+        Number.POSITIVE_INFINITY,
+        (slide, isFirst) => {
+          const whole = textsOf(slide);
+          const texts = lengthOf(whole);
+          bytes -= bytesOf(JSON.stringify(whole)) + 1;
+          if (truncated || (!isFirst && (texts > left || bytes < 0))) {
+            return;
+          }
+          if (texts > left || bytes < 0) {
+            truncated = true;
+            return cutTo(whole, textLimit);
+          }
+          left -= texts;
+          return whole;
+        }
+      );
       log.set({
         "google-slides": {
           presentation: deck.presentationId,
@@ -115,7 +158,9 @@ export const readPresentationLive = implement(
         },
       });
       return {
+        next_slide: next,
         presentation_id: deck.presentationId,
+        slide_count: (deck.slides ?? []).length,
         slides,
         title: deck.title ?? "",
         truncated,

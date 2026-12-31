@@ -2,6 +2,7 @@
 // event gets counts, never what anyone
 // wrote or who they are.
 import { Effect } from "effect";
+import { bytesOf, MOST_BYTES } from "google-suite/answer-size";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { listComments, listSuggestions } from "./comments.ts";
@@ -31,8 +32,6 @@ const order = (a: string, b: string) => {
 // Room in an answer for what wraps its threads: cut, next and revision_id.
 const WRAPPER = 300;
 
-const size = (value: unknown) => JSON.stringify(value).length;
-
 /**
  * A thread made to fit `most` characters of JSON: its last replies left out first, then its quote
  * shortened. Linear in its replies: each one's size is measured once.
@@ -41,10 +40,12 @@ const fitted = <A extends Thread & { readonly quote?: string | null }>(
   thread: A,
   most: number
 ): A => {
-  let total = size({ ...thread, replies: [], replies_cut: true });
+  let total = bytesOf(
+    JSON.stringify({ ...thread, replies: [], replies_cut: true })
+  );
   const kept: unknown[] = [];
   for (const reply of thread.replies) {
-    const more = size(reply) + 1;
+    const more = bytesOf(JSON.stringify(reply)) + 1;
     if (total + more > most) {
       break;
     }
@@ -124,7 +125,7 @@ export const listCommentsLive = implement(listComments, (input) =>
       all,
       (thread) => thread.comment_id,
       input.after,
-      getMaxChars
+      Math.min(getMaxChars, MOST_BYTES)
     );
     log.set({ document: { comments: all.length, cut: part.cut } });
     return {
@@ -151,7 +152,7 @@ export const listSuggestionsLive = implement(listSuggestions, (input) =>
       all,
       (thread) => thread.suggestion_id,
       input.after,
-      getMaxChars
+      Math.min(getMaxChars, MOST_BYTES)
     );
     log.set({ document: { cut: part.cut, suggestions: all.length } });
     return {

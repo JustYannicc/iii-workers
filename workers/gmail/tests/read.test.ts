@@ -177,6 +177,28 @@ test("a search asks every account with Gmail on, newest first across them, each 
   assert.doesNotMatch(JSON.stringify(event), /ada@example\.com|from:ada/u);
 });
 
+test("a search that reached its limit says which account has more", async () => {
+  const { run } = gmail(
+    (request) => {
+      if (!request.path.endsWith("/messages")) {
+        return ok(metadata("m1", "2026-12-07T09:00:00Z", "x"));
+      }
+      const messages = [{ id: "m1", threadId: "t" }];
+      return ok(
+        request.account === "work"
+          ? { messages, nextPageToken: "p2" }
+          : { messages }
+      );
+    },
+    { accounts: [account("personal"), account("work")] }
+  );
+  const result = await run(call(searchMessages, { limit: 1, query: "x" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.incomplete, [
+    { account: "work", left_out: [], more_pages: true },
+  ]);
+});
+
 test("an account name connect could never have is refused before anything is asked", async () => {
   const { run, sent } = gmail(() => ok({}), {
     accounts: [account("personal")],

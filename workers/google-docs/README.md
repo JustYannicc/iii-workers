@@ -33,7 +33,7 @@ Entry `default-google-docs` in the default Compose namespace (`google-docs` when
 | Setting | Default | For |
 | --- | --- | --- |
 | `getMaxChars` | 100000 | Characters of Google's JSON one `google-docs::documents::get` answer carries, and of threads one `google-docs::comments::list` or `google-docs::suggestions::list` answer does |
-| `textMaxChars` | 100000 | Characters of text one `google-docs::documents::text` answer, the matches of `google-docs::text::find` or a Markdown `google-docs::documents::export` carries; an export is also held to `google-drive`'s own `maxChars` |
+| `textMaxChars` | 100000 | Characters of text one `google-docs::documents::text` answer, the matches of `google-docs::text::find` or a Markdown `google-docs::documents::export` carries. An export goes on from `next_char`, and is also held to `google-drive`'s own `maxChars` |
 
 ### Connect an account
 
@@ -152,7 +152,9 @@ An export says `blanked: true` when something in it was changed on the way, so i
 
 ## Long documents
 
-`google-docs::documents::text` and `google-docs::documents::get` answer at most a setting's worth (`getMaxChars`, `textMaxChars`; see Configuration) and say where to go on: `next_index` is null at the end of the body, and otherwise goes back in as `from_index`. A paragraph the limit cuts is given in two parts that meet. An element of `google-docs::documents::get` that is larger than an answer may be on its own, such as a long table, is replaced by `{ startIndex, endIndex, omitted }`; read its text with `google-docs::documents::text`. The tab's style, named ranges and header, footer and footnote ids come with the first part only; the two lists get at most a quarter of an answer each, and `lists_cut` says when they were cut.
+`google-docs::documents::text` and `google-docs::documents::get` answer at most a setting's worth (`getMaxChars`, `textMaxChars`; see Configuration), and never more than 80 KB of JSON whatever the setting, since many callers drop a larger answer whole. They say where to go on: `next_index` is null at the end of the body, and otherwise goes back in as `from_index`. A paragraph the limit cuts is given in two parts that meet. An element of `google-docs::documents::get` that is larger than an answer may be on its own, such as a long table, is replaced by `{ startIndex, endIndex, omitted }`; read its text with `google-docs::documents::text`. The tab's style, named ranges and header, footer and footnote ids come with the first part only; the two lists get at most a quarter of an answer each, and `lists_cut` says when they were cut.
+
+Where somebody suggested edits nobody decided on yet, the new and the old text are both in what `google-docs::documents::text`, `google-docs::documents::get`, `google-docs::documents::count` and `google-docs::text::find` answer, and `suggestions` says so. The first two read one version alone with `suggestions_view_mode`, given again for every part; an edit goes by the indexes of an answer without it.
 
 ## Failures
 

@@ -120,13 +120,15 @@ const searchByApi = (
         found.messages ?? [],
         (each) => fetchMessage(account, each.id, "metadata"),
         { concurrency: AT_ONCE }
+      ).pipe(
+        Effect.map((messages) => ({
+          left_out: [],
+          messages: messages.map(summaryOf),
+          // The limit was reached, and Google has more.
+          more_pages: found.nextPageToken !== undefined,
+        }))
       )
-    ),
-    Effect.map((messages) => ({
-      left_out: [],
-      messages: messages.map(summaryOf),
-      more_pages: false,
-    }))
+    )
   );
 
 export const searchMessagesLive = implement(searchMessages, (input) =>

@@ -77,7 +77,7 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 | `google-drive::files::list` | One account's files a page at a time: newest first, or by `order` as Drive's views sort (Recent: `opened`, Storage: `largest`, Shared with me: `shared`, `name`, `created`); by relevance when `query` has a fullText term |
 | `google-drive::files::get` | What Drive's details panel shows: type, size, folders, owner or not, shared or not, created, last opened, star, trash, lock, folder color, who may share and copy |
 | `google-drive::files::readers` | Who can read a file, as far as Google tells: whether strangers can, through the link or because it is published to the web (null when Google does not say), whether it is the account's own or in a shared drive it can read, and whether the account edited it before. The [`rules`](https://github.com/JustYannicc/iii-workers/tree/main/workers/rules) worker asks it before an agent writes into a document. |
-| `google-drive::files::read` | A file by id or by its Docs, Sheets, Slides or Drive link: a Doc as Markdown, a Sheet's first sheet as CSV, Slides and text files as text. A shortcut is read as its file. It is fetched whole, so one larger than connect passes on fails with `AnswerTooLarge` |
+| `google-drive::files::read` | A file by id or by its Docs, Sheets, Slides or Drive link: a Doc as Markdown, a Sheet's first tab as CSV (`left_out` says so, and what reads the others), Slides and text files as text. A shortcut is read as its file. It is fetched whole, so one larger than connect passes on fails with `AnswerTooLarge` |
 | `google-drive::labels::list` | The Workspace labels on a file, with their values |
 
 **Files and folders**

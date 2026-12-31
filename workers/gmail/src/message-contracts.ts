@@ -164,12 +164,12 @@ export const searchMessages = defineFunction({
           }),
           more_pages: Schema.Boolean.annotate({
             description:
-              "true when Google had more to look through than was read: more may match. Search for something narrower.",
+              "true when Google had more to look through than was read: more may match. Raise limit (100 at most), or search for something narrower.",
           }),
         })
       ).annotate({
         description:
-          "Accounts whose messages here are not all that matched, beside the limit, and why. Only a search through Google's own tools can say it.",
+          "Accounts whose messages here are not all that matched, and why. What Google left out only a search through its own tools can say.",
       })
     ),
     messages: Schema.Array(

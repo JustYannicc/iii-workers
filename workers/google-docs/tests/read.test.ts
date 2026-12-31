@@ -6,10 +6,17 @@ import { request } from "connect/contracts";
 import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
+import { bytesOf } from "google-suite/answer-size";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
 import { test } from "vitest";
 
-import { getDocument, getText, TabNotFound } from "../src/contracts.ts";
+import {
+  countDocument,
+  findText,
+  getDocument,
+  getText,
+  TabNotFound,
+} from "../src/contracts.ts";
 import { BODY, DOCUMENT, documentWith, functions, textRun } from "./fixture.ts";
 
 const google = { body: DOCUMENT, status: 200 };
@@ -129,6 +136,125 @@ test("a long text comes in parts that meet: next_index is where the next part st
     },
   ]);
   assert.equal(second.success.next_index, 9);
+});
+
+/** The parts of a document as an agent reads them one after the other, `next` going back in. */
+const everyPart = async <A extends { readonly next_index: number | null }>(
+  read: (from: number | undefined) => Promise<A>
+) => {
+  const parts = [await read(undefined)];
+  for (let at = parts[0]?.next_index ?? null; at !== null;) {
+    // oxlint-disable-next-line no-await-in-loop -- each part says where the next one starts.
+    const part = await read(at);
+    assert.ok(part.next_index === null || part.next_index > at, "no further");
+    parts.push(part);
+    at = part.next_index;
+  }
+  return parts;
+};
+
+const lineAt = (start: number, content: string) => ({
+  endIndex: start + content.length,
+  paragraph: { elements: [textRun(start, content)] },
+  startIndex: start,
+});
+const linesLike = (count: number, content: string) =>
+  Array.from({ length: count }, (_, at) =>
+    lineAt(1 + at * content.length, content)
+  );
+
+test.each([
+  ["many short lines", linesLike(4000, "ab\n")],
+  [
+    "text of three bytes a character",
+    linesLike(600, `${"\u6F22".repeat(99)}\n`),
+  ],
+  ["one endless paragraph", [lineAt(1, `${"\u{1F331}".repeat(40_000)}\n`)]],
+])(
+  "%s: every part of the text is small enough to arrive, and together they are all of it",
+  async (_, lines) => {
+    const { run: ask } = withConnect(
+      functions(),
+      documentWith([{ endIndex: 1, sectionBreak: {} }, ...lines])
+    );
+    const parts = await everyPart(async (from) => {
+      const part = await ask(
+        call(getText, {
+          document_id: "doc2",
+          ...(from !== undefined && { from_index: from }),
+        })
+      );
+      assert.ok(part._tag === "Success");
+      return part.success;
+    });
+    assert.ok(parts.length > 1);
+    for (const part of parts) {
+      assert.ok(bytesOf(JSON.stringify(part)) < 90_000);
+    }
+    assert.equal(
+      parts
+        .flatMap(({ paragraphs }) => paragraphs.map((each) => each.text))
+        .join(""),
+      lines
+        .flatMap(({ paragraph }) =>
+          paragraph.elements.map((each) => each.textRun.content)
+        )
+        .join("")
+    );
+  }
+);
+
+test("a document with undecided suggestions says that new and old text are both in it", async () => {
+  const run1 = { ...textRun(1, "old"), endIndex: 4 };
+  const { textRun: old } = run1;
+  const { run: ask } = withConnect(
+    functions(),
+    documentWith([
+      { endIndex: 1, sectionBreak: {} },
+      {
+        endIndex: 5,
+        paragraph: {
+          elements: [
+            { ...run1, textRun: { ...old, suggestedDeletionIds: ["s1"] } },
+            textRun(4, "\n"),
+          ],
+        },
+        startIndex: 1,
+      },
+    ])
+  );
+  const input = { document_id: "doc2" };
+  const notes = async (run: typeof ask) => {
+    const answers = await Promise.all([
+      run(call(getText, input)),
+      run(call(getDocument, input)),
+      run(call(countDocument, input)),
+      run(call(findText, { ...input, find: "o" })),
+    ]);
+    return answers.map((answer) => {
+      assert.ok(answer._tag === "Success");
+      return answer.success.suggestions;
+    });
+  };
+  const [text = "", json = "", count = "", found = ""] = await notes(ask);
+  assert.match(text, /unmarked here/u);
+  assert.match(json, /marked by suggestedInsertionIds/u);
+  assert.match(count, /both counted/u);
+  assert.match(found, /a match can be in text they want added or deleted/u);
+  // One nobody suggested anything to says nothing, whatever its text looks like.
+  const { run: clean } = withConnect(
+    functions(),
+    documentWith([
+      { endIndex: 1, sectionBreak: {} },
+      lineAt(1, 'o "suggestedDeletionIds":["s1"]\n'),
+    ])
+  );
+  assert.deepEqual(await notes(clean), [
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ]);
 });
 
 test("get answers Google's elements with the tab's named ranges, header ids and style", async () => {

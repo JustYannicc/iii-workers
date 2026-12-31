@@ -219,6 +219,8 @@ test("a shortcut is followed to its file, and a Sheet is its first sheet as CSV"
   assert.equal(result.success.id, SHEET);
   assert.equal(result.success.format, "csv");
   assert.equal(result.success.text, "a,b\n1,2");
+  // The other tabs are not in it, and whoever reads it is told.
+  assert.match(result.success.left_out ?? "", /first tab.*values::get/u);
 });
 
 test("a text file is downloaded as it is, from any drive", async () => {

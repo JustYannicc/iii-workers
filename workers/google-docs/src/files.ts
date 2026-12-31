@@ -289,19 +289,32 @@ export const exportDocument = defineFunction({
   description: `Downloads a Google Doc, as File > Download does: md as Markdown text, pdf and docx as the file's bytes in base64. txt, html, odt, rtf and epub fail with NotOffered until the Drive worker exports them.${calls("files::read and google-drive::files::download")}`,
   error: Schema.Union([Failure, NotOffered]),
   id: "google-docs::documents::export",
-  input: Schema.Struct({ ...doc, format: ExportFormat }),
+  input: Schema.Struct({
+    ...doc,
+    format: ExportFormat,
+    from_char: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description:
+          "For md: where to start, a next_char from the part before; the beginning unless given.",
+      })
+    ),
+  }),
   output: Schema.Struct({
     base64: Schema.NullOr(Schema.String).annotate({
       description: "The file, for pdf and docx.",
     }),
     blanked,
     content_type: Schema.String,
+    next_char: Schema.NullOr(Schema.Int).annotate({
+      description:
+        "For md: where the rest starts, to pass back as from_char; null when this part ends the document.",
+    }),
     text: Schema.NullOr(Schema.String).annotate({
-      description: "The file, for md.",
+      description: "The file, or a part of it, for md.",
     }),
     truncated: Schema.Boolean.annotate({
       description:
-        "The text was longer than the textMaxChars setting and was cut there.",
+        "The text goes on past this part: read the rest from next_char.",
     }),
   }),
 });
