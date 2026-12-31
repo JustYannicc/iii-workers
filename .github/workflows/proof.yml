@@ -1,0 +1,49 @@
+name: Proof of a public commit
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+jobs:
+  github:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    defaults: { run: { shell: bash, working-directory: github } }
+    steps:
+      - working-directory: .
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1b6b259c06c5e87b46086421be0bd2d36f5151fd && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - working-directory: .
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" github
+      - run: cargo fmt --all -- --check
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  home:
+    name: home's list of every function
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1b6b259c06c5e87b46086421be0bd2d36f5151fd && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
+      - working-directory: home
+        run: cargo test --locked --all-features --no-fail-fast
+  policy:
+    name: the tests that read the shared permissions, and the scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1b6b259c06c5e87b46086421be0bd2d36f5151fd && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+      - if: ${{ !cancelled() }}
+        run: pip install -q pytest pytest-xdist pyyaml && python3 -m pytest -q -n auto .github/scripts/tests/
