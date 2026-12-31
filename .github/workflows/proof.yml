@@ -6,126 +6,12 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 03f630565781b6a0e844854fcfa5b8f2b3fdbab5
-  GUESS: a885f998336b0f6578f677bd936c831091cb8317
-  BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+  COMMIT: b2fa404aa37593a00bfdb05b171c79fa5acda344
+  BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
 jobs:
-  empty:
-    name: "the longest empty stretch, moving and at rest, ${{ matrix.of }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        of: [main, twelve, six, six and guess]
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT $GUESS && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git checkout -q $COMMIT && git checkout -q $GUESS -- ade/web/src/stress/transcript-main.tsx
-      - if: matrix.of == 'main'
-        run: git checkout -q $BASE -- ade packages && git checkout -q $COMMIT -- ade/web/e2e/stress/transcript-window.spec.ts && git checkout -q $GUESS -- ade/web/src/stress/transcript-main.tsx
-      - if: matrix.of == 'six'
-        run: sed -i 's/^export const WINDOW_OVERSCAN_ROWS = 12$/export const WINDOW_OVERSCAN_ROWS = 6/' ade/web/src/components/chat/transcript-window.ts
-      - if: matrix.of == 'six and guess'
-        run: git checkout -q $GUESS -- ade/web/src/components/chat/transcript-window.ts ade/web/src/components/chat/MessageList.tsx
-      - run: |
-          git diff $COMMIT --stat | tail -4; grep -n "WINDOW_OVERSCAN_ROWS =" ade/web/src/components/chat/transcript-window.ts
-          cat >> ade/web/e2e/stress/transcript-window.spec.ts <<'P'
-
-          for (const query of ['turns=200', 'turns=400&low=1'])
-            test(`EMPTY ${query}`, async ({ page }) => {
-              await open(page, query)
-              await page.hover('[data-message-list]')
-              const measure = (moving: boolean, delta: number) =>
-                page.evaluate(
-                  async ({ row, moving, delta }) => {
-                    const list = document.querySelector<HTMLElement>('[data-message-list]')!
-                    const stack = list.querySelector('.chat-message-stack')!
-                    const look = () => {
-                      const box = list.getBoundingClientRect()
-                      const rects = [...list.querySelectorAll(row)]
-                        .map((el) => el.getBoundingClientRect())
-                        .filter((r) => r.bottom > box.top && r.top < box.bottom)
-                        .sort((a, b) => a.top - b.top)
-                      let at = box.top, empty = 0, covered = 0
-                      for (const r of rects) {
-                        empty = Math.max(empty, r.top - at)
-                        covered += Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top)
-                        at = Math.max(at, r.bottom)
-                      }
-                      return [Math.round(Math.max(empty, box.bottom - at)), covered / box.height]
-                    }
-                    const shown = () =>
-                      new Promise<number[]>((resolve) =>
-                        requestAnimationFrame(() =>
-                          new ResizeObserver((_, o) => {
-                            o.disconnect()
-                            resolve(look())
-                          }).observe(stack),
-                        ),
-                      )
-                    let empty = 0, covered = 1
-                    list.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true }))
-                    for (let step = 0; step < 40; step++) {
-                      list.scrollTop += delta
-                      if (!moving) await new Promise((r) => setTimeout(r, 120))
-                      const [e, c] = await shown()
-                      empty = Math.max(empty, e)
-                      covered = Math.min(covered, c)
-                    }
-                    return `longest empty ${empty} px, covered ${covered.toFixed(2)}`
-                  },
-                  { row: ROW, moving, delta },
-                )
-              for (const delta of [-400, -1200]) {
-                console.log(`EMPTY ${query} up ${-delta} moving: ${await measure(true, delta)}`)
-                console.log(`EMPTY ${query} up ${-delta} at rest: ${await measure(false, delta / 4)}`)
-              }
-            })
-          P
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium > /dev/null
-      - working-directory: ade/web
-        run: |
-          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "EMPTY" --repeat-each=5 > $RUNNER_TEMP/out.txt 2>&1 || true
-          grep -E "^EMPTY" $RUNNER_TEMP/out.txt | sort | uniq -c; grep -E "^ +[0-9]+ (passed|failed)|Error:" $RUNNER_TEMP/out.txt | sort | uniq -c
-      - if: matrix.of != 'main'
-        working-directory: ade/web
-        run: |
-          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts -g "a row grown in a hidden tab|a call that waits stays in sight" --repeat-each=30 > $RUNNER_TEMP/two.txt 2>&1 || true
-          grep -E "^ +(✘|✓|x|ok) " $RUNNER_TEMP/two.txt | sed -E 's/ \([0-9.]+m?s?\)$//; s/^ +([^ ]+) +[0-9]+ /\1 /; s/spec\.ts:[0-9]+:[0-9]+/spec.ts/' | sort | uniq -c
-          grep -B2 -A8 "Error:" $RUNNER_TEMP/two.txt | head -40
-  list:
-    name: "the list in a browser, ${{ matrix.of }}"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        of: [main, twelve, six]
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git checkout -q ${{ matrix.of == 'main' && env.BASE || env.COMMIT }}
-      - if: matrix.of == 'six'
-        run: sed -i 's/^export const WINDOW_OVERSCAN_ROWS = 12$/export const WINDOW_OVERSCAN_ROWS = 6/' ade/web/src/components/chat/transcript-window.ts
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium > /dev/null
-      - working-directory: ade/web
-        run: |
-          set +e; o=$RUNNER_TEMP
-          pnpm exec playwright test --config e2e/stress/playwright.config.ts transcript-window.spec.ts > $o/out.txt 2>&1; code=$?
-          cat $o/out.txt; grep -E "^ +(✘|x) " $o/out.txt | sed -E 's/ \([0-9.]+m?s?\)$//; s/^ +(✘|x) +[0-9]+ //; s/spec\.ts:[0-9]+:[0-9]+/spec.ts/' | sort -u > $o/failed.txt
-          echo "exit $code, $(wc -l < $o/failed.txt) failed"; grep -qE "^ +[0-9]+ passed" $o/out.txt
-      - uses: actions/upload-artifact@v4
-        with: { name: "list-${{ matrix.of }}", path: "${{ runner.temp }}/failed.txt" }
-  compare:
-    name: nothing fails in the list that doesn't fail on iii's main
-    needs: list
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/download-artifact@v4
-      - run: |
-          red=0; echo "iii main:"; cat list-main/failed.txt
-          for d in twelve six; do echo "$d:"; cat list-$d/failed.txt; new=$(comm -23 list-$d/failed.txt list-main/failed.txt); [ -z "$new" ] || { echo "NEW in $d: $new"; red=1; }; done; exit $red
-  unit:
+  console:
     name: "the console with iii's main, ${{ matrix.part.name }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
