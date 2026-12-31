@@ -12,7 +12,10 @@ const serve = (dir, port) => createServer((q, r) => { try { const p = decodeURIC
 const servers = [serve(before, 7001), serve(after, 7002)]
 const ids = (dir) => Object.values(JSON.parse(readFileSync(join(dir, 'index.json'))).entries).filter((e) => e.type === 'story').map((e) => e.id)
 const a = new Set(ids(before)), all = ids(after).filter((id) => a.has(id)).sort()
-const mine = all.filter((_, i) => i % Number(of) === Number(part))
+// LEFT_OUT: stories whose screenshot never comes within 30 s, on iii's main neither; named here and in the log
+const left = (process.env.LEFT_OUT ?? '').split(' ').filter(Boolean)
+if (left.length) console.log('LEFT OUT BY NAME', left.join(' '))
+const mine = all.filter((id) => !left.includes(id)).filter((_, i) => i % Number(of) === Number(part))
 const views = ['light', 'dark'].flatMap((t) => [['desktop', 1100], ['phone', 390]].map(([n, w]) => [t, n, w]))
 const jobs = mine.flatMap((id) => views.map((v) => [id, ...v])); console.log('STORIES', all.length, 'here', mine.length, 'pictures', jobs.length)
 const browser = await chromium.launch(); let same = 0, broken = 0; const differ = [], shaky = []
@@ -26,11 +29,11 @@ const shoot = async (page, port, id, theme, css) => {
 const css = process.env.STYLE ? readFileSync(process.env.STYLE, 'utf8') : '', styled = new RegExp(process.env.STYLED || '$^')
 await Promise.all(Array.from({ length: 6 }, async () => {
   for (let job; (job = jobs.shift()); ) {
-    const [id, theme, name, width] = job
+    const [id, theme, name, width] = job; let side = ''
     const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: theme, reducedMotion: 'reduce' })
     try {
       const page = await context.newPage(); await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'))
-      const x = await shoot(page, 7001, id, theme), y = await shoot(page, 7002, id, theme), key = `${id}--${theme}-${name}`
+      side = 'before'; const x = await shoot(page, 7001, id, theme); side = 'after'; const y = await shoot(page, 7002, id, theme), key = `${id}--${theme}-${name}`
       if (x.equals(y)) same++
       else {
         const x2 = await shoot(page, 7001, id, theme), y2 = await shoot(page, 7002, id, theme)
@@ -38,7 +41,7 @@ await Promise.all(Array.from({ length: 6 }, async () => {
         else { (x.equals(x2) && y.equals(y2) ? differ : shaky).push(key); writeFileSync(`${out}/${key}-1before.png`, x2); writeFileSync(`${out}/${key}-2after.png`, y2) }
       }
       if (css && styled.test(id)) writeFileSync(`${out}/styled-${key}.png`, await shoot(page, 7002, id, theme, css))
-    } catch (e) { broken++; console.log('NOT TAKEN', id, theme, name, e.message.split('\n')[0]) }
+    } catch (e) { broken++; console.log('NOT TAKEN', side, id, theme, name, e.message.split('\n')[0]) }
     await context.close()
   }
 }))
