@@ -26,7 +26,7 @@ jobs:
           - name: all tests of the page, style of the changed files
             run: |
               pnpm --dir ui exec vitest run
-              cd .. && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+              cd .. && git fetch -q --depth 1 https://github.com/iii-hq/workers.git a9285c5b277bed9f9896b238c3bd89cea0de71f7
               for f in $(git diff --name-only --diff-filter=AM FETCH_HEAD HEAD -- ide/ui/src); do
                 if npx --yes @biomejs/biome@2.4.10 ci "$f" > /tmp/biome.log 2>&1; then echo "ok $f"; continue; fi
                 # A file iii's main has unclean already is not this branch's.
@@ -49,7 +49,7 @@ jobs:
         shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git de9d83366f213ab205e7cf4ae44b115a477fe582 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git d5ce2f56a0ef805145c360946e849e25a89b47f7 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Build the worker's page
