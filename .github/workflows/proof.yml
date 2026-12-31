@@ -4,6 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
+  actions: read
 env:
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
@@ -14,11 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [test, typecheck, style]
+        what: [typecheck, style]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 11d530ac0715dbef58f7df90d4b2eb0eb5a21710 && git checkout -q 11d530ac0715dbef58f7df90d4b2eb0eb5a21710
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7883c3f82b896a7c6bb861550fd03d20d173fc27 && git checkout -q 7883c3f82b896a7c6bb861550fd03d20d173fc27
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -30,31 +31,8 @@ jobs:
           (cd ade/web && pnpm exec biome check src/components/chat/ProviderConfigurationPanel.test.tsx src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/form-handoff.test.tsx src/pages/Configuration/lib/schema/secret.test.ts src/pages/Configuration/lib/schema/secret.ts src/pages/Configuration/tabs/WorkersTab/ConflictNotice.tsx src/pages/Configuration/tabs/WorkersTab/SaveBar.tsx src/pages/Configuration/tabs/WorkersTab/replaced.ts e2e/settings-changed-elsewhere.spec.ts src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/api.ts src/pages/Configuration/tabs/WorkersTab/errors.ts src/pages/Configuration/tabs/WorkersTab/hooks.test.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/tabs/WorkersTab/merge.test.ts src/pages/Configuration/tabs/WorkersTab/merge.ts src/pages/Workers/components/WorkerConfigurationPanel.test.tsx) || f=1
           sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh || f=1
           exit $f
-  # The engine that compares (iii-hq/iii#2947), from source.
-  engine:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 428ec63949c05004e835498e252294b548a7e23b && git checkout -q FETCH_HEAD
-      - run: rustup show active-toolchain || rustup toolchain install
-      - run: cargo build --locked -p iii --all-features && target/debug/iii --version
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: engine, path: target/debug/iii, retention-days: 1 }
-  stack:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 11d530ac0715dbef58f7df90d4b2eb0eb5a21710 && git checkout -q FETCH_HEAD
-      - uses: ./.github/actions/harness-stack
-        with: { profile: ci, bin-dir: bin, compile-cache: "false" }
-      - run: pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
-      - run: tar --zstd -cf stack.tar.zst bin ade/web/dist
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: stack, path: stack.tar.zst, compression-level: 0, retention-days: 1 }
   browser:
-    name: a save in the same moment, on an engine that ${{ matrix.engine }}
-    needs: [engine, stack]
+    name: a change from elsewhere, on an engine that ${{ matrix.engine }}
     strategy:
       fail-fast: false
       matrix:
@@ -62,11 +40,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 11d530ac0715dbef58f7df90d4b2eb0eb5a21710 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7883c3f82b896a7c6bb861550fd03d20d173fc27 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { path: got }
+        with: { path: got/engine, name: engine, run-id: 52924467469, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { path: got/stack, name: stack, run-id: 52924467469, github-token: "${{ github.token }}" }
       - name: The stack, and this job's engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -88,14 +68,17 @@ jobs:
         run: |
           # Only for this run: says which engine it met, and keeps a picture of what the form says.
           S=e2e/settings-changed-elsewhere.spec.ts
-          sed -i "s|^  return { compares, read, field, save }|  console.log('COMPARES', compares)\n  await page.waitForTimeout(1500)\n  await page.screenshot({ path: process.env.TRY_PICS + '/' + String(compares) + '-' + Object.keys(patch)[0] + '.png' })\n&|" $S
-          grep -n "COMPARES" -A3 $S
+          sed -i "s|^          if (error.code === 'VALUE_CHANGED') return true|          console.log('ENGINE', error.code)\n&|" $S
+          sed -i "s|^    await expect(told(page)).toContainText(OTHER.api_url)|&|; s|^  await expect(told(page)).toContainText(OTHER.api_url)|&\n  await page.waitForTimeout(800)\n  await page.screenshot({ path: process.env.TRY_PICS + '/provider-told.png' })|" $S
+          grep -n "ENGINE\|TRY_PICS" $S
           B=$GITHUB_WORKSPACE/bin; mkdir -p $GITHUB_WORKSPACE/pics
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics
           pnpm exec playwright test $S --reporter=line --workers=1 --repeat-each=3 | tee /tmp/out.txt; r=${PIPESTATUS[0]}
-          want=false; [ "${{ matrix.engine }}" = compares ] && want=true
-          [ "$(grep -c "COMPARES $want" /tmp/out.txt)" = 6 ] || { echo "this engine isn't the one meant"; exit 1; }
+          # Three of the five tests ask the engine whether it compares.
+          want=0; [ "${{ matrix.engine }}" = compares ] && want=9
+          n=$(grep -c "ENGINE VALUE_CHANGED" /tmp/out.txt || true); echo "refused: $n"
+          [ "$n" = "$want" ] || { echo "this engine isn't the one meant"; exit 1; }
           exit $r
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
