@@ -1,4 +1,4 @@
-name: Two lists on the chat list's new rows, in a running console
+name: Two lists, one of them with rows of one line
 on:
   push:
     branches: ["proof/**"]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 9dd24ae0c7d808ab3511259c66df111ed6186ec0
+  COMMIT: c51aef0e1eb2f6efd5ebb6f77a82323bcd69a24d
 jobs:
   look:
     name: Three lists, folded and open, the worker gone and back

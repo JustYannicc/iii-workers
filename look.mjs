@@ -64,6 +64,7 @@ try {
       if (phone) await page.getByRole('button', { name: /chats|back/i }).first().click({ timeout: 10000 }).catch(() => {})
       if (key !== 'built-in') await check(`${form} ${theme}: "${title}" is drawn by the worker`, drawn(page).waitFor({ timeout: 30000 }))
       await check(`${form} ${theme}: "${title}" shows the chats`, row(page).waitFor({ timeout: 30000 }))
+      if (key !== 'built-in') { const high = await row(page).evaluate((el) => Math.round(el.closest('.conversation-tree').getBoundingClientRect().height)); await check(`${form} ${theme}: "${title}" has rows of ${key.endsWith('titles') ? 'one line' : 'two lines'} (${high} px)`, (async () => { if (key.endsWith('titles') ? high > (phone ? 52 : 40) : high < 46) throw new Error(`${high} px`) })()) }
       console.log('       headings:', (await page.locator('[data-iii-ui="chat-lists"] h2').allInnerTexts()).join(', ') || 'none')
       await page.mouse.move(size.width - 5, size.height - 5); await page.waitForTimeout(700)
       await page.screenshot({ path: `${OUT}/${form}-${theme}-${key.split('/').pop()}.png` })
