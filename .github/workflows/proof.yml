@@ -1,4 +1,4 @@
-name: iii hooks in Claude Code chats, joined
+name: iii hooks in Claude Code chats, one pull request
 on:
   push:
     branches: ["proof/**"]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: https://github.com/JustYannicc/workers.git
-  COMMIT: 7083d66929620b914859a8afed3090263c344078
+  COMMIT: 7a7bf770d5363ab562f673fbb0c7a07b3844df50
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -20,6 +20,7 @@ jobs:
           - { name: harness tests, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
           - { name: provider-claude-code tests, folder: provider-claude-code, run: cargo test --locked --all-features --no-fail-fast }
           - { name: acp-client tests, folder: acp-client, run: cargo test --locked --all-features --no-fail-fast }
+          # Six browser lines are missing on iii main itself.
           - { name: home tests, folder: home, run: cargo test --locked --all-features --no-fail-fast }
           - { name: harness Clippy and format, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: provider-claude-code Clippy and format, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
@@ -61,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         worker: [provider-claude-code]
-    name: "${{ matrix.worker }} end to end"
+    name: "${{ matrix.worker }} end to end, the harness away for 20 seconds included"
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -90,6 +91,91 @@ jobs:
       - name: Twice more, to see that it holds
         timeout-minutes: 10
         run: for i in 1 2; do ${{ matrix.worker }}/tests/e2e/run-tests.sh --no-build || exit 1; done
+      - name: The logs when it failed
+        if: failure()
+        run: tail -n 60 /tmp/*-e2e-*/logs/*.log || true
+  halves:
+    strategy:
+      fail-fast: false
+      matrix:
+        new: [worker, harness]
+    name: "Only the ${{ matrix.new }} has the change, the other half is older"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      OLDER: e4bc86a935c574826cc6d942c629bbc04098169f
+    steps:
+      - name: Get both commits
+        run: |
+          for at in "new $COMMIT" "old $OLDER"; do set -- $at; git init -q $1 && git -C $1 fetch -q --depth 1 "$REPOSITORY" $2 && git -C $1 checkout -q FETCH_HEAD && git -C $1 log --oneline -1; done
+          cd new && { rustup show active-toolchain || rustup toolchain install; }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "ENGINE=$bin" >> "$GITHUB_ENV"
+      - name: Build the pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          (cd new && bash "$RUNNER_TEMP/pages.sh" queue state iii-directory session-manager context-manager cron harness provider-claude-code)
+          (cd old && bash "$RUNNER_TEMP/pages.sh" harness provider-claude-code)
+      - name: Build the programs
+        run: |
+          mkdir -p bin && ln -s "$ENGINE" bin/iii
+          for name in queue state iii-directory session-manager context-manager cron harness provider-claude-code; do
+            from=new
+            [ $name = harness ] && [ ${{ matrix.new }} = worker ] && from=old
+            [ $name = provider-claude-code ] && [ ${{ matrix.new }} = harness ] && from=old
+            CARGO_TARGET_DIR="$PWD/target-$from" cargo build --locked --manifest-path $from/$name/Cargo.toml --bin $name || exit 1
+            cp target-$from/debug/$name bin/$name; echo "$name from $from"
+          done
+      - name: Fit the test to one half
+        run: |
+          cat > "$RUNNER_TEMP/halves.py" <<'END'
+          """halves.py NEW-PART FILE: the end-to-end test for one half with the change and one without it."""
+          import sys
+          half, file = sys.argv[1:]
+          text = open(file).read()
+          def cut(start, end):
+              global text
+              assert text.count(start) == 1, start
+              at = text.index(start); to = text.index(end, at) if end else len(text)
+              text = text[:at] + text[to:]
+          def put(old, new):
+              global text
+              assert text.count(old) == 1, old
+              text = text.replace(old, new)
+          NOTHING = '''step('nothing is told where one half lacks the change', async () => {
+            await sleep(1000)
+            assert.deepEqual(heard, [])
+          })
+
+          '''
+          ENDED = "step('a hook hears of the call that ran"
+          NEXT = "step('a hook that names no harness is not asked'"
+          cut(ENDED, NEXT)
+          put(NEXT, NOTHING + NEXT)
+          put("  assert.deepEqual(entry.hooks.post_call, { can: [] })\n", "  assert.equal(entry.hooks.post_call, undefined)\n")
+          if half == 'worker':
+              # The older harness takes no `harnesses` on this point.
+              cut("  const ended = {", "  const point = ")
+              put(" && observers('post_call') >= 1", "")
+          else:
+              # The older worker refuses at once while the harness is away.
+              cut("// Twenty seconds, as long as an update takes.", "// The first call loses its answer")
+          open(file, 'w').write(text)
+          END
+          python3 "$RUNNER_TEMP/halves.py" ${{ matrix.new }} new/provider-claude-code/tests/e2e/src/hooks.test.mjs
+      - name: Run it, three times
+        timeout-minutes: 15
+        run: |
+          export E2E_BIN="$PWD/bin"; cd new/provider-claude-code/tests/e2e && npm ci --no-audit --no-fund
+          for i in 1 2 3; do npm test || exit 1; done
       - name: The logs when it failed
         if: failure()
         run: tail -n 60 /tmp/*-e2e-*/logs/*.log || true
