@@ -1,0 +1,57 @@
+name: The browser's viewer tests, three programs by turns on one machine
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        order: ['main ours without', 'ours without main', 'without main ours']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      BROWSER_TEST_REQUIRE_ENGINE: "1"
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the programs, with their pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          get() { git init -q $1 && cd $1 && git fetch -q --depth 1 "https://github.com/$2.git" $3 && git checkout -q FETCH_HEAD && git log --oneline -1
+            bash "$RUNNER_TEMP/pages.sh" browser > pages.log 2>&1 || { tail -30 pages.log; exit 1; }
+            ls browser/ui/dist/page.js browser/native-ui/dist/native.js; rm -f pages.log; cd ..; }
+          get main iii-hq/workers 06ff9ad4e19928f367e2108b9ddebebf6843dde9
+          get ours JustYannicc/workers 25eb4fbbef3f533249ae63c91603e6972a2daed7
+          cp -a ours without && cd without/browser
+          # without the request check
+          sed -i 's/= self\.guard_local_requests(&shared)\.await {/= Ok::<(), String>(()) {/; s/let files_gate_enabled = .*;/let files_gate_enabled = false;/' src/session.rs
+          git diff --stat; [ "$(git diff --numstat | cut -f1)" = 2 ]
+      - name: Get the engine and what the tests need
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771; google-chrome --version; nproc
+          sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends ffmpeg > /dev/null
+      - name: Build all three before anything is measured
+        run: |
+          for w in main ours without; do (cd $w/browser && rustup toolchain install > /dev/null 2>&1; CARGO_TARGET_DIR=$PWD/target cargo test --locked --no-run --test native_viewer 2>&1 | grep -E 'Executable|^error' -A5); done
+          [ "$(ls */browser/target/debug/deps/native_viewer-*.d | cut -d/ -f1 | sort -u | wc -l)" = 3 ]
+      - name: By turns
+        run: |
+          set +e; mkdir -p said; back=$(echo ${{ matrix.order }} | awk '{print $3,$2,$1}'); i=0
+          for w in ${{ matrix.order }} $back; do i=$((i+1)); b=$(ls -t $PWD/$w/browser/target/debug/deps/native_viewer-* | grep -v '\.d$' | head -1)
+            (cd $w/browser && "$b" > ../../said/$i-$w.log 2>&1)
+            echo "$i $w: $(grep -E '^test result' said/$i-$w.log | tail -1 | grep -oE '[0-9]+ passed; [0-9]+ failed|finished in .*' | tr '\n' ' ') RED: $(grep -E '^test .*FAILED' said/$i-$w.log | awk '{print $2}' | sort -u | tr '\n' ' ')" | tee -a said/all.txt; done
+          echo; cat said/all.txt; echo; grep -hA3 'panicked at tests/native_viewer' said/*.log | grep -vE 'note:|^--|^$' | cut -c1-240
+          [ "$(grep -c 'passed' said/all.txt)" = 6 ]
