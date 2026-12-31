@@ -11,8 +11,12 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "part names 2, pictures of the Workers page", commit: dd49c54ffcc5e7aceee2d2ab5910ac7f61e164bc, run: "workers after && git fetch -q --depth 1 origin ab24e4589d0f880ae96ac2bee3febe37c8dd5092 && git checkout -q ab24e4589d0f880ae96ac2bee3febe37c8dd5092 -- ade packages && workers before && echo MEASURED && STORE=$PWD/node_modules/.pnpm node ../proof/pictures/bands.mjs ../pictures-workers-before ../pictures-workers-after" }
-          - { name: "own look 2, pictures of the Workers page", commit: 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db, run: "workers after && git fetch -q --depth 1 origin f17dea6157f0f4de29a98b15b6d33e848c494b76 && git checkout -q f17dea6157f0f4de29a98b15b6d33e848c494b76 -- ade packages && workers before && echo MEASURED && STORE=$PWD/node_modules/.pnpm node ../proof/pictures/bands.mjs ../pictures-workers-before ../pictures-workers-after" }
+          - { name: "part names 3 tests 1", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "part names 3 tests 2", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "part names 3 types and style", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed ab24e4589d0f880ae96ac2bee3febe37c8dd5092" }
+          - { name: "part names 3 pictures 1", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "stories ab24e4589d0f880ae96ac2bee3febe37c8dd5092 0 2" }
+          - { name: "part names 3 pictures 2", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "stories ab24e4589d0f880ae96ac2bee3febe37c8dd5092 1 2" }
+          - { name: "part names 3 pictures of the Workers page", commit: f9395df5eaf7f3dd04975c88ecbe82606693a143, run: "workers after && git fetch -q --depth 1 origin ab24e4589d0f880ae96ac2bee3febe37c8dd5092 && git checkout -q ab24e4589d0f880ae96ac2bee3febe37c8dd5092 -- ade packages && workers before && echo MEASURED && STORE=$PWD/node_modules/.pnpm node ../proof/pictures/bands.mjs ../pictures-workers-before ../pictures-workers-after" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
