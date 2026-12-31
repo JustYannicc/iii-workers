@@ -1,0 +1,50 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  j0:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: build, format, vet
+            run: |
+              go build -o /tmp/server ./cmd/server
+              f=$(gofmt -l $(git diff --name-only --diff-filter=d $BASE_SHA HEAD | grep '\.go$' || true)); echo "unformatted: [$f]"; [ -z "$f" ]
+              go vet ./internal/config ./internal/watcher/... ./internal/runtime/executor/...
+            ondev: go vet ./internal/config ./internal/watcher/... ./internal/runtime/executor/...
+          - name: executor tests
+            run: go test ./internal/runtime/executor/...
+            ondev: go test ./internal/runtime/executor/...
+          - name: config, watcher, handlers, integration tests
+            run: go test ./internal/config ./internal/watcher/... ./sdk/api/handlers/... ./test/...
+            ondev: go test ./internal/config ./internal/watcher/... ./sdk/api/handlers/... ./test/...
+          - name: new tests repeated, with race detector
+            run: go test -race -count=20 -run Bootstrap ./internal/runtime/executor/ ./internal/runtime/executor/helps/
+            ondev: "true"
+    env:
+      HEAD_SHA: 50d81afc2becc7d3b47a31d948007e1800ad48ca
+      BASE_SHA: c56f8f375c776490b31b39cf1a47a26456148bae
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q .
+          git fetch -q --depth 1 https://github.com/JustYannicc/CLIProxyAPI.git $HEAD_SHA
+          git fetch -q --depth 1 https://github.com/router-for-me/CLIProxyAPI.git $BASE_SHA
+          git checkout -q $HEAD_SHA
+          git log --oneline -1
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: false }
+      - name: Run it
+        run: ${{ matrix.run }}
+      - name: The same on plain dev
+        if: failure()
+        run: |
+          git checkout -q $BASE_SHA
+          ${{ matrix.ondev }}
