@@ -17,10 +17,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: "#2943: harness, format, Clippy, the repaired tests"
-            commit: a37733259529ca4e91162224564c0dd5696e9587
+          - name: "#2664 on the newest main: harness, format, Clippy, every test"
+            commit: e724258c91a6d0bbab0adceb743a304b86ba67c5
             dir: harness
-            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked -p harness --all-features --no-fail-fast --test delete_session_tree --test stop_released_call
+            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
+          - name: "#2664 on the newest main: home, every test"
+            commit: e724258c91a6d0bbab0adceb743a304b86ba67c5
+            dir: home
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: "#2664 on the newest main: code-runner, every test"
+            commit: e724258c91a6d0bbab0adceb743a304b86ba67c5
+            dir: code-runner
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: "#2664 on the newest main: permissions: fp, approval-gate, workflow, opengantry; retired words"
+            commit: e724258c91a6d0bbab0adceb743a304b86ba67c5
+            dir: .
+            run: policy
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
