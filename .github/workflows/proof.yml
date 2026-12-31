@@ -1,0 +1,59 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  j0:
+    name: design lint and types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 120bdc090c1188025e473584e94d32cf7dde7466 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          pnpm --filter chat-app lint:design && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && { errs(){ o=$(node_modules/.bin/biome check --colors=off --files-ignore-unknown=true --no-errors-on-unmatched "$1" 2>&1) && r=0 || r=1; n=$(echo "$o" | sed -nE "s/^Found ([0-9]+) errors?\..*/\1/p"); [ $r = 0 ] && n=0; echo "${n:-999}"; }; git fetch -q --depth 1 https://github.com/iii-hq/workers.git 06ff9ad4e19928f367e2108b9ddebebf6843dde9; bad=0; files=0; for f in $(git diff --relative --name-only --diff-filter=d 06ff9ad4e19928f367e2108b9ddebebf6843dde9 HEAD -- .); do files=$((files+1)); now=$(errs "$f"); [ "$now" = 0 ] && continue; was=0; if git cat-file -e "06ff9ad4e19928f367e2108b9ddebebf6843dde9:./$f" 2>/dev/null; then cp "$f" "$RUNNER_TEMP/kept"; git show "06ff9ad4e19928f367e2108b9ddebebf6843dde9:./$f" > "$f"; was=$(errs "$f"); cp "$RUNNER_TEMP/kept" "$f"; fi; echo "$f: $now errors, $was in main"; [ "$was" != 999 ] && [ "$now" -le "$was" ] || { bad=1; node_modules/.bin/biome check --colors=off "$f" || true; }; done; echo "$files files compared with main"; [ $files -gt 0 ] && [ $bad = 0 ]; }
+  j1:
+    name: the message box
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 120bdc090c1188025e473584e94d32cf7dde7466 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/components/chat src/components/permissions
+  j2:
+    name: the narrow composer in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 120bdc090c1188025e473584e94d32cf7dde7466 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        run: |
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/composer-width.spec.ts
