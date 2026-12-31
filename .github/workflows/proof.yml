@@ -1,4 +1,4 @@
-name: "A laptop sleeps with the chat open: the last version, the one before, today's console"
+name: "Words typed on the laptop, seconds apart, as a person does it: only counts, never red"
 on:
   push:
     branches: ["proof/**"]
@@ -12,15 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "last version: the laptop sleeps, part 1", set: "SLEEP=1 ALONE=1 SLOW=3000 FROM=91000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "yes" }
-          - { what: "last version: the laptop sleeps, part 2", set: "SLEEP=1 ALONE=1 SLOW=3000 FROM=92000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "yes" }
-          - { what: "last version: the laptop sleeps, part 3", set: "SLEEP=1 ALONE=1 SLOW=3000 FROM=93000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "yes" }
-          - { what: "last version: with words typed on the laptop, part 1", set: "SLEEP=1 ALONE=1 OWN=1 SLOW=3000 FROM=94000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "yes" }
-          - { what: "last version: with words typed on the laptop, part 2", set: "SLEEP=1 ALONE=1 OWN=1 SLOW=3000 FROM=95000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "yes" }
-          - { what: "before the repair: the laptop sleeps, part 1", set: "SLEEP=1 ALONE=1 SLOW=3000 FROM=91000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "no" }
-          - { what: "before the repair: with words typed on the laptop, part 1", set: "SLEEP=1 ALONE=1 OWN=1 SLOW=3000 FROM=94000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "no" }
-          - { what: "today's console: the laptop sleeps, part 1", set: "SLEEP=1 ALONE=1 SLOW=3000 FROM=91000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
-          - { what: "today's console: with words typed on the laptop, part 1", set: "SLEEP=1 ALONE=1 OWN=1 SLOW=3000 FROM=94000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "last version: typed, saved, then the lid closes", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=300 FROM=96000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "no" }
+          - { what: "last version: typed without a connection", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 LATE=1 SLOW=300 FROM=96000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "no" }
+          - { what: "last version: as the first, but the phone's page never looks", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 NOLOOK=1 SLOW=300 FROM=96000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "no" }
+          - { what: "last version: as the first, answers up to 3 s", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=3000 FROM=96000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "no" }
+          - { what: "before the repair: typed, saved, then the lid closes", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=300 FROM=96000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "no" }
+          - { what: "before the repair: typed without a connection", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 LATE=1 SLOW=300 FROM=96000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "no" }
+          - { what: "today's console: typed, saved, then the lid closes", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=300 FROM=96000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "today's console: typed without a connection", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 LATE=1 SLOW=300 FROM=96000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40

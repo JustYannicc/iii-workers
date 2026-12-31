@@ -34,6 +34,12 @@ const EARLY = process.env.EARLY === '1'
 const SLEEP = process.env.SLEEP === '1'
 /** OWN=1 with it: words of its own are typed there, too. */
 const OWN = process.env.OWN === '1'
+/** HUMAN=1 with it: seconds between the two devices, and who picks up the phone comes back to its page. */
+const HUMAN = process.env.HUMAN === '1'
+/** LATE=1: the words are typed when the laptop has no connection any more. */
+const LATE = process.env.LATE === '1'
+/** NOLOOK=1: the phone's page was in front all the time, so nothing makes it look. */
+const NOLOOK = process.env.NOLOOK === '1'
 /** What the first browser listens with. Everything else is the other one's. */
 const mine = new Set<unknown>()
 let isOtherCut = false
@@ -444,6 +450,13 @@ async function run(seed: number, withFile: boolean) {
         wrong = `${when}: LOST here: ${JSON.stringify(text())} has no ${JSON.stringify(last)}`
     }
     const goOn = async () => {
+      if (HUMAN) {
+        await wait(3_000 + random() * 5_000)
+        if (!NOLOOK) {
+          await act(async () => void window.dispatchEvent(new Event('focus')))
+          await wait(800 + random() * 2_000)
+        }
+      }
       if (typed && random() < 0.3) {
         const words = text()
         typed = words
@@ -486,9 +499,10 @@ async function run(seed: number, withFile: boolean) {
     await act(async () => void window.dispatchEvent(new Event('focus')))
     await wait(10_000)
     lost('before it sleeps')
-    if (OWN && random() < 0.5) await ownWords()
+    if (OWN && (HUMAN ? !LATE : random() < 0.5)) await ownWords()
+    if (HUMAN) await wait(2_000 + random() * 8_000)
     await cut(true)
-    if (OWN && random() < 0.5) await ownWords()
+    if (OWN && (HUMAN ? LATE : random() < 0.5)) await ownWords()
     for (let left = 1 + Math.floor(random() * 4); left && !wrong; left -= 1) {
       await goOn()
       await minutes(random() < 0.5 ? 0.3 : 5)
@@ -509,7 +523,7 @@ async function run(seed: number, withFile: boolean) {
         await minutes(1)
         await cut(false)
       }
-      await wait(random() < 0.5 ? random() * 1_500 : 5_000 + random() * 20_000)
+      await wait(!HUMAN && random() < 0.5 ? random() * 1_500 : 5_000 + random() * 20_000)
       lost('after it woke')
     }
     await wait(60_000)
@@ -523,7 +537,13 @@ async function run(seed: number, withFile: boolean) {
     const places = [text(), inSession, other.getDraftText('s_1') ?? '', ...[...messages, ...queue].map((one) => one.text)]
     for (const words of own)
       if (!wrong && !places.some((one) => one.includes(words)))
-        wrong = `LOST from the laptop: ${JSON.stringify(words)}, it shows ${JSON.stringify(places[2])}`
+{
+        const since = log.slice(log.findIndex((line) => line.includes('LAPTOP types') && line.includes(words)))
+        const has = (what: string, no = '') =>
+          since.some((line) => line.includes(what) && line.includes(no || words))
+        const cause = `${has(' set done ') ? 'was saved' : 'never saved'}, ${has(' typed on ') ? 'the phone had shown them' : 'the phone never showed them'}, ${has('OTHER loads', 'OTHER loads') ? 'laptop page loaded anew' : 'no page load'}`
+        wrong = `LOST from the laptop (${cause}): ${JSON.stringify(words)}, it shows ${JSON.stringify(places[2])}`
+      }
   }
   if (SLEEP) await sleepRound()
   else {
@@ -633,7 +653,12 @@ for (const withFile of [false, true])
       else kinds.other += 1
     }
     const told = `(${unsent} rounds: the other browser keeps words nobody sent) SENT back in the box ${sentSeeds.length} [${sentSeeds.slice(0, 8)}], SENT still in the session ${heldSeeds.length} [${heldSeeds.slice(0, 8)}] ${JSON.stringify(kinds)} ${bad.length} of ${RUNS} went wrong (${withFile ? 'file' : 'empty'}, ${JSON.stringify(did)})\n${bad.slice(0, 12).join('\n')}`
-    const split = `APART (${withFile ? 'file' : 'empty'}): INTACT ${JSON.stringify(apart.intact)}; CUT ${JSON.stringify(apart.cut)}; ${JSON.stringify(did)} ; left after a cut: ${keptAfterCut.slice(0, 6).join(' / ')}`
+    const causes: Record<string, number> = {}
+    for (const one of bad) {
+      const cause = /LOST from the laptop \((.*?)\)/.exec(one)?.[1] ?? (/LOST here/.test(one) ? 'the PHONE\'s newest words' : 'other')
+      causes[cause] = (causes[cause] ?? 0) + 1
+    }
+    const split = `CAUSES (${withFile ? 'file' : 'empty'}): ${bad.length} of ${RUNS} ${JSON.stringify(causes)}\nAPART (${withFile ? 'file' : 'empty'}): INTACT ${JSON.stringify(apart.intact)}; CUT ${JSON.stringify(apart.cut)}; ${JSON.stringify(did)} ; left after a cut: ${keptAfterCut.slice(0, 6).join(' / ')}`
     console.log(`${told}\n${split}`)
     if (process.env.TOLD)
       appendFileSync(process.env.TOLD, `${told}\n${split}\n`)
