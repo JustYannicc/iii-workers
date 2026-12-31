@@ -1,0 +1,55 @@
+name: iii hooks in other harnesses, harness tests again
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: https://github.com/JustYannicc/workers.git
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "harness tests, #3213", commit: 3cfb3b99c768caf37c131575b3dda66afcb31287, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: "harness tests, #3471", commit: 178698691382af37aff656769d10c46cb2bbd2ac, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: "harness Clippy and format", commit: 3cfb3b99c768caf37c131575b3dda66afcb31287, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    env:
+      COMMIT: ${{ matrix.commit }}
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Get the script that builds the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+      - name: Build the pages
+        run: bash "$RUNNER_TEMP/pages.sh" "${{ matrix.folder }}"
+      - name: Schema files, written anew
+        if: contains(matrix.name, 'tests') && matrix.folder != 'home' && matrix.folder != 'acp-client'
+        working-directory: ${{ matrix.folder }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas
+          echo "PATCH-BEGIN"; git diff --binary | gzip -9 | base64 -w 200; echo "PATCH-END"; git diff --stat
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: ${{ matrix.run }}
