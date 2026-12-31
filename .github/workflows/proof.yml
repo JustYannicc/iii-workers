@@ -9,7 +9,7 @@ jobs:
     defaults: { run: { shell: bash, working-directory: github } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git bad51cbf0475b93c47bdf8e73a9c98536f9e361b && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git d5aab64961be7a81d366dd7f5996e67b1983a89d && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
@@ -23,7 +23,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           git checkout -q HEAD~1 -- src/webhooks/poll.rs
-          sed -i 's/if !polls \&\& before.is_none() {/if false \&\& before.is_none() {/' src/webhooks/lifecycle.rs
+          sed -i 's/if !polls \&\& before.is_none() \&\&/if false \&\& before.is_none() \&\&/' src/webhooks/lifecycle.rs
           git diff HEAD --stat
           cargo test --locked --all-features --lib -- a_new_watch_of > /tmp/without.txt 2>&1 && { echo "they passed"; exit 1; }
           grep -E "^test .*a_new_watch_of" /tmp/without.txt
