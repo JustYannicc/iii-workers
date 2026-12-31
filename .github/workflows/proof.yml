@@ -1,0 +1,30 @@
+name: The words for Claude Code's calls
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: e7375caf51f66b3b545c9b8ca0a566fe61779544
+  BASE: 7d05b7027b323c85d5da3e685e8e9cbd2b4589c0
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  III_URL: "ws://127.0.0.1:9"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  labels:
+    name: the words for Claude Code's calls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT && (rustup show active-toolchain || rustup toolchain install)
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" provider-claude-code
+      - run: cargo fmt --all -- --check
+        working-directory: provider-claude-code
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: provider-claude-code
+      - run: cargo test --locked --all-features --lib --no-fail-fast
+        working-directory: provider-claude-code
