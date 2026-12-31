@@ -1,0 +1,100 @@
+name: iii with everything joined
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 3bec0f746ae5cceab463a245b15278cd3145c6bf
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-1.json" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-2.json" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-3.json" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-4.json" }
+          - { name: tests 5, run: "pnpm exec vitest run --shard=5/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-5.json" }
+    name: "web: ${{ matrix.part.name }}"
+    steps:
+      - run: echo "III_ENGINE_WS_URL=ws://127.0.0.1:9" >> "$GITHUB_ENV"; echo "III_URL=ws://127.0.0.1:9" >> "$GITHUB_ENV"
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "web-${{ strategy.job-index }}", path: "${{ runner.temp }}/tests-*.json", retention-days: 5, if-no-files-found: ignore }
+  start:
+    name: "one command, from nothing"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env: { III_ENGINE_WS_URL: "", III_URL: "" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The helpers of this run
+        run: |
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
+          for f in look.cjs look-ten.cjs look-link.cjs try.patch; do git show FETCH_HEAD:$f > "$RUNNER_TEMP/$f"; done
+          if [ -s "$RUNNER_TEMP/try.patch" ]; then git apply "$RUNNER_TEMP/try.patch"; fi
+      - name: The one command, with the time it takes
+        run: time try/start.sh
+      - name: Write down every name that is looked up from here on
+        run: |
+          sudo apt-get install -y tcpdump >/dev/null 2>&1 || true
+          (sudo tcpdump -i any -l -n udp port 53 > "$RUNNER_TEMP/names.txt" 2>/dev/null &) ; sleep 2
+      - name: A second start, with everything built
+        run: try/start.sh stop && time try/start.sh
+      - name: Pictures
+        run: |
+          mkdir -p /tmp/look && cd /tmp/look && npm init -y >/dev/null && npm install playwright@1.61.1 >/dev/null && npx playwright install chromium >/dev/null
+          cp "$RUNNER_TEMP"/look*.cjs . && mkdir pics
+          bad=0; PW=playwright node look-ten.cjs 18113 pics || bad=1
+          mkdir pics/start && PW=playwright node look.cjs 18113 pics/start || bad=1
+          node look-link.cjs "$GITHUB_WORKSPACE/.try" || bad=1
+          exit $bad
+      - name: Which names were looked up (GitHub's own runner is among them)
+        if: always()
+        run: grep -oE ' (A|AAAA|HTTPS)\? [^ ]+' "$RUNNER_TEMP/names.txt" | awk '{print $2}' | sort | uniq -c | sort -rn | head -40
+      - if: always()
+        run: tail -60 .try/compose.log || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics, path: "/tmp/look/pics/", retention-days: 5, if-no-files-found: ignore }
+  container:
+    name: "the container, as the guide says it"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; df -h / | tail -1
+      - name: Build the image
+        run: time docker build -t iii-try -f try/Dockerfile .
+      - name: Run it, until the page answers
+        run: |
+          docker run -d --name try -p 127.0.0.1:18113:18113 -v iii-try:/iii/.try iii-try
+          t=$SECONDS
+          until docker logs try 2>&1 | grep -q '^Ready: '; do
+            [ "$(docker inspect -f '{{.State.Running}}' try)" = true ] || { docker logs --tail 60 try; echo "it ended by itself"; exit 1; }
+            [ $((SECONDS - t)) -lt 5400 ] || { docker logs --tail 60 try; echo "not ready after 90 minutes"; exit 1; }
+            sleep 10
+          done
+          echo "ready after $((SECONDS - t)) s"; docker exec try id; docker port try
+          J=$(curl -fsS http://127.0.0.1:18113/ | grep -oE 'assets/[A-Za-z0-9_.-]+\.js' | head -1); test "$(curl -fsS "http://127.0.0.1:18113/$J" | wc -c)" -gt 10000 && echo "the page loads"
+      - name: Stop it and start it again
+        run: |
+          titles() { docker exec try .try/bin/iii call session::list -n try-everything --engine ws://127.0.0.1:18134 --json '{}' | grep -oE '"title": *"[^"]*"' | sort; }
+          titles > /tmp/before
+          time docker stop -t 60 try; docker rm try; docker run -d --name try -p 127.0.0.1:18113:18113 -v iii-try:/iii/.try iii-try; t=$SECONDS
+          until docker logs try 2>&1 | grep -q '^Ready: '; do [ $((SECONDS - t)) -lt 300 ] || { docker logs --tail 40 try; exit 1; }; sleep 1; done; echo "again after $((SECONDS - t)) s"
+          titles > /tmp/after; echo "chats before: $(wc -l < /tmp/before), after: $(wc -l < /tmp/after)"; [ -s /tmp/before ] && cmp /tmp/before /tmp/after && echo "the same chats"
