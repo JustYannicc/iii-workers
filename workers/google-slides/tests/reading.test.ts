@@ -27,6 +27,11 @@ const text = (content: string) => ({
   ],
 });
 
+const textBox = (objectId: string, content: string) => ({
+  objectId,
+  shape: { shapeType: "TEXT_BOX", text: text(content) },
+});
+
 // A presentations.get answer as Google documents it: lengths in EMU, text ending in a newline,
 // zero fields left out, a group with members, a table, and notes on the first slide only.
 // https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations#Presentation
@@ -129,12 +134,7 @@ const DECK = {
         notesPage: {
           notesProperties: { speakerNotesObjectId: "s1n" },
           objectId: "s1notes",
-          pageElements: [
-            {
-              objectId: "s1n",
-              shape: { shapeType: "TEXT_BOX", text: text("Say hello\n") },
-            },
-          ],
+          pageElements: [textBox("s1n", "Say hello\n")],
           pageType: "NOTES",
         },
       },
@@ -289,10 +289,9 @@ const LONG = {
   ...DECK,
   slides: Array.from({ length: 60 }, (_slide, at) => ({
     objectId: `slide${at + 1}`,
-    pageElements: Array.from({ length: 30 }, (_box, box) => ({
-      objectId: `slide${at + 1}_box${box}`,
-      shape: { shapeType: "TEXT_BOX", text: text(`${at + 1}.${box}\n`) },
-    })),
+    pageElements: Array.from({ length: 30 }, (_box, box) =>
+      textBox(`slide${at + 1}_box${box}`, `${at + 1}.${box}\n`)
+    ),
     pageType: "SLIDE",
   })),
 };
@@ -305,15 +304,7 @@ test("a first slide that is too much alone is cut to what arrives, and the next 
       slides: [
         {
           ...first,
-          pageElements: [
-            {
-              objectId: "big",
-              shape: {
-                shapeType: "TEXT_BOX",
-                text: text(`${"\u6F22".repeat(40_000)}\n`),
-              },
-            },
-          ],
+          pageElements: [textBox("big", `${"\u6F22".repeat(40_000)}\n`)],
         },
         ...rest,
       ],
@@ -338,6 +329,34 @@ test("a first slide that is too much alone is cut to what arrives, and the next 
   assert.ok(past._tag === "Success");
   assert.deepEqual(past.success.slides, []);
   assert.equal(past.success.slide_count, 60);
+});
+
+test("a slide of long texts is described with less of them rather than not arriving", async () => {
+  const { run } = slides(
+    {
+      body: {
+        ...DECK,
+        slides: [
+          {
+            objectId: "s1",
+            pageElements: Array.from({ length: 12 }, (_box, at) =>
+              textBox(`box${at}`, `${"\u6F22".repeat(9000)}\n`)
+            ),
+            pageType: "SLIDE",
+          },
+        ],
+      },
+      status: 200,
+    },
+    { elementTextLimit: 10_000 }
+  );
+  const result = await run(call(getPresentation, { presentation_id: "deck1" }));
+  assert.ok(result._tag === "Success");
+  assert.ok(bytesOf(JSON.stringify(result.success)) < 90_000);
+  const elements = result.success.slides[0]?.elements ?? [];
+  assert.equal(elements.length, 12);
+  assert.ok(elements.every((each) => each.text_truncated));
+  assert.ok(elements.every((each) => (each.text?.length ?? 0) > 1000));
 });
 
 type Runs = ReturnType<typeof slides>["run"];

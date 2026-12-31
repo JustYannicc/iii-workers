@@ -29,4 +29,6 @@ test("a text that fits is kept whole, and the count of characters holds too", ()
   assert.equal(fitting("abc", 2, 100), 2);
   assert.equal(fitting("a\u{1F331}", 2, 100), 1);
   assert.equal(fitting("abc", -1, 100), 0);
+  assert.equal(fitting("abc", 3, 0), 0);
+  assert.equal(fitting("abc", 3, -50), 0);
 });

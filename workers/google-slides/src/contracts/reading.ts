@@ -92,7 +92,7 @@ export const readPresentation = defineFunction({
     title: Schema.String,
     truncated: Schema.Boolean.annotate({
       description:
-        "The first slide of this part alone holds more text than one answer may (the textLimit setting, 100,000 characters unless changed, and 80 KB), and was cut there. The slides after it are not why: they come from next_slide.",
+        "Not all of the text is in here: the slides after this part come from next_slide, and a first slide with more text than one answer may hold (the textLimit setting, 100,000 characters unless changed, and 80 KB) was cut.",
     }),
   }),
 });

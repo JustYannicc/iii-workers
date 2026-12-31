@@ -73,8 +73,14 @@ type Exported = typeof exportDocument.output.Type;
 
 const drive = ({
   blanked,
+  most = Number.POSITIVE_INFINITY,
   text = "# Garden plans\n",
-}: { readonly blanked?: true; readonly text?: string } = {}) => {
+}: {
+  readonly blanked?: true;
+  /** The most characters Drive reads in one go. */
+  readonly most?: number;
+  readonly text?: string;
+} = {}) => {
   const asked: { id: string; input: unknown }[] = [];
   const answer = <A>(id: string, input: unknown, value: A) => {
     asked.push({ id, input });
@@ -113,15 +119,18 @@ const drive = ({
     implement(readFile, (input) =>
       Effect.sync(() => {
         answer(readFile.id, input, undefined);
+        const from = input.from_char ?? 0;
+        const end = Math.min(from + most, text.length);
+        const isCut = end < text.length;
         return {
           ...given({ blanked }),
           format: "markdown" as const,
           id: "doc1",
           mime_type: DETAILS.mime_type,
           name: DETAILS.name,
-          next_char: null,
-          text: text.slice(input.from_char ?? 0),
-          truncated: false,
+          next_char: isCut ? end : null,
+          text: text.slice(from, end),
+          truncated: isCut,
         };
       })
     ),
@@ -273,28 +282,34 @@ test("sharing refuses what Drive would not take", async () => {
   assert.deepEqual(asked, []);
 });
 
-test("a long export comes in parts that arrive, whatever its letters take", async () => {
-  const text = "\u6F22".repeat(60_000);
-  const { run } = drive({ text });
-  const parts: string[] = [];
-  const partFrom = async (from_char: number): Promise<Exported> => {
-    const part = await run(
-      call(exportDocument, { document_id: "doc1", format: "md", from_char })
-    );
-    assert.ok(part._tag === "Success");
-    return part.success;
-  };
-  for (let from: number | null = 0; from !== null;) {
-    // oxlint-disable-next-line no-await-in-loop -- each part says where the next one starts.
-    const part: Exported = await partFrom(from);
-    assert.equal(part.truncated, part.next_char !== null);
-    assert.ok(Buffer.byteLength(part.text ?? "") <= 80_000);
-    parts.push(part.text ?? "");
-    from = part.next_char;
+test.each([
+  ["cut by what its letters take", { text: "\u6F22".repeat(60_000) }],
+  ["cut by Drive", { most: 10_000, text: "abcde".repeat(5000) }],
+])(
+  "a long export %s comes in parts that make up the whole",
+  async (_, file) => {
+    const { text } = file;
+    const { run } = drive(file);
+    const parts: string[] = [];
+    const partFrom = async (from_char: number): Promise<Exported> => {
+      const part = await run(
+        call(exportDocument, { document_id: "doc1", format: "md", from_char })
+      );
+      assert.ok(part._tag === "Success");
+      return part.success;
+    };
+    for (let from: number | null = 0; from !== null;) {
+      // oxlint-disable-next-line no-await-in-loop -- each part says where the next one starts.
+      const part: Exported = await partFrom(from);
+      assert.equal(part.truncated, part.next_char !== null);
+      assert.ok(Buffer.byteLength(part.text ?? "") <= 80_000);
+      parts.push(part.text ?? "");
+      from = part.next_char;
+    }
+    assert.ok(parts.length > 1);
+    assert.equal(parts.join(""), text);
   }
-  assert.ok(parts.length > 1);
-  assert.equal(parts.join(""), text);
-});
+);
 
 test("export gives Markdown as text, PDF and Word as bytes, and names what Drive cannot export yet", async () => {
   const { changes, run } = drive();

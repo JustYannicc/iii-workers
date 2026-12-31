@@ -38,7 +38,7 @@ Changed in iii while the worker runs (the package README of `iii-effect`, "Setti
 | `elementTextLimit` | 200 | Most characters of each element's text in a description, by `google-slides::presentations::get` or `google-slides::pages::get` |
 | `textLimit` | 100,000 | Most characters of text one answer of `google-slides::presentations::read` holds, notes included; the slides after it come with `next_slide` |
 
-Whatever these say, an answer that describes or reads a presentation ends before the slide that would take it past 80 KB of JSON, since many callers drop a larger answer whole. A first slide with more text than that is cut (`truncated`); one with several hundred elements is described whole.
+Whatever these say, an answer that describes or reads a presentation ends before the slide that would take it past 80 KB of JSON, since many callers drop a larger answer whole. A slide with more text than that by itself is given with less of it; one with several hundred elements is described whole. `truncated` and `slides_truncated` say that something is missing.
 
 ### Connect an account
 

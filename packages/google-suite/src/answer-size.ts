@@ -11,15 +11,24 @@ export const bytesOf = (json: string): number =>
 
 /**
  * How much of the start of `text` fits: at most `most` code units that take at most `bytes` in an answer,
- * and never half of a character that takes two units.
+ * and never half of a character that takes two units. Nothing where there is no room at all.
  */
 export const fitting = (text: string, most: number, bytes: number): number => {
+  const fits = (length: number) =>
+    bytesOf(JSON.stringify(text.slice(0, length))) <= bytes;
   let end = Math.max(0, Math.min(text.length, most));
-  let size = bytesOf(JSON.stringify(text.slice(0, end)));
-  while (end > 0 && size > bytes) {
-    // Its characters take one to six bytes: the share that fits, and a little less each time.
-    end = Math.min(end - 1, Math.floor((end * bytes) / size));
-    size = bytesOf(JSON.stringify(text.slice(0, end)));
+  if (!fits(end)) {
+    // The longest start that does, found by halves: `end` fits, or is nothing, and `over` does not.
+    let over = end;
+    end = 0;
+    while (over - end > 1) {
+      const middle = Math.floor((end + over) / 2);
+      if (fits(middle)) {
+        end = middle;
+      } else {
+        over = middle;
+      }
+    }
   }
   return end > 0 &&
     end < text.length &&

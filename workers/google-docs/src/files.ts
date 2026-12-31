@@ -286,7 +286,7 @@ export const ExportFormat = Schema.Literals([
 
 export const exportDocument = defineFunction({
   ...reads,
-  description: `Downloads a Google Doc, as File > Download does: md as Markdown text, pdf and docx as the file's bytes in base64. txt, html, odt, rtf and epub fail with NotOffered until the Drive worker exports them.${calls("files::read and google-drive::files::download")}`,
+  description: `Downloads a Google Doc, as File > Download does: md as Markdown text, a long one in parts (pass next_char back as from_char), pdf and docx as the file's bytes in base64. txt, html, odt, rtf and epub fail with NotOffered until the Drive worker exports them.${calls("files::read and google-drive::files::download")}`,
   error: Schema.Union([Failure, NotOffered]),
   id: "google-docs::documents::export",
   input: Schema.Struct({

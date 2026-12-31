@@ -1,7 +1,7 @@
 // Reading a document: one documents.get with every tab's content, then the tab asked for, cut to
 // what one answer may carry. The wide event gets ids and counts, never a title or text.
 import { Effect } from "effect";
-import { bytesOf, MOST_BYTES } from "google-suite/answer-size";
+import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -102,7 +102,7 @@ export const fetchDocument = (input: {
 const SUGGESTED = /"suggested(?:Insertion|Deletion)Ids?":(?:"|\["|\{")/u;
 
 const ONE_VERSION =
-  "For the text as it stands read it with google-docs::documents::text and suggestions_view_mode PREVIEW_WITHOUT_SUGGESTIONS, as it would be with all of them PREVIEW_SUGGESTIONS_ACCEPTED.";
+  "For the text as it stands read it with google-docs::documents::text and suggestions_view_mode PREVIEW_WITHOUT_SUGGESTIONS, as it would be with all of them PREVIEW_SUGGESTIONS_ACCEPTED: the same for every part, and take no index for an edit from it, since they differ.";
 
 /** Says of what was read, in `how`, that somebody suggested changes to it nobody decided on yet. */
 const suggestedIn = (content: readonly unknown[], how: string) =>
@@ -169,7 +169,11 @@ export const getDocumentLive = implement(getDocument, (input) =>
     const part = contentFrom(
       content,
       input.from_index ?? 0,
-      most - bytesOf(JSON.stringify(extras))
+      // Half at least is for the content, so that a part always gets further.
+      Math.max(
+        most - bytesOf(JSON.stringify({ ...extras, tabs: read.tabs })),
+        most / 2
+      )
     );
     log.set({
       document: {
@@ -246,7 +250,16 @@ export const findTextLive = implement(findText, (input) =>
       { flags: input.match_case === true ? "gu" : "giu", source },
       { most: MOST_MATCHES, mostChars: textMaxChars }
     );
-    const { cut, kept: matches } = within(found.matches, MOST_BYTES);
+    const { cut, kept: matches } = within(
+      found.matches.map((match) => ({
+        ...match,
+        text: match.text.slice(
+          0,
+          fitting(match.text, match.text.length, MOST_BYTES / 4)
+        ),
+      })),
+      MOST_BYTES
+    );
     log.set({
       document: { cut: found.cut || cut, matches: matches.length },
     });

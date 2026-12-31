@@ -11,16 +11,9 @@ test("a search is relied on some seconds after the first, and no more after a pa
     string,
     { readonly filled: number; readonly last: number }
   >();
-  const second = 1000;
-  const minute = 60 * second;
-  const ready = [
-    0,
-    second,
-    4 * second,
-    6 * second,
-    9 * minute,
-    25 * minute,
-  ].map((at) => askedAt(cache, "work", at));
+  const ready = [0, 1, 4, 6, 50, 150].map((second) =>
+    askedAt(cache, "work", second * 1000)
+  );
   assert.deepEqual(ready, [false, false, false, true, true, false]);
-  assert.equal(askedAt(cache, "home", 6 * second), false);
+  assert.equal(askedAt(cache, "home", 6000), false);
 });

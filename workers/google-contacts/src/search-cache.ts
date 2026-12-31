@@ -6,7 +6,7 @@ import { Context, Layer } from "effect";
 /** How long Google may take to fill the cache after a request; its guide waits "several seconds". */
 const FILLS_IN_MS = 5000;
 /** How long after a request what it filled counts as current. */
-const CURRENT_FOR_MS = 10 * 60 * 1000;
+const CURRENT_FOR_MS = 60 * 1000;
 
 interface Asked {
   /** The request that began to fill the cache, and the last one since. */

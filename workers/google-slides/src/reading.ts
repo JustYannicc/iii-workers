@@ -26,6 +26,17 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { imageAt } from "./thumbnail.ts";
 
+/** A page described in `bytes`, its texts cut shorter until it fits; without any where it never does. */
+const describedIn = (page: Page, textLimit: number, bytes: number) => {
+  let limit = textLimit;
+  let described = pageOf(page, limit);
+  while (limit > 0 && bytesOf(JSON.stringify(described)) > bytes) {
+    limit = Math.floor(limit / 2);
+    described = pageOf(page, limit);
+  }
+  return described;
+};
+
 export const getPresentationLive = implement(
   getPresentation,
   ({ account, from_slide: from = 1, presentation_id }) =>
@@ -46,7 +57,11 @@ export const getPresentationLive = implement(
       }));
       let used = bytesOf(JSON.stringify(layouts));
       const part = slidesFrom(slides, from, slideLimit, (slide, isFirst) => {
-        const page = pageOf(slide, elementTextLimit);
+        const page = describedIn(
+          slide,
+          elementTextLimit,
+          isFirst ? MOST_BYTES - used : Number.POSITIVE_INFINITY
+        );
         used += bytesOf(JSON.stringify(page)) + 1;
         return isFirst || used <= MOST_BYTES ? page : undefined;
       });
@@ -129,8 +144,9 @@ export const readPresentationLive = implement(
         "title,slides(objectId,pageElements,slideProperties)"
       );
       let left = textLimit;
-      let bytes = MOST_BYTES;
-      let truncated = false;
+      // Each slide takes a comma more than itself, the first one none.
+      let bytes = MOST_BYTES + 1;
+      let isCut = false;
       const { next, taken: slides } = slidesFrom(
         deck.slides ?? [],
         from,
@@ -139,11 +155,11 @@ export const readPresentationLive = implement(
           const whole = textsOf(slide);
           const texts = lengthOf(whole);
           bytes -= bytesOf(JSON.stringify(whole)) + 1;
-          if (truncated || (!isFirst && (texts > left || bytes < 0))) {
+          if (isCut || (!isFirst && (texts > left || bytes < 0))) {
             return;
           }
           if (texts > left || bytes < 0) {
-            truncated = true;
+            isCut = true;
             return cutTo(whole, textLimit);
           }
           left -= texts;
@@ -154,7 +170,7 @@ export const readPresentationLive = implement(
         "google-slides": {
           presentation: deck.presentationId,
           slides: slides.length,
-          truncated,
+          truncated: isCut || next !== null,
         },
       });
       return {
@@ -163,7 +179,7 @@ export const readPresentationLive = implement(
         slide_count: (deck.slides ?? []).length,
         slides,
         title: deck.title ?? "",
-        truncated,
+        truncated: isCut || next !== null,
       };
     })
 );
@@ -181,7 +197,7 @@ export const getPageLive = implement(
           ...pagePath(presentation_id, page_id),
         })
         .pipe(service.as(Page));
-      const described = pageOf(page, elementTextLimit);
+      const described = describedIn(page, elementTextLimit, MOST_BYTES);
       log.set({
         "google-slides": {
           elements: described.elements.length,

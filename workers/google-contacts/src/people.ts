@@ -80,7 +80,7 @@ const searchSource = (
     if (warmUp) {
       askedAt(cache, key, yield* Clock.currentTimeMillis);
     }
-    const isReady = askedAt(cache, key, yield* Clock.currentTimeMillis);
+    const at = yield* Clock.currentTimeMillis;
     const answer = yield* service
       .send({
         account,
@@ -89,6 +89,8 @@ const searchSource = (
         query: { pageSize: limit, query, readMask: fields },
       })
       .pipe(service.as(SearchResponse));
+    // Noted once Google answered: a request that failed filled nothing.
+    const isReady = askedAt(cache, key, at);
     return {
       isReady,
       people: (answer.results ?? []).map(({ person }) => ({
