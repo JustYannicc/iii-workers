@@ -4,68 +4,26 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env:
-  COMMIT: 4689f0a3965eeea8ea3155f2170fe9b9aea440c6
-  III_TELEMETRY_ENABLED: "false"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  rust:
+  session-manager:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
-          - { folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
-          - { folder: code-runner, run: "cargo test --locked --all-features --test agent_dispatch" }
+        run:
+          - cargo test --locked --all-features --no-fail-fast
+          - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d9a4ed55479a518931b39bdaa46c17930a81ae5a && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }}
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" session-manager
       - name: Get the engine that some tests start
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-      - working-directory: ${{ matrix.folder }}
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+      - working-directory: session-manager
         run: (rustup show active-toolchain || rustup toolchain install) && ${{ matrix.run }}
-  stack:
-    name: side chats on a running stack
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-      - name: Engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
-      - name: Build the stack
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          npm install -g pnpm@11.13.1
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database acp-client harness harness-integration
-      - name: The two of side chats, then all of them
-        run: |
-          run() { make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$1 INTEGRATION_JOBS="$(nproc)"; }
-          for one in INT-070 INT-046 all; do run $one || bad=1; done
-          [ -z "${bad:-}" ]
-  page:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", NO_COLOR: "1" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
-      - working-directory: ade/web
-        run: |
-          pnpm exec vitest run src/components/chat/ChatAside src/components/chat/ChatPanel || bad=1
-          pnpm exec tsc -p tsconfig.app.json --noEmit || bad=1
-          pnpm exec biome check src/components/chat/ChatAside.side-chats.test.tsx src/components/chat/ChatAside.tsx src/components/chat/ChatPanel.tsx || bad=1
-          [ -z "${bad:-}" ]
