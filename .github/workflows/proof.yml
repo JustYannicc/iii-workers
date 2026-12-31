@@ -8,6 +8,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8feda3869bf4d8403cab4508f6bda76e95ea9667 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" web
       - working-directory: web
         run: cargo build --locked --bin web
       - run: sha256sum web/target/debug/web && strip web/target/debug/web
