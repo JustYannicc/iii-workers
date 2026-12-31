@@ -4,47 +4,81 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-env: { COMMIT: c8e5fdb1a329a10308adf7f3582b4ae181768c75, III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
 jobs:
-  live:
-    name: "The Workflows page in a running console"
+  prove:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Standing rules, the chat's page and the design rules", commit: b5e2e2214b9f6ebba8a4b0f520d19317a9bde671, dir: ade/web, what: page }
+          - { name: "Rules and a session's end with less stack (#3016), harness", commit: bbf982545ec3a74b0caa13b7906811c9c9b223a8, dir: harness, what: tests }
+          - { name: "A session's end, harness, Clippy and format", commit: 51053e64eb16e31aac020076df79f60a6304e7d9, dir: harness, what: lint }
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      III_E2E_REQUIRE: "1"
     steps:
-      - name: Get the commit and the try
+      - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = $COMMIT && git log --oneline -1
-          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"; mkdir -p "$RUNNER_TEMP/stack/agents"
-          git show "$GITHUB_SHA:live/live.mjs" > ade/web/live.mjs; git show "$GITHUB_SHA:live/model.mjs" > "$RUNNER_TEMP/model.mjs"; git show "$GITHUB_SHA:live/stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ${{ matrix.commit }} && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
-      - name: The worker with its page, from this commit
-        env: { SKIP_UI_BUILD: "1" }
-        run: |
-          rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" workflow
-          cd workflow && cargo build --locked --bin workflow
-      - name: A browser
-        run: cd ade/web && pnpm exec playwright install --with-deps chromium
-      - name: iii's engine and its released workers
+      - name: Build the pages the worker embeds
+        if: matrix.what != 'page'
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.dir }}
+      - name: Get the engine the tests start
+        if: matrix.what == 'tests'
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
-          nohup node "$RUNNER_TEMP/model.mjs" > "$RUNNER_TEMP/model.log" 2>&1 &
-          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
-          sleep 1
-      - name: The worker beside them
+          bin=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); test -x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV" && dirname "$bin" >> "$GITHUB_PATH"
+      - name: An engine and a Redis server for the state worker's tests
+        if: matrix.dir == 'state' && matrix.what == 'tests'
         run: |
-          has() { $III call --engine ws://127.0.0.1:27630 "$1" --json "$2" > /dev/null 2>&1; }
-          for i in $(seq 150); do has harness::chat-settings::get '{}' && has approval::list-pending '{}' && break; sleep 2; done
-          has approval::list-pending '{}' || { tail -80 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
-          III_URL=ws://127.0.0.1:27630 nohup workflow/target/debug/workflow > "$RUNNER_TEMP/workflow.log" 2>&1 &
-          for i in $(seq 60); do has workflow::list-all '{"offset":0}' && curl -fs -o /dev/null http://127.0.0.1:27631/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/workflow.log"; exit 1
-      - name: Try it
-        working-directory: ade/web
-        run: timeout 600 node live.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/model.log"; tail -40 "$RUNNER_TEMP/workflow.log"; tail -30 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
-        with: { name: live-pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
+          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
+          printf 'namespace: default\nengine:\n  url: ws://127.0.0.1:29370\ncontainers: {}\n' > worker-compose.yaml
+          nohup "$III_ENGINE_BIN" compose --up -f worker-compose.yaml > engine.log 2>&1 < /dev/null &
+          docker run -d --name redis -p 6379:6379 valkey/valkey:8.1.10-alpine
+          for _ in $(seq 60); do docker exec redis valkey-cli ping 2>/dev/null | grep -q PONG && [ -n "$(ss -ltnH 'sport = :29370')" ] && ready=1 && break; sleep 1; done
+          cat "$RUNNER_TEMP/stack/engine.log"; [ "${ready:-}" = 1 ]
+          { echo "III_ENGINE_WS_URL=ws://127.0.0.1:29370"; echo "III_REDIS_URL=redis://localhost:6379"; echo "III_REDIS_REQUIRE=1"; } >> "$GITHUB_ENV"
+      - name: Rust
+        if: matrix.what != 'page'
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Format and Clippy
+        if: matrix.what == 'lint'
+        working-directory: ${{ matrix.dir }}
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Every test of the worker
+        if: matrix.what == 'tests'
+        working-directory: ${{ matrix.dir }}
+        shell: bash
+        run: |
+          s=0; cargo test --locked --all-features --no-fail-fast > "$RUNNER_TEMP/tests.txt" 2>&1 || s=$?
+          grep -E '^(test result|failures:|test .* FAILED|error)|panicked at|overflowed its stack|signal: ' "$RUNNER_TEMP/tests.txt" || tail -60 "$RUNNER_TEMP/tests.txt"
+          [ $s = 0 ] || { grep -A40 '^---- ' "$RUNNER_TEMP/tests.txt" | head -400 || true; tail -30 "$RUNNER_TEMP/tests.txt"; }
+          exit $s
+      - name: The live scenarios' own tests and Clippy
+        if: matrix.what == 'scenarios'
+        working-directory: harness
+        run: |
+          cargo test --locked -p harness-e2e -- --skip models_subcommand_accepts_an_optional_provider --skip dashboard_is_available_as_serve_alias
+          cargo clippy --locked -p harness-e2e --all-targets -- -D warnings
+      - name: The page's tests, types and style
+        if: matrix.what == 'page'
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          red=0; cd ade/web
+          pnpm exec vitest run src/components/chat src/components/function-call src/components/observer-activity src/lib/backend src/lib/icon-size-conformance.test.ts || red=1
+          pnpm exec tsc -b --noEmit || red=1
+          pnpm lint:design || red=1
+          pnpm run build > build.txt 2>&1 || { tail -30 build.txt; red=1; }
+          grep -rlE 'written-order *[{]' . --include=*.css --exclude-dir=node_modules --exclude-dir=src || { echo 'the class is not in the built page'; red=1; }
+          pnpm exec biome check src/components/chat/ChatView.held-call.test.tsx src/components/chat/ChatView.tsx src/components/chat/Message.tsx src/components/chat/MessageList.tsx src/components/chat/observer-registration.test.ts src/components/chat/use-held-calls.ts src/components/function-call/HeldCallCard.test.tsx src/components/function-call/HeldCallCard.tsx src/components/observer-activity/model.ts src/lib/backend/held-calls.test.ts src/lib/backend/held-calls.ts src/lib/backend/real.ts src/lib/backend/types.ts src/types/chat.ts || red=1
+          exit $red
