@@ -6,6 +6,7 @@ import { onTestFinished, test, vi } from "vitest";
 
 import { Disruption, WarningEvent } from "../src/contracts.ts";
 import { linesOf } from "../src/disruptions.ts";
+import { settings } from "../src/settings.ts";
 import { watchDisruptions, watchOnce, watchWarnings } from "../src/watch.ts";
 import { run, success } from "./stand-in.ts";
 import type { Sent } from "./stand-in.ts";
@@ -161,6 +162,8 @@ test("a watch turned off forgets, so turning it on again only remembers", async 
   assert.equal(again.raised.length, 0);
 });
 
+const quiet = () => ({ json: { results: [], total_count: 0 } });
+
 const minutes = (count: number) => {
   vi.setSystemTime(Date.now() + count * 60_000);
 };
@@ -202,7 +205,46 @@ test("nothing is asked while nobody listens: a short silence loses no notice, a 
   assert.deepEqual(await tick(true), { asked: true, raised: 1 });
 });
 
-const quiet = () => ({ json: { results: [], total_count: 0 } });
+test("a new warning reaches whoever observes it on the settings the worker ships with", async () => {
+  vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const state = memoryState();
+  const { watch_warnings_minutes } = Schema.decodeUnknownSync(settings.schema)(
+    {}
+  );
+  let feed = [alert("a")];
+  const answers = (sent: Sent) => {
+    if (sent.url.pathname.endsWith("meta_point.csv")) {
+      return { latin1: true, text: POINTS };
+    }
+    return sent.url.hostname === "feeds.meteoalarm.org"
+      ? { json: { warnings: feed } }
+      : quiet();
+  };
+  const tick = async (observed: boolean) => {
+    minutes(30);
+    const { raised, sent } = await run(
+      watchOnce(false),
+      answers,
+      { watch_warnings_minutes },
+      { observed, state }
+    );
+    return {
+      asked: sent.some(({ url }) => url.hostname === "feeds.meteoalarm.org"),
+      raised: raised.map(({ id }) => id),
+    };
+  };
+  assert.deepEqual(await tick(false), { asked: false, raised: [] });
+  assert.deepEqual(await tick(true), { asked: true, raised: [] });
+
+  feed = [alert("b"), ...feed];
+  assert.deepEqual(await tick(true), {
+    asked: true,
+    raised: ["swiss-open-data::on-warning"],
+  });
+});
 
 test("a watch turned off forgets once, not at every tick", async () => {
   const state = memoryState();
