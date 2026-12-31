@@ -1,7 +1,7 @@
 name: A fork goes back into the chat it came from (one pull request)
 on:
   push:
-    branches: ["proof/merge-a-fork-group"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_TERM_COLOR: never }
