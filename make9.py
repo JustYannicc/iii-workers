@@ -2,7 +2,7 @@
 import subprocess,sys
 C,RUN,M=sys.argv[1:]; show=lambda r:subprocess.run(['git','show',r],capture_output=True,text=True,check=True).stdout
 s=show('topic-6b:.github/workflows/proof.yml')
-s=s.replace('35dff04f97490c9324bda2543dc8e0aeb62d141b',C).replace('proof/new-chat-topic-6',f'proof/{RUN}').replace('22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2',M)
+s=s.replace('35dff04f97490c9324bda2543dc8e0aeb62d141b',C).replace('proof/new-chat-topic-6','proof/**').replace('22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2',M)
 s=''.join(l for l in s.splitlines(True) if 'again by' not in l).replace('on: "key"','on: "the link shows its key|no project yet"')
 a="      - name: Try\n        if: always()\n"; assert s.count(a)==1
 s=s.replace(a,"""      - name: The box at three widths
