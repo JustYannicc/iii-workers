@@ -1,4 +1,4 @@
-name: Write a text and Settings > Writing, in a running console
+name: Write a text and the router's settings, in a running console
 on:
   push:
     branches: ["proof/**"]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 8bc6f4f6ebe3bb1a02373b5e106bc83189f7f1c4
+  COMMIT: 548cd90021d7e192b6d28663324ad5820be435c8
 jobs:
   look:
     name: Desktop and phone, light and dark, with a made-up model
@@ -26,12 +26,12 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
-          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
-      - name: The writing worker, from this commit's source
+      - name: The router, from this commit's source, and the stack
         run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" writing
-          pnpm --dir writing/ui test
-          cd writing && cargo build --locked && test -x target/debug/writing
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router
+          (cd llm-router && cargo build --locked && test -x target/debug/llm-router)
+          D="$RUNNER_TEMP/stack/workers/llm-router"; mkdir -p "$D" && cp llm-router/target/debug/llm-router llm-router/iii.worker.yaml "$D/"
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
       - name: Packages, a browser
         run: |
           command -v pnpm > /dev/null || npm install -g pnpm@11.13.1; pnpm install --frozen-lockfile --ignore-scripts
@@ -48,7 +48,7 @@ jobs:
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/vite.log"; exit 1
       - name: Look
         working-directory: ade/web
-        run: timeout 1200 node look.mjs "$RUNNER_TEMP/pictures" "$GITHUB_WORKSPACE/writing/target/debug/writing" "$RUNNER_TEMP/prompts.jsonl" || { tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; tail -20 "$RUNNER_TEMP/model.log"; exit 1; }
+        run: timeout 1200 node look.mjs "$RUNNER_TEMP/pictures" "$RUNNER_TEMP/prompts.jsonl" || { tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; tail -20 "$RUNNER_TEMP/model.log"; exit 1; }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
