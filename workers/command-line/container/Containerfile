@@ -39,7 +39,8 @@ RUN set -eu; \
     cd /; rm -rf /tmp/get /var/lib/apt/lists/*; \
     glab --version; pscale version; vercel --version; npm --version
 
-COPY inside.ts /opt/command-line/inside.ts
+# Readable whatever mode the file has where the image is built: it runs as node, not as root.
+COPY --chmod=0644 inside.ts /opt/command-line/inside.ts
 USER node
 WORKDIR /work
 CMD ["node", "/opt/command-line/inside.ts"]
