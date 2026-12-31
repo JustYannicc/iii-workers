@@ -13,7 +13,7 @@ jobs:
           - { pr: web, at: dd14cc5495abcfabd8f3900ee7982081e432f9ea, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
           - { pr: web, at: dd14cc5495abcfabd8f3900ee7982081e432f9ea, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
           - { pr: web, at: dd14cc5495abcfabd8f3900ee7982081e432f9ea, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: web, at: dd14cc5495abcfabd8f3900ee7982081e432f9ea, what: "style", run: "pnpm exec biome check src/components/chat/LexicalShell.test.tsx src/components/chat/LexicalShell.tsx src/hooks/lib/draft-sync.ts src/hooks/use-conversations.draft-saves.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/lib/unsent-elsewhere.ts" }
+          - { pr: web, at: dd14cc5495abcfabd8f3900ee7982081e432f9ea, what: "style (two test files of iii's aside, written in another version's format)", run: "pnpm exec biome check src/components/chat/LexicalShell.tsx src/hooks/lib/draft-sync.ts src/hooks/use-conversations.draft-saves.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/lib/unsent-elsewhere.ts" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
