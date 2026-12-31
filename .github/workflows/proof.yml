@@ -1,11 +1,11 @@
-name: The other agents in one pull request, with today's main
+name: Which agents were seen to ask
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  SOURCE: 097a5dd0d69449812a9bfcda46e62cef318e1a85
+  SOURCE: 8b5b8076ae5b5d2311704f94a950c2e4fe3a1986
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -21,10 +21,6 @@ jobs:
       matrix:
         of:
           - {name: acp-client, dir: acp-client, only: ""}
-          - {name: harness library, dir: harness, only: "--lib"}
-          - {name: harness contracts, dir: harness, only: "--test schemas --test ext_turn_contract --test delegation_contract"}
-          - {name: claude code, dir: provider-claude-code, only: ""}
-          - {name: router, dir: llm-router, only: ""}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -65,32 +61,3 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           bash tests/real-agents.sh ${{ matrix.version }}
-  pages:
-    name: pages, ${{ matrix.check }}
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [types, console, workers]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Types
-        if: matrix.check == 'types'
-        run: pnpm --filter chat-app typecheck && pnpm --filter chat-app typecheck:e2e
-      - name: The console
-        if: matrix.check == 'console'
-        run: pnpm --filter chat-app test
-      - name: The pages of the workers
-        if: matrix.check == 'workers'
-        run: |
-          result=0
-          for page in console-worker-ui harness-ui acp-client-ui iii-directory-ui; do
-            pnpm --filter "@iii-workers/$page" test || result=1
-          done
-          exit "$result"
