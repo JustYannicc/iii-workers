@@ -1,6 +1,6 @@
 import sys,subprocess
 N=sys.argv[1]; R='/home/yannic/.t3/scratch/n5/enter'
-F=subprocess.run(['git','-C',R,'diff','--name-only','--diff-filter=d','22c31fd8e7',N,'--','ade/web/src'],capture_output=True,text=True).stdout.split()
+F=subprocess.run(['git','-C',R,'diff','--name-only','--diff-filter=d','02c64e0d66',N,'--','ade/web/src'],capture_output=True,text=True).stdout.split()
 F=' '.join(f[len('ade/web/'):] for f in F if f.endswith(('.ts','.tsx')))
 def job(id,name,run): return f'''  {id}:
     name: "{name}"
