@@ -1,0 +1,33 @@
+name: "A group's Pin and Snooze take all its open chats (#2914)"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 0d6aa827a2c29305760f3656709f14a16e5ae8d7
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { what: "style", run: "pnpm exec biome check src/components/sidebar/groups/use-list-groups.tsx src/components/sidebar/ConversationSidebar.groups.test.tsx" }
+    name: "web: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          ${{ matrix.run }}
