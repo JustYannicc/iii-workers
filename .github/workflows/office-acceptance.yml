@@ -1,0 +1,78 @@
+name: The Gateway's acceptance test for the offices
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  LATER_SHA: "0412ede3c37a788b93af4e9345dd0429e733097e"
+jobs:
+  office-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Only this workflow differs from the exact candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$LATER_SHA"
+          changed=$(git diff --name-status "$LATER_SHA" HEAD)
+          test "$changed" = "$(printf 'A\t.github/workflows/office-acceptance.yml')"
+          git switch --detach "$LATER_SHA"
+          echo "Candidate $LATER_SHA"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install locked dependencies, PostgreSQL 18 and lsof
+        run: |
+          set -euo pipefail
+          # A download that fails is tried once more.
+          again() { "$@" || { echo "Once more: $1"; sleep 15; "$@"; }; }
+          again pnpm install --frozen-lockfile --reporter=append-only
+          again sudo -n /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          again sudo -n apt-get install -y --no-install-recommends postgresql-18 lsof
+      - name: Build the Tailscale worker at the commit the release names
+        run: |
+          set -euo pipefail
+          again() { "$@" || { echo "Once more: $1"; sleep 15; "$@"; }; }
+          named() { grep -oE 'JustYannicc/workers/tree/[0-9a-f]{40}' "$1" | sort -u | sed 's|.*/||'; }
+          worker=$(named workers/gateway/tests/acceptance/README.md)
+          test "$(wc -w <<< "$worker")" = 1
+          # The archive is built from the same one.
+          test "$worker" = "$(named examples/pool-runtime/README.md)"
+          echo "Tailscale worker $worker"
+          mkdir "$RUNNER_TEMP/workers"
+          cd "$RUNNER_TEMP/workers"
+          git init -q .
+          again git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$worker"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$worker"
+          # The test never opens the worker's page.
+          mkdir -p tailscale/ui/dist
+          echo 'export {};' > tailscale/ui/dist/page.js
+          echo '/* none */' > tailscale/ui/dist/styles.css
+          cd tailscale
+          rustup show active-toolchain || again rustup toolchain install
+          again cargo fetch --locked
+          cargo build --locked
+          rustc --version
+      - name: Run the acceptance test as an ordinary user
+        run: |
+          set -euo pipefail
+          uname -r
+          cat /sys/kernel/security/lsm
+          echo
+          test "$(id -u)" != 0
+          export PATH="/usr/lib/postgresql/18/bin:$PATH" TAILSCALE_ROOT="$RUNNER_TEMP/workers/tailscale"
+          TAILSCALE_BINARY_SHA256=$(sha256sum "$TAILSCALE_ROOT/target/debug/tailscale" | cut -d' ' -f1)
+          export TAILSCALE_BINARY_SHA256
+          pnpm exec node workers/gateway/tests/acceptance/egress.ts
+          echo "OFFICE ACCEPTANCE passed"
