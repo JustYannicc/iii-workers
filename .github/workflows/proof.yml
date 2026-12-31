@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 80
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2cfaf2ee885305bbd1859a2cef066d9d3213b985 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 21b770fe17f0e660539e834e4c23f0176f391ac1 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
@@ -32,15 +32,40 @@ jobs:
           cargo check --locked --all-targets --all-features --keep-going || exit 1
           cargo test --locked --all-features --no-fail-fast; b=$?
           cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          cargo test --locked --all-features --lib --no-run || exit 1
+          red=0; for n in $(seq 20); do cargo test --locked --all-features --lib own_turn -- 2>&1 | tee one.log | grep -E "^test result|FAILED|panicked"; grep -q "^test result: ok. [1-9]" one.log || red=$((red+1)); done
+          echo "whose turn it is: $red of 20 red"; 
           echo "formatting $a, tests $b, Clippy $c"
           exit $((a + b + c))
+  queue-alone:
+    name: the queue alone, whose turn it is, 20 times
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b02826f4bc10cad70ad7b74068fc31e36dfcf1e6 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
+      - name: The engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - working-directory: harness
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --lib --no-run || exit 1
+          red=0; for n in $(seq 20); do cargo test --locked --all-features --lib own_turn -- 2>&1 | tee one.log | grep -E "^test result|FAILED|panicked"; grep -q "^test result: ok. [1-9]" one.log || red=$((red+1)); done
+          echo "whose turn it is: $red of 20 red"; exit $red
   goal-page:
     name: ade/web with /goal and /clear on the newest queue, tests ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2cfaf2ee885305bbd1859a2cef066d9d3213b985 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 21b770fe17f0e660539e834e4c23f0176f391ac1 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -60,7 +85,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0c4ebff3946f05dc02f2e9db791c9bc83b48061d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fc235bd98709f363c966304f92a3721b2caddd47 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -68,46 +93,6 @@ jobs:
         run: |
           node scripts/generate-vendor-shims.mjs
           pnpm exec vitest run src/components/chat
-      - name: iii's design lint, and types
-        if: always()
-        shell: bash {0}
-        run: |
-          pnpm --filter chat-app lint:design; a=$?
-          (cd ade/web && pnpm typecheck); b=$?
-          echo "types $b, design $a"; exit $((a + b))
-  phrases:
-    name: ade/web with the phrases that light up, the chat's tests, design lint, types
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6a0082eaf36ba8e401ad3092d22b32c4371e05a4 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run src/components/chat src/lib/skill-phrases.test.ts
-      - name: iii's design lint, and types
-        if: always()
-        shell: bash {0}
-        run: |
-          pnpm --filter chat-app lint:design; a=$?
-          (cd ade/web && pnpm typecheck); b=$?
-          echo "types $b, design $a"; exit $((a + b))
-  titles:
-    name: ade/web with the chat titles, the sidebar's tests, design lint, types
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3f159e0f91458a55981ba250f844ca652f3d1730 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run src/components/sidebar src/lib/title-regeneration.test.tsx
       - name: iii's design lint, and types
         if: always()
         shell: bash {0}
