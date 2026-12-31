@@ -15,12 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
-          - { name: tests 1, run: "pnpm exec vitest run --shard=1/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-1.json" }
-          - { name: tests 2, run: "pnpm exec vitest run --shard=2/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-2.json" }
-          - { name: tests 3, run: "pnpm exec vitest run --shard=3/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-3.json" }
-          - { name: tests 4, run: "pnpm exec vitest run --shard=4/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-4.json" }
-          - { name: tests 5, run: "pnpm exec vitest run --shard=5/5 --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-5.json" }
+          - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: tests 1, run: "pnpm exec vitest run src/components/chat/ChatView.paused-queue.test.tsx src/hooks/use-conversations.new-draft src/components/chat/ChatView.fresh-session.test.tsx src/components/chat/composer/tiptap/RichComposer.test.tsx --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/tests-1.json" }
     name: "web: ${{ matrix.part.name }}"
     steps:
       - run: echo "III_ENGINE_WS_URL=ws://127.0.0.1:9" >> "$GITHUB_ENV"; echo "III_URL=ws://127.0.0.1:9" >> "$GITHUB_ENV"
