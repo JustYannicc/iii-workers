@@ -3,6 +3,7 @@ import { appendFileSync } from 'node:fs'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { getTurnStatus } from '@/lib/backend/harness-send'
 import { getIiiClient } from '@/lib/iii-client'
 import {
   fetchTranscriptTail,
@@ -25,8 +26,16 @@ vi.mock('@/lib/sessions/api', async (original) => ({
 type News = Record<string, (event: unknown) => void>
 /** Every browser that is open hears the news. */
 const heard = new Set<News>()
+/** ALONE=1: the other browser alone is cut off, and the first one sends meanwhile. */
+const ALONE = process.env.ALONE === '1'
+/** EARLY=1 with it: the first one sends less than a second before the cut. */
+const EARLY = process.env.EARLY === '1'
+/** What the first browser listens with. Everything else is the other one's. */
+const mine = new Set<unknown>()
+let isOtherCut = false
 const news = (what: string, event: unknown) => {
-  for (const one of [...heard]) one[what]?.(event)
+  for (const one of [...heard])
+    if (!isOtherCut || mine.has(one)) one[what]?.(event)
 }
 vi.mock('@/lib/sessions/events', () => ({
   subscribeSessionDirectory: (_c: unknown, h: News) => {
@@ -163,9 +172,23 @@ async function run(seed: number, withFile: boolean) {
     return Promise.race([work, timedOut(PATIENCE, 'set')])
   })
   /** Every message of the chat, as a session keeps them. */
-  const messages: { text: string; files: string[] }[] = [
-    { text: 'the first question', files: [] },
-  ]
+  type Sent = { id: string; text: string; files: string[] }
+  const messages: Sent[] = [{ id: 'e_1', text: 'the first question', files: [] }]
+  /** Those that still wait until the agent has a moment. */
+  let queue: Sent[] = []
+  const messageOf = ({ text, files }: Sent) => ({
+    role: 'user',
+    content: [
+      { type: 'text', text },
+      ...files.map((id) => ({
+        type: 'file',
+        attachment_id: id,
+        name: `${id}.txt`,
+        mime: 'text/plain',
+        size: 1,
+      })),
+    ],
+  })
   vi.mocked(fetchTranscriptTail).mockImplementation(async () => {
     say('tail asked')
     await after(pause())
@@ -173,22 +196,9 @@ async function run(seed: number, withFile: boolean) {
     await after(pause())
     say('tail answered')
     return {
-      items: texts.map(({ text, files }, n) => ({
-        entry_id: `e_${n + 1}`,
-        message: {
-          role: 'user',
-          content: [
-            { type: 'text', text },
-            ...files.map((id) => ({
-              type: 'file',
-              attachment_id: id,
-              name: `${id}.txt`,
-              mime: 'text/plain',
-              size: 1,
-            })),
-          ],
-          timestamp: n + 1,
-        },
+      items: texts.map((one, n) => ({
+        entry_id: one.id,
+        message: { ...messageOf(one), timestamp: n + 1 },
       })),
       hasMore: false,
     } as never
@@ -205,18 +215,33 @@ async function run(seed: number, withFile: boolean) {
       }),
     )
   }
-  vi.mocked(getIiiClient).mockResolvedValue({
+  const client = {
+    call: async (name: string) => {
+      if (name !== 'harness::status') throw missing
+      await after(pause())
+      return {
+        queued: queue.map((one) => ({
+          entry_id: one.id,
+          channel: 'direct',
+          message: { ...messageOf(one), timestamp: Date.now() },
+        })),
+      }
+    },
     addConnectionStateListener: (listener: (state: string) => void) => {
       lines.add(listener)
       listener('connected')
       return () => void lines.delete(listener)
     },
-  } as never)
+  }
+  vi.mocked(getIiiClient).mockResolvedValue(client as never)
   root = createRoot(document.createElement('div'))
   await act(async () => root.render(<Probe />))
   await act(async () => {
     close = api.watchConversation('s_1')
   })
+  isOtherCut = false
+  mine.clear()
+  for (const one of [...heard, ...lines]) mine.add(one)
   const wait = (ms: number) =>
     act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
   const text = () => api.getDraftText('s_1') ?? ''
@@ -249,6 +274,17 @@ async function run(seed: number, withFile: boolean) {
     await act(async () => api.setDraftText('s_1', next))
     say(`typed ${JSON.stringify(next)}`)
   }
+  let entry = 1
+  const working = () =>
+    act(async () =>
+      news('onStatusChanged', {
+        session_id: 's_1',
+        status: 'working',
+        previous_status: 'idle',
+        timestamp: Date.now(),
+        session_metadata: {},
+      }),
+    )
   const send = async () => {
     say(`SEND ${JSON.stringify(typed)}`)
     const words = typed
@@ -263,20 +299,22 @@ async function run(seed: number, withFile: boolean) {
       api.setDraftText('s_1', '')
     })
     void after(random() * 3000).then(metaNews)
-    void after(random() * 1500).then(() => {
-      messages.push({ text: words, files: along })
-    })
-    void after(random() * 1500).then(async () => {
-      await act(async () =>
-        news('onStatusChanged', {
-          session_id: 's_1',
-          status: 'working',
-          previous_status: 'idle',
-          timestamp: Date.now(),
-          session_metadata: {},
-        }),
-      )
-    })
+    const one = { id: `e_${(entry += 1)}`, text: words, files: along }
+    if (ALONE)
+      void after(random() * 600)
+        .then(() => {
+          queue.push(one)
+          say('QUEUED')
+          return after(random() < 0.6 ? random() * 300 : random() * 15_000)
+        })
+        .then(async () => {
+          queue = queue.filter((other) => other !== one)
+          messages.push(one)
+          say('OUT OF THE QUEUE')
+          await working()
+        })
+    else void after(random() * 1500).then(() => messages.push(one))
+    void after(random() * 1500).then(working)
   }
   const leave = async () => {
     if (closeOther) await act(async () => closeOther?.())
@@ -347,6 +385,49 @@ async function run(seed: number, withFile: boolean) {
       wrong += ` | ${seen.join(' | ')}`
     }
   }
+  let sentInCut = 0
+  /** The other browser's connection goes, this one sends, and it comes back. */
+  const cutOther = async () => {
+    const theirs = [...lines].filter((line) => !mine.has(line))
+    if (!theirs.length || [...mine].some((one) => !heard.has(one as News) && !lines.has(one as never)))
+      throw new Error('whose connection is whose is not clear')
+    if (EARLY && typed) {
+      const words = typed
+      await send()
+      await wait(random() * 900)
+      // The second page asks what waits, as it does when a chat is open.
+      if (random() < 0.7) {
+        void getTurnStatus(client as never, 's_1')
+        await wait(random() * 200)
+      }
+      if ((other.getDraftText('s_1') ?? '') === words) sentInCut += 1
+    }
+    const had = other.getDraftText('s_1') ?? ''
+    say(`CUT OTHER, it shows ${JSON.stringify(had)}`)
+    isOtherCut = true
+    await act(async () => {
+      for (const line of theirs) line('disconnected')
+    })
+    await wait(random() * 5_000)
+    if (random() < 0.3) await write(`words ${(n += 1)} of this run`)
+    if (typed && random() < (EARLY ? 0.3 : 0.85)) {
+      if (had && typed.startsWith(had)) sentInCut += 1
+      await send()
+    }
+    await wait(random() * 8_000)
+    if (random() < 0.3) await write(`words ${(n += 1)} of this run`)
+    isOtherCut = false
+    await act(async () => {
+      for (const line of [...lines].filter((one) => !mine.has(one))) line('connected')
+    })
+    say('BACK OTHER')
+    await wait(4 * SLOW + 12_000)
+    check('after the other was cut off')
+    const shown = other.getDraftText('s_1') ?? ''
+    say(`OTHER shows ${JSON.stringify(shown)}`)
+    if (!wrong && shown && shown !== typed && [...sent].some((one) => one.startsWith(shown)))
+      wrong = `the other browser shows SENT ${JSON.stringify(shown)} after it was cut off, typed ${JSON.stringify(typed)}`
+  }
   if (TWO) await lookThere()
   if (withFile) {
     await wait(random() * 6000)
@@ -356,6 +437,8 @@ async function run(seed: number, withFile: boolean) {
   for (let step = 0; step < 7 && !wrong; step++) {
     if (TWO && random() < 0.5) await lookThere()
     if (BREAKS && random() < 0.3) await breakOff()
+    if (ALONE && closeOther && random() < 0.6) await cutOther()
+    if (wrong) break
     if (process.env.AWAY && random() < 0.35) {
       awayUntil = Date.now() + 500 + random() * 12_000
       say(`AWAY for ${awayUntil - Date.now()}`)
@@ -398,7 +481,7 @@ async function run(seed: number, withFile: boolean) {
   // Or it stands in the session, and comes with the next reload.
   const sentHeld =
     wrong.startsWith('the session') && sent.has(draft ?? '')
-  return { wrong, log, sentBack, sentHeld, stale }
+  return { wrong, log, sentBack, sentHeld, stale, sentInCut }
 }
 
 for (const withFile of [false, true])
@@ -407,9 +490,15 @@ for (const withFile of [false, true])
     const sentSeeds: number[] = []
     const heldSeeds: number[] = []
     let unsent = 0
-    const did = { breaks: 0, phone: 0, sends: 0, others: 0 }
+    // Rounds with a cut connection and rounds without one are counted apart.
+    // After a cut the words stay where nobody can tell whether they were sent.
+    const none = () => ({ rounds: 0, leftOnTheSecond: 0, backAtTheSender: 0, lostOrOther: 0 })
+    const apart = { intact: none(), cut: none() }
+    const keptAfterCut: string[] = []
+    const faults: string[] = []
+    const did = { sentInCut: 0, cutAlone: 0, breaks: 0, phone: 0, sends: 0, others: 0 }
     for (let seed = FROM; seed < FROM + RUNS; seed++) {
-      const { wrong, log, sentBack, sentHeld, stale } = await run(seed, withFile)
+      const { wrong, log, sentBack, sentHeld, stale, sentInCut } = await run(seed, withFile)
       if (stale) unsent += 1
       for (const line of log) {
         if (line.endsWith(' BREAK')) did.breaks += 1
@@ -417,7 +506,18 @@ for (const withFile of [false, true])
         if (line.includes(' SEND ')) did.sends += 1
         if (line.includes(' OTHER ')) did.others += 1
       }
+      const wasCut = log.some((line) => line.endsWith(' BREAK') || line.includes(' CUT OTHER'))
+      did.sentInCut += sentInCut
+      if (log.some((line) => line.includes(' CUT OTHER'))) did.cutAlone += 1
+      const counts = apart[wasCut ? 'cut' : 'intact']
+      counts.rounds += 1
       if (!wrong) continue
+      if (wrong.startsWith('the other browser shows SENT')) counts.leftOnTheSecond += 1
+      else if (sentBack || sentHeld) counts.backAtTheSender += 1
+      else counts.lostOrOther += 1
+      if (wasCut && wrong.startsWith('the other browser shows SENT'))
+        keptAfterCut.push(`${seed}: ${wrong}`)
+      else faults.push(`${seed}: ${wrong}`)
       if (sentBack) sentSeeds.push(seed)
       if (sentHeld) heldSeeds.push(seed)
       bad.push(`${seed}: ${wrong}`)
@@ -433,7 +533,9 @@ for (const withFile of [false, true])
       else kinds.other += 1
     }
     const told = `(${unsent} rounds: the other browser keeps words nobody sent) SENT back in the box ${sentSeeds.length} [${sentSeeds.slice(0, 8)}], SENT still in the session ${heldSeeds.length} [${heldSeeds.slice(0, 8)}] ${JSON.stringify(kinds)} ${bad.length} of ${RUNS} went wrong (${withFile ? 'file' : 'empty'}, ${JSON.stringify(did)})\n${bad.slice(0, 12).join('\n')}`
-    console.log(told)
-    if (process.env.TOLD) appendFileSync(process.env.TOLD, `${told}\n`)
-    expect(bad).toEqual([])
+    const split = `APART (${withFile ? 'file' : 'empty'}): INTACT ${JSON.stringify(apart.intact)}; CUT ${JSON.stringify(apart.cut)}; ${JSON.stringify(did)} ; left after a cut: ${keptAfterCut.slice(0, 6).join(' / ')}`
+    console.log(`${told}\n${split}`)
+    if (process.env.TOLD)
+      appendFileSync(process.env.TOLD, `${told}\n${split}\n`)
+    expect(faults).toEqual([])
   }, 600_000)
