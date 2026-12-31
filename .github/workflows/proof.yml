@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 23464f5f3e42c2227c083f6943a7b667085a46a7
+  COMMIT: be174b16009db6028a54b6b8dbb3d77b5a6073bd
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -28,8 +28,8 @@ jobs:
       - name: Style of the changed files, and retired words
         if: always()
         run: |
-          cd code && npx --yes @biomejs/biome@2.5.4 check $(git diff --name-only HEAD^ HEAD -- '*.ts' '*.tsx' '*.css')
-          sudo apt-get install -y ripgrep > /dev/null && bash scripts/check-terminology.sh $(git diff --name-only HEAD^ HEAD)
+          cd code && npx --yes @biomejs/biome@2.5.4 check computer/ui/src/lib/snapshots.ts computer/ui/src/lib/snapshots.test.ts computer/ui/src/lib/receivers.ts computer/ui/styles.css
+          sudo apt-get install -y ripgrep > /dev/null && bash scripts/check-terminology.sh computer/README.md computer/src/functions/snapshots.rs computer/src/snapshots/*.rs computer/src/semantic/window_text.rs computer/ui/src/lib/*.ts session-manager/src/reader.rs
       - name: Get the engine, as ci.yml does
         if: always()
         run: |
@@ -150,3 +150,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  drafts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Its page
+        run: cd code && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" session-manager
+      - name: session-manager's tests
+        run: cd code/session-manager && cargo test --locked --all-features --no-fail-fast
