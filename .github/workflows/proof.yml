@@ -15,8 +15,8 @@ jobs:
       matrix:
         part:
           - { name: size, commit: 149126f993d927cbf739373ab3fc9589562fea0f, spec: theme-switch.spec.ts, since: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
-          - { name: themes, commit: 1274580f74a5d63e8f850da60113be2297766d2b, spec: theme-switch.spec.ts chat-picture.spec.ts, since: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
-          - { name: maths, commit: 0d394ea456b8805884384203b60522d1923a3f17, since: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
+          - { name: themes, commit: 21696e16b8189190973e68914d44d50e54f88944, spec: theme-switch.spec.ts chat-picture.spec.ts, since: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
+          - { name: maths, commit: 3ef61b01b761e46ae07b3946e5ecbc7ba860beb3, since: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -67,7 +67,7 @@ jobs:
       max-parallel: 3
       matrix:
         shot:
-          - { part: maths, commit: 0d394ea456b8805884384203b60522d1923a3f17 }
+          - { part: maths, commit: 3ef61b01b761e46ae07b3946e5ecbc7ba860beb3 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -117,7 +117,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       matrix:
-        commit: ["1274580f74a5d63e8f850da60113be2297766d2b"]
+        commit: ["21696e16b8189190973e68914d44d50e54f88944"]
     steps:
       - name: Get the commit
         env:
