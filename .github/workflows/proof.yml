@@ -92,7 +92,7 @@ jobs:
     timeout-minutes: 80
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 47a522cc39be8e7f1ebb4b32a6e0bc5bb2e654dc && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d0ce2ad2e69efaaa1654230e270797bb2df4ee3 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
@@ -111,3 +111,25 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
           echo "formatting $a, tests $b, Clippy $c"
           exit $((a + b + c))
+  goal-page:
+    name: ade/web with /goal and /clear on the newest queue, tests ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d0ce2ad2e69efaaa1654230e270797bb2df4ee3 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec vitest run --shard=${{ matrix.part }}/4
+      - name: types and style, also after a red test
+        if: always() && matrix.part == 1
+        working-directory: ade/web
+        shell: bash {0}
+        run: |
+          pnpm typecheck; a=$?
+          pnpm exec biome check e2e/fresh-session.spec.ts e2e/goal-line.spec.ts e2e/slash-menu.spec.ts e2e/worker-commands.spec.ts src/components/chat/ChatPanel.tsx src/components/chat/ChatView.agent-options.test.tsx src/components/chat/ChatView.fresh-session.test.tsx src/components/chat/ChatView.paused-queue.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.tsx src/components/chat/FreshSession.tsx src/components/chat/GoalLine.test.tsx src/components/chat/GoalLine.tsx src/components/chat/held-queue.test.ts src/components/chat/held-queue.ts src/components/chat/lexical/FlipMenu.tsx src/components/chat/lexical/MentionRow.tsx src/components/chat/lexical/MentionsPlugin.test.ts src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/SlashCommandsPlugin.dom.test.tsx src/components/chat/lexical/SlashCommandsPlugin.test.ts src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/WorkerMentions.test.tsx src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/TranscriptDivider.tsx src/components/chat/use-chat-commands.test.tsx src/components/chat/use-chat-commands.ts src/components/chat/use-queued-edits.ts src/hooks/derive-title.test.ts src/hooks/use-conversations.ts src/lib/backend/claude-accounts.store.test.tsx src/lib/backend/claude-accounts.ts src/lib/backend/directory-prompts.ts src/lib/backend/real-clear.test.ts src/lib/backend/real-message-input.test.ts src/lib/backend/real.ts src/lib/backend/types.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/chat-handoff.test.ts src/lib/chat-handoff.ts src/lib/composer-insert.ts src/lib/export-session.ts src/lib/fresh-session.test.ts src/lib/fresh-session.ts src/lib/goal.test.ts src/lib/goal.ts src/lib/harnesses.ts src/lib/mentions/at-trigger.ts src/lib/mention-search.ts src/lib/mentions/menu.test.ts src/lib/mentions/menu.ts src/lib/search-ranking.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/slash-commands.test.ts src/lib/slash-commands.ts src/lib/slash-lists.dom.test.tsx src/lib/slash-lists.test.ts src/lib/slash-lists.ts src/lib/slash-search.test.ts src/lib/slash-search.ts src/lib/worker-commands.test.ts src/lib/worker-commands.ts src/types/chat.ts; b=$?
+          echo "types $a, style $b"; exit $((a + b))
