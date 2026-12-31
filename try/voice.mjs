@@ -189,7 +189,7 @@ async function rec(scheme, phone) {
     await step('a chat that is left while the words come sends nothing without them', async () => { await wipe(); heard = 'and butter'; slow = 1500; await p.keyboard.type('Only bread'); await start(); await box.focus(); await p.keyboard.press('Enter'); await p.waitForTimeout(200); await newChat(); await p.waitForTimeout(2200); slow = 0; await back(); need(!(await user('Only bread').count()), 'the old draft was sent'); await until(async () => /Only bread and butter/.test(await text()), `the draft has ${await text()}`) })
     await step('two chats side by side: the words and Send belong to the first', async () => {
       await wipe(); const boxes = p.locator('[data-lexical-editor="true"]').locator('visible=true')
-      await p.keyboard.press('ControlOrMeta+\\'); await p.waitForTimeout(1500)
+      await p.keyboard.press('Alt+]'); await p.waitForTimeout(1500)
       if (await boxes.count() < 2) return `NOT TRIED: ${await boxes.count()} message box after the split`
       const [one, two] = [boxes.nth(0), boxes.nth(1)]; const said = (l) => l.innerText().then((t) => t.trim())
       heard = 'for one'; await one.click(); await p.keyboard.type('Words'); await start(); await two.click(); await p.waitForTimeout(300)
