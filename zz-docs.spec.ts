@@ -95,7 +95,13 @@ test('notebooks, Office files and a PDF open', async ({ page, stack }) => {
     await step('4 a Word file with it', async () => {
       doc = spawn(path.join(BIN, 'document'), ['--url', stack.ready.engine_url], { cwd: shop, stdio: ['ignore', log, log] })
       const plan = page.getByRole('region', { name: 'plan.docx' })
-      await expect(plan).toBeVisible({ timeout: 40_000 })
+      // The pane follows only a worker it brought itself; else it's asked again.
+      for (let i = 0; i < 20 && !(await plan.isVisible()); i++) {
+        const again = page.getByRole('button', { name: 'Try again' })
+        if (await again.isVisible()) await again.click()
+        await page.waitForTimeout(1_500)
+      }
+      await expect(plan).toBeVisible()
       say('the plan', (await plan.innerText()).slice(0, 300))
       expect((await plan.innerText()).trim().length).toBeGreaterThan(20)
     })
