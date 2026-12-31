@@ -133,3 +133,7 @@ jobs:
           cp ../../try/try/long_memos.rs tests/
           w=$GITHUB_WORKSPACE
           MEMO_MODEL=${{ matrix.model }} MEMO_FILES="$w/memo-5.m4a $w/memo-20.m4a $w/memo-20.ogg $w/memo-60.m4a" cargo test --release --all-features --test long_memos -- --nocapture
+      - name: Three thousand rounds of broken files
+        if: matrix.model == 'whisper-base' && !cancelled()
+        working-directory: code/voice
+        run: VOICE_TEST_BROKEN_FILES=3000 timeout 1500 cargo test --release --all-features --lib sound_file -- --nocapture
