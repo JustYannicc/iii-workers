@@ -515,11 +515,73 @@ test("a run the harness stopped goes on, once per turn that ended, or is over", 
         [GO_ON, `${chat}/t1`]
       );
       world.status = null;
+      world.runBy = null;
       yield* lookAfter(run);
       assert.deepEqual(yield* seen, [
         "failed",
         "Its conversation was deleted.",
       ]);
+    })
+  );
+});
+
+test("a run the harness forgot in a hard stop goes on, and makes no call twice", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* forgetting() {
+      const { chat, id, run } = yield* running(world);
+      const made: Message = {
+        content: [{ id: "mail", type: "function_call" }],
+        role: "assistant",
+      };
+      world.caller = "llm-router";
+      world.messages.set(chat, [made]);
+      world.status = null;
+      yield* lookAfter(run);
+      const more = world.sent.at(-1);
+      assert.deepEqual(
+        [more?.message, more?.idempotency_key],
+        [GO_ON, `${chat}/forgotten-1`]
+      );
+      // The harness lost what the run may call, too.
+      assert.deepEqual(more?.options, world.sent[0]?.options);
+      const goesOn: Message = {
+        content: [{ text: GO_ON, type: "text" }],
+        role: "user",
+      };
+      world.messages.set(chat, [made, goesOn]);
+      yield* lookAfter(run);
+      assert.equal(world.sent.at(-1)?.idempotency_key, `${chat}/forgotten-2`);
+      const { written } = yield* nextMessage(chat);
+      assert.doesNotMatch(JSON.stringify(written), /function_call/u);
+      const { runs } = yield* call(getAutomation, { id });
+      assert.equal(runs[0]?.state, "failed");
+      assert.match(runs[0]?.why ?? "", /may have run/u);
+    })
+  );
+});
+
+test("a run whose open question was lost in a hard stop says so", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* asking() {
+      const { chat, run, seen } = yield* running(world);
+      world.messages.set(chat, [
+        {
+          content: [{ id: "which", type: "function_call" }],
+          role: "assistant",
+        },
+        answered("which", "harness::ask", { ask_id: "a1" }),
+      ]);
+      const before = world.sent.length;
+      world.status = null;
+      yield* lookAfter(run);
+      const [state, why] = yield* seen;
+      assert.equal(state, "failed");
+      assert.match(why ?? "", /question was lost/u);
+      assert.equal(world.sent.length, before);
     })
   );
 });
