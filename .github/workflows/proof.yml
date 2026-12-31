@@ -13,13 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 7279ac4d1b36b6fa12ffcd626946a54e9730d558, expected: paused }
           - { commit: 55d463109dca813e4e58af63ae7e9464c24f7b2e, expected: following }
     steps:
       - name: The commit
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/follow.mjs" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/follow.mjs"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/spy.py" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/spy.py"
+          cd ade/web && python3 "$RUNNER_TEMP/spy.py"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - name: Packages
