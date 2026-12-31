@@ -22,7 +22,7 @@ Every change is one Google batchUpdate, applied whole or not at all, and answers
 ## Boundaries
 
 - It acts in one account at a time: a presentation id belongs to one account.
-- A long deck is described up to a set number of slides (50 unless changed); `slides_truncated` says so, and `google-slides::pages::get` reads the rest one at a time.
+- A long deck comes in parts, described or read: while `next_slide` is a number, call again with it as `from_slide`. What you say about the whole deck needs every part.
 - Images come from a public https address, PNG, JPEG or GIF under 50 MB. A private Drive file or uploaded bytes waits for another route (`google-slides::images::upload`).
 - To read a deck as one plain text, `google-drive::files::read` also works. Creating, renaming, copying, the bin and downloads go through the `google-drive` worker. Sharing, publishing and comments are google-drive's: `google-drive::permissions::create`, `google-drive::revisions::update-any`, `google-drive::comments::create` and `google-drive::replies::create`, each asking the person; the functions here refuse and name them.
 - An edit can be taken back by a person in the version history, not by a function here. A presentation published to the web shows it there by itself.

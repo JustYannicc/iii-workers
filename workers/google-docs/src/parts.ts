@@ -4,6 +4,7 @@
 import { runInNewContext } from "node:vm";
 
 import { Effect, Predicate, Schema } from "effect";
+import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 
 import type { Element } from "./document.ts";
 import { indexOf } from "./document.ts";
@@ -174,31 +175,28 @@ export const countOf = (lines: readonly Line[]) => {
   };
 };
 
-/** How much of `text` fits in `room` code units without cutting a surrogate pair in two. */
-const fitting = (text: string, room: number) => {
-  if (room <= 0 || room >= text.length) {
-    return room;
-  }
-  const last = text.codePointAt(room - 1) ?? 0;
-  return last > 0xff_ff ? room - 1 : room;
-};
-
 /**
- * The paragraphs from `from` on, at most `most` characters of text, and where to read on. A
- * paragraph that `from` falls inside, or that the limit cuts, is given from or up to that index.
+ * The paragraphs from `from` on, and where to read on: at most `most` characters of text, and as many as
+ * an answer holds beside the `around` bytes of what else is in it. A paragraph that `from` falls inside,
+ * or that a limit cuts, is given from or up to that index.
  */
 export const paragraphsFrom = (
   lines: readonly Line[],
   from: number,
-  most: number
+  most: number,
+  around = 0
 ) => {
   const paragraphs: Line[] = [];
   let used = 0;
+  // Half at least is for the paragraphs, so that a part always gets further.
+  let bytes = Math.max(MOST_BYTES - around, MOST_BYTES / 2);
   for (const line of lines) {
     if (line.end_index > from) {
       const start = Math.max(line.start_index, from);
       const text = line.text.slice(start - line.start_index);
-      const room = fitting(text, most - used);
+      const beside =
+        bytesOf(JSON.stringify({ ...line, start_index: start, text: "" })) + 1;
+      const room = fitting(text, most - used, bytes - beside);
       if (text.length > room) {
         if (room > 0) {
           paragraphs.push({
@@ -208,17 +206,18 @@ export const paragraphsFrom = (
             text: text.slice(0, room),
           });
         }
-        return { next_index: start + Math.max(0, room), paragraphs };
+        return { next_index: start + room, paragraphs };
       }
       paragraphs.push({ ...line, start_index: start, text });
       used += text.length;
+      bytes -= beside + bytesOf(JSON.stringify(text));
     }
   }
   return { next_index: null, paragraphs };
 };
 
 /**
- * The body's elements from `from` on, as Google gave them, at most `most` characters of JSON,
+ * The body's elements from `from` on, as Google gave them, at most `most` bytes of JSON,
  * and where to read on. An element larger than `most` alone is replaced by a note of where it is.
  */
 export const contentFrom = (
@@ -233,7 +232,7 @@ export const contentFrom = (
     const startIndex = indexOf(element, "startIndex");
     const endIndex = indexOf(element, "endIndex");
     if (endIndex > from) {
-      const size = JSON.stringify(element).length;
+      const size = bytesOf(JSON.stringify(element));
       // Alone in an answer it would need the array's brackets as well.
       const carried =
         size + 2 > most
@@ -245,7 +244,7 @@ export const contentFrom = (
             }
           : element;
       const carriedSize =
-        (carried === element ? size : JSON.stringify(carried).length) + 1;
+        (carried === element ? size : bytesOf(JSON.stringify(carried))) + 1;
       if (used + carriedSize > most && out.length > 0) {
         return { content: out, next_index: startIndex };
       }
@@ -256,12 +255,12 @@ export const contentFrom = (
   return { content: out, next_index: null };
 };
 
-/** The first items whose JSON together stays within `most` characters, and whether any were left. */
+/** The first items whose JSON together stays within `most` bytes, and whether any were left. */
 export const within = <A>(items: readonly A[], most: number) => {
   const kept: A[] = [];
   let used = 2;
   for (const item of items) {
-    used += JSON.stringify(item).length + 1;
+    used += bytesOf(JSON.stringify(item)) + 1;
     if (used > most) {
       return { cut: true, kept };
     }

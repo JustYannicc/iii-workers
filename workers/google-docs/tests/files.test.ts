@@ -69,7 +69,12 @@ const revision = (id: string, published = false) => ({
 const CHANGED = { before: {}, restorable_until: null };
 
 /** Every google-drive function these call, standing in, with what each was asked. */
-const drive = ({ blanked }: { readonly blanked?: true } = {}) => {
+type Exported = typeof exportDocument.output.Type;
+
+const drive = ({
+  blanked,
+  text = "# Garden plans\n",
+}: { readonly blanked?: true; readonly text?: string } = {}) => {
   const asked: { id: string; input: unknown }[] = [];
   const answer = <A>(id: string, input: unknown, value: A) => {
     asked.push({ id, input });
@@ -115,7 +120,7 @@ const drive = ({ blanked }: { readonly blanked?: true } = {}) => {
           mime_type: DETAILS.mime_type,
           name: DETAILS.name,
           next_char: null,
-          text: "# Garden plans\n",
+          text: text.slice(input.from_char ?? 0),
           truncated: false,
         };
       })
@@ -268,6 +273,29 @@ test("sharing refuses what Drive would not take", async () => {
   assert.deepEqual(asked, []);
 });
 
+test("a long export comes in parts that arrive, whatever its letters take", async () => {
+  const text = "\u6F22".repeat(60_000);
+  const { run } = drive({ text });
+  const parts: string[] = [];
+  const partFrom = async (from_char: number): Promise<Exported> => {
+    const part = await run(
+      call(exportDocument, { document_id: "doc1", format: "md", from_char })
+    );
+    assert.ok(part._tag === "Success");
+    return part.success;
+  };
+  for (let from: number | null = 0; from !== null;) {
+    // oxlint-disable-next-line no-await-in-loop -- each part says where the next one starts.
+    const part: Exported = await partFrom(from);
+    assert.equal(part.truncated, part.next_char !== null);
+    assert.ok(Buffer.byteLength(part.text ?? "") <= 80_000);
+    parts.push(part.text ?? "");
+    from = part.next_char;
+  }
+  assert.ok(parts.length > 1);
+  assert.equal(parts.join(""), text);
+});
+
 test("export gives Markdown as text, PDF and Word as bytes, and names what Drive cannot export yet", async () => {
   const { changes, run } = drive();
   const markdown = await run(
@@ -282,16 +310,22 @@ test("export gives Markdown as text, PDF and Word as bytes, and names what Drive
   assert.deepEqual(pdf.success, {
     base64: "JVBERi0=",
     content_type: "application/pdf",
+    next_char: null,
     text: null,
     truncated: false,
   });
   await run(call(exportDocument, { document_id: "doc1", format: "docx" }));
+  // A long one is read on from where the part before ended.
+  await run(
+    call(exportDocument, { document_id: "doc1", format: "md", from_char: 9 })
+  );
   assert.deepEqual(
     changes().map((each) => each.input),
     [
       { account: "work", id: "doc1", max_chars: 100_000 },
       { account: "work", as: "pdf", id: "doc1" },
       { account: "work", as: "office", id: "doc1" },
+      { account: "work", from_char: 9, id: "doc1", max_chars: 100_000 },
     ]
   );
   const epub = await run(

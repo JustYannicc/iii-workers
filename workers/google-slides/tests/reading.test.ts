@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { refusedWith } from "connect/testing";
 import { Effect } from "effect";
+import { bytesOf } from "google-suite/answer-size";
 import { call, waitFor } from "iii-effect";
 import { test } from "vitest";
 
@@ -190,6 +191,7 @@ test("a presentation is described in points, its groups opened and its texts cut
   assert.equal(deck.height_pt, 405);
   assert.equal(deck.slide_count, 2);
   assert.equal(deck.slides_truncated, true);
+  assert.equal(deck.next_slide, 2);
   assert.deepEqual(deck.layouts, [
     { display_name: "Title and body", name: "TITLE_AND_BODY", object_id: "l1" },
   ]);
@@ -240,7 +242,9 @@ test("reading a presentation gives every text in order with its object id, table
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
+    next_slide: null,
     presentation_id: "deck1",
+    slide_count: 2,
     slides: [
       {
         notes: "Say hello",
@@ -277,7 +281,107 @@ test("a reading longer than textLimit is cut there and says so", async () => {
     ["Plan for May", "In"]
   );
   assert.equal(result.success.slides[0]?.notes, null);
+  assert.equal(result.success.next_slide, 2);
 });
+
+/** A deck of slides alike, each full of short texts: far more ids and places than text. */
+const LONG = {
+  ...DECK,
+  slides: Array.from({ length: 60 }, (_slide, at) => ({
+    objectId: `slide${at + 1}`,
+    pageElements: Array.from({ length: 30 }, (_box, box) => ({
+      objectId: `slide${at + 1}_box${box}`,
+      shape: { shapeType: "TEXT_BOX", text: text(`${at + 1}.${box}\n`) },
+    })),
+    pageType: "SLIDE",
+  })),
+};
+
+test("a first slide that is too much alone is cut to what arrives, and the next one starts a new part", async () => {
+  const [first, ...rest] = LONG.slides;
+  const { run } = slides({
+    body: {
+      ...LONG,
+      slides: [
+        {
+          ...first,
+          pageElements: [
+            {
+              objectId: "big",
+              shape: {
+                shapeType: "TEXT_BOX",
+                text: text(`${"\u6F22".repeat(40_000)}\n`),
+              },
+            },
+          ],
+        },
+        ...rest,
+      ],
+    },
+    status: 200,
+  });
+  const result = await run(
+    call(readPresentation, { presentation_id: "deck1" })
+  );
+  assert.ok(result._tag === "Success");
+  const { next_slide, slide_count, truncated } = result.success;
+  assert.deepEqual(
+    { next_slide, slide_count, truncated },
+    { next_slide: 2, slide_count: 60, truncated: true }
+  );
+  const size = bytesOf(JSON.stringify(result.success));
+  assert.ok(size > 60_000 && size < 90_000, String(size));
+  // Past the end there is nothing, and the count says why.
+  const past = await run(
+    call(readPresentation, { from_slide: 61, presentation_id: "deck1" })
+  );
+  assert.ok(past._tag === "Success");
+  assert.deepEqual(past.success.slides, []);
+  assert.equal(past.success.slide_count, 60);
+});
+
+type Runs = ReturnType<typeof slides>["run"];
+
+test.each([
+  [
+    "described",
+    async (run: Runs, from_slide: number) =>
+      await run(
+        call(getPresentation, { from_slide, presentation_id: "deck1" })
+      ),
+  ],
+  [
+    "read",
+    async (run: Runs, from_slide: number) =>
+      await run(
+        call(readPresentation, { from_slide, presentation_id: "deck1" })
+      ),
+  ],
+] as const)(
+  "a long presentation is %s in parts that stay small, every slide once and in order",
+  async (_, ask) => {
+    const { run } = slides({ body: LONG, status: 200 });
+    const seen: string[] = [];
+    let parts = 0;
+    let from: number | null = 1;
+    while (from !== null) {
+      // oxlint-disable-next-line no-await-in-loop -- each part says where the next one starts.
+      const part: Awaited<ReturnType<typeof ask>> = await ask(run, from);
+      assert.ok(part._tag === "Success");
+      assert.ok(bytesOf(JSON.stringify(part.success)) < 90_000);
+      for (const { object_id } of part.success.slides) {
+        seen.push(object_id);
+      }
+      from = part.success.next_slide;
+      parts += 1;
+    }
+    assert.ok(parts > 1);
+    assert.deepEqual(
+      seen,
+      LONG.slides.map((each) => each.objectId)
+    );
+  }
+);
 
 const PNG = Uint8Array.from([137, 80, 78, 71]);
 

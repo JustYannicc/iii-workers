@@ -3,6 +3,7 @@
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { downloadFile, listRevisions, readFile } from "google-drive/contracts";
+import { fitting, MOST_BYTES } from "google-suite/answer-size";
 import { EvlogLogger, implement } from "iii-effect";
 import { refusing } from "person-approval";
 
@@ -82,6 +83,7 @@ export const exportDocumentLive = implement(exportDocument, (input) =>
       const { textMaxChars } = yield* settings.get;
       const read = yield* drive(readFile, {
         ...file,
+        ...given({ from_char: input.from_char }),
         max_chars: textMaxChars,
       }).pipe(
         Effect.catchTag("NotText", ({ mime_type }) =>
@@ -89,12 +91,16 @@ export const exportDocumentLive = implement(exportDocument, (input) =>
         )
       );
       log.set({ drive: { file_changed: read.blanked === true } });
+      // Drive cuts by characters, which says little of what they take in an answer.
+      const end = fitting(read.text, read.text.length, MOST_BYTES);
+      const isCut = end < read.text.length;
       return {
         ...given({ blanked: read.blanked }),
         base64: null,
         content_type: "text/markdown",
-        text: read.text,
-        truncated: read.truncated,
+        next_char: isCut ? (input.from_char ?? 0) + end : read.next_char,
+        text: read.text.slice(0, end),
+        truncated: isCut || read.truncated,
       };
     }
     if (input.format === "pdf" || input.format === "docx") {
@@ -113,6 +119,7 @@ export const exportDocumentLive = implement(exportDocument, (input) =>
         ...given({ blanked: got.blanked }),
         base64: got.base64,
         content_type: got.mime_type || CONTENT_TYPES[input.format],
+        next_char: null,
         text: null,
         truncated: false,
       };

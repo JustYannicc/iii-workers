@@ -29,6 +29,10 @@ import { fileIdOf } from "./links.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
+const SPREADSHEET = "application/vnd.google-apps.spreadsheet";
+const OTHER_SHEETS =
+  "Only the first tab of the spreadsheet is in here. google-sheets::spreadsheets::get lists its tabs, and google-sheets::values::get reads any of them.";
+
 // Google's own formats are exported in the closest text format Drive offers:
 // https://developers.google.com/workspace/drive/api/guides/ref-export-formats
 const EXPORTS: Readonly<
@@ -43,7 +47,7 @@ const EXPORTS: Readonly<
     mime: "text/plain",
   },
   // Drive exports the first sheet only.
-  "application/vnd.google-apps.spreadsheet": {
+  [SPREADSHEET]: {
     format: "csv",
     mime: "text/csv",
   },
@@ -294,6 +298,7 @@ export const readFileLive = implement(readFile, (input) =>
       id: file.id,
       mime_type: file.mimeType,
       name: file.name,
+      ...(file.mimeType === SPREADSHEET && { left_out: OTHER_SHEETS }),
       next_char: truncated ? end : null,
       text: part,
       truncated,

@@ -25,6 +25,13 @@ const NextIndex = Schema.NullOr(Index).annotate({
     "Pass as from_index to read on; null when the answer reached the end of the body.",
 });
 
+const suggestions = Schema.optionalKey(
+  Schema.String.annotate({
+    description:
+      "There when what was read holds suggested edits nobody decided on: suggested and old text are both in it. What that means here, and how to read one version.",
+  })
+);
+
 const read = {
   document_id: Schema.String,
   end_index: Schema.Int.annotate({
@@ -36,6 +43,7 @@ const read = {
     description:
       "The revision read; pass as required_revision_id to edit only if nobody changed the document since. Null without edit access.",
   }),
+  suggestions,
   tab_id: Schema.String.annotate({
     description:
       "The tab read. Every document has at least one; the first when tab_id was left out.",
@@ -70,7 +78,7 @@ export const Table = Schema.Struct({
 const suggestionsViewMode = Schema.optionalKey(
   SuggestionsViewMode.annotate({
     description:
-      "How suggested changes are shown: inline, as if accepted, or as if rejected. DEFAULT_FOR_CURRENT_ACCESS when left out.",
+      "How suggested changes are shown: inline, as if accepted, or as if rejected. DEFAULT_FOR_CURRENT_ACCESS when left out; an answer with both versions in it says so under suggestions.",
   })
 );
 
@@ -207,7 +215,7 @@ export const findText = defineFunction({
   output: Schema.Struct({
     cut: Schema.Boolean.annotate({
       description:
-        "There were more than 1000 matches, or more matched text than the textMaxChars setting; these are the first.",
+        "There were more than 1000 matches, more matched text than the textMaxChars setting, or more than one answer holds; these are the first.",
     }),
     matches: Schema.Array(
       Schema.Struct({
@@ -217,6 +225,7 @@ export const findText = defineFunction({
       })
     ),
     revision_id: Schema.NullOr(Schema.String),
+    suggestions,
   }),
 });
 
@@ -231,6 +240,7 @@ export const countDocument = defineFunction({
     characters: Schema.Int,
     characters_excluding_spaces: Schema.Int,
     paragraphs: Schema.Int,
+    suggestions,
     words: Schema.Int,
   }),
 });

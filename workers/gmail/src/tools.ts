@@ -164,6 +164,6 @@ export const searchByTools = (
       messages: found
         .toSorted((a, b) => b.received_at.localeCompare(a.received_at))
         .slice(0, limit),
-      more_pages: found.length < limit && pageToken !== "",
+      more_pages: found.length > limit || pageToken !== "",
     };
   });

@@ -156,6 +156,11 @@ test("a search warms up each source once, then asks both with the fields each al
     ]
   );
   assert.deepEqual(first.missed, []);
+  // So soon after the warm-up either may lack somebody Google had not ready yet.
+  assert.deepEqual(
+    both.success.map((each) => each.search_again),
+    [["work"], ["work"]]
+  );
 });
 
 test("two searches that start together send one warm-up per source between them", async () => {
@@ -174,6 +179,10 @@ test("two searches that start together send one warm-up per source between them"
   assert.deepEqual(
     both.success.map((each) => each.people.length),
     [2, 2]
+  );
+  assert.deepEqual(
+    both.success.map((each) => each.search_again),
+    [["work"], ["work"]]
   );
 });
 

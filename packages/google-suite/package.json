@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./answer-size": "./src/answer-size.ts",
     "./formulas": "./src/formulas.ts",
     "./formula-addresses": "./src/formula-addresses.ts",
     "./links": "./src/links.ts",

@@ -241,6 +241,12 @@ export const readFile = defineFunction({
       description:
         "The file that was read: a shortcut's target, not the shortcut.",
     }),
+    left_out: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For a spreadsheet: that only its first tab was read, and what reads the others.",
+      })
+    ),
     mime_type: Schema.String,
     name: Schema.String,
     text: Schema.String,
