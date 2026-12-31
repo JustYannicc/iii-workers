@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - { what: "2691, repairs", worker: acp-client, commit: 9146c508e13941e4ad185c55cf728e22d4b30bd6 }
-          - { what: "2986, repairs", worker: acp-client, commit: be4ec7261eadf7feccc8cb09a85e89059be1e36d }
+          - { what: "2986, repairs", worker: acp-client, commit: 551fbc9680895b0c75044a267e6def00e9839583 }
           - { what: "2692 with main, the gate", worker: approval-gate, commit: 65b789586b488825586483960eb09a0ddc3802e4, only: --lib }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
