@@ -129,7 +129,7 @@ export const requireGeneration = ({
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ current: boolean }>`SELECT
       generation = ${generation}::bigint AND expires_at > pg_catalog.clock_timestamp() AS current
-      FROM pool_leases WHERE pool = ${pool} FOR SHARE`;
+      FROM pool_leases WHERE pool = ${pool} FOR KEY SHARE`;
     if (row?.current !== true) {
       return yield* refuse("lease");
     }

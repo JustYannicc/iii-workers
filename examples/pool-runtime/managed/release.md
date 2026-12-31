@@ -466,6 +466,17 @@ Only an upgrade from a verified manifest without `engineTracePolicy` may convert
 
 Before rollback, check that the previous readers understand stored captures, Health levels, forecast flags and reasons, and pending notifications. If any are incompatible or unknown, stay stopped. For a compatible rollback with sampling already enabled, retain `--sampling-inputs` and verify two new regular captures on the replacement task. Skip the snapshot-only bootstrap.
 
+Stop every service of the newer release before the previous one starts, and never run the two at once: a writer from before this release does not wait for a booking of a newer service that is still under way when the lease has run out. After a forced stop PostgreSQL can keep such a session for a while. This query, run in the pool’s database, must list nothing before the previous release starts:
+
+```sql
+SELECT pid, usename, application_name, state, xact_start
+FROM pg_stat_activity
+WHERE datname = current_database() AND pid <> pg_backend_pid()
+  AND usename IN ('pool_writer', 'pool_access', 'pool_watch', 'pool_ledger', 'pool_sampler', 'pool_tools');
+```
+
+These are all logins the services use. `pool_owner` is missing because only the setup signs in with it. If a session stays although every service is stopped, whoever runs the database can end it with `pg_terminate_backend(pid)`. What it had not committed is undone. That only asks the session to end, so run the query again.
+
 Also confirm the previous release can read the current schema, grants, vault and reporting calendar. If uncertain, stay stopped and reconcile offline. Verify and unpack its retained archive from step 2, pull its pinned images and repeat step 4 using the same durable stores, stable keys and another new task directory. Require a still higher generation and repeat the alarm and stop checks. A binary rollback never rolls back data. Do not run an old migration against newer data or restore a snapshot to change binaries. There is no earlier installed release to roll back to: the first release installed is the compatibility baseline. From it on, a stored format the previous release cannot read ships its reader one release before its writer. The proxy already reads any vault record tagged `pool-v<n>.<kind>.` that it does not know as one slot out of service, so a later format never takes the whole pool's readiness down. After any rollback, never reconcile by hand a journal row whose `phase` is `disconnecting` or whose `disconnect_actor` is set: that disconnect may not have cleared the credential from the vault. Roll forward and repeat the disconnect. Other uncertain changes are reconciled as before.
 
 The pre-v2 verifier still checks restore cutoffs on v2 captures. A pre-v2 Watch reading those captures cannot refresh its heartbeat or serve status, forecasts or gauges. Keep traffic closed until you roll forward to a v2 reader.

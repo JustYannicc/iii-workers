@@ -100,8 +100,9 @@ export const permissions = Effect.gen(function* grantPermissions() {
   yield* sql`CREATE SCHEMA IF NOT EXISTS pool_access`;
   yield* sql`CREATE SCHEMA IF NOT EXISTS pool_watch`;
 
-  // FOR SHARE requires UPDATE on at least one column. This column can
-  // only ever contain the same value, even with UPDATE ... SET ... = DEFAULT.
+  // Holding the row, even FOR KEY SHARE, requires UPDATE on at least one column.
+  // This column can only ever contain the same value, even with UPDATE ... SET
+  // ... = DEFAULT.
   yield* sql`ALTER TABLE pool_leases ADD COLUMN IF NOT EXISTS lock_only boolean GENERATED ALWAYS AS (false) STORED`;
   yield* sql`GRANT SELECT, INSERT, UPDATE ON pool_leases TO pool_writer`;
   yield* sql`GRANT SELECT, UPDATE(lock_only) ON pool_leases TO pool_ledger, pool_sampler`;

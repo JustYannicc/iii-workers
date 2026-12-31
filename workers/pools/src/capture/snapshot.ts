@@ -35,7 +35,7 @@ const fence = (
 ) =>
   guard.withTransaction(
     Effect.gen(function* freezeWriters() {
-      // Every outbox change holds FOR SHARE, even settlement and expiry.
+      // Every outbox change holds this row, even settlement and expiry.
       yield* guard`SELECT 1 FROM public.pool_leases WHERE pool=${token.pool} FOR UPDATE`;
       yield* check(token);
       yield* guard`SELECT pg_advisory_xact_lock(173045, -1)`;
