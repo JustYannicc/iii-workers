@@ -1,0 +1,39 @@
+name: The console's checks for three commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
+jobs:
+  console:
+    name: the console's checks, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: styles, commit: 5bb845f6ae4612ea642730d3edab390260dcb015 }
+          - { what: styles with the picker, commit: e84140e63df317f8b4b21d9806aba6b181ea0629 }
+          - { what: personal settings, commit: 326dea727b0a634d96cec3b3d8e62370d8d9977e }
+    env: { COMMIT: "${{ matrix.commit }}" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:new-findings.mjs" > "$RUNNER_TEMP/new-findings.mjs"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - name: Style of the changed files, against iii's main
+        if: always()
+        working-directory: ade/web
+        run: mapfile -t c < <(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '\.(ts|tsx|css|json)$'); node "$RUNNER_TEMP/new-findings.mjs" "$BASE" "${c[@]}"
+      - name: Design rules
+        if: always()
+        run: pnpm --filter chat-app lint:design
+      - name: Build, with the types
+        if: always()
+        run: pnpm --filter chat-app build
