@@ -22,7 +22,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 ${{ matrix.repo }} ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"; for f in look.sh frames.py; do git show "$GITHUB_SHA:stack/$f" > "$RUNNER_TEMP/$f"; done
-          sudo apt-get install -y -q gdb jq > /dev/null; mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q --no-install-recommends gdb jq > /dev/null; gdb --version | head -1; mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
           rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
       - name: Look
         working-directory: harness
