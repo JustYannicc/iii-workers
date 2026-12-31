@@ -1,4 +1,4 @@
-name: "The box of the browser that writes: before and after this morning (a comparison, faults turn nothing red)"
+name: "The box of the browser that writes: today's console, and step C with the new part (a comparison, faults turn nothing red)"
 on:
   push:
     branches: ["proof/**"]
@@ -12,20 +12,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "step C: round 72062 alone", set: "SHOW=1 RUNS=1 SLOW=3000 FROM=72062", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
-          - { what: "step C: slow answers, part 1", set: "SLOW=3000 FROM=71000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
-          - { what: "step C: slow answers, part 2", set: "SLOW=3000 FROM=72000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
-          - { what: "step C: slow answers, part 3", set: "SLOW=3000 FROM=73000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
-          - { what: "step C: breaks, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
-          - { what: "step C: breaks, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
-          - { what: "step C: breaks, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "no" }
-          - { what: "before my repairs: round 72062 alone", set: "SHOW=1 RUNS=1 SLOW=3000 FROM=72062", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
-          - { what: "before my repairs: slow answers, part 1", set: "SLOW=3000 FROM=71000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
-          - { what: "before my repairs: slow answers, part 2", set: "SLOW=3000 FROM=72000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
-          - { what: "before my repairs: slow answers, part 3", set: "SLOW=3000 FROM=73000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
-          - { what: "before my repairs: breaks, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
-          - { what: "before my repairs: breaks, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
-          - { what: "before my repairs: breaks, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: b8017b1f10d3af12baaa403979f723088d8c5462, judged: "no" }
+          - { what: "step C with the new part: round 72062 alone", set: "SHOW=1 RUNS=1 SLOW=3000 FROM=72062", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "no" }
+          - { what: "step C with the new part: slow answers, part 1", set: "SLOW=3000 FROM=71000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "no" }
+          - { what: "step C with the new part: slow answers, part 2", set: "SLOW=3000 FROM=72000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "no" }
+          - { what: "step C with the new part: slow answers, part 3", set: "SLOW=3000 FROM=73000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "no" }
+          - { what: "step C with the new part: breaks, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "no" }
+          - { what: "step C with the new part: breaks, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "no" }
+          - { what: "step C with the new part: breaks, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "no" }
+          - { what: "today's console: round 72062 alone", set: "SHOW=1 RUNS=1 SLOW=3000 FROM=72062 PATIENCE=300000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "today's console: slow answers, part 1", set: "SLOW=3000 FROM=71000 PATIENCE=300000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "today's console: slow answers, part 2", set: "SLOW=3000 FROM=72000 PATIENCE=300000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "today's console: slow answers, part 3", set: "SLOW=3000 FROM=73000 PATIENCE=300000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "today's console: breaks, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000 PATIENCE=300000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "today's console: breaks, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000 PATIENCE=300000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "today's console: breaks, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000 PATIENCE=300000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
