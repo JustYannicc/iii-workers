@@ -14,7 +14,7 @@ for (let n = 0; n < TURNS; n++) {
   const at = from + n * 60000
   messages.push(say('user', [{ type: 'text', text: `Question number ${n}.` }], at))
   if (n % 100 === 1) {
-    messages.push(say('assistant', [{ type: 'function_call', id: `c${n}`, function_id: 'browser::fetch', arguments: { url: `https://example.com/${n}`, proxy: 'http://me:MADEUPSECRET@proxy.example:8080' } }], at + 1000, { ...agent, stop_reason: 'tool_use' }))
+    messages.push(say('assistant', [{ type: 'function_call', id: `c${n}`, function_id: 'browser::fetch', arguments: { url: `https://example.com/${n}`, proxy: 'http://me:MADEUPSECRET@proxy.example:8080' } }], at + 1000, { ...agent, stop_reason: 'function_call' }))
     messages.push({ role: 'function_result', function_call_id: `c${n}`, function_id: 'browser::fetch', content: [{ type: 'text', text: '{"status":200,"proxy":"http://me:MADEUPSECRET@proxy.example:8080"}' }], details: null, is_error: false, timestamp: at + 2000 })
   }
   messages.push(say('assistant', [{ type: 'text', text: `Answer number ${n}, with **bold** words.` }], at + 5000, agent))

@@ -44,6 +44,7 @@ jobs:
         working-directory: ade/web
         run: timeout 900 node look.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
       - name: The three browser tests, as the new CI step runs them
+        if: always()
         working-directory: ade/web
         run: |
           node -e 'const f="package.json",fs=require("fs"),p=JSON.parse(fs.readFileSync(f));p.scripts["test:taking"]="playwright test --config e2e/stress/playwright.config.ts transcript-print transcript-copy table-picture";fs.writeFileSync(f,JSON.stringify(p))'
