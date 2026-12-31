@@ -24,7 +24,7 @@ jobs:
           - {"name": "tests 3", "commit": "3f7314d63c397d205676e9ccbc725b24c37b2e19", "run": "pnpm exec vitest run --shard=3/4"}
           - {"name": "tests 4", "commit": "3f7314d63c397d205676e9ccbc725b24c37b2e19", "run": "pnpm exec vitest run --shard=4/4"}
           - {"name": "browser", "commit": "3f7314d63c397d205676e9ccbc725b24c37b2e19", "run": "( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1"}
-          - {"name": "the caret back, without its repair, must be red", "commit": "3f7314d63c397d205676e9ccbc725b24c37b2e19", "run": "git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8d470af6196890cf888431aa77e0e8dc8a9a8048 && git checkout FETCH_HEAD -- src/components/chat/composer/tiptap/use-composer-trigger.ts && ! pnpm exec vitest run src/components/chat/composer/tiptap/ComposerMenu.test.tsx -t 'a menu that was closed'"}
+          - {"name": "the caret back, without its repair, must be red", "commit": "3f7314d63c397d205676e9ccbc725b24c37b2e19", "run": "git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8d470af6196890cf888431aa77e0e8dc8a9a8048 && git checkout FETCH_HEAD -- src/components/chat/composer/tiptap/use-composer-trigger.ts src/components/chat/composer/tiptap/draft.ts && ! pnpm exec vitest run src/components/chat/composer/tiptap/ComposerMenu.test.tsx -t 'a menu that was closed'"}
     name: ${{ matrix.part.name }}
     defaults: { run: { shell: bash } }
     steps:
