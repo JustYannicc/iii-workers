@@ -23,6 +23,7 @@ import type { Automation, RunRow } from "./contracts.ts";
 import { startsChats } from "./definition.ts";
 import {
   approvalsPending,
+  getSession,
   GO_ON,
   harnessRetry,
   harnessSend,
@@ -374,6 +375,31 @@ const looksLost = (run: Run) =>
     }
   });
 
+const QUESTION_LOST =
+  "iii stopped hard while this run's question was open, and the question was lost. Run it again to be asked again.";
+
+/**
+ * The harness knows nothing of a conversation that was deleted, nor of one whose turn it had not saved
+ * when everything stopped hard: `state` saves every few seconds, the conversation itself at once. That
+ * one goes on from what stands in it. A call without an answer there may have happened, so it counts as
+ * lost and is not made again.
+ */
+const isForgotten = (run: Run) =>
+  Effect.gen(function* lookForConversation() {
+    const session_id = chatOf(run);
+    if ((yield* call(getSession, { session_id })) === null) {
+      yield* finish(run, "Its conversation was deleted.");
+      return;
+    }
+    const messages = yield* messagesOf(session_id);
+    if (readRun(messages).question === "waiting") {
+      yield* finish(run, QUESTION_LOST);
+      return;
+    }
+    // A key of its own each time: the conversation is longer once this message stands in it.
+    yield* goOn(run, `forgotten-${messages.length}`);
+  });
+
 /**
  * Looks after a run the harness has: one it gave up on while this worker or the router was away goes
  * on, one whose turn ended early gets another, and one that can no longer go on is over. A run that
@@ -384,7 +410,7 @@ export const lookAfter = (run: Run) =>
     const chat = chatOf(run);
     const found = yield* call(harnessStatus, { session_id: chat });
     if (found === null) {
-      yield* finish(run, "Its conversation was deleted.");
+      yield* isForgotten(run);
     } else if (found.status === "cancelled") {
       yield* finish(run, STOPPED);
     } else if (found.status === "failed") {
