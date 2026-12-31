@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: rec, commit: 0a6ff75ea0739a3a0c152a5da5c8d9a5edb760e0, voice: "" }
-          - { what: mic, commit: 0a6ff75ea0739a3a0c152a5da5c8d9a5edb760e0, voice: "" }
+          - { what: rec, commit: 6cbcd496b47fd50d9381bb29363a5d74c6acbe29, voice: "" }
+          - { what: mic, commit: 6cbcd496b47fd50d9381bb29363a5d74c6acbe29, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:

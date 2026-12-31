@@ -14,7 +14,7 @@ jobs:
         name: [dictating]
         what: [test, clippy]
         include:
-          - { name: dictating, commit: 0a6ff75ea0739a3a0c152a5da5c8d9a5edb760e0 }
+          - { name: dictating, commit: 6cbcd496b47fd50d9381bb29363a5d74c6acbe29 }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
