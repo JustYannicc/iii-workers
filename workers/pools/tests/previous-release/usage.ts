@@ -209,7 +209,7 @@ const refusedIn = (bucket: number) => [
   { bucket, status: "denied", requests: 2 },
   { bucket, status: "failed", requests: 1 },
 ];
-// Requests that were refused before they had an account. This release writes them together with its
+// Requests that were refused before they had an account. A release writes them together with its
 // next pass, each as an attempt of its own that never left. Those still in the outbox at the
 // takeover have to arrive once. Their quarter gets no seal, as with any other request in it.
 export const refusalsAcross = async (writes: Release, reads: Release) => {

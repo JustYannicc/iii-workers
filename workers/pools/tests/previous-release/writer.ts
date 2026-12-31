@@ -9,7 +9,6 @@ import type { Principal } from "../../../gateway/src/routing/router.ts";
 import { meter } from "../../../gateway/tests/routing-meter.ts";
 import { configFor } from "../../../gateway/tests/team-vault-fixture.ts";
 import { file, pool } from "./database.ts";
-import { current } from "./release.ts";
 import type { Release } from "./release.ts";
 import { secrets, vaultBackend } from "./vault.ts";
 
@@ -86,35 +85,26 @@ const claudeRoute = (now: number, account = claude.account): Route => ({
 });
 /** A Claude seat without a weekly limit for all models. */
 export const seat = { account: "seat", model: claude.model };
-// Only this release's proxy proves that the week is missing. The previous one's cannot read such a
-// seat and gives it no limits.
-const seatRoute = (release: Release, now: number): Route => {
+const seatRoute = (now: number): Route => {
   const full = claudeRoute(now, seat.account);
-  return release === current
-    ? {
-        ...full,
-        noWeek: true,
-        windows: full.windows.filter(
-          ({ bucket }) => bucket !== `${seat.account}-seven_day`
-        ),
-      }
-    : { ...full, healthy: false, windows: [] };
+  return {
+    ...full,
+    noWeek: true,
+    windows: full.windows.filter(
+      ({ bucket }) => bucket !== `${seat.account}-seven_day`
+    ),
+  };
 };
 
 // One key of a paid project, with limits of its own and of the project.
 export const metered = { account: "metered", provider: "gemini-api" };
-const routes = (
-  release: Release,
-  accounts: readonly string[],
-  now: number,
-  readAt: number
-) =>
+const routes = (accounts: readonly string[], now: number, readAt: number) =>
   accounts.map((account) => {
     if (account === metered.account) {
       return meter({ ...route(account, now), ...metered }, account, now);
     }
     if (account === seat.account) {
-      return seatRoute(release, readAt);
+      return seatRoute(readAt);
     }
     return account === claude.account
       ? claudeRoute(readAt)
@@ -177,7 +167,7 @@ export const openWriter = (
       inactiveAccounts: [],
       key,
       inventory: Clock.currentTimeMillis.pipe(
-        Effect.map((now) => routes(release, accounts, now, readAt(now)))
+        Effect.map((now) => routes(accounts, now, readAt(now)))
       ),
       maxQueue: 4,
       maxWaitMs: 1000,

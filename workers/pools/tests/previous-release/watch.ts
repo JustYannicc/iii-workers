@@ -362,14 +362,13 @@ export const warningsAcross = async (writes: Release, reads: Release) => {
   await laterObservation(db, writes, reads);
 };
 
-// An account that is read and left out because use beyond its plan would be paid. The previous
-// release knows no such state and calls the readings stale, as it always did. It must neither send
-// this release's message again nor choke on it, and coming back must not tell it anew.
+// An account that is read and left out because use beyond its plan would be paid. The release that
+// takes over must neither send the other's message again nor lose one that is still queued, and
+// tells once that the account is back.
 const saidOfAccounts = (texts: readonly string[]) =>
   texts.filter((text) =>
     /left out on purpose|Nobody can use|disconnected/u.test(text)
   );
-const knowsPaidUsage = (release: Release) => release === current;
 interface PaidUsage {
   /** Claude's extra usage, else the credits of ChatGPT. */
   readonly claude: boolean;
@@ -417,12 +416,9 @@ export const paidUsageAcross = async (
     await minutes(writes, token);
     return sent ? await send(db, writes, token) : [];
   });
-  assert.equal(
-    saidOfAccounts(first).length,
-    sent && knowsPaidUsage(writes) ? told : 0
-  );
+  assert.equal(saidOfAccounts(first).length, sent ? told : 0);
   const opened = await open();
-  assert.equal(opened.length, knowsPaidUsage(writes) ? told : 0);
+  assert.equal(opened.length, told);
   assert.deepEqual(await history(db, reads), await history(db, writes));
   assert.deepEqual(
     states(await history(db, reads))?.map(({ model, hold, unavailable }) => [
@@ -432,9 +428,7 @@ export const paidUsageAcross = async (
     ]),
     [
       ...beside.map(({ account }) => [account, undefined, undefined]),
-      knowsPaidUsage(writes)
-        ? ["paid", "paid_usage", undefined]
-        : ["paid", undefined, true],
+      ["paid", "paid_usage", undefined],
     ]
   );
 
@@ -443,11 +437,8 @@ export const paidUsageAcross = async (
     await minutes(reads, token);
     return [...owed, ...(await send(db, reads, token))];
   });
-  // Told once: by whichever of the two knows it, or late by the one that has only to pass it on.
-  assert.equal(
-    saidOfAccounts(second).length,
-    sent && knowsPaidUsage(writes) ? 0 : told
-  );
+  // Told once: before the takeover, or late by the one that has only to pass it on.
+  assert.equal(saidOfAccounts(second).length, sent ? 0 : told);
   await checkForRestore(db, reads);
 
   const third = await owned(writes, async (token) => {
@@ -455,11 +446,7 @@ export const paidUsageAcross = async (
     return await send(db, writes, token);
   });
   assert.deepEqual(saidOfAccounts(third), []);
-  const still = await open();
-  assert.equal(still.length, told);
-  if (knowsPaidUsage(writes)) {
-    assert.deepEqual(still, opened);
-  }
+  assert.deepEqual(await open(), opened);
   // Nothing was refused or given up on the way.
   assert.deepEqual(
     await db.query(
@@ -469,12 +456,12 @@ export const paidUsageAcross = async (
     [{ failed: 0 }]
   );
 
-  const back = await owned(current, async (token) => {
-    await minutes(current, token, [
+  const back = await owned(reads, async (token) => {
+    await minutes(reads, token, [
       ...beside,
       { account: "paid", status: "connected" },
     ]);
-    return await send(db, current, token);
+    return await send(db, reads, token);
   });
   assert.equal(back.filter((text) => text.includes("used again")).length, 1);
   assert.equal(
@@ -491,10 +478,14 @@ const about = (texts: readonly string[]) =>
     )
   );
 
-// The account is used again while the previous release runs. That one closes what it does not know
-// and keeps the news to itself. This release must not tell it days later, and must tell the next
-// time as if it were the first.
-export const paidUsageEndsBetween = async (previous: Release) => {
+const only = (texts: readonly string[], text: RegExp) => {
+  assert.equal(texts.length, 1);
+  assert.match(texts[0] ?? "", text);
+};
+
+// The account is used again while the other release runs, which says so. This one must not say it
+// again days later, and must tell the next time as if it were the first.
+export const paidUsageEndsBetween = async (writes: Release, reads: Release) => {
   const db = await installed();
   const owned = ownedBy(db);
   const tick = ticking(db);
@@ -505,61 +496,45 @@ export const paidUsageEndsBetween = async (previous: Release) => {
     await tick(release, token, accounts);
     await tick(release, token, accounts);
     // Readings that were called stale are news as well, and go out first.
-    return [
+    return about([
       ...(await send(db, release, token)),
       ...(await send(db, release, token)),
-    ];
+    ]);
   };
-  const incident = async () =>
-    await db.query(
-      `SELECT state FROM pool_watch.watch_incidents WHERE kind = 'paid_usage' ORDER BY opened_at`
-    );
-
   const first = await owned(
-    current,
-    async (token) => await minutes(current, token, "paid_usage")
+    writes,
+    async (token) => await minutes(writes, token, "paid_usage")
   );
-  assert.equal(about(first).length, 1);
-  const between = await owned(previous, async (token) => [
-    ...(await minutes(previous, token, "paid_usage")),
-    ...(await minutes(previous, token, "connected")),
-  ]);
-  assert.deepEqual(about(between), []);
-  assert.deepEqual(await incident(), [{ state: "closed" }]);
-  // The news it never sends.
-  const unsent = async () =>
-    await db.query(
-      `SELECT kind, status, attempts, failed_at FROM pool_watch.watch_outbox
-       WHERE dedupe_key NOT LIKE 'notice:%'`
-    );
-  const left = [
-    { kind: "recovery", status: "pending", attempts: 0, failed_at: null },
-  ];
-  assert.deepEqual(await unsent(), left);
+  only(first, /is left out on purpose/u);
+  const between = await owned(reads, async (token) => ({
+    still: await minutes(reads, token, "paid_usage"),
+    over: await minutes(reads, token, "connected"),
+  }));
+  assert.deepEqual(between.still, []);
+  only(between.over, /is used again/u);
 
   db.at(db.now() + 3 * 1440 * minute);
-  const later = await owned(current, async (token) => {
-    const quiet = await minutes(current, token, "connected");
+  const later = await owned(writes, async (token) => {
+    const quiet = await minutes(writes, token, "connected");
     assert.equal(
-      await db.as("pool_watch", current.dispatch.deliveryFailed),
+      await db.as("pool_watch", writes.dispatch.deliveryFailed),
       false
     );
     return {
       quiet,
-      again: await minutes(current, token, "paid_usage"),
-      over: await minutes(current, token, "connected"),
+      again: await minutes(writes, token, "paid_usage"),
+      over: await minutes(writes, token, "connected"),
     };
   });
-  assert.deepEqual(about(later.quiet), []);
-  assert.equal(about(later.again).length, 1);
-  assert.match(about(later.again)[0] ?? "", /is left out on purpose/u);
-  assert.equal(about(later.over).length, 1);
-  assert.match(about(later.over)[0] ?? "", /is used again/u);
-  assert.deepEqual(await incident(), [
-    { state: "closed" },
-    { state: "closed" },
-  ]);
-  assert.deepEqual(await unsent(), left);
+  assert.deepEqual(later.quiet, []);
+  only(later.again, /is left out on purpose/u);
+  only(later.over, /is used again/u);
+  assert.deepEqual(
+    await db.query(
+      `SELECT state FROM pool_watch.watch_incidents WHERE kind = 'paid_usage' ORDER BY opened_at`
+    ),
+    [{ state: "closed" }, { state: "closed" }]
+  );
 };
 
 // Two Claude accounts over two weeks and half an hour, as a provider really answers: a session is
@@ -576,8 +551,8 @@ const pattern = readPool({
 }).history.map((reading) => asStored(JSON.stringify(reading)));
 
 // Written as the sampler writes them, but in bulk: `capture` would take minutes for this many.
-/** A seat without a weekly limit for all models. The previous release has none, and has to keep
- * the reading and everything beside it all the same. */
+/** A seat without a weekly limit for all models. The other release has to keep the reading and
+ * everything beside it. */
 export const seatAcross = async (writes: Release, reads: Release) => {
   const db = await installed();
   await takeOver(db, writes);
@@ -707,11 +682,11 @@ export const forecastAcross = async (writes: Release, reads: Release) => {
 };
 
 // A start that finds only readings from before it waits for the next one, once, and Watch keeps
-// that in a row beside its clocks. The previous release knows no such row: it has to go on telling
-// and recovering as it always did, and a pool that comes back has to wait again after a reading.
+// that in a row beside its clocks. If no reading came since, the next start has to tell at once, also
+// if the other release waited. After a reading a start may wait again.
 const inventory = (texts: readonly string[]) =>
   texts.filter((text) => /inventory/iu.test(text)).length;
-export const waitAcross = async (previous: Release) => {
+export const waitAcross = async (writes: Release, reads: Release) => {
   const db = await installed();
   const owned = ownedBy(db);
   const tick = ticking(db);
@@ -727,26 +702,22 @@ export const waitAcross = async (previous: Release) => {
     return inventory(await send(db, release, token));
   };
 
-  await owned(current, async (token) => {
-    assert.equal(await firstLook(current, token), 0);
+  await owned(writes, async (token) => {
+    assert.equal(await firstLook(writes, token), 0);
     assert.deepEqual(await wait(), [{ at: db.now() }]);
   });
   const waited = await wait();
-  await owned(previous, async (token) => {
-    assert.equal(await firstLook(previous, token), 1);
-    await tick(previous, token);
-    await tick(previous, token);
-    await tick(previous, token);
-    assert.equal(inventory(await send(db, previous, token)), 1);
-  });
-  assert.deepEqual(await wait(), waited);
-  await checkForRestore(db, previous);
-  await owned(current, async (token) => {
-    await tick(current, token);
+  await owned(reads, async (token) => {
+    assert.equal(await firstLook(reads, token), 1);
+    assert.deepEqual(await wait(), waited);
+    await tick(reads, token);
     assert.deepEqual(await wait(), [{ at: 0 }]);
+    await tick(reads, token);
+    await tick(reads, token);
+    assert.equal(inventory(await send(db, reads, token)), 1);
   });
-  await checkForRestore(db, current);
-  await owned(current, async (token) => {
-    assert.equal(await firstLook(current, token), 0);
+  await checkForRestore(db, reads);
+  await owned(writes, async (token) => {
+    assert.equal(await firstLook(writes, token), 0);
   });
 };
