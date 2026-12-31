@@ -30,6 +30,10 @@ const heard = new Set<News>()
 const ALONE = process.env.ALONE === '1'
 /** EARLY=1 with it: the first one sends less than a second before the cut. */
 const EARLY = process.env.EARLY === '1'
+/** SLEEP=1: the other browser is a laptop that sleeps for minutes with the chat open. */
+const SLEEP = process.env.SLEEP === '1'
+/** OWN=1 with it: words of its own are typed there, too. */
+const OWN = process.env.OWN === '1'
 /** What the first browser listens with. Everything else is the other one's. */
 const mine = new Set<unknown>()
 let isOtherCut = false
@@ -428,6 +432,101 @@ async function run(seed: number, withFile: boolean) {
     if (!wrong && shown && shown !== typed && [...sent].some((one) => one.startsWith(shown)))
       wrong = `the other browser shows SENT ${JSON.stringify(shown)} after it was cut off, typed ${JSON.stringify(typed)}`
   }
+  /** A laptop sleeps with the chat open while the person goes on here. */
+  const sleepRound = async () => {
+    const minutes = (most: number) => wait(random() * most * 60_000)
+    let last = typed
+    const own: string[] = []
+    const lost = (when: string) => {
+      if (wrong) return
+      if (!OWN) return check(when)
+      if (last && !text().includes(last))
+        wrong = `${when}: LOST here: ${JSON.stringify(text())} has no ${JSON.stringify(last)}`
+    }
+    const goOn = async () => {
+      if (typed && random() < 0.3) {
+        const words = text()
+        typed = words
+        await send()
+        last = ''
+      } else {
+        last = `words ${(n += 1)} of this run`
+        if (OWN) {
+          // In one go: what is joined with it meanwhile must not split a word.
+          typed = text() ? `${text()} ${last}` : last
+          await act(async () => api.setDraftText('s_1', typed))
+          say(`typed on ${JSON.stringify(typed)}`)
+        } else await write(last)
+      }
+      await wait(700)
+      lost('while it sleeps or after')
+    }
+    const ownWords = async () => {
+      const words = `laptop ${(n += 1)} wrote this`
+      own.push(words)
+      const there = other.getDraftText('s_1') ?? ''
+      say(`LAPTOP types ${JSON.stringify(words)} after ${JSON.stringify(there)}`)
+      await act(async () => other.setDraftText('s_1', there ? `${there} ${words}` : words))
+      await wait(random() * 2_000)
+    }
+    const theirs = () => [...lines].filter((line) => !mine.has(line))
+    const cut = async (isCut: boolean) => {
+      if (isCut) isOtherCut = true
+      else isOtherCut = false
+      say(isCut ? 'CUT OTHER, it sleeps' : 'BACK OTHER, it wakes')
+      await act(async () => {
+        for (const line of theirs()) line(isCut ? 'disconnected' : 'connected')
+      })
+    }
+    while (!otherRoot || !closeOther) await lookThere()
+    await wait(4_000)
+    if (random() < 0.8) await goOn()
+    await wait(6_000)
+    // It shows what is there: somebody was at it.
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    await wait(10_000)
+    lost('before it sleeps')
+    if (OWN && random() < 0.5) await ownWords()
+    await cut(true)
+    if (OWN && random() < 0.5) await ownWords()
+    for (let left = 1 + Math.floor(random() * 4); left && !wrong; left -= 1) {
+      await goOn()
+      await minutes(random() < 0.5 ? 0.3 : 5)
+    }
+    await minutes(8)
+    await cut(false)
+    await wait(random() * 20_000)
+    for (let left = 1 + Math.floor(random() * 3); left && !wrong; left -= 1) {
+      await goOn()
+      const dice = random()
+      if (dice < 0.2) await act(async () => void window.dispatchEvent(new Event('blur')))
+      else if (dice < 0.4) await act(async () => void window.dispatchEvent(new Event('focus')))
+      else if (dice < 0.7) {
+        await lookThere()
+        while (!otherRoot || !closeOther) await lookThere()
+      } else if (dice < 0.85) {
+        await cut(true)
+        await minutes(1)
+        await cut(false)
+      }
+      await wait(random() < 0.5 ? random() * 1_500 : 5_000 + random() * 20_000)
+      lost('after it woke')
+    }
+    await wait(60_000)
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    await wait(30_000)
+    lost('at rest')
+    const inSession = draft ?? ''
+    if (!wrong && (OWN ? !inSession.includes(last) : inSession !== typed))
+      wrong = `the session holds ${JSON.stringify(inSession)}, typed ${JSON.stringify(OWN ? last : typed)}`
+    // What was typed on the laptop is somewhere: in a box, in the session or sent.
+    const places = [text(), inSession, other.getDraftText('s_1') ?? '', ...[...messages, ...queue].map((one) => one.text)]
+    for (const words of own)
+      if (!wrong && !places.some((one) => one.includes(words)))
+        wrong = `LOST from the laptop: ${JSON.stringify(words)}, it shows ${JSON.stringify(places[2])}`
+  }
+  if (SLEEP) await sleepRound()
+  else {
   if (TWO) await lookThere()
   if (withFile) {
     await wait(random() * 6000)
@@ -454,13 +553,14 @@ async function run(seed: number, withFile: boolean) {
     await wait(random() < 0.5 ? random() * 1500 : 4500 + random() * 4000)
     check('later')
   }
+  }
   await wait(Math.max(process.env.AWAY ? 75_000 : 25_000, 10 * SLOW))
-  check('at rest')
-  if (!wrong && (draft ?? '') !== typed)
+  if (!OWN) check('at rest')
+  if (!wrong && !OWN && (draft ?? '') !== typed)
     wrong = `the session holds ${JSON.stringify(draft)}, typed ${JSON.stringify(typed)}`
-  if (!wrong && withFile && ids().length) wrong = `the file is back: ${ids()}`
+  if (!wrong && !SLEEP && withFile && ids().length) wrong = `the file is back: ${ids()}`
   // The other browser has the chat open and wrote nothing: it shows the same.
-  if (!wrong && process.env.OTHERS && otherRoot && closeOther) {
+  if (!wrong && !OWN && process.env.OTHERS && otherRoot && closeOther) {
     await act(async () => void window.dispatchEvent(new Event('focus')))
     await wait(10 * SLOW)
     const shown = other.getDraftText('s_1') ?? ''
