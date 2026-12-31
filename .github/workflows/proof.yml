@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 67c1751fd0358c65a6c7cee5b1e1af26b4f0cc1d
+  SOURCE: a991b8bcaecf961271ab827615e96c14469a4552
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -68,13 +68,13 @@ jobs:
         with:
           repository: JustYannicc/workers
           ref: ${{ env.SOURCE }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: The server's code as it was before
         run: |
-          git checkout -q HEAD^ -- acp-client/src/opencode
+          git checkout -q HEAD^^ -- acp-client/src/opencode
           git status --short
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" acp-client
