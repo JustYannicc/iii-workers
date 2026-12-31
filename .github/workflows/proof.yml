@@ -11,12 +11,13 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "part names 2: tests 1", commit: dd49c54ffcc5e7aceee2d2ab5910ac7f61e164bc, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "part names 2: tests 2", commit: dd49c54ffcc5e7aceee2d2ab5910ac7f61e164bc, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "part names 2: types, style", commit: dd49c54ffcc5e7aceee2d2ab5910ac7f61e164bc, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed ab24e4589d0f880ae96ac2bee3febe37c8dd5092" }
-          - { name: "part names 2: pictures 1", commit: dd49c54ffcc5e7aceee2d2ab5910ac7f61e164bc, run: "stories ab24e4589d0f880ae96ac2bee3febe37c8dd5092 0 2" }
-          - { name: "part names 2: pictures 2", commit: dd49c54ffcc5e7aceee2d2ab5910ac7f61e164bc, run: "stories ab24e4589d0f880ae96ac2bee3febe37c8dd5092 1 2" }
-          - { name: "part names 2: pictures of the Workers page", commit: dd49c54ffcc5e7aceee2d2ab5910ac7f61e164bc, run: "workers after && git fetch -q --depth 1 origin ab24e4589d0f880ae96ac2bee3febe37c8dd5092 && git checkout -q ab24e4589d0f880ae96ac2bee3febe37c8dd5092 -- ade packages && workers before" }
+          - { name: "own look 2: tests 1", commit: 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "own look 2: tests 2", commit: 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "own look 2: types, style", commit: 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed f17dea6157f0f4de29a98b15b6d33e848c494b76" }
+          - { name: "own look 2: pictures 1", commit: 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db, run: "stories f17dea6157f0f4de29a98b15b6d33e848c494b76 0 2" }
+          - { name: "own look 2: pictures 2", commit: 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db, run: "stories f17dea6157f0f4de29a98b15b6d33e848c494b76 1 2" }
+          - { name: "own look 2: pictures of the Workers page", commit: 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db, run: "workers after && git fetch -q --depth 1 origin f17dea6157f0f4de29a98b15b6d33e848c494b76 && git checkout -q f17dea6157f0f4de29a98b15b6d33e848c494b76 -- ade && workers before" }
+          - { name: "own look 2: Workers page in a browser", commit: 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db, run: "cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm exec playwright test --config e2e/workers-harness/playwright.config.ts" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
