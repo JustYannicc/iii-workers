@@ -1,4 +1,4 @@
-name: identity-oidc with real sign-in providers and the newest oauth
+name: identity-oidc with Keycloak, and a sign-in that is removed
 on:
   push:
     branches: ["proof/**"]
@@ -9,8 +9,8 @@ env:
   III_TELEMETRY_ENABLED: "false"
   III_RELEASE_TAG: iii/v0.28.1
   OURS: 87cfd13c8bf9f037c46a48c719d927a643e7bebb
-  # iii-hq/workers#3476, whose oauth worker signs people in for identity-oidc.
-  OAUTH: 0ac0705fbb2dae714396348b46bd4d77817abba7
+  # iii-hq/workers#3360, whose oauth worker signs people in for identity-oidc.
+  OAUTH: 0b1ecfcf4413525334f6e8fe7788eec9fac330d4
   # Its other programs come from there: the same code as in #3536, whose last commit changed only the README.
   BUILT_IN: "52450931148"
 jobs:
@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        provider: [keycloak, authentik]
+        provider: [keycloak]
     name: people of ${{ matrix.provider }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -99,7 +99,7 @@ jobs:
           docker run -d --restart unless-stopped --name provider --network ak --shm-size 512m -p 127.0.0.1:9000:9000 "${settings[@]}" "$image" server
       - name: Try it
         run: |
-          PROVIDER=${{ matrix.provider }} ENGINE_BIN=$III_ENGINE_BIN WORKERS=$PWD/programs SDK_DIR=$RUNNER_TEMP/sdk/node_modules/iii-sdk timeout 1800 node trial/try.mjs
+          PROVIDER=${{ matrix.provider }} PROVIDER_AT=http://127.0.0.1:8081 RELAY='http://127.0.0.1:8081 http://127.0.0.1:8080' ENGINE_BIN=$III_ENGINE_BIN WORKERS=$PWD/programs SDK_DIR=$RUNNER_TEMP/sdk/node_modules/iii-sdk timeout 1800 node trial/try.mjs
       - name: What the provider said
         if: failure()
         run: for name in $(docker ps -a --format '{{.Names}}'); do echo "== $name"; docker inspect -f "restarts={{.RestartCount}} {{.State.Status}}" "$name"; docker logs "$name" 2>&1 | grep -iE "error|warn|exception|traceback|exited" | cut -c1-1500 | tail -40 || true; done

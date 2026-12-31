@@ -1,6 +1,7 @@
 // Sets up a sign-in provider with made-up people, who sign in the way a browser does: pages, forms and cookies.
 // Every password and key is new on each run.
 import { randomBytes } from 'node:crypto'
+import { createServer, request } from 'node:http'
 
 // This one's own, from before the SDK is loaded: these requests are a person's browser, not a worker's.
 const { fetch } = globalThis
@@ -13,6 +14,43 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 export const PEOPLE = [['ada', 'Ada', ['ops']], ['bo', 'Bo', ['ops', 'admins']], ['gil', 'Gil', ['guests']], ['dan', 'Dan', ['ops']]]
 const passwords = Object.fromEntries(PEOPLE.map(([name]) => [name, secret()]))
 export const secrets = Object.values(passwords)
+
+/** What the provider gave each person, newest last. Kept to be looked for in files, and to be tried again. */
+export const issued = {}
+
+/** Stands in front of the provider at the address everybody uses, and takes note of the tokens. Nothing is changed. */
+export function relay(from, to) {
+  const target = new URL(to)
+  const server = createServer((asked, answer) => {
+    const { 'accept-encoding': _, ...headers } = asked.headers
+    const onward = request({ host: target.hostname, port: target.port, method: asked.method, path: asked.url, headers }, (got) => {
+      const body = []
+      got.on('data', (part) => body.push(part))
+      got.on('end', () => {
+        const all = Buffer.concat(body)
+        if (/\/token\/?$/.test(new URL(asked.url, to).pathname)) {
+          try {
+            const { access_token: access, refresh_token: refresh, id_token: id } = JSON.parse(all)
+            const who = JSON.parse(Buffer.from(id.split('.')[1], 'base64url')).preferred_username
+            ;(issued[who] ??= []).push({ access, refresh })
+          } catch {}
+        }
+        answer.writeHead(got.statusCode, got.rawHeaders).end(all)
+      })
+    })
+    onward.on('error', () => answer.destroy())
+    asked.pipe(onward)
+  })
+  return new Promise((ready) => server.listen(Number(new URL(from).port), '127.0.0.1', () => { server.unref(); ready() }))
+}
+
+/** What the provider answers to a renewal: its status, and the error's name. Never the tokens. */
+export async function renew(issuer, refresh) {
+  const { token_endpoint } = await ask('GET', `${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`)
+  const answer = await fetch(token_endpoint, { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', client_id: CLIENT, refresh_token: refresh }), signal: AbortSignal.timeout(20_000) })
+  const said = await answer.json().catch(() => ({}))
+  return { status: answer.status, error: said.error }
+}
 
 async function ask(method, url, { body, form, bearer } = {}) {
   const headers = { accept: 'application/json' }
@@ -105,6 +143,14 @@ async function keycloak({ redirects }) {
       const [user] = await api('GET', `/users?username=${person}&exact=true`)
       return `${page.status}, sessions left: ${(await api('GET', `/users/${user.id}/sessions`)).length}`
     },
+    /** How many sign-ins with offline_access Keycloak has for them, and whether this token's is one. */
+    async kept(person, refresh) {
+      const [user] = await api('GET', `/users?username=${person}&exact=true`)
+      const [client] = await api('GET', `/clients?clientId=${CLIENT}`)
+      const all = await api('GET', `/users/${user.id}/offline-sessions/${client.id}`)
+      const { sid } = JSON.parse(Buffer.from(refresh.split('.')[1], 'base64url'))
+      return { all: all.length, this: all.some(({ id }) => id === sid) }
+    },
     /** Users → Consents → Revoke. */
     async revoke(person) {
       const [user] = await api('GET', `/users?username=${person}&exact=true`)
@@ -180,6 +226,11 @@ async function authentik({ redirects }) {
       const before = await count()
       await browser.go(`${at}/api/v3/flows/executor/default-invalidation-flow/?query=`, { headers: { accept: 'application/json' } }).then((page) => page.next && browser.follow(page.next))
       return `sessions before: ${before}, left: ${await count()}`
+    },
+    /** How many renewal tokens Authentik still takes from them. It doesn't tell which is which. */
+    async kept(person) {
+      const { results } = await api('GET', `oauth2/refresh_tokens/?user=${users[person]}&page_size=100`)
+      return { all: results.filter(({ revoked }) => !revoked).length }
     },
     turnOff: (person) => api('PATCH', `core/users/${users[person]}/`, { is_active: false }),
     // It lists only the key it signs with, so the old one is gone at once.

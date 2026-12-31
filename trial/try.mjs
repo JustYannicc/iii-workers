@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { CLIENT, PEOPLE, browser, providers, secrets } from './providers.mjs'
+import { CLIENT, PEOPLE, browser, issued, providers, relay, renew, secrets } from './providers.mjs'
 
 const { ENGINE_BIN, WORKERS, SDK_DIR, PROVIDER } = process.env
 const { registerWorker } = await import(pathToFileURL(join(SDK_DIR, 'dist/index.mjs')).href)
@@ -82,6 +82,7 @@ class Machine {
 
 try {
   console.log(`provider: ${PROVIDER}`)
+  if (process.env.RELAY) await relay(...process.env.RELAY.split(' '))
   const team = new Machine('team', PORTS)
   const people = Object.fromEntries(PEOPLE.map(([name], i) => [name, new Machine(name, PORTS + 10 + i * 10)]))
   const members = Object.values(people)
@@ -180,6 +181,29 @@ try {
   r = await verify(people.dan)
   check('Dan is still on it', r.ok?.name === 'dan', r)
 
+  // One machine is signed out where it stands, as the README says.
+  const lastOf = (person) => issued[person]?.at(-1)?.refresh
+  const tokenBefore = lastOf('dan')
+  const keptBefore = tokenBefore && (await provider.kept('dan', tokenBefore))
+  const removed = await people.dan.call('oauth::tokens::remove', { token: `identity-oidc::${team.host}` })
+  console.log(`     what oauth::tokens::remove answers: ${JSON.stringify(removed)}`)
+  check('oauth removes the sign-in, and says that it ended at the provider', removed.ok?.ended_at_provider === true, removed)
+  if (tokenBefore) {
+    // The same request with somebody's token that wasn't removed, so that a refusal means something.
+    const gils = await renew(provider.issuer, lastOf('gil'))
+    check('the provider renews a token that was not removed', gils.status === 200, gils)
+    const dans2 = await renew(provider.issuer, tokenBefore)
+    check(`it refuses the removed one (${dans2.status} ${dans2.error})`, dans2.status === 400 && dans2.error === 'invalid_grant', dans2)
+    const keptAfter = await provider.kept('dan', tokenBefore)
+    console.log(`     Dan's sign-ins at the provider: ${JSON.stringify(keptBefore)}, after the removal ${JSON.stringify(keptAfter)}`)
+    check('and has that sign-in no more', keptAfter.all < keptBefore.all && !keptAfter.this, keptAfter)
+  }
+  r = await verify(people.dan)
+  check('that machine is off the team at once', !r.ok && r.code === 'SIGN_IN_REQUIRED', r)
+  await signIn('dan')
+  r = await verify(people.dan)
+  check('and on it again after signing in again', r.ok?.name === 'dan', r)
+
   // The account is turned off.
   await provider.turnOff('dan')
   const offAt = Date.now()
@@ -198,6 +222,8 @@ try {
   // What nobody may find in a file or a log.
   const seen = Object.entries({ before, bos, renewed, other, r }).filter(([, v]) => v.shown).flatMap(([when, v]) => parts(v.shown).map((token, i) => [`${when} ${i ? 'newest' : 'first'}`, token.split('.')[2]]))
   secrets.forEach((value, i) => seen.push([`password ${i}`, value]))
+  for (const [who, all] of Object.entries(issued)) all.forEach((tokens, i) => { for (const kind of ['access', 'refresh']) if (tokens[kind]) seen.push([`${kind} token ${i} of ${who}`, tokens[kind].split('.').at(-1)]) })
+  if (process.env.RELAY) check('access and renewal tokens are among it', seen.filter(([what]) => what.startsWith('refresh')).length >= 5, seen.map(([what]) => what))
   check('there is something to look for', seen.length > 8 && seen.every(([, value]) => value?.length > 30), seen.map(([what, value]) => [what, value?.length]))
   for (const m of machines) {
     const found = m.files().flatMap(([path, text]) => seen.filter(([, value]) => text.includes(value)).map(([what]) => `${what} in ${path}`))
