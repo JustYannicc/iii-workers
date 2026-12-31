@@ -157,7 +157,7 @@ async function mic(scheme, phone) {
 async function rec(scheme, phone) {
   // The console from source: the released one doesn't lend its Send yet.
   const { p, ctx, until, step: plain, press, send } = await open(scheme, phone, recUrl)
-  const mid = async (l) => { let b = null; for (let i = 0; i < 40 && !b; i++) { b = await l.boundingBox().catch(() => null); if (!b) await p.waitForTimeout(100) } return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
+  const mid = async (l) => { let b = null; for (let i = 0; i < 40 && !b; i++) { b = await l.boundingBox({ timeout: 500 }).catch(() => null); if (!b) await p.waitForTimeout(100) } return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
   const box = p.locator('.composer-rich[contenteditable="true"]').locator('visible=true').first(); const text = () => box.innerText().then((t) => t.trim())
   const name = (l) => p.getByRole('button', { name: l, exact: true }).locator('visible=true').first()
   const start = async () => { await press(await mid(p.locator('.voice-composer-btn').locator('visible=true').first())); await name('Finish dictation').waitFor(); await p.waitForTimeout(700) }
@@ -199,6 +199,7 @@ async function rec(scheme, phone) {
         let at = null, where = 'the mic'
         try {
           await wipe(); await p.keyboard.type(line); await p.waitForTimeout(200)
+          await p.locator('.voice-recording-bar').waitFor({ state: 'detached' })
           const mic = await point(p.locator('.voice-composer-btn').locator('visible=true').first())
           for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowLeft')
           await press(mic); at = await p.evaluate(() => window.__at)
@@ -213,11 +214,11 @@ async function rec(scheme, phone) {
         }
       }
       if (missed.length) console.log(`note  ${missed.length} of 12 rounds had no dictation: ${missed.join(' | ')}`)
-      need(saw.length >= 10, `NO DICTATION in ${missed.length} of 12 rounds`)
       await wipe()
       const all = saw.map(([at, put]) => `${at}>${put}`).join(' ')
       need(saw.every(([at]) => at === 6), `THE KEYS: the caret was elsewhere at the press: ${all}`)
       need(saw.every(([at, put]) => at === put), `BEHIND THE CARET: ${all}`)
+      need(saw.length >= 10, `NO DICTATION in ${missed.length} of 12 rounds; the others: ${all}`)
       return all
     })
     await step('a selected file stays, with words and without', async () => {
@@ -225,12 +226,13 @@ async function rec(scheme, phone) {
       await p.locator('input[type="file"]').first().setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('made up') })
       const chip = box.locator('[data-attachment-node]'), shown = (l) => l.first().waitFor({ timeout: 4000 }).then(() => true, () => false)
       if (!(await shown(chip))) return 'NOT TRIED: no file in the box'
-      const pick = async () => { await box.focus(); await p.keyboard.press('End'); for (let i = 0; i < 12; i++) { if (await box.locator('.ProseMirror-selectednode').count()) return true; await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(60) } return false }
-      if (!(await pick())) return 'NOT TRIED: the file was not selected'
+      const picked = box.locator('.ProseMirror-selectednode, .composer-chip-range-selected')
+      const pick = async () => { await p.locator('.voice-recording-bar').waitFor({ state: 'detached' }); await box.getByText('plan.txt').first().click(); return picked.first().waitFor({ timeout: 3000 }).then(() => true, () => false) }
+      if (!(await pick())) { await wipe(); return 'NOT TRIED: the file was not selected' }
       heard = 'NO'; await start(); await press(await mid(name('Cancel dictation'))); await p.waitForTimeout(500)
       const b = await chip.first().boundingBox({ timeout: 3000 }); await p.mouse.click(b.x + b.width + 2, b.y + b.height / 2); await p.keyboard.type('x')
       need(await chip.count() === 1, `THE FILE IS GONE without words: ${await text()}`)
-      if (!(await pick())) return 'without words; NOT TRIED with words: the file was not selected again'
+      if (!(await pick())) { await wipe(); return 'without words; NOT TRIED with words: the file was not selected again' }
       heard = 'fresh'; await start(); await press(await mid(name('Finish dictation'))); await until(async () => /fresh/.test(await text()), 'nothing came')
       need(await chip.count() === 1, `THE FILE IS GONE with words: ${await text()}`)
       const said = await text(); await p.screenshot({ path: `${shots}/${scheme}-file-stays.png` }); await wipe(); return said.replace(/\s+/g, ' ')

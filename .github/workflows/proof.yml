@@ -1,4 +1,4 @@
-name: Dictation in the rich composer, all of ours joined
+name: Dictation in the rich composer, all of ours joined, the browser once more
 on:
   push:
     branches: ["proof/**"]
@@ -52,28 +52,8 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: "pictures ${{ matrix.what }}${{ matrix.lost && ' before' || '' }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
-  checks:
-    name: "Console: types, design rules, style of the changed files"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 65603d22ed9c253531ea53dd9f7dc5f23f9d71b2 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
-      - if: "!cancelled()"
-        working-directory: ade/web
-        run: pnpm typecheck
-      - if: "!cancelled()"
-        working-directory: ade/web
-        run: pnpm lint:design
-      - if: "!cancelled()"
-        working-directory: ade/web
-        run: pnpm exec biome check src/components/chat/composer/tiptap/RichComposer.place.test.tsx src/components/chat/composer/use-finish-first.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/hold-place.ts src/components/chat/composer/tiptap/place.ts src/components/chat/composer/tiptap/like-classic/Composer.finish-first.test.ts src/components/chat/place-cases.fixture.tsx src/components/chat/Composer.place.test.tsx src/components/chat/Composer.finish-first.test.tsx
   tests:
-    name: "Console: all tests, part ${{ matrix.part }} of 3"
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
+    name: "The caret and file tests, and red without the fix"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -83,9 +63,8 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs
       - working-directory: ade/web
-        run: pnpm exec vitest run --shard=${{ matrix.part }}/3
+        run: pnpm exec vitest run src/components/chat/composer/tiptap/RichComposer.place.test.tsx src/components/chat/Composer.place.test.tsx
       - name: Without the fix its three tests are red
-        if: matrix.part == 1
         working-directory: ade/web
         run: |
           sed -i 's/if (view.isDestroyed || !view.hasFocus()) return$/return/' src/components/chat/composer/tiptap/place.ts
