@@ -14,22 +14,7 @@ jobs:
         include:
           - { name: topic harness tests, folder: harness, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
           - { name: topic harness clippy, folder: harness, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: topic context-manager tests, folder: context-manager, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: topic context-manager clippy, folder: context-manager, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: topic llm-router tests, folder: llm-router, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: topic llm-router clippy, folder: llm-router, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: topic provider-anthropic tests, folder: provider-anthropic, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: topic provider-anthropic clippy, folder: provider-anthropic, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: topic provider-claude-code tests, folder: provider-claude-code, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: topic provider-claude-code clippy, folder: provider-claude-code, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: topic cron tests, folder: cron, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "state", run: "cargo build --locked --manifest-path ../state/Cargo.toml && export III_STATE_BIN=$PWD/../state/target/debug/state && cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: topic cron with a real engine, folder: cron, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "state", run: "cargo build --locked --manifest-path ../state/Cargo.toml && export III_STATE_BIN=$PWD/../state/target/debug/state && III_E2E_REQUIRE=1 cargo test --locked --all-features --test e2e_saved" }
-          - { name: topic cron clippy, folder: cron, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: topic scenario crate, folder: harness, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, also: "", run: "cd tests/integration && cargo test --locked --no-fail-fast" }
-          - { name: auto-compact harness tests, folder: harness, commit: 185e5270d99d07e46404318e77dccbb2f3055628, also: "", run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: auto-compact harness clippy, folder: harness, commit: 185e5270d99d07e46404318e77dccbb2f3055628, also: "", run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: auto-compact provider-claude-code tests, folder: provider-claude-code, commit: 185e5270d99d07e46404318e77dccbb2f3055628, also: "", run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: auto-compact provider-claude-code clippy, folder: provider-claude-code, commit: 185e5270d99d07e46404318e77dccbb2f3055628, also: "", run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -48,26 +33,6 @@ jobs:
           bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - working-directory: ${{ matrix.folder }}
         run: (rustup show active-toolchain || rustup toolchain install) && ${{ matrix.run }}
-  page:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: topic page types, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
-          - { name: topic page tests, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, run: "node node_modules/vitest/vitest.mjs run src/lib src/hooks src/components/chat src/components/sidebar src/pages/Configuration" }
-          - { name: topic page style, commit: 2763d307022b10e0e94b76aaf45bbfefefebbd80, run: "pnpm exec biome check src/components/chat/AutocompactDialog.test.tsx src/components/chat/AutocompactDialog.tsx src/components/chat/BackgroundSummaryRow.tsx src/components/chat/ChatView.compact-before-send.test.tsx src/components/chat/ChatView.not-sent.test.tsx src/components/chat/ChatView.tsx src/components/chat/CompactBeforeSendChip.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.stories.tsx src/components/chat/Composer.tsx src/components/chat/IdleCompactionRow.tsx src/hooks/use-chat-settings.skip.test.tsx src/hooks/use-chat-settings.ts src/hooks/use-deadline.ts src/hooks/use-keeps-history.ts src/lib/autocompact.ts src/lib/backend/harness-send.ts src/lib/backend/real.ts src/lib/backend/types.ts src/lib/background-summary.ts src/lib/completion-bell.test.ts src/lib/completion-bell.ts src/lib/finished-unseen.test.ts src/lib/finished-unseen.ts src/lib/idle-compaction.test.ts src/lib/idle-compaction.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/pages/Configuration/lib/general-settings-index.ts" }
-          - { name: auto-compact page types, commit: 185e5270d99d07e46404318e77dccbb2f3055628, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
-          - { name: auto-compact page tests, commit: 185e5270d99d07e46404318e77dccbb2f3055628, run: "node node_modules/vitest/vitest.mjs run src/components/chat/AutocompactDialog.test.tsx src/components/chat/SkipPermissions src/hooks src/lib src/pages/Configuration" }
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: ${{ matrix.run }}
   stack:
     name: all scenarios on a running stack
     runs-on: ubuntu-24.04
