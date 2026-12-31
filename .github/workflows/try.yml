@@ -1,7 +1,7 @@
-name: The sign-in window's dark terminal, a variant of the shared one
+name: A finger marks and copies in the terminal
 on:
   push:
-    branches: ["proof/terminal-groups-5"]
+    branches: ["proof/terminal-touch-1"]
 permissions:
   contents: read
 jobs:
@@ -11,16 +11,32 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: "design lint, #3531", sha: 201ea7bfa69e7b49645f722e5b742a4a9758d593, run: "pnpm --filter chat-app lint:design" }
-          - { name: "design lint, #3516", sha: 9f5c3a3692d4a44858b1eea94024c501b56ab481, run: "pnpm --filter chat-app lint:design" }
-          - { name: "types and format", sha: 201ea7bfa69e7b49645f722e5b742a4a9758d593, run: "cd ade/web && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec biome check src/components/ui/terminal/SharedTerminal.tsx src/components/ui/terminal/SharedTerminal.test.tsx src/components/chat/AcpSignInTerminal.tsx src/components/chat/AcpSignInTerminal.test.tsx" }
-          - { name: "the console's tests", sha: 201ea7bfa69e7b49645f722e5b742a4a9758d593, run: "cd ade/web && pnpm test" }
+          - { name: "design lint", run: "pnpm --filter chat-app lint:design" }
+          - { name: "types and the terminal's tests", run: "cd ade/web && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec vitest run src/components/ui/terminal src/lib" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.sha }} && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0d8c3cbddc3e4093a360c0bb417f99cd2b1d14f4 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: ${{ matrix.part.run }}
+  browser:
+    name: a phone's Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: try }
+      - run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0d8c3cbddc3e4093a360c0bb417f99cd2b1d14f4 && git checkout -q FETCH_HEAD && cp ../try/*.ts ../try/*.tsx ade/web/e2e/
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && cd w && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: w/ade/web
+        run: |
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo again; done
+          mkdir -p $RUNNER_TEMP/pics && TRY_PICS=$RUNNER_TEMP/pics CONSOLE_E2E_ARTIFACTS_DIR=$RUNNER_TEMP/out pnpm exec playwright test e2e/touch-try.spec.ts e2e/keys-try.spec.ts --workers=1 --reporter=line
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pics, path: "${{ runner.temp }}/pics", if-no-files-found: ignore }
