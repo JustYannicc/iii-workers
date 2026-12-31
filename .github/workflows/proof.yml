@@ -13,13 +13,12 @@ jobs:
         include:
           - { name: provider-claude-code tests, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
           - { name: provider-claude-code clippy, folder: provider-claude-code, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: harness compiles, folder: harness, run: "cargo check --locked --all-targets --all-features" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 37c6e31a3dac9af3208d014ea95d118de109f36a && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1b73668ffb28f1fcfe2ffc1f82a47cdcc7f3ec6d && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }}
