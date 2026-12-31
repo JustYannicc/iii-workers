@@ -1,0 +1,31 @@
+name: The message box's comforts in one pull request
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  COMMIT: 71bb0ba5ddd2128f201349f24b82db8e30f2d6ba
+jobs:
+  page:
+    strategy:
+      fail-fast: false
+      matrix: { run: [checks, tests-1, tests-2, tests-3] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - shell: bash
+        working-directory: ade/web
+        run: |
+          red=0
+          case ${{ matrix.run }} in
+          checks) pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm exec biome check --diagnostic-level=error src/App.tsx src/components/chat/ChatSettingsSheet.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.tsx src/components/chat/LexicalShell.tsx src/components/chat/composer/host.ts src/components/chat/composer/send-lock/SendLockLatch.tsx src/components/chat/composer/send-lock/send-lock-store.ts src/components/chat/composer/send-lock/send-lock.test.tsx src/components/chat/composer/send-lock/use-send-lock.ts src/components/chat/composer/stash/StashList.tsx src/components/chat/composer/stash/stash.test.tsx src/components/chat/composer/stash/use-composer-stash.ts src/components/chat/composer/tiptap/ComposerMenu.tsx src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/MenuFrame.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/SendButton.tsx src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/like-classic/props.fixture.tsx src/components/chat/composer/tiptap/prompt-history.test.tsx src/components/chat/composer/tiptap/prompt-history.ts src/components/chat/composer/tiptap/use-draft-state.ts src/components/secrets/SecretKeyField.tsx src/components/workspace/TabStrip.tsx src/hooks/use-conversations.draft-saves.test.tsx src/hooks/use-conversations.stash.test.tsx src/hooks/use-conversations.ts src/lib/attachments/prompt-clipboard.ts src/lib/backend/harness-send.ts src/lib/chat-handoff.ts src/lib/composer-insert.ts src/lib/indexed-db.fixture.ts src/lib/keybindings/registry.ts src/lib/logos/logo-conformance.test.tsx src/lib/prompt-stash.test.ts src/lib/prompt-stash.ts src/lib/type-to-compose.test.tsx src/lib/type-to-compose.ts  || red=1 ;;
+          tests-*) n=${{ matrix.run }}; pnpm exec vitest run --shard=${n#tests-}/3 || red=1 ;;
+          esac
+          [ $red = 0 ]
