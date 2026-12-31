@@ -1,0 +1,110 @@
+name: iii hooks for Codex and the ACP agents
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: https://github.com/JustYannicc/workers.git
+  COMMIT: 33b5dd665dc5aac5f8ac1de1b40a464670163f49
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: harness tests, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: acp-client tests, folder: acp-client, run: cargo test --locked --all-features --no-fail-fast }
+          - { name: acp-client Clippy and format, folder: acp-client, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Get the script that builds the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+      - name: Build the pages
+        run: bash "$RUNNER_TEMP/pages.sh" "${{ matrix.folder }}"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: ${{ matrix.run }}
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [acp-client]
+    name: "${{ matrix.worker }} end to end, the harness away for 20 seconds included"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" queue state iii-directory session-manager context-manager cron harness ${{ matrix.worker }}
+      - name: Build and test, as the pull request's workflow does
+        timeout-minutes: 20
+        run: ${{ matrix.worker }}/tests/e2e/run-tests.sh
+      - name: Twice more, to see that it holds
+        timeout-minutes: 10
+        run: for i in 1 2; do ${{ matrix.worker }}/tests/e2e/run-tests.sh --no-build || exit 1; done
+      - name: The logs when it failed
+        if: failure()
+        run: tail -n 60 /tmp/*-e2e-*/logs/*.log || true
+  codex:
+    name: Hooks in a real Codex, with a made-up model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install Codex, as iii's own workflow does
+        run: |
+          for version in 0.156.0 0.180.0; do npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version"; done
+      - name: Build
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+          cd acp-client && cargo test --locked --features test-fixtures --test real_codex --no-run
+      - name: Both versions
+        working-directory: acp-client
+        run: |
+          failed=0
+          for version in 0.156.0 0.180.0; do echo "Codex $version"; REAL_CODEX="$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1; done
+          exit $failed
