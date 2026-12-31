@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8c21ba8102d14786225bd39f95ecdd5c40d4e078 && git checkout -q 8c21ba8102d14786225bd39f95ecdd5c40d4e078
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d5167b4ad7a296fb8146368f458a45ad83a81a84 && git checkout -q d5167b4ad7a296fb8146368f458a45ad83a81a84
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8c21ba8102d14786225bd39f95ecdd5c40d4e078 c3c672c9c5ca288c470288c0261b45d3e5c886be && git checkout -q 8c21ba8102d14786225bd39f95ecdd5c40d4e078
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d5167b4ad7a296fb8146368f458a45ad83a81a84 c3c672c9c5ca288c470288c0261b45d3e5c886be && git checkout -q d5167b4ad7a296fb8146368f458a45ad83a81a84
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -45,7 +45,7 @@ jobs:
           pnpm exec vitest run src/components/chat/ProviderConfigurationPanel.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/lib/schema/secret.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/old.json || true
           cat > /tmp/look.mjs <<'JS'
           import { readFileSync } from 'node:fs'
-          const names = ['does not ask again about a conflict that typing has settled', 'puts a draft on top of what changed while the router was away', 'keeps a draft when the router goes away again before it was read', 'still asks after the router was away for a moment', 'does not show an older read again once the save is through', 'does not show an older read again when somebody saved the same', 'takes a change it was told of during a write that failed', 'does not go back to an older read that answers after the one of Save', 'does not write what an overtaken read would put back', 'reads once more when a later read answered before the one of Save', 'hides a field whose name fits a pattern by its schema', 'hides what a pattern it cannot read may be about', 'hides an address or a text that carries a password', 'hides the argument after a flag that names a secret']
+          const names = ['does not ask again about a conflict that typing has settled', 'puts a draft on top of what changed while the router was away', 'keeps a draft when the router goes away again before it was read', 'still asks after the router was away for a moment', 'does not show an older read again once the save is through', 'does not show an older read again when somebody saved the same', 'takes a change it was told of during a write that failed', 'does not go back to an older read that answers after the one of Save', 'does not write what an overtaken read would put back', 'gives up, and says so, when every read of Save is overtaken', 'reads once more when a later read answered before the one of Save', 'hides a field whose name fits a pattern by its schema', 'hides what a pattern it cannot read may be about', 'hides an address or a text that carries a password', 'hides the argument after a flag that names a secret']
           const all = JSON.parse(readFileSync('/tmp/old.json', 'utf8')).testResults.flatMap((f) => f.assertionResults)
           let bad = 0
           for (const name of names) {
