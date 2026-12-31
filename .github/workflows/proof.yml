@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "session-manager: the schema files, as a patch", at: e5e251925977e20cfb523daa6acb83146fc16a57, folder: "session-manager", run: "UPDATE_GOLDENS=1 cargo test --locked --test schemas || true; git diff --stat; echo PATCH-BEGIN; git diff -- tests/golden | gzip -9 | base64 -w 160; echo PATCH-END" }
-          - { name: "session-manager: format and clippy", at: e5e251925977e20cfb523daa6acb83146fc16a57, folder: "session-manager", run: "rustup component add clippy rustfmt; cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "session-manager: tests", at: e5e251925977e20cfb523daa6acb83146fc16a57, folder: "session-manager", run: "UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; cargo test --locked --all-features" }
+          - { name: "session-manager: format and clippy", at: 55ba1a5c632d5d0fbfbba5405364034215b3fbd6, folder: "session-manager", run: "rustup component add clippy rustfmt; cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "session-manager: all tests, the schema files as committed", at: 55ba1a5c632d5d0fbfbba5405364034215b3fbd6, folder: "session-manager", run: "cargo test --locked --all-features" }
+          - { name: "session-manager: the scenarios through a real engine", at: 55ba1a5c632d5d0fbfbba5405364034215b3fbd6, folder: "session-manager", run: "printf 'workers:\\n  - name: iii-worker-manager\\n    config:\\n      host: 127.0.0.1\\n      port: 32150\\n' > /tmp/engine.yaml; (cd /tmp && nohup \"$III_ENGINE_BIN\" --no-update-check --config /tmp/engine.yaml > /tmp/engine.log 2>&1 < /dev/null &) ; sleep 5; tail -5 /tmp/engine.log; export III_ENGINE_WS_URL=ws://127.0.0.1:32150; cargo test --locked --test bdd > /tmp/bdd.log 2>&1 && code=0 || code=$?; grep -aE '\\[skip\\]|scenarios|steps|refused over the bus' /tmp/bdd.log || true; grep -aq '\\[skip\\]' /tmp/bdd.log && code=1 || true; [ $code = 0 ] || tail -60 /tmp/bdd.log; exit $code" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
