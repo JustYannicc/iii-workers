@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { displayTitle } from "../src/history.ts";
+import { displayTitle, isOwnTitle, MAX_TITLE_CONTEXT } from "../src/history.ts";
 import {
   buildTitlePrompt,
   InvalidCaptureTitle,
-  MAX_TITLE_CONTEXT,
   sanitizeTitle,
   validateTitleContext,
 } from "../src/titles.ts";
@@ -49,7 +48,7 @@ test("title sanitization rejects empty answers and markup", () => {
 });
 
 test("title context is trimmed and rejected over the agreed bound", () => {
-  assert.equal(MAX_TITLE_CONTEXT, 2000);
+  assert.equal(MAX_TITLE_CONTEXT, 600);
   assert.equal(
     validateTitleContext(" Repair the bike chain "),
     "Repair the bike chain"
@@ -100,4 +99,12 @@ test("generated and fallback titles keep complete flags, families and combining 
     displayTitle(`${"x".repeat(28)}${family} rest`, ""),
     `${"x".repeat(28)}…`
   );
+});
+
+test("a note that fits in a title whole is its own title", () => {
+  const fits = "x".repeat(39);
+  assert.equal(isOwnTitle(` ${fits}\n`), true);
+  assert.equal(displayTitle(fits, ""), fits);
+  assert.equal(isOwnTitle(`${fits}x`), false);
+  assert.equal(isOwnTitle("Two\nlines"), false);
 });

@@ -1,18 +1,25 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, Context, Effect, Option } from "effect";
+import { Clock, Context, DateTime, Effect, Option } from "effect";
 import * as AiError from "effect/ai/AiError";
 import * as Cause from "effect/Cause";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
 import { CaptureError } from "./contracts.ts";
-import { putDerived, readText, titleContext, withSample } from "./history.ts";
+import {
+  isOwnTitle,
+  putDerived,
+  readText,
+  titleContext,
+  withSample,
+} from "./history.ts";
 import { savePolicy } from "./settings.ts";
 import { removeObject } from "./store-objects.ts";
 import type { TransferFailed } from "./store-objects.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { enrich, updateTitle, getRef } from "./store-state.ts";
 import { StoreBucket } from "./store.ts";
+import { mayHoldSecret } from "./title-privacy.ts";
 import { InvalidCaptureTitle } from "./titles.ts";
 import type { TimedWord } from "./words.ts";
 
@@ -146,12 +153,17 @@ export const rememberTranscript = (
     })
   );
 
-// Only a model-produced unusable answer spends the two-answer budget. Operational
-// failures get a persisted delay so restarts and idle passes cannot hammer the router.
+// A note is sent to the model twice at most. Each request is counted before it goes out, so one
+// that was cut short by a crash or a restart counts too. Without a title, the note's first words
+// stand in for one wherever it is shown (`displayTitle`).
 export const MAX_TITLE_ATTEMPTS = 2;
+// A request no model answered gives its attempt back, this many times.
+export const MAX_TITLE_FAILURES = 8;
 const TITLE_LEASE_MS = 60_000;
 const TITLE_BACKOFF_MS = 15 * 60_000;
 const TITLE_MAX_BACKOFF_MS = 24 * 60 * 60_000;
+/** The longest window of a usage limit is a week. A later reset is a mistake. */
+const LONGEST_LIMIT_MS = 8 * 24 * 60 * 60_000;
 export const TITLE_SETTINGS_RESET_COOLDOWN_MS = 60 * 60_000;
 
 const mayResetTitleBackoff = (
@@ -186,14 +198,39 @@ export type TitleGenerationError =
 
 type TitleOperationError = TitleGenerationError | CallFailed | TransferFailed;
 
-const isRejectedAnswer = (cause: Cause.Cause<TitleOperationError>) => {
+/** Whether the request surely got no answer: the model was away, at its limit or signed out. */
+const wasUnanswered = (cause: Cause.Cause<TitleOperationError>) => {
   if (Cause.hasDies(cause) || Cause.hasInterrupts(cause)) {
     return false;
   }
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
   return (
-    (error instanceof InvalidCaptureTitle &&
-      error.reason === "invalid_output") ||
+    AiError.isAiError(error) &&
+    (error.reason instanceof AiError.AuthenticationError ||
+      error.reason instanceof AiError.InternalProviderError ||
+      error.reason instanceof AiError.NetworkError ||
+      error.reason instanceof AiError.QuotaExhaustedError ||
+      error.reason instanceof AiError.RateLimitError)
+  );
+};
+
+/** How long the model's usage limit still lasts, when the provider says so. */
+const limitLasts = (cause: Cause.Cause<TitleOperationError>, now: number) => {
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return AiError.isAiError(error) &&
+    error.reason instanceof AiError.QuotaExhaustedError &&
+    error.reason.resetAt
+    ? Math.min(
+        Math.ceil(DateTime.toEpochMillis(error.reason.resetAt)) - now,
+        LONGEST_LIMIT_MS
+      )
+    : 0;
+};
+
+const isRejectedAnswer = (cause: Cause.Cause<TitleOperationError>) => {
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return (
+    error instanceof InvalidCaptureTitle ||
     (AiError.isAiError(error) &&
       (error.reason instanceof AiError.InvalidOutputError ||
         error.reason instanceof AiError.StructuredOutputError))
@@ -216,26 +253,26 @@ const failTitleAttempt = (
     const now = yield* Clock.currentTimeMillis;
     const previousFailures = resetBackoff ? 0 : (reserved.titleFailures ?? 0);
     const failures = previousFailures + 1;
-    const delay = Math.min(
-      TITLE_BACKOFF_MS * 2 ** (failures - 1),
-      TITLE_MAX_BACKOFF_MS
+    const delay = Math.max(
+      Math.min(TITLE_BACKOFF_MS * 2 ** (failures - 1), TITLE_MAX_BACKOFF_MS),
+      limitLasts(cause, now)
     );
     const retrySettings =
       retryKey === undefined ? {} : { titleRetryKey: retryKey };
-    const failed = isRejectedAnswer(cause)
-      ? {
-          ...next,
-          ...retrySettings,
-          titleAttempts: (reserved.titleAttempts ?? 0) + 1,
-          titleFailures: 0,
-          titleRetryAt: 0,
-        }
-      : {
-          ...next,
-          ...retrySettings,
-          titleFailures: failures,
-          titleRetryAt: now + delay,
-        };
+    let titleAttempts = reserved.titleAttempts ?? MAX_TITLE_ATTEMPTS;
+    if (wasUnanswered(cause)) {
+      titleAttempts =
+        failures < MAX_TITLE_FAILURES ? titleAttempts - 1 : MAX_TITLE_ATTEMPTS;
+    }
+    const failed = {
+      ...next,
+      ...retrySettings,
+      titleAttempts,
+      // The second try at a usable answer needs no wait.
+      ...(isRejectedAnswer(cause)
+        ? { titleFailures: previousFailures, titleRetryAt: 0 }
+        : { titleFailures: failures, titleRetryAt: now + delay }),
+    };
     yield* updateTitle(reserved, failed).pipe(
       Effect.asVoid,
       Effect.catchCause(() =>
@@ -258,21 +295,35 @@ export const titleOne = <R, REnabled>(
     const bucket = yield* StoreBucket;
     const sampled = yield* withSample(bucket, record);
     const indexed = sampled.record;
-    const context = yield* titleContext(bucket, indexed, sampled.sample);
+    const { context, read } = yield* titleContext(
+      bucket,
+      indexed,
+      sampled.sample
+    );
     if (!context.trim() || !(yield* isEnabled())) {
+      return;
+    }
+
+    if (isOwnTitle(context) || mayHoldSecret(read)) {
+      // Its first words stay its title, and no later pass reads it again.
+      yield* updateTitle(indexed, {
+        ...indexed,
+        titleAttempts: MAX_TITLE_ATTEMPTS,
+      });
       return;
     }
 
     // Only the worker that wins this reservation can call the router.
     const now = yield* Clock.currentTimeMillis;
     const resetBackoff = mayResetTitleBackoff(indexed, now, retryKey);
+    const counted = {
+      ...indexed,
+      titleAttempts: (indexed.titleAttempts ?? 0) + 1,
+      titleLeaseUntil: now + TITLE_LEASE_MS,
+    };
     const reserved = resetBackoff
-      ? {
-          ...indexed,
-          titleSettingsResetAt: now,
-          titleLeaseUntil: now + TITLE_LEASE_MS,
-        }
-      : { ...indexed, titleLeaseUntil: now + TITLE_LEASE_MS };
+      ? { ...counted, titleSettingsResetAt: now }
+      : counted;
     if (!(yield* updateTitle(indexed, reserved))) {
       return;
     }

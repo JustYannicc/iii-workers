@@ -18,7 +18,7 @@ const note: Item = {
   createdAt: 1,
   id,
   source: "mac",
-  text: "Plan the Alpine route",
+  text: "Plan the Alpine route for the long weekend in June",
 };
 
 const pass = (model: string, titleOlderNotes = false) =>
@@ -66,7 +66,13 @@ test("setting changes reset an outage delay once per rolling hour per note", asy
       )
     )
   );
-  storage.failing.puts = true;
+  world.stop.failed = {
+    content: [],
+    error_details: null,
+    error_kind: "transient",
+    error_message: "away",
+    stop_reason: "error",
+  };
 
   await run(pass("model-a"));
   const initial = world.records.get(id);

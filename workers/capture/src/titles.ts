@@ -4,9 +4,9 @@ import type * as AiError from "effect/ai/AiError";
 import type { IIIWorker } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
 
+import { MAX_TITLE_CONTEXT } from "./history.ts";
 import { graphemePrefix } from "./sample.ts";
 
-export const MAX_TITLE_CONTEXT = 2000;
 const MAX_TITLE_LENGTH = 39;
 const MAX_TITLE_WORDS = 8;
 
@@ -108,9 +108,12 @@ export const generateTitle = (
       }).pipe(
         Effect.provide(
           IiiLanguageModel.layer({
-            maxOutputTokens: 48,
+            // Reasoning counts towards it, also where it can't be switched off. An answer that is
+            // cut off is lost, one that is too long is clipped here.
+            maxOutputTokens: 1000,
             model: titleModel,
             retryMax: 0,
+            thinkingLevel: "off",
           })
         ),
         Effect.flatMap((response) =>

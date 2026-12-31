@@ -177,7 +177,7 @@ export const saved = defineFunction({
 
 export const transcriptionMoved = defineFunction({
   description:
-    "Announce that the transcription or the transcript of a saved capture changed, by its id without its contents.",
+    "Announce that the transcription, the transcript or the generated title of a saved capture changed, by its id without its contents.",
   id: "capture::on-transcription",
   input: Reference,
   output: Reference,

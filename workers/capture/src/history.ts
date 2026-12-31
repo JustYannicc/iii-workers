@@ -33,6 +33,10 @@ export const displayTitle = (text: string, audio: Item["audio"]) => {
   return `${space > 12 ? start.slice(0, space) : start}…`;
 };
 
+/** Whether a note is so short that its own words are its title, whole. */
+export const isOwnTitle = (text: string) =>
+  text.trim().length <= TITLE_LENGTH && !/[\r\n]/u.test(text.trim());
+
 /** What this worker makes from a capture and keeps beside it. */
 type Derived = "sample" | "title" | "transcript" | "words";
 
@@ -116,6 +120,11 @@ const contextEnds = (text: string, limit: number) => {
   return `${prefix(text, half)}\n…\n${suffix(text, half)}`;
 };
 
+/** The most of a note that goes to the title model, in UTF-16 code units. */
+export const MAX_TITLE_CONTEXT = 600;
+const TRANSCRIPT_LINE = "\nTranscript\n";
+
+/** `context` goes to the title model. `read` is all that was looked at to make it. */
 export const titleContext = (
   bucket: string,
   record: CaptureRecord,
@@ -126,9 +135,14 @@ export const titleContext = (
       sampledText ?? (yield* excerpt(bucket, record.sample ?? record.text));
     const speech = yield* excerpt(bucket, record.transcript);
     if (!(note.trim() && speech.trim())) {
-      return contextEnds(note.trim() ? note : speech, 2000);
+      const only = note.trim() ? note : speech;
+      return { context: contextEnds(only, MAX_TITLE_CONTEXT), read: only };
     }
-    return `${contextEnds(note, 990)}\nTranscript\n${contextEnds(speech, 990)}`;
+    const half = (MAX_TITLE_CONTEXT - TRANSCRIPT_LINE.length) / 2;
+    return {
+      context: `${contextEnds(note, half)}${TRANSCRIPT_LINE}${contextEnds(speech, half)}`,
+      read: `${note}\n${speech}`,
+    };
   });
 
 const summary = (
