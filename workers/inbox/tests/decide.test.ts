@@ -586,13 +586,17 @@ test("a no after a lost answer reaches the call, and the overview says where", a
   gate.ends = "lost";
   const shown = await open();
   const unclear = await answer(tokenOf(shown.html), "allow");
-  assert.match(unclear.html, /open the link again/u);
+  // The result first: one that ran must not be asked for twice.
+  assert.match(
+    unclear.html,
+    /Check the result.*open the link again and deny it there.*If it didn(?:'|&#39;)t run, ask the chat again/su
+  );
   delete gate.ends;
   gate.calls = [{ ...held, approved: true }];
   const overview = await open("/decide");
   assert.match(
     overview.html,
-    /If a chat doesn(?:'|&#39;)t go on, open its call here/u
+    /Check the result.*If a chat doesn(?:'|&#39;)t go on, open its call here and deny it.*If it didn(?:'|&#39;)t run, ask the chat again/su
   );
   const again = await open();
   await answer(tokenOf(again.html), "deny");
