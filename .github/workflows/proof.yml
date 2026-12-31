@@ -133,3 +133,20 @@ jobs:
           pnpm typecheck; a=$?
           pnpm exec biome check e2e/fresh-session.spec.ts e2e/goal-line.spec.ts e2e/slash-menu.spec.ts e2e/worker-commands.spec.ts src/components/chat/ChatPanel.tsx src/components/chat/ChatView.agent-options.test.tsx src/components/chat/ChatView.fresh-session.test.tsx src/components/chat/ChatView.paused-queue.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.tsx src/components/chat/FreshSession.tsx src/components/chat/GoalLine.test.tsx src/components/chat/GoalLine.tsx src/components/chat/held-queue.test.ts src/components/chat/held-queue.ts src/components/chat/lexical/FlipMenu.tsx src/components/chat/lexical/MentionRow.tsx src/components/chat/lexical/MentionsPlugin.test.ts src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/SlashCommandsPlugin.dom.test.tsx src/components/chat/lexical/SlashCommandsPlugin.test.ts src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/WorkerMentions.test.tsx src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/TranscriptDivider.tsx src/components/chat/use-chat-commands.test.tsx src/components/chat/use-chat-commands.ts src/components/chat/use-queued-edits.ts src/hooks/derive-title.test.ts src/hooks/use-conversations.ts src/lib/backend/claude-accounts.store.test.tsx src/lib/backend/claude-accounts.ts src/lib/backend/directory-prompts.ts src/lib/backend/real-clear.test.ts src/lib/backend/real-message-input.test.ts src/lib/backend/real.ts src/lib/backend/types.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/chat-handoff.test.ts src/lib/chat-handoff.ts src/lib/composer-insert.ts src/lib/export-session.ts src/lib/fresh-session.test.ts src/lib/fresh-session.ts src/lib/goal.test.ts src/lib/goal.ts src/lib/harnesses.ts src/lib/mentions/at-trigger.ts src/lib/mention-search.ts src/lib/mentions/menu.test.ts src/lib/mentions/menu.ts src/lib/search-ranking.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/slash-commands.test.ts src/lib/slash-commands.ts src/lib/slash-lists.dom.test.tsx src/lib/slash-lists.test.ts src/lib/slash-lists.ts src/lib/slash-search.test.ts src/lib/slash-search.ts src/lib/worker-commands.test.ts src/lib/worker-commands.ts src/types/chat.ts; b=$?
           echo "types $a, style $b"; exit $((a + b))
+  menu:
+    name: ade/web with /side in other agents' chats, the chat's tests, types, style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 441ab15a7f84ffa43a5fbe6e79e9886de262784f && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        shell: bash {0}
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec vitest run src/components/chat src/lib/harnesses.test.ts; a=$?
+          pnpm typecheck; b=$?
+          pnpm exec biome check src/components/chat/use-chat-commands.ts src/components/chat/use-chat-commands.test.tsx src/components/chat/ChatView.tsx src/lib/harnesses.ts src/lib/harnesses.test.ts; c=$?
+          echo "tests $a, types $b, style $c"; exit $((a + b + c))
