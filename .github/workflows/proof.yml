@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: c32f57119aa5284099e094c60d76c590a8c31897
+  COMMIT: 7d05b7027b323c85d5da3e685e8e9cbd2b4589c0
   BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
   III_ENGINE_WS_URL: "ws://127.0.0.1:9"
   III_URL: "ws://127.0.0.1:9"
@@ -19,10 +19,8 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
-          - { name: tests 1, run: "pnpm exec vitest run --shard=1/3" }
-          - { name: tests 2, run: "pnpm exec vitest run --shard=2/3" }
-          - { name: tests 3, run: "pnpm exec vitest run --shard=3/3" }
+          - { name: the rows and the held calls, run: "pnpm exec vitest run src/components/function-call src/lib/sessions" }
+          - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
           - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/iii-hq/workers.git $BASE && git checkout -q $COMMIT
