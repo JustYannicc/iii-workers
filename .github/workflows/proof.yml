@@ -17,7 +17,7 @@ jobs:
           - { what: "all tests but the integration", run: "cargo test --locked --lib --bins --test asks_for_a_look --test skills --test manifest" }
           - { what: "clippy and format", run: "cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo fmt --check || c=1; exit $c" }
           - { what: "the eval, built", run: "cargo test --locked --test asks_for_a_look --no-run --message-format=json | jq -er 'select(.reason == \"compiler-artifact\" and .target.name == \"asks_for_a_look\" and .profile.test) | .executable' > bin.txt && cp \"$(cat bin.txt)\" \"$RUNNER_TEMP/asks_for_a_look\"", keep: "yes" }
-          - { what: "integration, with an engine", engine: "yes", run: "III_E2E_REQUIRE=1 cargo test --locked --test integration" }
+          - { what: "integration, with an engine", engine: "yes", run: "env -u III_ENGINE_WS_URL -u III_URL III_E2E_REQUIRE=1 cargo test --locked --test integration" }
     name: "ade: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
