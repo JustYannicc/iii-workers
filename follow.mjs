@@ -19,22 +19,32 @@ await new Promise((done, reject) => {
 })
 const at = `http://127.0.0.1:${server.address().port}`
 const browser = await chromium.launch()
-const page = await browser.newPage({ viewport: { width: 390, height: 600 } })
-await page.goto(`${at}/iframe.html?id=chat-messages-no-person-sent--each-kind&viewMode=story`, { waitUntil: 'load', timeout: 60000 })
-const list = page.locator('[data-tail-scroll]')
-await list.waitFor({ timeout: 30000 })
-await page.addStyleTag({ content: '#storybook-root .h-110 { height: 260px !important }' })
-await page.waitForTimeout(900)
-const state = () => list.evaluate((el) => ({ state: el.dataset.tailScroll, below: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), room: getComputedStyle(el).paddingBottom }))
-await list.evaluate((el) => { el.scrollTop = el.scrollHeight })
-await page.waitForTimeout(500)
-const start = await state()
-const toggle = page.locator('button[aria-expanded]').last()
-await toggle.click(); await page.waitForTimeout(500)
-const open = await state()
-await toggle.click(); await page.waitForTimeout(700)
-const folded = await state()
-console.log(JSON.stringify({ start, open, folded, expected }))
-await browser.close(); server.close()
-if (start.state !== 'following' || open.state !== 'paused') { console.log('THE TRY ITSELF IS WRONG: it has to begin following and pause on opening'); process.exit(2) }
-process.exit(folded.state === expected ? 0 : 1)
+let red = 0
+for (const width of [390, 1280]) for (const away of [0, 60]) {
+  const page = await browser.newPage({ viewport: { width, height: 600 } })
+  await page.goto(`${at}/iframe.html?id=chat-messages-no-person-sent--each-kind&viewMode=story`, { waitUntil: 'load', timeout: 60000 })
+  const list = page.locator('[data-tail-scroll]')
+  await list.waitFor({ timeout: 30000 })
+  await page.addStyleTag({ content: '#storybook-root .h-110 { height: 220px !important }' })
+  await page.waitForTimeout(900)
+  const state = () => list.evaluate((el) => ({ state: el.dataset.tailScroll, below: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), room: getComputedStyle(el).paddingBottom }))
+  await list.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await page.waitForTimeout(500)
+  await list.hover()
+  if (away) { await page.mouse.wheel(0, -away); await page.waitForTimeout(500) }
+  const start = await state()
+  // The reader who went up keeps the place, whatever is opened and folded.
+  const wanted = away ? 'paused' : expected
+  const toggle = page.locator('button[aria-expanded]').last()
+  const press = () => toggle.evaluate((el) => el.click())
+  await press(); await page.waitForTimeout(600)
+  const open = await state()
+  await press(); await page.waitForTimeout(800)
+  const folded = await state()
+  const wrong = start.state !== (away ? 'paused' : 'following') || open.state !== 'paused'
+  const ok = !wrong && folded.state === wanted
+  if (!ok) red++
+  console.log(`${ok ? 'ok  ' : wrong ? 'THE TRY ITSELF IS WRONG' : 'RED '} ${JSON.stringify({ width, away, start, open, folded, wanted })}`)
+  await page.close()
+}
+await browser.close(); server.close(); process.exit(red ? 1 : 0)
