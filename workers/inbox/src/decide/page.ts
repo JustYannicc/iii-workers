@@ -308,7 +308,7 @@ export const listPage = (
   const unknown =
     released.length === 0
       ? ""
-      : `<h2>Allowed, not known whether it ran</h2>${paragraph("Check the result where it would show. If a chat doesn't go on, open its call here.")}${links(released)}`;
+      : `<h2>Allowed, not known whether it ran</h2>${paragraph("Check the result where it would show. If a chat doesn't go on, open its call here and deny it. If it didn't run, ask the chat again.")}${links(released)}`;
   const { lost, unreadable } = more;
   const hidden =
     unreadable === 0
@@ -327,12 +327,16 @@ export const listPage = (
   );
 };
 
-const notKnownWhetherItRan = (more: string) =>
+const notKnownWhetherItRan = (held: HeldCall, more: string) =>
   page(
     502,
     "Not known whether it ran",
     paragraph(
-      "You allowed it and no clear answer came back. It may have run, may still be running, or never started. Nothing is repeated. Check the result where it would show. If that doesn't come, open the link again."
+      `You allowed it and no clear answer came back. It may have run, may still be running, or never started. Nothing is repeated. Check the result where it would show. ${
+        isOutside(held)
+          ? "If that doesn't come, open the link again."
+          : "If the chat doesn't go on, open the link again and deny it there. If it didn't run, ask the chat again."
+      }`
     ) + more
   );
 const denyNotKnown = page(
@@ -431,5 +435,5 @@ export const outcomePage = (
       )
     );
   }
-  return decision === "allow" ? notKnownWhetherItRan(more) : denyNotKnown;
+  return decision === "allow" ? notKnownWhetherItRan(held, more) : denyNotKnown;
 };
