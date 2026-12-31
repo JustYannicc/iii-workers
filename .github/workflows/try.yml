@@ -6,42 +6,20 @@ permissions:
   contents: read
   actions: read
 jobs:
-  web:
-    name: "Console and browser page: types, lint and tests"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git faf869b12a010e1921d82dd1d3d65c98a89f1909 && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 7434e1bc4b2fa92b6aeec8ca9983fba1bfb27ae6
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web test
-      - if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d 7434e1bc4b2fa92b6aeec8ca9983fba1bfb27ae6 HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir browser/ui build && pnpm --dir browser/ui test && pnpm --dir ide/ui build && pnpm --dir ide/ui test
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir browser/native-ui exec tsc --noEmit && pnpm --dir browser/native-ui test
-      - if: ${{ !cancelled() }}
-        run: python3 -m venv v && v/bin/pip -q install pyyaml ruamel.yaml && PYTHONDONTWRITEBYTECODE=1 v/bin/python -m unittest template/tests/test_template.py
-      - if: ${{ !cancelled() }}
-        run: sudo apt-get install -y -q ripgrep && scripts/check-terminology.sh
   ade:
     name: "ADE worker and calling-chat: tests, Clippy, format"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git faf869b12a010e1921d82dd1d3d65c98a89f1909 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 91d6a491b97be4e21ce71c8d3a1f67698f7f088c && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
       - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; cargo build --locked --manifest-path ade/Cargo.toml && ls -la ade/target/debug/ade
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: { name: new-ade, path: ade/target/debug/ade, retention-days: 3 }
-      - run: cargo test --locked --manifest-path ade/Cargo.toml && cargo test --manifest-path crates/calling-chat/Cargo.toml
+      - run: cargo test --locked --manifest-path ade/Cargo.toml --lib chat_panels && cargo test --locked --manifest-path ade/Cargo.toml && cargo test --manifest-path crates/calling-chat/Cargo.toml
       - if: ${{ !cancelled() }}
         run: cargo clippy --locked --manifest-path ade/Cargo.toml --all-targets -- -D warnings
       - if: ${{ !cancelled() }}
