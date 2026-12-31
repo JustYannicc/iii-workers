@@ -29,7 +29,7 @@ import { openReader } from "../src/usage/history-schema.ts";
 import { FIXTURE_NOW } from "./fixtures.ts";
 import { event, historyHarness } from "./history-fixtures.ts";
 
-/** A history file of its own with that many rows of about 4 kB each. */
+/** A history file of its own with that many rows. Their model's name of 4 kB is in each table by day too. */
 const filled = (context: TestContext, count: number) => {
   const directory = mkdtempSync(path.join(tmpdir(), "gateway-history-quota-"));
   const file = path.join(directory, "history.sqlite");
@@ -121,15 +121,15 @@ test("the limit waits while a source is being fetched, and takes no row of any s
 
 test("the space of rows already deleted is given back before another row goes", (context) => {
   const { db, file, stored } = filled(context, 120);
-  db.exec("DELETE FROM events WHERE CAST(substr(id, 7) AS INTEGER) >= 10");
-  assert.equal(stored(), 10);
+  db.exec("DELETE FROM events WHERE CAST(substr(id, 7) AS INTEGER) >= 6");
+  assert.equal(stored(), 6);
   // Nor does that space count as full before it is given back.
   const { bytesAfter } = pruneToSize(db, file, 10 * MAX, 10 * MAX);
   assert.ok(usedBytes(db, file) < bytesAfter);
   const limited = pruneToSize(db, file, TARGET, MAX);
   assert.equal(limited.rowsPruned, 0);
   assert.ok(limited.bytesAfter <= TARGET);
-  assert.equal(stored(), 10);
+  assert.equal(stored(), 6);
 });
 
 test("a file that cannot be compacted loses no row, however often it is tried", (context) => {
