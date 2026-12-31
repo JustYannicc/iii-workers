@@ -1,0 +1,121 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  j0:
+    name: home's list of functions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git c529183e1586ef592b7123c8aaefe21ebe2628ff && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" home
+      - name: Run it
+        working-directory: home
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked every_function_of_the_repository
+  j1:
+    name: home's list of functions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git f9a51afbc8c389cbc34c07e7ae09614be537d13a && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" home
+      - name: Run it
+        working-directory: home
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked every_function_of_the_repository
+  j2:
+    name: ide tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 42a82871b33cd612f23f12b1805a52f5040b3ee7 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ide
+      - name: Run it
+        working-directory: ide
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-fail-fast
+  j3:
+    name: ide clippy and page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 42a82871b33cd612f23f12b1805a52f5040b3ee7 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ide
+      - name: Run it
+        working-directory: ide
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && pnpm --dir ui test
+  j4:
+    name: ide with the real secrets worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 42a82871b33cd612f23f12b1805a52f5040b3ee7 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ide
+      - name: The engine some tests start
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ide
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash "$RUNNER_TEMP/pages.sh" secrets && export III_SECRETS_BIN="$GITHUB_WORKSPACE/secrets/target/debug/secrets" III_E2E_REQUIRE=1 && cargo build --locked --manifest-path ../secrets/Cargo.toml --bin secrets && cargo test --locked --test e2e_secrets -- --nocapture && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --all -- --check
