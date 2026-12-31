@@ -45,7 +45,7 @@ jobs:
           sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends ffmpeg > /dev/null
       - name: Build all three before anything is measured
         run: |
-          for w in main ours without; do (cd $w/browser && rustup toolchain install > /dev/null 2>&1; CARGO_TARGET_DIR=$PWD/target cargo test --locked --no-run --test native_viewer 2>&1 | grep -E 'Executable|^error' -A5); done
+          for w in main ours without; do (cd $w/browser && rustup toolchain install > /dev/null 2>&1; CARGO_TARGET_DIR=$PWD/target cargo test --locked --no-run --test native_viewer $([ $w = main ] || echo --test own_browsers --test own_files) 2>&1 | grep -E 'Executable|^error' -A5); done
           [ "$(ls */browser/target/debug/deps/native_viewer-*.d | cut -d/ -f1 | sort -u | wc -l)" = 3 ]
       - name: By turns
         run: |
@@ -55,3 +55,10 @@ jobs:
             echo "$i $w: $(grep -E '^test result' said/$i-$w.log | tail -1 | grep -oE '[0-9]+ passed; [0-9]+ failed|finished in .*' | tr '\n' ' ') RED: $(grep -E '^test .*FAILED' said/$i-$w.log | awk '{print $2}' | sort -u | tr '\n' ' ')" | tee -a said/all.txt; done
           echo; cat said/all.txt; echo; grep -hA3 'panicked at tests/native_viewer' said/*.log | grep -vE 'note:|^--|^$' | cut -c1-240
           [ "$(grep -c 'passed' said/all.txt)" = 6 ]
+      - name: The tests of the request check, with it and without it
+        if: always()
+        run: |
+          set +e
+          for w in ours without; do for t in own_browsers own_files; do b=$(ls -t $PWD/$w/browser/target/debug/deps/$t-* | grep -v '\.d$' | head -1)
+            (cd $w/browser && "$b" > ../../said/$t-$w.log 2>&1); echo "$w $t: $(grep -E '^test result' said/$t-$w.log | tail -1 | grep -oE '[0-9]+ passed; [0-9]+ failed') RED: $(grep -E '^test .*FAILED' said/$t-$w.log | awk '{print $2}' | sort -u | tr '\n' ' ')" | tee -a said/check.txt; done; done
+          [ "$(grep -c '^ours .* 0 failed' said/check.txt)" = 2 ] && ! grep -q '^without .* 0 failed' said/check.txt
