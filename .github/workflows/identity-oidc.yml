@@ -7,7 +7,7 @@ permissions:
 env:
   III_TELEMETRY_ENABLED: "false"
   III_RELEASE_TAG: iii/v0.27.0 # as iii's CI pins it
-  OURS: df752eaa30ca8e428e07e3b5f04f7d6451382256
+  OURS: 210bb94a50fb9dee7fa9c18877ba9b0d16fd61b1
   # iii-hq/workers#3360, whose oauth worker signs people in for identity-oidc.
   OAUTH: 1348d2542c9f777dec7b995c39c6da2628227e79
 jobs:
