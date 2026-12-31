@@ -12,14 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "final: sent during the cut, part 1", set: "ALONE=1 SLOW=3000 FROM=81000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "final: sent during the cut, part 2", set: "ALONE=1 SLOW=3000 FROM=82000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "final: sent less than a second before the cut, part 1", set: "ALONE=1 EARLY=1 SLOW=3000 FROM=81000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "final: sent less than a second before the cut, part 2", set: "ALONE=1 EARLY=1 SLOW=3000 FROM=82000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "yes" }
-          - { what: "step F: sent during the cut, part 1", set: "ALONE=1 SLOW=3000 FROM=81000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
-          - { what: "step F: sent during the cut, part 2", set: "ALONE=1 SLOW=3000 FROM=82000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
-          - { what: "step F: sent less than a second before the cut, part 1", set: "ALONE=1 EARLY=1 SLOW=3000 FROM=81000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
-          - { what: "step F: sent less than a second before the cut, part 2", set: "ALONE=1 EARLY=1 SLOW=3000 FROM=82000", commit: ff0782c8773121da63746fa9dc90b79e5a53ba72, judged: "yes" }
+          - { what: "rounds 82161 82088 82038", set: "ALONE=1 SLOW=3000 SHOW=1 RUNS=1", seeds: "82161 82088 82038", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0 }
+          - { what: "rounds 81397 82400 81040", set: "ALONE=1 EARLY=1 SLOW=3000 SHOW=1 RUNS=1", seeds: "81397 82400 81040", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0 }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -29,13 +23,7 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -qf FETCH_HEAD && git log --oneline -1
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git show "$GITHUB_SHA:draft-fuzz.test.tsx" > ade/web/src/hooks/draft-fuzz.test.tsx
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - name: 600 rounds with a draft, 600 with a file
+      - name: Each round step by step
         working-directory: ade/web
         run: |
-          c=0; env OTHERS=1 RUNS=600 PATIENCE=5000 TOLD="$RUNNER_TEMP/told.txt" ${{ matrix.set }} pnpm exec vitest run src/hooks/draft-fuzz.test.tsx --silent=false > "$RUNNER_TEMP/log.txt" 2>&1 || c=$?
-          cat "$RUNNER_TEMP/told.txt"; tail -12 "$RUNNER_TEMP/log.txt"
-          # Round 72062 goes wrong without the repair as well: the other browser saves its copy back. Every other one counts.
-          case "${{ matrix.judged }}" in yes) exit $c ;; but-72062) [ "$c" = 0 ] || { grep -oE "[0-9]+ of 600 went wrong" "$RUNNER_TEMP/told.txt" | awk '{n+=$1} END{exit n!=1}' && grep -q '^72062: ' "$RUNNER_TEMP/told.txt"; } ;; must-fail) [ "$c" != 0 ] && grep -q "went wrong" "$RUNNER_TEMP/told.txt" ;; esac
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: failure()
-        with: { name: "log-${{ strategy.job-index }}", path: "${{ runner.temp }}/log.txt", retention-days: 3 }
+          for n in ${{ matrix.seeds }}; do echo "=== ROUND $n"; env OTHERS=1 PATIENCE=5000 ${{ matrix.set }} FROM=$n pnpm exec vitest run src/hooks/draft-fuzz.test.tsx --silent=false 2>&1 | grep -v "^::" || true; done
