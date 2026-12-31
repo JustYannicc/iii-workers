@@ -1,7 +1,7 @@
 name: A chat says who wrote, stopped and started it, and where it belongs (one pull request)
 on:
   push:
-    branches: ["proof/who-wrote-this-group-2"]
+    branches: ["proof/**"]
 permissions:
   contents: read
 env: { III_TELEMETRY_ENABLED: "false", STORYBOOK_DISABLE_TELEMETRY: "1", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9", III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
