@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: ea2d4e0be32ac2ec25dd9556229f7e59285b18d8 # with kanban.patch: f5e2ae5112ba8a6ffb62e11852aae8e7b8c275c9
+  COMMIT: ea2d4e0be32ac2ec25dd9556229f7e59285b18d8 # with kanban.patch: 68478fca39fbf67edea7c58766af863efe8d8b36
   PAGES: "kanban:kanban"
 jobs:
   measure:
@@ -41,7 +41,6 @@ jobs:
             rm -rf dist; pnpm run build && pnpm run check && mkdir -p "$RUNNER_TEMP/$how" && cp -r dist "$RUNNER_TEMP/$how/kanban"
           done
           echo "SIZE kanban $(cat "$RUNNER_TEMP/plain/kanban"/*.js | wc -c) $(cat "$RUNNER_TEMP/compiled/kanban"/*.js | wc -c)"
-          cd ../.. && pnpm exec biome check kanban/ui/src/board.tsx kanban/ui/src/board-state.ts kanban/ui/board-state.check.ts || npx --yes @biomejs/biome@2.4.10 check kanban/ui/src/board.tsx kanban/ui/src/board-state.ts kanban/ui/board-state.check.ts
       - name: Measure
         working-directory: ade/web
         run: |
@@ -54,6 +53,9 @@ jobs:
             timeout 420 node measure.mjs "$how" "$round" "$RUNNER_TEMP/pictures" $PAGES || { tail -20 "$RUNNER_TEMP/vite.log"; }
             kill $V; wait $V || true
           done; done
+      - name: Style
+        if: always()
+        run: npx --yes @biomejs/biome@2.4.10 check kanban/ui/src/board.tsx kanban/ui/src/board-state.ts kanban/ui/board-state.check.ts
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }

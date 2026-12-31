@@ -58,7 +58,7 @@ index fc79a2a694..17bd217d0e 100644
   * A board read from the worker may predate a deletion this tab saw: drop the
   * tickets that were deleted after the version it holds (and count them as
 diff --git a/kanban/ui/src/board.tsx b/kanban/ui/src/board.tsx
-index 19b065348e..70d2ac389f 100644
+index 19b065348e..6df80449ba 100644
 --- a/kanban/ui/src/board.tsx
 +++ b/kanban/ui/src/board.tsx
 @@ -24,7 +24,9 @@ import {
@@ -71,14 +71,14 @@ index 19b065348e..70d2ac389f 100644
    dropRefusal,
    flattenLanes,
    fullIndex,
-@@ -67,6 +69,7 @@ import {
-   BOARD_PAGE_ID,
+@@ -68,6 +70,7 @@ import {
    type BoardColumn,
    type BoardData,
-+  type Column,
    CONFIG_EVENT,
++  type Column,
    noteOwnWrite,
    OWN_WRITES,
+   PLAN_CHANGED_EVENT,
 @@ -815,6 +818,10 @@ export const BoardPage = withBoards(function BoardPage({
      return filtering ? `${visibleCards(column).length} of ${total}` : String(total)
    }
