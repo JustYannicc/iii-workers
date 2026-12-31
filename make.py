@@ -20,6 +20,6 @@ def job(id,name,run): return f'''  {id}:
 '''
 open('.github/workflows/proof.yml','w').write('name: Proof of public commits\non:\n  push:\n    branches: ["proof/**"]\npermissions:\n  contents: read\njobs:\n'
 +job('types','what is typed goes behind a chip: types and style',f'''          cd work/ade/web; set +e
-          npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error {F}; b=$?; npx eslint --quiet $(echo {F} | tr ' ' '\n' | grep -v test); e=$?
+          npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error {F}; b=$?; npx eslint --quiet $(for f in {F}; do case $f in *test*) ;; *) echo $f;; esac; done); e=$?
           echo "types $y $z biome $b eslint $e"; [ $((y + z + b + e)) = 0 ]''')
 +job('tests','what is typed goes behind a chip: the tests','          cd work/ade/web && npx vitest run src/components/chat'))

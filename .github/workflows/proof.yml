@@ -21,8 +21,7 @@ jobs:
       - name: Run
         run: |
           cd work/ade/web; set +e
-          npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error src/components/chat/lexical/PillArrowNavPlugin.tsx src/components/chat/lexical/PillArrowNavPlugin.test.ts src/components/chat/writing-key.ts; b=$?; npx eslint --quiet $(echo src/components/chat/lexical/PillArrowNavPlugin.tsx src/components/chat/lexical/PillArrowNavPlugin.test.ts src/components/chat/writing-key.ts | tr ' ' '
-' | grep -v test); e=$?
+          npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error src/components/chat/lexical/PillArrowNavPlugin.tsx src/components/chat/lexical/PillArrowNavPlugin.test.ts src/components/chat/writing-key.ts; b=$?; npx eslint --quiet $(for f in src/components/chat/lexical/PillArrowNavPlugin.tsx src/components/chat/lexical/PillArrowNavPlugin.test.ts src/components/chat/writing-key.ts; do case $f in *test*) ;; *) echo $f;; esac; done); e=$?
           echo "types $y $z biome $b eslint $e"; [ $((y + z + b + e)) = 0 ]
   tests:
     name: "what is typed goes behind a chip: the tests"
