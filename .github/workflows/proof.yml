@@ -1,12 +1,12 @@
-name: "What you attach, with the provider's own reason"
+name: "What you attach, with iii's main of 31 December"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: b63b7c138eae5ba59bce9698a466055a555820b7
-  BASE: 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2
+  COMMIT: 72760a3d519b99fbbaaf1641bca3f7a5bd8a4571
+  BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -20,6 +20,9 @@ jobs:
       matrix:
         part:
           - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/4" }
           - { name: tests 4, run: "pnpm exec vitest run --shard=4/4" }
           - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE $COMMIT -- . | grep -E '[.]tsx?$')" }
     steps:
@@ -36,7 +39,9 @@ jobs:
       fail-fast: false
       matrix:
         part:
+          - { name: library tests, run: "cargo test --locked --all-features --lib --no-fail-fast" }
           - { name: "clippy, format, schemas", run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; cargo test --locked --all-features --test schemas; s=$?; echo format $f, clippy $c, schemas $s; exit $((f + c + s))" }
+          - { name: scenario list, run: "cargo test --locked --manifest-path tests/integration/Cargo.toml --no-fail-fast" }
     steps:
       - run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
