@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "the new box writes, the classic one looks, and back", key: rich-classic, commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, a: rich, b: classic, judged: "yes" }
-          - { what: "the new box on both sides", key: rich-rich, commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, a: rich, b: rich, judged: "yes" }
+          - { what: "the new box writes, the classic one looks, and back", key: rich-classic, commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, a: rich, b: classic, judged: "yes" }
+          - { what: "the new box on both sides", key: rich-rich, commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, a: rich, b: rich, judged: "yes" }
           - { what: "WITHOUT the repair, only to compare: its faults don't turn this red", key: before, commit: c0c6c45770927919b744cf06b489f7f08c8d226d, a: rich, b: classic, judged: "no" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -62,15 +62,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 3", set: "SLOW=3000 FROM=73000", commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, judged: "yes" }
-          - { what: "round 72062 alone: has to be clean now", set: "RUNS=1 SLOW=3000 FROM=72062", commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, judged: "yes" }
-          - { what: "a session worker that goes away", set: "AWAY=1 SLOW=1500 FROM=80000", commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, judged: "yes" }
-          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, judged: "yes" }
+          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, judged: "yes" }
+          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, judged: "yes" }
+          - { what: "slow answers, up to 3 s, part 3", set: "SLOW=3000 FROM=73000", commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, judged: "yes" }
+          - { what: "round 72062 alone: has to be clean now", set: "RUNS=1 SLOW=3000 FROM=72062", commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, judged: "yes" }
+          - { what: "a session worker that goes away", set: "AWAY=1 SLOW=1500 FROM=80000", commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, judged: "yes" }
+          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: 21fa09523c4ec3578b3324085c38465ee66fed8a, judged: "yes" }
           - { what: "WITHOUT the repair: the test has to see it, so faults are right here", set: "SLOW=3000 FROM=71000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "must-fail" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
@@ -96,10 +96,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: web, at: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: web, at: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: web, at: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: web, at: 8a3fe2bf64cc69efc9b7ad2f8553bfaa2a76b19d, what: "style", run: "pnpm exec biome check src/hooks/lib/draft-sync.ts src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.new-draft.pr-2740.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/lib/unsent-elsewhere.ts" }
+          - { pr: web, at: 21fa09523c4ec3578b3324085c38465ee66fed8a, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: web, at: 21fa09523c4ec3578b3324085c38465ee66fed8a, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: web, at: 21fa09523c4ec3578b3324085c38465ee66fed8a, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: web, at: 21fa09523c4ec3578b3324085c38465ee66fed8a, what: "style", run: "pnpm exec biome check src/hooks/lib/draft-sync.ts src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.new-draft.pr-2740.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.stash.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/lib/unsent-elsewhere.ts" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
