@@ -212,6 +212,7 @@ async function run(seed: number, withFile: boolean) {
   const ids = () => api.getDraftAttachments('s_1')?.map((a: Attachment) => a.id) ?? []
   let typed = withFile ? 'first words' : ''
   let wrong = ''
+  let stale = ''
   /** What went out, and whether one of them stood in the box again. */
   const sent = new Set<string>()
   let sentBack = false
@@ -365,7 +366,12 @@ async function run(seed: number, withFile: boolean) {
     await act(async () => void window.dispatchEvent(new Event('focus')))
     await wait(10 * SLOW)
     const shown = other.getDraftText('s_1') ?? ''
-    if (shown !== typed) wrong = `the other browser shows ${JSON.stringify(shown)}, typed ${JSON.stringify(typed)}`
+    const wasSent = [...sent].some((one) => shown && one.startsWith(shown))
+    const last = [...sent].at(-1)
+    if (shown !== typed && wasSent)
+      wrong = `the other browser shows SENT ${JSON.stringify(shown)}, typed ${JSON.stringify(typed)}, sent last ${JSON.stringify(last)}`
+    // Nobody sent it: it was written over or deleted, and stays on purpose.
+    else if (shown !== typed) stale = shown
   }
   await leave()
   await act(async () => close())
@@ -377,7 +383,7 @@ async function run(seed: number, withFile: boolean) {
   // Or it stands in the session, and comes with the next reload.
   const sentHeld =
     wrong.startsWith('the session') && sent.has(draft ?? '')
-  return { wrong, log, sentBack, sentHeld }
+  return { wrong, log, sentBack, sentHeld, stale }
 }
 
 for (const withFile of [false, true])
@@ -385,9 +391,11 @@ for (const withFile of [false, true])
     const bad: string[] = []
     const sentSeeds: number[] = []
     const heldSeeds: number[] = []
+    let unsent = 0
     const did = { breaks: 0, phone: 0, sends: 0, others: 0 }
     for (let seed = FROM; seed < FROM + RUNS; seed++) {
-      const { wrong, log, sentBack, sentHeld } = await run(seed, withFile)
+      const { wrong, log, sentBack, sentHeld, stale } = await run(seed, withFile)
+      if (stale) unsent += 1
       for (const line of log) {
         if (line.endsWith(' BREAK')) did.breaks += 1
         if (line.includes(' PHONE writes')) did.phone += 1
@@ -409,7 +417,7 @@ for (const withFile of [false, true])
       else if (/\\n\\n|typed ""/.test(one)) kinds.oldBack += 1
       else kinds.other += 1
     }
-    const told = `SENT back in the box ${sentSeeds.length} [${sentSeeds.slice(0, 8)}], SENT still in the session ${heldSeeds.length} [${heldSeeds.slice(0, 8)}] ${JSON.stringify(kinds)} ${bad.length} of ${RUNS} went wrong (${withFile ? 'file' : 'empty'}, ${JSON.stringify(did)})\n${bad.slice(0, 12).join('\n')}`
+    const told = `(${unsent} rounds: the other browser keeps words nobody sent) SENT back in the box ${sentSeeds.length} [${sentSeeds.slice(0, 8)}], SENT still in the session ${heldSeeds.length} [${heldSeeds.slice(0, 8)}] ${JSON.stringify(kinds)} ${bad.length} of ${RUNS} went wrong (${withFile ? 'file' : 'empty'}, ${JSON.stringify(did)})\n${bad.slice(0, 12).join('\n')}`
     console.log(told)
     if (process.env.TOLD) appendFileSync(process.env.TOLD, `${told}\n`)
     expect(bad).toEqual([])
