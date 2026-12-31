@@ -1,45 +1,43 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { chats } from "./chats.ts";
 import { InvalidWindow, list, SettingsNotReady } from "./contracts.ts";
-import type { Contribution, Window } from "./contracts.ts";
 import { github } from "./github.ts";
 import { settings } from "./settings.ts";
-import { snapshot } from "./snapshots.ts";
+import { waiting } from "./waiting.ts";
 
-const t3Activity = (_window: Window): Contribution => ({
-  items: [],
-  coverage: { source: "t3", status: "unknown", reason: "not_connected" },
-});
+/** A time that names its zone, in Unix milliseconds; without one it would be read as this machine's. */
+const parse = (text: string) =>
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u.test(
+    text
+  )
+    ? Date.parse(text)
+    : Number.NaN;
 
-export const listLive = implement(list, (window) =>
+export const listLive = implement(list, ({ from, to }) =>
   Effect.gen(function* activity() {
     const log = yield* EvlogLogger;
     if (!(yield* settings.loaded)) {
       return yield* new SettingsNotReady({});
     }
     const { maximumHours, github: scopes } = yield* settings.get;
+    const window = { from: parse(from), to: parse(to) };
     const span = window.to - window.from;
-    log.set({ interval_ms: span });
-    if (span <= 0 || span > maximumHours * 3_600_000) {
+    // Not a number compares false with everything.
+    if (!(span > 0 && span <= maximumHours * 3_600_000 && window.from >= 0)) {
       return yield* new InvalidWindow({ maximumHours });
     }
-    const [stock, forge] = yield* Effect.all(
-      [snapshot(window), github(scopes, window)],
-      { concurrency: 2 }
+    const parts = yield* Effect.all(
+      [chats(window), waiting(window), github(scopes, window)],
+      { concurrency: 3 }
     );
-    const t3 = t3Activity(window);
-    const coverage = [...stock.coverage, forge.coverage, t3.coverage];
-    const unique = new Map(
-      [...stock.items, ...forge.items, ...t3.items].map((item) => [
-        item.id,
-        item,
-      ])
-    );
-    const items = [...unique.values()].toSorted(
-      (a, b) => a.at - b.at || a.id.localeCompare(b.id)
-    );
-    log.set({ items: items.length, coverage });
+    const items = parts
+      .flatMap((part) => part.items)
+      .toSorted((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+      .map((item) => ({ ...item, at: new Date(item.at).toISOString() }));
+    const coverage = parts.map((part) => part.coverage);
+    log.set({ interval_ms: span, items: items.length, coverage });
     return { items, coverage };
   })
 );
