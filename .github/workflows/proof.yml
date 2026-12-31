@@ -23,6 +23,7 @@ jobs:
           - { worker: harness-tui, what: the chat titles, commit: 388f636d36d27ccc729ba7e23a013c10e8850f1f }
           - { worker: provider-claude-code, what: the chat titles, commit: 388f636d36d27ccc729ba7e23a013c10e8850f1f }
           - { worker: home, what: the chat titles, commit: 388f636d36d27ccc729ba7e23a013c10e8850f1f }
+          - { worker: llm-router, what: the kinds of text, commit: b44d0b18eb2538962628ef21ea36a2024f89fba3 }
           - { worker: harness, what: the switches, commit: ab5eafd39e28cde6df8749422dd0c9aaa24fb6f1 }
           - { worker: harness, what: the switches and their page, commit: 5ec64c0a603dbe16c278bb77125cff3d83dbc915 }
           - { worker: iii-directory, what: the switches, commit: ab5eafd39e28cde6df8749422dd0c9aaa24fb6f1 }
