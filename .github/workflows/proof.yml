@@ -1,0 +1,73 @@
+name: The console's, the shell's and the runners' rows say what was done
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: e6fa792b7f5b132535c8ad7c350bbd1eaa766e08
+  BASE: 7d05b7027b323c85d5da3e685e8e9cbd2b4589c0
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  III_URL: "ws://127.0.0.1:9"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  console:
+    name: "the console, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: tests 1 of 2, run: "pnpm exec vitest run --shard=1/2" }
+          - { name: tests 2 of 2, run: "pnpm exec vitest run --shard=2/2" }
+          - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: design rules, run: "pnpm lint:design" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $BASE && git checkout -q $COMMIT
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  pages:
+    name: "the page builds and passes, ${{ matrix.worker }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [ide, code-runner, sandbox-code-runner, acp-client]
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - run: pnpm --dir ${{ matrix.worker }}/ui build
+      - if: always()
+        run: pnpm --dir ${{ matrix.worker }}/ui test
+  labels:
+    name: the words for Claude Code's calls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT && (rustup show active-toolchain || rustup toolchain install)
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" provider-claude-code
+      - run: cargo fmt --all -- --check
+        working-directory: provider-claude-code
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: provider-claude-code
+      - run: cargo test --locked --all-features labels
+        working-directory: provider-claude-code
+  words:
+    name: iii's own check of the words
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
+      - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
