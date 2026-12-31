@@ -1,4 +1,4 @@
-name: identity-oidc on iii's main of 31 December, and Keycloak
+name: identity-oidc with the real oauth in its end-to-end test, and Keycloak
 on:
   push:
     branches: ["proof/**"]
@@ -6,10 +6,10 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  III_RELEASE_TAG: iii/v0.28.1
-  OURS: 6c4e921d50ae69cd59c1ddf87a8dd8b402d3055b
+  III_RELEASE_TAG: iii/v0.27.0 # as iii's CI pins it
+  OURS: df752eaa30ca8e428e07e3b5f04f7d6451382256
   # iii-hq/workers#3360, whose oauth worker signs people in for identity-oidc.
-  OAUTH: 0b1ecfcf4413525334f6e8fe7788eec9fac330d4
+  OAUTH: 1348d2542c9f777dec7b995c39c6da2628227e79
 jobs:
   build:
     strategy:
@@ -39,7 +39,6 @@ jobs:
     name: format, clippy, tests and two teams on real engines
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env: { III_RELEASE_TAG: iii/v0.27.0 } # as iii's CI pins it
     steps:
       - name: Get the commit
         run: |
@@ -62,11 +61,12 @@ jobs:
         env: { III_E2E_REQUIRE: "1" }
         run: |
           set -euo pipefail
-          export III_IDENTITY_BIN="$GITHUB_WORKSPACE/programs/identity" III_SECRETS_BIN="$GITHUB_WORKSPACE/programs/secrets"
+          for name in identity secrets oauth http; do export "III_${name^^}_BIN=$GITHUB_WORKSPACE/programs/$name"; done
           rustup show active-toolchain || rustup toolchain install
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked --all-features
+          for _ in 1 2 3 4; do cargo test --locked --all-features --test e2e; done
   try:
     needs: build
     strategy:
@@ -77,11 +77,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - name: Get the script
+      - name: Get the commit
         run: |
           git init -q .
-          for i in 1 2 3 4 5; do git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && break; sleep $((i * 5)); done
-          git checkout -q FETCH_HEAD
+          for i in 1 2 3 4 5; do git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$OURS" && break; sleep $((i * 5)); done
+          git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { pattern: "program-*", path: programs, merge-multiple: true }
       - name: Install the engine
@@ -99,32 +99,11 @@ jobs:
             value=$(openssl rand -hex 32); echo "::add-mask::$value"; echo "$name=$value" >> "$GITHUB_ENV"
           done
           node --version
-          for i in 1 2 3 4 5; do npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/sdk" iii-sdk@0.28.0 && break; sleep $((i * 5)); done
-      - name: Start Keycloak
-        if: matrix.provider == 'keycloak'
-        run: |
-          for i in 1 2 3 4 5; do docker pull -q quay.io/keycloak/keycloak:26.8.4 && break; sleep $((i * 5)); done
-          docker run -d --name provider --network host -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
-            quay.io/keycloak/keycloak:26.8.4 start-dev --http-host=127.0.0.1
-      - name: Start Authentik
-        if: matrix.provider == 'authentik'
-        run: |
-          image=ghcr.io/goauthentik/server:2026.11.1
-          for i in 1 2 3 4 5; do docker pull -q "$image" && docker pull -q postgres:16-alpine && break; sleep $((i * 5)); done
-          docker network create ak
-          docker run -d --name database --network ak -e POSTGRES_DB=authentik -e POSTGRES_USER=authentik -e POSTGRES_PASSWORD="$DATABASE_PASSWORD" postgres:16-alpine
-          for _ in $(seq 40); do docker exec database pg_isready -h 127.0.0.1 -U authentik -d authentik && break; sleep 1; done
-          settings=(-e AUTHENTIK_POSTGRESQL__HOST=database -e AUTHENTIK_POSTGRESQL__NAME=authentik -e AUTHENTIK_POSTGRESQL__USER=authentik
-            -e AUTHENTIK_POSTGRESQL__PASSWORD="$DATABASE_PASSWORD" -e AUTHENTIK_SECRET_KEY="$SERVER_KEY" -e AUTHENTIK_BOOTSTRAP_PASSWORD="$ADMIN_PASSWORD"
-            -e AUTHENTIK_BOOTSTRAP_TOKEN="$ADMIN_TOKEN" -e AUTHENTIK_BOOTSTRAP_EMAIL=admin@example.com -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false
-            -e AUTHENTIK_WEB__BASE_URL=http://127.0.0.1:9000)
-          # The helper sets up the database, and the server gives up while it does: so the server comes after it.
-          docker run -d --restart unless-stopped --name helper --network ak --shm-size 512m "${settings[@]}" "$image" worker
-          for _ in $(seq 100); do docker exec helper ak healthcheck >/dev/null 2>&1 && { echo "the helper is up after $SECONDS s"; break; }; sleep 3; done
-          docker run -d --restart unless-stopped --name provider --network ak --shm-size 512m -p 127.0.0.1:9000:9000 "${settings[@]}" "$image" server
+          for i in 1 2 3 4 5; do npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/sdk" iii-sdk@0.27.0 && break; sleep $((i * 5)); done
+      - name: Start the provider
+        run: identity-oidc/tests/providers/start.sh ${{ matrix.provider }}
       - name: Try it
-        run: |
-          PROVIDER=${{ matrix.provider }} PROVIDER_AT=http://127.0.0.1:8081 RELAY='http://127.0.0.1:8081 http://127.0.0.1:8080' ENGINE_BIN=$III_ENGINE_BIN WORKERS=$PWD/programs SDK_DIR=$RUNNER_TEMP/sdk/node_modules/iii-sdk timeout 1800 node trial/try.mjs
+        run: PROVIDER=${{ matrix.provider }} ENGINE_BIN=$III_ENGINE_BIN WORKERS=$PWD/programs SDK_DIR=$RUNNER_TEMP/sdk/node_modules/iii-sdk timeout 1800 node identity-oidc/tests/providers/try.mjs
       - name: What the provider said
         if: failure()
-        run: for name in $(docker ps -a --format '{{.Names}}'); do echo "== $name"; docker inspect -f "restarts={{.RestartCount}} {{.State.Status}}" "$name"; docker logs "$name" 2>&1 | grep -iE "error|warn|exception|traceback|exited" | cut -c1-1500 | tail -40 || true; done
+        run: docker logs provider 2>&1 | grep -iE "error|warn|exception" | cut -c1-1500 | tail -40 || true
