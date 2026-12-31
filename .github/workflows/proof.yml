@@ -14,20 +14,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [test, typecheck, style]
+        what: [test, typecheck, style, repeat]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 605ad2db4bd372f8add48f065ff1133a1a84232e && git checkout -q 605ad2db4bd372f8add48f065ff1133a1a84232e
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ec97e9077dcf141b601ee31b61b0d8871befda76 && git checkout -q ec97e9077dcf141b601ee31b61b0d8871befda76
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - if: matrix.what != 'style'
+      - if: matrix.what == 'repeat'
+        name: The form's tests 30 times on a machine that is busy
+        working-directory: ade/web
+        run: |
+          for _ in $(seq $(($(nproc) * 3))); do (while :; do :; done) & done
+          for n in $(seq 30); do pnpm exec vitest run src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx > /tmp/out 2>&1 || { cat /tmp/out; echo "red in round $n"; exit 1; }; done
+          grep -E "Tests " /tmp/out; kill $(jobs -p)
+      - if: matrix.what == 'test' || matrix.what == 'typecheck'
         run: pnpm --filter chat-app ${{ matrix.what }}
       - if: matrix.what == 'style'
         run: |
           f=0; pnpm --filter chat-app lint:design || f=1
-          (cd ade/web && pnpm exec biome check src/components/chat/ProviderConfigurationPanel.test.tsx src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/form-handoff.test.tsx src/pages/Configuration/lib/schema/secret.test.ts src/pages/Configuration/lib/schema/secret.ts src/pages/Configuration/tabs/WorkersTab/ConflictNotice.tsx src/pages/Configuration/tabs/WorkersTab/SaveBar.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/api.ts src/pages/Configuration/tabs/WorkersTab/errors.ts src/pages/Configuration/tabs/WorkersTab/hooks.test.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/tabs/WorkersTab/merge.test.ts src/pages/Configuration/tabs/WorkersTab/merge.ts src/pages/Workers/components/WorkerConfigurationPanel.test.tsx) || f=1
+          (cd ade/web && pnpm exec biome check src/components/chat/ProviderConfigurationPanel.test.tsx src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/form-handoff.test.tsx src/pages/Configuration/lib/schema/secret.test.ts src/pages/Configuration/lib/schema/secret.ts src/pages/Configuration/tabs/WorkersTab/ConflictNotice.tsx src/pages/Configuration/tabs/WorkersTab/SaveBar.tsx src/pages/Configuration/tabs/WorkersTab/replaced.ts e2e/settings-changed-elsewhere.spec.ts src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/api.ts src/pages/Configuration/tabs/WorkersTab/errors.ts src/pages/Configuration/tabs/WorkersTab/hooks.test.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/tabs/WorkersTab/merge.test.ts src/pages/Configuration/tabs/WorkersTab/merge.ts src/pages/Workers/components/WorkerConfigurationPanel.test.tsx) || f=1
           sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh || f=1
           exit $f
   old:
@@ -35,7 +42,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 605ad2db4bd372f8add48f065ff1133a1a84232e c3c672c9c5ca288c470288c0261b45d3e5c886be && git checkout -q 605ad2db4bd372f8add48f065ff1133a1a84232e
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ec97e9077dcf141b601ee31b61b0d8871befda76 c3c672c9c5ca288c470288c0261b45d3e5c886be && git checkout -q ec97e9077dcf141b601ee31b61b0d8871befda76
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
