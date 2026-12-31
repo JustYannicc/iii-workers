@@ -193,13 +193,21 @@ export const readEach = <
   return { read, unread: items.length - read.length };
 };
 
-/** The person's lists. `createdAt` is missing for a visitor's. */
+/**
+ * A list's id. Whether the shop says it as text or as a number has not been seen, so both are read,
+ * and it goes back to the shop the way it came (checkout, whose requests are guesses, says it as text). One that `web-sessions` withheld fails here: no list
+ * can be asked for by the blank.
+ */
+export const ListId = Schema.Union([Id, Schema.Int]);
+export type ListId = typeof ListId.Type;
+
+/** The person's lists. `createdAt` is missing for a visitor's, and so is the id. */
 export const ListOverview = Schema.Array(
   Schema.Struct({
     collaborators: maybe(Schema.Array(Schema.Unknown)),
     createdAt: maybe(Schema.String),
     itemsCount: Schema.Int,
-    shoppingListId: Id,
+    shoppingListId: ListId,
     shoppingListName: Schema.String,
   })
 );
@@ -226,7 +234,7 @@ export const ListDetails = Schema.Struct({
     Schema.Struct({ id: maybe(Schema.Int), items: Schema.Array(WireItem) })
   ),
   name: Schema.String,
-  shoppingListId: Id,
+  shoppingListId: ListId,
   // The products' total as the online shop estimates it, in francs.
   totals: maybe(
     Schema.Struct({

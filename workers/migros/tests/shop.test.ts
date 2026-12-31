@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Duration, Effect, Fiber, Layer } from "effect";
+import { Duration, Effect, Fiber, Layer, Predicate } from "effect";
 import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
@@ -529,7 +529,7 @@ test("an answer in another shape names the fields that do not fit, never what th
   assert.ok(result.failure instanceof UnexpectedAnswer);
   assert.match(
     result.failure.message,
-    /at \*\.itemsCount, \*\.shoppingListId, \*\.shoppingListName/u
+    /at \*\.itemsCount: text, \*\.shoppingListId: missing, \*\.shoppingListName: a number\)/u
   );
   assert.ok(!result.failure.message.includes("private"));
 });
@@ -553,6 +553,110 @@ const shopSaying = (
       ),
   };
 };
+
+test("a list whose id web-sessions withheld is said to be that, not another shape", async () => {
+  const list = { itemsCount: 0, shoppingListName: "Some list" };
+  const result = await withShop(
+    () => call(listLists, {}).pipe(Effect.flip),
+    shopSaying("/lists/overview", {
+      body: [{ ...list, shoppingListId: "[withheld]" }],
+      status: 200,
+    })
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.match(
+    result.success.message,
+    /\(at \*\.shoppingListId: withheld by web-sessions\)/u
+  );
+});
+
+/** The stand-in's own names for its lists, and the numbers a shop could give them instead. */
+const NUMBERED = [
+  ["cart1", 71],
+  ["usual1", 72],
+] as const;
+
+const NUMBER_OF = new Map<Schema.Json | undefined, number>(NUMBERED);
+const NAME_OF = new Map<Schema.Json | undefined, string>(
+  NUMBERED.flatMap(([name, number]) => [
+    [number, name],
+    // In a query a number is text.
+    [String(number), name],
+  ])
+);
+
+const isRecord = (value: Schema.Json): value is Schema.JsonObject =>
+  Predicate.isObject(value);
+
+/** A value with every `shoppingListId` in it said the other way. */
+const withListIds = (
+  value: Schema.Json,
+  said: ReadonlyMap<Schema.Json | undefined, Schema.Json>
+): Schema.Json => {
+  if (Array.isArray(value)) {
+    return value.map((each: Schema.Json) => withListIds(each, said));
+  }
+  if (!isRecord(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, each]) => [
+      key,
+      key === "shoppingListId"
+        ? (said.get(each) ?? each)
+        : withListIds(each, said),
+    ])
+  );
+};
+
+test("a shop that numbers its lists is read all the same, and is asked by the number it gave", async () => {
+  const shop = makeShop({ today: TODAY });
+  const asked: (typeof json.input.Type)[] = [];
+  const result = await withShop(
+    () =>
+      Effect.gen(function* reading() {
+        const { lists } = yield* call(listLists, {});
+        const usual = yield* call(viewList, { list: "72" });
+        const cart = yield* call(setInCart, {
+          product: "100000004",
+          quantity: 2,
+        });
+        return { cart, lists, usual };
+      }),
+    {
+      shop,
+      webSessions: (input) => {
+        asked.push(input);
+        const { shoppingListId, ...query } = input.query ?? {};
+        const name = NAME_OF.get(shoppingListId);
+        return throughShop(
+          shop,
+          []
+        )({
+          ...input,
+          body: withListIds(input.body ?? null, NAME_OF),
+          query:
+            name === undefined ? query : { ...query, shoppingListId: name },
+        }).pipe(
+          Effect.map((answer) => ({
+            ...answer,
+            body: withListIds(answer.body, NUMBER_OF),
+          }))
+        );
+      },
+    }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { cart, lists, usual } = result.success;
+  assert.deepEqual(lists.map(({ id }) => id).toSorted(), ["71", "72"]);
+  assert.equal(usual.id, "72");
+  assert.equal(
+    cart.lines.find((line) => line.product.id === "100000004")?.quantity,
+    2
+  );
+  const change = asked.find(({ method }) => method === "PUT");
+  assert.partialDeepStrictEqual(change?.body, { shoppingListId: 71 });
+});
 
 test("several lists without a date are no guess at which one is the cart", async () => {
   const list = { itemsCount: 0, shoppingListName: "Some list" };

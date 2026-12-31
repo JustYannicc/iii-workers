@@ -1,13 +1,14 @@
 // Every call this worker makes, as the shop's own web app makes it. The search, product cards,
 // details and offers are written from what the real shop answered a visitor; the lists, the cart,
-// addresses, slots, orders and Cumulus from the shop's own scripts, read on 26 December 2026,
-// which no customer's answer has confirmed yet. The rest is `guessed`: this worker's best guess,
+// addresses, slots, orders and Cumulus from the shop's own scripts, read on 26 December 2026. A
+// customer's answer has confirmed the addresses and the list of orders so far (README). The rest is `guessed`: this worker's best guess,
 // answered by the stand-in alone and never sent to the real shop, and to be replaced by what the
 // shop's own pages call.
 import type { ApprovedJson } from "web-sessions/site";
 
 import { ACCOUNT_SITE } from "../route.ts";
 import type { ShopRequest } from "../route.ts";
+import type { ListId } from "./wire.ts";
 
 type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 
@@ -106,14 +107,14 @@ export const routes = {
 
   // Shopping lists, and the cart, which is one of them (src/cart.ts). From the shop's own scripts.
   lists: (account?: string) => as(account, "GET", `${LIST}/v1/lists/overview`),
-  list: (account: string | undefined, id: string) =>
+  list: (account: string | undefined, id: ListId) =>
     as(account, "GET", `${LIST}/v2/list/details`, {
       query: { shoppingListId: id },
     }),
   // The items' `id` is the `uid` a search gives.
   setItems: (
     account: string | undefined,
-    id: string,
+    id: ListId,
     items: readonly unknown[]
   ) =>
     as(account, "PUT", `${LIST}/v3/items`, {

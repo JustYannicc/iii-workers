@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
+import type { WideEvent } from "evlog";
 import { call, CallFailed } from "iii-effect";
 import { test } from "vitest";
 import type { json } from "web-sessions/contracts";
@@ -351,6 +352,52 @@ test("when none of the five could be raised, the others are not lost with them",
   );
   assert.ok(result._tag === "Success", String(result));
   assert.deepEqual(more, [4, 4, 4, 4, 4]);
+});
+
+/** What each look logged, by its level. */
+const loggedBy = (looks: readonly WideEvent[]) =>
+  looks.map(({ requestLogs }) =>
+    Array.isArray(requestLogs)
+      ? requestLogs.map(({ level, message }) => `${level}: ${message}`)
+      : []
+  );
+
+test("a part of the look that keeps failing is logged once, and once more when it is over", async () => {
+  const shop = makeShop({ today: TODAY });
+  let fits = false;
+  const looks: WideEvent[] = [];
+  const result = await withShop(
+    (world) =>
+      Effect.gen(function* looking() {
+        yield* lookNow;
+        yield* lookNow;
+        fits = true;
+        yield* lookNow;
+        yield* lookNow;
+        looks.push(...eventOf(world, watchCheck.id));
+      }),
+    {
+      shop,
+      webSessions: (input) =>
+        throughShop(
+          shop,
+          []
+        )(input).pipe(
+          Effect.map((answer) =>
+            fits || !input.path.endsWith("/lists/overview")
+              ? answer
+              : { ...answer, body: [{ itemsCount: 0, shoppingListName: "x" }] }
+          )
+        ),
+    }
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(loggedBy(looks), [
+    ["warn: looking at cart of the default account failed: UnexpectedAnswer"],
+    [],
+    ["info: looking at cart of the default account works again"],
+    [],
+  ]);
 });
 
 test("a watch for an address and a postcode at once is refused", async () => {

@@ -35,7 +35,7 @@ import {
   toProduct,
   WireProduct,
 } from "./migros/wire.ts";
-import type { WireItem } from "./migros/wire.ts";
+import type { ListId, WireItem } from "./migros/wire.ts";
 import { settings } from "./settings.ts";
 
 const note = noteOn("cart");
@@ -131,7 +131,10 @@ export const readCart = (account: string | undefined) =>
   Effect.gen(function* readTheCart() {
     const id = yield* cartId(account);
     const request = routes.list(account, id);
-    const list = yield* ask(request, ListDetails, { id, what: "cart" });
+    const list = yield* ask(request, ListDetails, {
+      id: String(id),
+      what: "cart",
+    });
     return { id, items: itemsOf(list), list };
   });
 
@@ -155,7 +158,7 @@ interface Change {
 /** Set each changed item in the cart; the shop answers with the whole cart. */
 const change = (
   account: string | undefined,
-  id: string,
+  id: ListId,
   changes: readonly Change[]
 ) =>
   ask(
@@ -282,7 +285,7 @@ export const listListsLive = implement(listLists, ({ account }) =>
   ask(routes.lists(account), ListOverview).pipe(
     Effect.map((lists) => ({
       lists: lists.map((list) => ({
-        id: list.shoppingListId,
+        id: String(list.shoppingListId),
         items: list.itemsCount,
         name: list.shoppingListName,
         // The owner is one of them.
@@ -300,7 +303,7 @@ export const viewListLive = implement(viewList, ({ account, list }) =>
     const details = yield* readList(account, list);
     const { others, sold, unavailable } = yield* readItems(details);
     return {
-      id: details.shoppingListId,
+      id: String(details.shoppingListId),
       items: sold.map(({ item, product }) => ({
         ...given("note", item.note),
         product,
@@ -319,7 +322,7 @@ export const listToCartOnceConfirmed = ({
 }: typeof listToCart.input.Type) =>
   Effect.gen(function* listIntoCart() {
     // Added to itself, the cart would double.
-    if (list === (yield* cartId(account))) {
+    if (list === String(yield* cartId(account))) {
       return yield* cartOf(account);
     }
     const details = yield* readList(account, list);
