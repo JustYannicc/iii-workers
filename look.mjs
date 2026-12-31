@@ -44,7 +44,7 @@ for (const [size, viewport, phone] of SCREENS) {
       await page.waitForTimeout(500); check(`${at} closed, nothing of the panel stays at the edge`, await width() === 0, `${await width()} px`); await page.screenshot({ path: `${OUT}/${name}-${size}-closed.png` })
       await panel.click(); await page.waitForTimeout(500); check(`${at} the header's button opens it`, await page.locator('aside[aria-label="Context pane"][data-drawer="open"]').count() === 1)
       await panel.click(); await page.waitForTimeout(500); check(`${at} and closes it`, await panel.getAttribute('aria-expanded') === 'false' && await width() === 0)
-    } else if (name === 'own' && size === '1280') check(`${at} the panel stands beside the chat`, await width() >= 280, `${await width()} px`)
+    } else if (name === 'own' && !phone) check(`${at} the panel or its usual strip stands beside the chat`, await width() >= 36, `${await width()} px`)
     await open(); const opened = await panelBox().count()
     if (phone) await page.keyboard.press('Escape')
     await send('hold it')

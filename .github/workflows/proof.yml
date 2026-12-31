@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - &code
-        run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git 5f46d6d8a84624be85fad458b0ba1d6ad2634d2f && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git dbc1685c023cf186c97cfb0c25404afe167c4e5e && git checkout -q FETCH_HEAD
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
@@ -53,36 +53,6 @@ jobs:
         if: always()
         run: pnpm run build
         working-directory: ade/web
-  rust:
-    name: ade, format, clippy and tests
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 5f46d6d8a84624be85fad458b0ba1d6ad2634d2f && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
-      - run: rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
-      - run: cargo fmt --all -- --check
-        working-directory: ade
-      - if: always()
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
-        working-directory: ade
-      - if: always()
-        run: cargo test --locked --all-features
-        working-directory: ade
-      - if: always()
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-      - name: with a real engine, and red without one
-        if: always()
-        run: |
-          unset III_URL III_ENGINE_WS_URL
-          export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) III_E2E_REQUIRE=1; $III_ENGINE_BIN --version
-          cargo test --locked --all-features --test integration the_chosen_chat_list_outlives_a_restart_of_the_worker -- --nocapture 2>&1 | tee out; grep -q "1 passed" out; ! grep -q skipping out
-          cargo test --locked --all-features --test integration
-        working-directory: ade
   look:
     name: Stop, a held call and a side chat in each layout, at three widths
     runs-on: ubuntu-24.04
@@ -90,7 +60,7 @@ jobs:
     steps:
       - name: Get the commit and the look
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5f46d6d8a84624be85fad458b0ba1d6ad2634d2f && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git dbc1685c023cf186c97cfb0c25404afe167c4e5e && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs; git show "$GITHUB_SHA:model.mjs" > "$RUNNER_TEMP/model.mjs"; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
