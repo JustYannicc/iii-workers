@@ -9,90 +9,13 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  router-page:
-    name: the router's page with the settings for texts, types, tests, build, style
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f080dffa91fdc4519b0df30570cb5306447684ae && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: llm-router/ui
-        shell: bash {0}
-        run: |
-          pnpm exec tsc --noEmit; a=$?
-          pnpm test; b=$?
-          pnpm run build; c=$?
-          npx --yes @biomejs/biome@2.4.10 check src/writing page.tsx styles.css; d=$?
-          echo "types $a, tests $b, build $c, style $d"; exit $((a + b + c + d))
-  phrases:
-    name: ade/web with the phrases that light up, tests ${{ matrix.part }} of 4
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a66abdd9719ca915be5c17cbba1016dd603a8194 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run --shard=${{ matrix.part }}/4
-      - name: types and style, also after a red test
-        if: always() && matrix.part == 1
-        working-directory: ade/web
-        shell: bash {0}
-        run: |
-          pnpm typecheck; a=$?
-          pnpm exec biome check e2e/skill-phrases.fixture.tsx e2e/skill-phrases.spec.ts src/components/chat/ChatView.tsx src/components/chat/composer/host.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/SkillPhraseCard.tsx src/components/chat/composer/tiptap/extensions.ts src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/skill-phrases.test.tsx src/components/chat/composer/tiptap/skill-phrases.ts src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/queue-history.ts src/components/chat/use-queued-edits.test.tsx src/components/chat/use-queued-edits.ts src/lib/backend/directory-prompts.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/phrase-words.ts src/lib/quoted-ranges.test.ts src/lib/quoted-ranges.ts src/lib/skill-phrase-source.ts src/lib/skill-phrases.test.ts src/lib/skill-phrases.ts src/lib/slash-commands.test.ts src/lib/slash-commands.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts vite.config.ts; b=$?
-          echo "types $a, style $b"; exit $((a + b))
-      - name: the phrases in Chromium, also after a red test
-        if: always() && matrix.part == 2
-        working-directory: ade/web
-        run: |
-          pnpm exec playwright install --with-deps chromium
-          pnpm exec playwright test e2e/skill-phrases.spec.ts --project=chromium || pnpm exec playwright test e2e/skill-phrases.spec.ts
-  phrases-worker:
-    name: iii-directory with the phrases, all tests, Clippy, its page
-    runs-on: ubuntu-24.04
-    timeout-minutes: 80
-    env: { SKIP_UI_BUILD: "1" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 516903bd03ea340cefb5329dfdffb2be9e201912 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" iii-directory
-      - working-directory: iii-directory/ui
-        run: pnpm exec tsc --noEmit && pnpm test
-      - name: The engine, with an address for the tests that want one
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
-          BIN="$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)"
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 49234 }\n' > config.yaml
-          nohup "$BIN" --no-update-check --config config.yaml > engine.log 2>&1 &
-          for i in $(seq 40); do (echo > /dev/tcp/127.0.0.1/49234) 2>/dev/null && break; sleep 0.5; done
-          (echo > /dev/tcp/127.0.0.1/49234) || { cat engine.log; exit 1; }
-          echo "III_ENGINE_BIN=$BIN" >> "$GITHUB_ENV"; echo "III_ENGINE_WS_URL=ws://127.0.0.1:49234" >> "$GITHUB_ENV"
-      - working-directory: iii-directory
-        shell: bash {0}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast; b=$?
-          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
-          echo "formatting $a, tests $b, Clippy $c"
-          exit $((a + b + c))
   goal:
     name: harness with /goal on the newest queue, all tests, Clippy
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d0ce2ad2e69efaaa1654230e270797bb2df4ee3 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2cfaf2ee885305bbd1859a2cef066d9d3213b985 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness
@@ -114,39 +37,81 @@ jobs:
   goal-page:
     name: ade/web with /goal and /clear on the newest queue, tests ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 45
     strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d0ce2ad2e69efaaa1654230e270797bb2df4ee3 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2cfaf2ee885305bbd1859a2cef066d9d3213b985 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: |
           node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run --shard=${{ matrix.part }}/4
-      - name: types and style, also after a red test
+          pnpm exec vitest run  --shard=${{ matrix.part }}/4
+      - name: iii's design lint, and types
         if: always() && matrix.part == 1
-        working-directory: ade/web
         shell: bash {0}
         run: |
-          pnpm typecheck; a=$?
-          pnpm exec biome check e2e/fresh-session.spec.ts e2e/goal-line.spec.ts e2e/slash-menu.spec.ts e2e/worker-commands.spec.ts src/components/chat/ChatPanel.tsx src/components/chat/ChatView.agent-options.test.tsx src/components/chat/ChatView.fresh-session.test.tsx src/components/chat/ChatView.paused-queue.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/Composer.tsx src/components/chat/FreshSession.tsx src/components/chat/GoalLine.test.tsx src/components/chat/GoalLine.tsx src/components/chat/held-queue.test.ts src/components/chat/held-queue.ts src/components/chat/lexical/FlipMenu.tsx src/components/chat/lexical/MentionRow.tsx src/components/chat/lexical/MentionsPlugin.test.ts src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/LexicalShell.tsx src/components/chat/lexical/SlashCommandsPlugin.dom.test.tsx src/components/chat/lexical/SlashCommandsPlugin.test.ts src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/WorkerMentions.test.tsx src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/TranscriptDivider.tsx src/components/chat/use-chat-commands.test.tsx src/components/chat/use-chat-commands.ts src/components/chat/use-queued-edits.ts src/hooks/derive-title.test.ts src/hooks/use-conversations.ts src/lib/backend/claude-accounts.store.test.tsx src/lib/backend/claude-accounts.ts src/lib/backend/directory-prompts.ts src/lib/backend/real-clear.test.ts src/lib/backend/real-message-input.test.ts src/lib/backend/real.ts src/lib/backend/types.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/chat-handoff.test.ts src/lib/chat-handoff.ts src/lib/composer-insert.ts src/lib/export-session.ts src/lib/fresh-session.test.ts src/lib/fresh-session.ts src/lib/goal.test.ts src/lib/goal.ts src/lib/harnesses.ts src/lib/mentions/at-trigger.ts src/lib/mention-search.ts src/lib/mentions/menu.test.ts src/lib/mentions/menu.ts src/lib/search-ranking.ts src/lib/sessions/entry-mapper.test.ts src/lib/sessions/entry-mapper.ts src/lib/slash-commands.test.ts src/lib/slash-commands.ts src/lib/slash-lists.dom.test.tsx src/lib/slash-lists.test.ts src/lib/slash-lists.ts src/lib/slash-search.test.ts src/lib/slash-search.ts src/lib/worker-commands.test.ts src/lib/worker-commands.ts src/types/chat.ts; b=$?
-          echo "types $a, style $b"; exit $((a + b))
-  menu:
-    name: ade/web with /side in other agents' chats, the chat's tests, types, style
+          pnpm --filter chat-app lint:design; a=$?
+          (cd ade/web && pnpm typecheck); b=$?
+          echo "types $b, design $a"; exit $((a + b))
+  clear-page:
+    name: ade/web with /clear alone, the chat's tests, design lint, types
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 441ab15a7f84ffa43a5fbe6e79e9886de262784f && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0c4ebff3946f05dc02f2e9db791c9bc83b48061d && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
-        shell: bash {0}
         run: |
           node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run src/components/chat src/lib/harnesses.test.ts; a=$?
-          pnpm typecheck; b=$?
-          pnpm exec biome check src/components/chat/use-chat-commands.ts src/components/chat/use-chat-commands.test.tsx src/components/chat/ChatView.tsx src/lib/harnesses.ts src/lib/harnesses.test.ts; c=$?
-          echo "tests $a, types $b, style $c"; exit $((a + b + c))
+          pnpm exec vitest run src/components/chat
+      - name: iii's design lint, and types
+        if: always()
+        shell: bash {0}
+        run: |
+          pnpm --filter chat-app lint:design; a=$?
+          (cd ade/web && pnpm typecheck); b=$?
+          echo "types $b, design $a"; exit $((a + b))
+  phrases:
+    name: ade/web with the phrases that light up, the chat's tests, design lint, types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6a0082eaf36ba8e401ad3092d22b32c4371e05a4 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec vitest run src/components/chat src/lib/skill-phrases.test.ts
+      - name: iii's design lint, and types
+        if: always()
+        shell: bash {0}
+        run: |
+          pnpm --filter chat-app lint:design; a=$?
+          (cd ade/web && pnpm typecheck); b=$?
+          echo "types $b, design $a"; exit $((a + b))
+  titles:
+    name: ade/web with the chat titles, the sidebar's tests, design lint, types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3f159e0f91458a55981ba250f844ca652f3d1730 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec vitest run src/components/sidebar src/lib/title-regeneration.test.tsx
+      - name: iii's design lint, and types
+        if: always()
+        shell: bash {0}
+        run: |
+          pnpm --filter chat-app lint:design; a=$?
+          (cd ade/web && pnpm typecheck); b=$?
+          echo "types $b, design $a"; exit $((a + b))
