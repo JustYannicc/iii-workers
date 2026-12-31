@@ -12,14 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "last version: typed, saved, then the lid closes", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=300 FROM=96000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "no" }
-          - { what: "last version: typed without a connection", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 LATE=1 SLOW=300 FROM=96000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "no" }
-          - { what: "last version: as the first, but the phone's page never looks", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 NOLOOK=1 SLOW=300 FROM=96000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "no" }
-          - { what: "last version: as the first, answers up to 3 s", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=3000 FROM=96000", commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, judged: "no" }
-          - { what: "before the repair: typed, saved, then the lid closes", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=300 FROM=96000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "no" }
-          - { what: "before the repair: typed without a connection", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 LATE=1 SLOW=300 FROM=96000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "no" }
-          - { what: "today's console: typed, saved, then the lid closes", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=300 FROM=96000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
-          - { what: "today's console: typed without a connection", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 LATE=1 SLOW=300 FROM=96000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "before the repair: the phone page never looks", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 NOLOOK=1 SLOW=300 FROM=96000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "no" }
+          - { what: "before the repair: answers up to 3 s", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=3000 FROM=96000", commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, judged: "no" }
+          - { what: "today's console: the phone page never looks", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 NOLOOK=1 SLOW=300 FROM=96000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
+          - { what: "today's console: answers up to 3 s", set: "SLEEP=1 ALONE=1 OWN=1 HUMAN=1 SLOW=3000 FROM=96000", commit: 816fe6414f414e7920bb385ab612bc87ff111041, judged: "no" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
