@@ -27,33 +27,46 @@ const chat = (title) => { const { session_id } = call('session::create', { title
 const stored = (session_id) => { const got = call('session::get', { session_id }), meta = got.meta ?? got.session ?? got; return { text: meta.draft ?? '', files: (meta.draft_attachments ?? []).length } }
 const until = async (what, ask, ms = 15000) => { const end = Date.now() + ms; let last; do { last = await ask(); if (last === true) return say(true, what); await sleep(250) } while (Date.now() < end); say(false, what, JSON.stringify(last)) }
 const browser = await chromium.launch()
-const open = async (url) => { const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage(); page.on('pageerror', (e) => failed.push(`page error ${e.message.slice(0, 200)}`)); await page.goto(url, { timeout: 180000, waitUntil: 'domcontentloaded' }); await page.getByLabel('message composer').waitFor({ timeout: 120000 }); return page }
+const open = async (url, kind) => { const context = await browser.newContext({ viewport: { width: 1280, height: 800 } }); await context.addInitScript((k) => localStorage.setItem('iii-composer', k), kind); const page = await context.newPage(); page.on('pageerror', (e) => failed.push(`page error ${e.message.slice(0, 200)}`)); await page.goto(url, { timeout: 180000, waitUntil: 'domcontentloaded' }); await page.getByLabel('message composer').waitFor({ timeout: 120000 }); return page }
 const show = async (page, title) => { await page.getByRole('button', { name: new RegExp(`^open (draft )?${title}`) }).first().click({ timeout: 60000 }); await page.getByRole('heading', { name: title }).first().waitFor({ timeout: 20000 }); await sleep(400) }
 const box = (page) => page.getByLabel('message composer').innerText().then((t) => t.replaceAll('\u200b', '').trim())
 const type = async (page, text) => { await page.getByLabel('message composer').click(); await page.keyboard.press('End'); await page.keyboard.type(text, { delay: 25 }) }
 const clear = async (page) => { await page.getByLabel('message composer').click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace') }
-const send = (page) => page.getByRole('button', { name: 'send message' }).click({ timeout: 15000 })
+const send = (page) => page.getByRole('button', { name: /^send message/i }).click({ timeout: 15000 })
 const is = (page, text) => async () => { const now = await box(page); return now === text || now }
 const holds = (id, text) => async () => { const now = stored(id); return (now.text.trim() === text && (text !== '' || now.files === 0)) || now }
 const again = async (page, url, title) => { await page.goto(url, { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' }); await show(page, title) }
 const picture = (page, name) => page.screenshot({ path: `${OUT}/${name}.png` })
 let a, b
 try {
-  const T = { read: 'Water the beds', both: 'Plan the paths', cut: 'Paint the fence', file: 'Order the seeds', kept: 'Move the bench', many: 'Sweep the yard' }
+  const T = { read: 'Water the beds', back: 'Feed the birds', own: 'Tidy the shed', both: 'Plan the paths', cut: 'Paint the fence', file: 'Order the seeds', kept: 'Move the bench', many: 'Sweep the yard' }
   const id = Object.fromEntries(Object.entries(T).map(([k, t]) => [k, chat(t)]))
   const state = (one) => { const got = call('session::get', { session_id: one }); return (got.meta ?? got.session ?? got).status }
   for (const [k, one] of Object.entries(id)) await until(`the made-up model answered in "${T[k]}"`, () => { const now = state(one); return now === 'done' || now === 'idle' || now }, 60000)
   if (failed.length) { console.log(JSON.stringify(call('session::messages', { session_id: id.read })).slice(0, 3000)); throw new Error('no chat to try with') }
-  a = await open(A_URL); b = await open(B_URL)
+  const BOX = { a: process.env.BOX_A || 'classic', b: process.env.BOX_B || 'classic' }; console.log('the box of A:', BOX.a, ' of B:', BOX.b)
+  a = await open(A_URL, BOX.a); b = await open(B_URL, BOX.b)
 
-  console.log('\nB only reads what A writes, and A sends it')
-  await show(a, T.read); await type(a, 'Only the roses, please'); await until('the session has the words', holds(id.read, 'Only the roses, please'))
-  await again(b, B_URL, T.read); await until('B shows them', is(b, 'Only the roses, please')); await picture(b, 'b-shows-the-draft')
-  await send(a); await until('sent: A is empty', is(a, '')); await sleep(4000)
-  await until('the session has nothing left', holds(id.read, '')); await until('B is empty too', is(b, ''))
-  await show(b, T.kept); await show(b, T.read); await sleep(2500)
-  await until('B looked elsewhere and came back: still empty', is(b, '')); await until('and it saved nothing back', holds(id.read, ''))
-  await again(b, B_URL, T.read); await again(a, A_URL, T.read); await until('A empty after a reload', is(a, '')); await until('B empty after a reload', is(b, ''))
+  const scene = async (from, to, urlFrom, urlTo, k, x, y) => {
+    console.log(`\n${y} only reads what ${x} writes, and ${x} sends it`)
+    await show(from, T[k]); await type(from, 'Only the roses, please'); await until('the session has the words', holds(id[k], 'Only the roses, please'))
+    await again(to, urlTo, T[k]); await until(`${y} shows them`, is(to, 'Only the roses, please')); await picture(to, `${y}-shows-the-draft`)
+    await send(from); await until(`sent: ${x} is empty`, is(from, '')); await until('the session has nothing left', holds(id[k], ''))
+    await until(`${y} is empty too, untouched`, is(to, ''), 12000); await picture(to, `${y}-after-the-send`)
+    await show(to, T.kept); await show(to, T[k]); await sleep(2500)
+    await until(`${y} looked elsewhere and came back: still empty`, is(to, '')); await until('and it saved nothing back', holds(id[k], ''))
+    await again(to, urlTo, T[k]); await again(from, urlFrom, T[k]); await until(`${x} empty after a reload`, is(from, '')); await until(`${y} empty after a reload`, is(to, ''))
+  }
+  await scene(a, b, A_URL, B_URL, 'read', 'A', 'B')
+  await scene(b, a, B_URL, A_URL, 'back', 'B', 'A')
+
+  console.log('\nB has words of its own when A sends')
+  await show(a, T.own); await type(a, 'Rakes to the left'); await until('the session has the words', holds(id.own, 'Rakes to the left'))
+  await again(b, B_URL, T.own); await until('B shows them', is(b, 'Rakes to the left')); await clear(b); await type(b, 'Buy a new lock'); await sleep(100)
+  await send(a); await sleep(9000)
+  { const left = await box(b); say(left.includes('Buy a new lock'), "B's own words stay in its box", left) }
+  await until('and the session has them', async () => { const now = stored(id.own); return now.text.includes('Buy a new lock') || now }); await again(b, B_URL, T.own)
+  await until('also after a reload', async () => { const now = await box(b); return now.includes('Buy a new lock') || now })
 
   console.log('\nBoth write in one draft, A sends its part')
   await show(a, T.both); await type(a, 'Gravel for the path'); await until('the session has A\'s words', holds(id.both, 'Gravel for the path'))
@@ -68,7 +81,7 @@ try {
   await until('B is back, and empty', is(b, ''), 60000); await sleep(3000); await until('B saved nothing back', holds(id.cut, '')); await until('A stays empty', is(a, ''))
 
   console.log('\nB writes while its connection is away')
-  await show(b, T.kept); await until('B is in the chat', is(b, '')); breakOff(); await sleep(1500); await type(b, 'Closer to the pond'); await sleep(2500); cut = false
+  await show(b, T.kept); await until('B is in the chat', is(b, '')); breakOff(); await sleep(150); await type(b, 'Closer to the pond'); await sleep(300); cut = false
   await until('the words reach the session', holds(id.kept, 'Closer to the pond'), 60000); await show(a, T.kept); await until('A shows them', is(a, 'Closer to the pond'))
   await clear(a); await type(a, 'Closer to the house'); await until('A wrote something else: that counts', holds(id.kept, 'Closer to the house')); await sleep(3000)
   await until('B did not save the old words back', holds(id.kept, 'Closer to the house')); await again(b, B_URL, T.kept); await until('B shows the newer ones after a reload', is(b, 'Closer to the house'))
