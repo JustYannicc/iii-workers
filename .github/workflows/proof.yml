@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8c724ca1d9e860d88df9adb706d955896297569b && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2f5dcec397c8ee84cbd4ec08563ae5d761e27089 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -27,10 +27,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: keys, run: types, commit: 8c724ca1d9e860d88df9adb706d955896297569b }
-          - { part: keys, run: rest, commit: 8c724ca1d9e860d88df9adb706d955896297569b }
-          - { part: keys, run: tests-1, commit: 8c724ca1d9e860d88df9adb706d955896297569b }
-          - { part: keys, run: tests-2, commit: 8c724ca1d9e860d88df9adb706d955896297569b }
+          - { part: keys, run: types, commit: 2f5dcec397c8ee84cbd4ec08563ae5d761e27089 }
+          - { part: keys, run: rest, commit: 2f5dcec397c8ee84cbd4ec08563ae5d761e27089 }
+          - { part: keys, run: tests-1, commit: 2f5dcec397c8ee84cbd4ec08563ae5d761e27089 }
+          - { part: keys, run: tests-2, commit: 2f5dcec397c8ee84cbd4ec08563ae5d761e27089 }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8c724ca1d9e860d88df9adb706d955896297569b && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2f5dcec397c8ee84cbd4ec08563ae5d761e27089 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.pages }}
@@ -91,7 +91,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: keys, whats: "keys:keys numbers:rest own:rest", commit: 8c724ca1d9e860d88df9adb706d955896297569b }
+          - { part: keys, whats: "keys:keys numbers:rest own:rest", commit: 2f5dcec397c8ee84cbd4ec08563ae5d761e27089 }
     name: try (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
