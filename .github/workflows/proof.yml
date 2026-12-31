@@ -1,49 +1,63 @@
-name: Proof of a public commit
+name: Proof of harness commits of the workers fork
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
 jobs:
-  test:
+  page:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        commit: # full hashes, pushed to the fork
-          - ba885ce41cf995693880ed6c5a81e3a710ccdf9a
-          - 8b2638fbb3ef30e2a85f33923c6792c02f749bc2
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: ${{ matrix.commit }}
-      FOLDER: acp-client # the worker; "." for iii-hq/iii
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+        part:
+          - { name: "links: types and lint", commit: ff8d1027f6c73b604f529006dc3859c4873ad52d, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm exec biome check e2e/message-link.spec.ts src/components/chat/ChatView.own-window.test.tsx src/components/chat/ChatView.tsx src/components/chat/CopyLinkCommand.test.tsx src/components/chat/CopyLinkCommand.tsx src/components/chat/CopyMessageButton.tsx src/components/chat/Message.test.tsx src/components/chat/Message.tsx src/components/chat/MessageList.jump-flash.test.tsx src/components/chat/MessageList.tsx src/components/chat/conversation-design.css src/components/chat/mentions/ChatAddress.tsx src/components/chat/mentions/MentionPreviewCard.tsx src/components/chat/mentions/WorkerMentionPill.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/hooks/use-hash-route.test.ts src/hooks/use-hash-route.ts src/lib/chat-link.test.ts src/lib/chat-link.ts src/lib/chat-window-target.ts src/lib/chat-windows-context.tsx src/lib/chat-windows.ts src/lib/conversations-context.tsx src/lib/markdown-chat-link.test.tsx src/lib/markdown.tsx src/lib/turn-anchor.test.ts src/lib/turn-anchor.ts src/main.tsx && pnpm lint:design" }
+          - { name: "links: tests 1 of 2", commit: ff8d1027f6c73b604f529006dc3859c4873ad52d, run: "pnpm exec vitest run --shard=1/2" }
+          - { name: "links: tests 2 of 2", commit: ff8d1027f6c73b604f529006dc3859c4873ad52d, run: "pnpm exec vitest run --shard=2/2" }
     steps:
-      - name: Get the commit
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.commit }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+  look:
+    name: links in a running console, two chats in their own windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit and the look
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages, if it has any
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ff8d1027f6c73b604f529006dc3859c4873ad52d && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: iii's engine and its released workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          pages=$(ls -d "$FOLDER"/{ui,native-ui,web} 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); echo "III=$III" >> "$GITHUB_ENV"; $III --version
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: Packages, a browser
+        run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+          # The dev server's own annotation toolbar stands over Send on a phone; no build has it.
+          sed -i 's/^const DevAgentation = import.meta.env.DEV$/const DevAgentation = false/' src/main.tsx && grep -q '^const DevAgentation = false' src/main.tsx
+          pnpm exec playwright install --with-deps chromium
+      - name: The console, from this commit's source
+        working-directory: ade/web
         run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          for i in $(seq 200); do $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null 2>&1 && break; sleep 2; done
+          $III call --engine ws://127.0.0.1:27630 harness::chat-settings::get --json '{}' > /dev/null || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+          III_ENGINE_URL=ws://127.0.0.1:27630 III_CONSOLE_URL=http://127.0.0.1:27631 nohup node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 27633 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/vite.log"; exit 1
+      - name: Look
+        working-directory: ade/web
+        run: timeout 900 node look.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
