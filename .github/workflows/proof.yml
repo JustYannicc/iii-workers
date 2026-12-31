@@ -1,7 +1,7 @@
-name: The account checks on a real engine
+name: Private repositories with an account
 on:
   push:
-    branches: ["proof/account-engine-test"]
+    branches: ["proof/account-topic-4"]
 permissions:
   contents: read
   actions: read
@@ -12,8 +12,7 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "engine 0.28.0: github", folder: github, commit: 8a9ff25d4bda75c78758032247c7d7ea8f0ff3d9, also: "ide", engine: "0.28.0", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && export III_IDE_BIN=$GITHUB_WORKSPACE/ide/target/debug/ide III_E2E_REQUIRE=1 && cargo test --locked --all-features --no-fail-fast && for n in 1 2 3 4 5; do cargo test --locked --lib relay::engine_tests || exit 1; done" }
-          - { name: "engine 0.27.0: github", folder: github, commit: 8a9ff25d4bda75c78758032247c7d7ea8f0ff3d9, also: "ide", engine: "0.27.0", run: "export III_IDE_BIN=$GITHUB_WORKSPACE/ide/target/debug/ide III_E2E_REQUIRE=1 && for n in 1 2 3; do cargo test --locked --lib relay::engine_tests || exit 1; done" }
+          - { name: "github: lint, tests, real engine", folder: github, commit: 22e692ddadedf2253e4bbe058bb3e8746c73058b, also: "ide", engine: "0.28.0", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && export III_IDE_BIN=$GITHUB_WORKSPACE/ide/target/debug/ide III_E2E_REQUIRE=1 && cargo test --locked --all-features --no-fail-fast && for n in $(seq 25); do cargo test --locked --lib relay::engine_tests || exit 1; done" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -27,6 +26,9 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: sudo apt-get install -y ripgrep
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
@@ -59,6 +61,7 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
       - name: Run it
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
