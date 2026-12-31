@@ -651,7 +651,7 @@ func (p *pool) describe(rows []route, now int64) []capability {
 			c.Method = "unavailable"
 			c.Status = "unavailable"
 		case r.paid() != 0:
-			// Read and left out on purpose. Without an answer it is unknown.
+			// Read and left out on purpose. If nobody has said so, it is unknown.
 			c.Status = "paid_usage"
 		case !r.Healthy || now != 0 && !r.fresh(now):
 			c.Status = "unknown_quota"

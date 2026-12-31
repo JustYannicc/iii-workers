@@ -49,9 +49,10 @@ export interface RouteReading {
 export const withdrawnByAdmin = (route: Pick<RouteReading, "hold">) =>
   route.hold?.kind === "admin_disconnected";
 
-/** The hold of an account whose own usage answer said that use beyond its plan
- * is paid. The pool sends it nothing. Without such an answer in the same
- * minute the account is unread instead, so this never outlives the evidence. */
+/** The hold of an account that the proxy says is left out, because use beyond
+ * its plan would be paid. The pool sends it nothing. The proxy says so anew
+ * while the account's usage page is silent. Without its word in time the
+ * account is unread instead. */
 export const paidUsage = "paid_usage" as const;
 export const outForPaidUsage = (route: Pick<RouteReading, "hold">) =>
   route.hold?.kind === paidUsage;

@@ -200,8 +200,9 @@ const unmeasuredSlots = (capabilities: readonly Capability[]) => {
   return first ? { unmeasured: [first, ...rest] as const } : {};
 };
 
-// The proxy answered for this account, and the answer keeps it out. It has to be
-// as young as a balance would have to be, so that silence is noticed as soon.
+// The proxy says that this account is left out, and that has to be as young as a
+// balance would have to be. It says so anew while the account's usage page is
+// silent, so this notices a silent proxy, not a silent page.
 const leftOut = (
   route: Route,
   capability: Capability | undefined,

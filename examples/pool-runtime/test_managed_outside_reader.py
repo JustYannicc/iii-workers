@@ -551,6 +551,40 @@ class OutsideReader(ReaderCase):
             self.expect("page_back")
             self.end(clean=True)
 
+    def test_the_silent_page_of_an_account_that_is_left_out_is_said_too(self):
+        """Watch stays healthy then, so no other message tells that nobody can see the credits go."""
+        report = {"renewals": [], "leftOut": self.left_out(2, read=[(1, True)]), "usagePages": []}
+
+        def pages(**second):
+            return [{"position": n, "provider": "codex", "word": "learning", **more} for n, more in ((1, {}), (2, second))]
+
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.start()
+            self.ready()
+            report["answers"] = pages(since=self.now - int(5.5 * 3_600_000), answered=True)
+            self.pass_time(120)
+            self.expect("account")
+            self.pass_time(1200)
+            self.expect()
+            self.pass_time(900)
+            self.expect("page")
+            self.pass_time(7200)
+            self.expect()
+            # A new proxy knows no answer of the page. That is no answer either.
+            report["leftOut"] = self.left_out(read=[(1, True)])
+            report["answers"] = pages(since=self.now, answered=False)
+            self.pass_time(1800)
+            self.expect()
+            # It answers, and there still are credits.
+            report["leftOut"] = self.left_out(2, read=[(1, True)])
+            report["answers"] = pages()
+            self.pass_time(600)
+            self.expect("page_back")
+            report["leftOut"] = self.left_out(read=[(1, True), (2, True)])
+            self.pass_time(600)
+            self.expect("account_back")
+            self.end(clean=True)
+
     def test_a_silent_usage_page_answers_again_only_once_every_page_has_answered(self):
         """A new proxy starts from nothing, and a new sign-in too. The account then waits for the page's first answer."""
         def waiting(position):
