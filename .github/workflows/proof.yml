@@ -8,6 +8,7 @@ permissions:
 # L0 is main; each layer below is one commit that stands on it, L12 stands on L11.
 env:
   L0: 9945d3659893bd6a34012145dd2ee8a41081e802
+  L13: 25dc94e425d4fbeb16774181800b02714b9cc1ce
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
@@ -18,13 +19,7 @@ env:
   L8: 70b4ff555d7de1d3f8e3fac70f77852be26a8df5
   L9: 68529356a950d3f967001be2c05a8dba491d485f
   L10: adf2fc09a1e54d7be947d5e753d30f2fd862320c
-  L11: c50b099b71df4f33e269e03d149dbd31fcf30f2e
-  L12: 46acb34adabb3fab87ee2c0ca9a5555594d7e7b0
-  L14: 98bd67c991e6a48969851db389afa498f29c1b90
-  L15: 0fac96d91c23533c122ab2f89d9a6d521a421072
   # Each stands alone on main.
-  L16: c8ba20029120cf7579dce919ddbd380407884185
-  L17: 408ae62bf862f5f4b93f4252da9e646ced334d3d
 
 jobs:
   test:
@@ -34,24 +29,10 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: dead-connections, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: harness, layers: "11", kind: harness, pages: harness, engine: true }
-          - { name: llm-router, layers: "11", kind: router, pages: llm-router, engine: true }
-          - { name: claude-code-acp, layers: "11", kind: merged, crates: "provider-claude-code acp-client", pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: openai-codex-anthropic, layers: "11", kind: merged, crates: "provider-openai provider-openai-codex provider-anthropic", pages: "llm-router provider-openai provider-openai-codex provider-anthropic", engine: true }
-          - { name: providers-a, layers: "11", kind: merged, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
-          - { name: providers-b, layers: "11", kind: merged, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
-          - { name: programs, layers: "11", kind: programs, crates: "llm-router provider-openai provider-anthropic provider-xai", pages: "llm-router provider-openai provider-anthropic provider-xai" }
-          - { name: web, layers: "11", kind: web }
-          - { name: web-clients, layers: "12", kind: web }
-          - { name: retry-replaces-the-cut-off, layers: "17", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: terminal-telegram-codex, layers: "12", kind: client, crates: "harness-tui telegram-bot codex" }
-          - { name: ide, layers: "12", kind: client, crates: ide, pages: ide, engine: true }
-          - { name: eval, layers: "12", kind: client, crates: eval, pages: "harness eval" }
-          - { name: ade, layers: "12", kind: client, crates: ade, pages: ade }
-          - { name: older-models-harness, layers: "14", kind: harness, pages: harness, engine: true }
-          - { name: older-models-router, layers: "14", kind: router, pages: llm-router, engine: true }
-          - { name: checks, layers: "11 12 14 16 17", kind: checks }
+          - { name: harness, layers: "13", kind: harness, pages: harness, engine: true }
+          - { name: acp-client, layers: "13", kind: merged, crates: acp-client, pages: "llm-router acp-client", engine: true }
+          - { name: "home, only the line of iii's #3716 missing", layers: "13", kind: home }
+          - { name: checks, layers: "13", kind: checks }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -67,7 +48,7 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L12" "$L14" "$L16" "$L17"
+          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L13"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
           git cat-file -e "$L0^{commit}"; git log --oneline "$L0..${!first}" | wc -l
       - name: Build the pages the crates carry
@@ -207,6 +188,13 @@ jobs:
               fi
             done
           }
+          # iii's main lacks one line of its own here (browser::steps::read, #3716). Nothing else may be missing or gone.
+          only_theirs() {
+            UPDATE_GOLDENS=1 cargo test --locked every_function_of_the_repository || return 1
+            git --no-pager diff --stat; git diff -U0 -- tests/golden/lines.txt | grep -E '^[-+][^-+]' > "$RUNNER_TEMP/lines"; cat "$RUNNER_TEMP/lines"
+            [ "$(wc -l < "$RUNNER_TEMP/lines")" = 1 ] && grep -qE '^\+browser::steps::read  ' "$RUNNER_TEMP/lines"
+          }
+          home() { step "home's list of functions" crate home only_theirs; git reset -q --hard; }
           merged() {
             for name in $CRATES; do
               lint "$name"
