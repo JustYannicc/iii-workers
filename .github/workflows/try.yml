@@ -6,39 +6,33 @@ permissions:
   contents: read
   actions: read
 jobs:
-  rust:
-    name: "ADE worker: format, tests, Clippy, and the program"
+  ade:
+    name: "ADE worker and calling-chat: tests, Clippy, format"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bf29cb7f35ff7adb23b65daf0b1e9c3305afd1ea && git checkout -q bf29cb7f35ff7adb23b65daf0b1e9c3305afd1ea && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3f60a09540da3e4ac83542e9d452c235db36e761 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
       - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; cargo build --locked --manifest-path ade/Cargo.toml && ls -la ade/target/debug/ade
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: ade, path: ade/target/debug/ade, retention-days: 3 }
-      - run: cargo test --locked --manifest-path ade/Cargo.toml
+        with: { name: new-ade, path: ade/target/debug/ade, retention-days: 3 }
+      - name: An engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: The new test, with that engine
+        env: { III_E2E_REQUIRE: "1" }
+        run: cargo test --locked --manifest-path ade/Cargo.toml --test integration an_agents_page_opens -- --nocapture
+      - name: All engine tests of the worker
+        if: ${{ !cancelled() }}
+        env: { III_E2E_REQUIRE: "1" }
+        run: cargo test --locked --manifest-path ade/Cargo.toml --test integration
+      - run: cargo test --locked --manifest-path ade/Cargo.toml && cargo test --manifest-path crates/calling-chat/Cargo.toml
       - if: ${{ !cancelled() }}
         run: cargo clippy --locked --manifest-path ade/Cargo.toml --all-targets -- -D warnings
       - if: ${{ !cancelled() }}
         run: cargo fmt --manifest-path ade/Cargo.toml -- --check
-  web:
-    name: "Console: types, lint and tests, ${{ matrix.what }}"
-    strategy: { fail-fast: false, matrix: { include: [{ what: words, commit: bf29cb7f35ff7adb23b65daf0b1e9c3305afd1ea, base: 91d6a491b97be4e21ce71c8d3a1f67698f7f088c }] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q ${{ matrix.commit }} && git log --oneline -1 && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.base }}
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: python3 ade/evals/traces-filter/run.py --self-test
-      - run: pnpm --dir ade/web exec tsc -b --noEmit
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir ade/web test
-      - if: ${{ !cancelled() }}
-        run: pnpm --dir packages/traces-ui test && cd packages/traces-ui && npx --yes @biomejs/biome@2.4.10 check src/TracesView.tsx
-      - if: ${{ !cancelled() }}
-        working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d ${{ matrix.base }} HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
