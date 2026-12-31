@@ -1,0 +1,92 @@
+name: iii hooks in other harnesses, after the review
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: https://github.com/JustYannicc/workers.git
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "provider-claude-code tests", commit: 3ae8caba6d1fc4e4c7678255a5b6730bfc340c7b, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "provider-claude-code Clippy and format", commit: 3ae8caba6d1fc4e4c7678255a5b6730bfc340c7b, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "acp-client tests, #3213", commit: 3ae8caba6d1fc4e4c7678255a5b6730bfc340c7b, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "acp-client tests, #3471", commit: 31c1807da27dd497f983060572c49acd5dfc6b35, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "acp-client Clippy and format, #3471", commit: 31c1807da27dd497f983060572c49acd5dfc6b35, folder: acp-client, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    env:
+      COMMIT: ${{ matrix.commit }}
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Get the script that builds the pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+      - name: Build the pages
+        run: bash "$RUNNER_TEMP/pages.sh" "${{ matrix.folder }}"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: ${{ matrix.run }}
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { worker: provider-claude-code, commit: 3ae8caba6d1fc4e4c7678255a5b6730bfc340c7b }
+          - { worker: acp-client, commit: 31c1807da27dd497f983060572c49acd5dfc6b35 }
+    name: "${{ matrix.worker }} end to end, the harness away for 20 seconds included"
+    runs-on: ubuntu-24.04
+    env:
+      COMMIT: ${{ matrix.commit }}
+    timeout-minutes: 35
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" queue state iii-directory session-manager context-manager cron harness ${{ matrix.worker }}
+      - name: Build and test, as the pull request's workflow does
+        timeout-minutes: 20
+        run: ${{ matrix.worker }}/tests/e2e/run-tests.sh
+      - name: Twice more, to see that it holds
+        timeout-minutes: 10
+        run: for i in 1 2; do ${{ matrix.worker }}/tests/e2e/run-tests.sh --no-build || exit 1; done
+      - name: The logs when it failed
+        if: failure()
+        run: tail -n 60 /tmp/*-e2e-*/logs/*.log || true
