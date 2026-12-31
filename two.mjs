@@ -63,11 +63,15 @@ try {
     for (let n = 1; n <= ROUNDS; n += 1) {
       const words = `Also the lids, number ${n}`
       if (isBusy) { await type(a, `Count them slowly, ${n}`); await enter(a); await until('the agent is busy', () => { const now = state(id[k]); return now === 'working' || now }, 10000); await sleep(1200) }
-      await type(a, words); await until('B shows the draft', is(b, words), 20000)
-      await enter(a); const gap = Math.round(100 + random() * 700); await sleep(gap); const queued = waits(id[k]), there = await box(b); breakOff()
+      await type(a, words); await until('the session has the draft', holds(id[k], words), 20000)
+      // Saving a draft tells nobody: B looks when somebody comes back to its window.
+      await b.evaluate(() => window.dispatchEvent(new Event('focus'))); await until('B shows the draft', is(b, words), 20000)
+      const from = Date.now(); await enter(a); let queued = 0; const gap = 150 + random() * 700
+      do { queued = waits(id[k]) } while (isBusy && !queued && Date.now() - from < 900); await sleep(Math.max(0, from + gap - Date.now()))
+      const there = await box(b), after = Date.now() - from; breakOff()
       const isSeen = there === words; if (isSeen) seen[what] += 1
-      console.log(`       ${gap} ms after the send: ${queued} waiting, B shows ${JSON.stringify(there)}`)
-      await sleep(away); cut = false; await sleep(9000)
+      console.log(`       ${after} ms after the send: ${queued} waiting, B shows ${JSON.stringify(there)}`)
+      await sleep(1500); console.log(`       a moment later: ${waits(id[k])} waiting, the agent ${state(id[k])}`); await sleep(away - 1500); cut = false; await sleep(9000)
       console.log(`       B 9 s after its connection is back: ${JSON.stringify(await box(b))}`)
       await until('the agent is done', rests(id[k]), 90000); await sleep(12000)
       const now = { a: await box(a), b: await box(b), session: stored(id[k]) }
