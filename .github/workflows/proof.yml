@@ -1,0 +1,40 @@
+name: The writing worker with the check of a goal
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 80390a258962e8b99097d0b0d20b8a9ff22ece0c
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  worker:
+    strategy:
+      fail-fast: false
+      matrix: { run: [tests, clippy, end-to-end] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: |
+          git init -q . && git fetch -q --no-tags --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The pages
+        run: |
+          W=writing; [ "${{ matrix.run }}" != end-to-end ] || W="writing state llm-router provider-openai"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" $W
+      - if: matrix.run == 'tests'
+        run: |
+          pnpm --dir writing/ui test
+          sudo apt-get install -y -q ripgrep > /dev/null; scripts/check-terminology.sh
+          cd writing && (rustup show active-toolchain || rustup toolchain install) && cargo fmt --all -- --check && cargo test --locked --all-features
+      - if: matrix.run == 'clippy'
+        run: cd writing && (rustup show active-toolchain || rustup toolchain install) && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - if: matrix.run == 'end-to-end'
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          export PATH="$HOME/.local/bin:$PATH"; iii --version
+          writing/tests/e2e/run-tests.sh
