@@ -1,0 +1,37 @@
+name: What hooks can do in each harness, the Settings line in a browser
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 31c1807da27dd497f983060572c49acd5dfc6b35
+jobs:
+  look:
+    name: Light and dark, desktop and phone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit and the look
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs
+          git show "$GITHUB_SHA:HooksLine.stories.tsx" > ade/web/src/pages/Configuration/tabs/HooksLine.stories.tsx
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages and a browser
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium
+      - name: Look
+        working-directory: ade/web
+        env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
+        run: |
+          nohup pnpm exec storybook dev -p 6106 --host 127.0.0.1 --ci > "$RUNNER_TEMP/sb.log" 2>&1 &
+          for i in $(seq 90); do curl -fs -o /dev/null http://127.0.0.1:6106/iframe.html && break; sleep 1; done
+          timeout 300 node look.mjs "$RUNNER_TEMP/pictures" || { tail -40 "$RUNNER_TEMP/sb.log"; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
