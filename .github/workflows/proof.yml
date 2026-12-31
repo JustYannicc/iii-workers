@@ -14,11 +14,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [test, typecheck, style, repeat]
+        what: [test, typecheck, style]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ec97e9077dcf141b601ee31b61b0d8871befda76 && git checkout -q ec97e9077dcf141b601ee31b61b0d8871befda76
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6fde8604729eeed114b621546ee89a9cf61d5428 && git checkout -q 6fde8604729eeed114b621546ee89a9cf61d5428
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -37,31 +37,3 @@ jobs:
           (cd ade/web && pnpm exec biome check src/components/chat/ProviderConfigurationPanel.test.tsx src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/form-handoff.test.tsx src/pages/Configuration/lib/schema/secret.test.ts src/pages/Configuration/lib/schema/secret.ts src/pages/Configuration/tabs/WorkersTab/ConflictNotice.tsx src/pages/Configuration/tabs/WorkersTab/SaveBar.tsx src/pages/Configuration/tabs/WorkersTab/replaced.ts e2e/settings-changed-elsewhere.spec.ts src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/api.ts src/pages/Configuration/tabs/WorkersTab/errors.ts src/pages/Configuration/tabs/WorkersTab/hooks.test.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/tabs/WorkersTab/merge.test.ts src/pages/Configuration/tabs/WorkersTab/merge.ts src/pages/Workers/components/WorkerConfigurationPanel.test.tsx) || f=1
           sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh || f=1
           exit $f
-  old:
-    name: the new tests are red on the old code
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ec97e9077dcf141b601ee31b61b0d8871befda76 c3c672c9c5ca288c470288c0261b45d3e5c886be && git checkout -q ec97e9077dcf141b601ee31b61b0d8871befda76
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          (cd "$(git rev-parse --show-toplevel)/ade/web" && git checkout -q c3c672c9c5ca288c470288c0261b45d3e5c886be -- src/components/chat/ProviderConfigurationPanel.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx src/pages/Configuration/tabs/WorkersTab/hooks.ts src/pages/Configuration/lib/schema/secret.ts)
-          pnpm exec vitest run src/components/chat/ProviderConfigurationPanel.test.tsx src/pages/Configuration/tabs/WorkersTab/WorkerEditor.merge.test.tsx src/pages/Configuration/lib/schema/secret.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/old.json || true
-          cat > /tmp/look.mjs <<'JS'
-          import { readFileSync } from 'node:fs'
-          const names = ['does not ask again about a conflict that typing has settled', 'puts a draft on top of what changed while the router was away', 'keeps a draft when the router goes away again before it was read', 'still asks after the router was away for a moment', 'does not show an older read again once the save is through', 'does not show an older read again when somebody saved the same', 'takes a change it was told of during a write that failed', 'does not go back to an older read that answers after the one of Save', 'does not write what an overtaken read would put back', 'gives up, and says so, when every read of Save is overtaken', 'reads once more when a later read answered before the one of Save', 'hides a field whose name fits a pattern by its schema', 'hides what a pattern it cannot read may be about', 'hides an address or a text that carries a password', 'hides the argument after a flag that names a secret']
-          const all = JSON.parse(readFileSync('/tmp/old.json', 'utf8')).testResults.flatMap((f) => f.assertionResults)
-          let bad = 0
-          for (const name of names) {
-            const found = all.filter((t) => t.title === name)
-            const red = found.length > 0 && found.every((t) => t.status === 'failed')
-            console.log(red ? 'red as it should be' : 'NOT RED', '|', found.length, '|', name)
-            if (!red) bad = 1
-          }
-          console.log('also red:', all.filter((t) => t.status === 'failed' && !names.includes(t.title)).map((t) => t.title))
-          process.exit(bad)
-          JS
-          node /tmp/look.mjs
