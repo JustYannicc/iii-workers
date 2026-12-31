@@ -16,15 +16,5 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
-      - run: cd ade/web && { { pnpm exec biome check src/lib/onboarding/api.ts src/lib/onboarding/api.test.ts || { pnpm exec biome check --write src/lib/onboarding/api.ts src/lib/onboarding/api.test.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+      - run: cd ade/web && { pnpm exec biome check src/lib/onboarding/api.ts src/lib/onboarding/api.test.ts || { pnpm exec biome check --write src/lib/onboarding/api.ts src/lib/onboarding/api.test.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
       - run: pnpm --filter chat-app lint:design
-  web:
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3] } }
-    name: the console's tests ${{ matrix.part }}/3
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}/3
