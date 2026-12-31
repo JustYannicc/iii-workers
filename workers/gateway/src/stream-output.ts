@@ -3,6 +3,16 @@ import { Schema } from "effect";
 // Count incremental output only. Final events can repeat the full answer.
 const text = Schema.optionalKey(Schema.NullOr(Schema.String));
 const block = Schema.Struct({ text, partial_json: text, thinking: text });
+/** One piece of a step in Gemini's Interactions stream. A thought's text is one level deeper. */
+const isStep = Schema.is(
+  Schema.Struct({
+    type: text,
+    text,
+    arguments: text,
+    data: text,
+    content: Schema.optionalKey(Schema.Struct({ text })),
+  })
+);
 const chat = Schema.Struct({
   content: text,
   refusal: text,
@@ -106,6 +116,14 @@ export const streamedOutput = () => {
           if (Schema.is(block)(delta)) {
             ordinary += bytes(delta.text) + bytes(delta.partial_json);
             thinking += bytes(delta.thinking);
+          }
+          break;
+        }
+        case "step.delta": {
+          if (isStep(delta)) {
+            ordinary += bytes(delta.text) + bytes(delta.arguments);
+            thinking += bytes(delta.content?.text);
+            media += bytes(delta.data);
           }
           break;
         }
