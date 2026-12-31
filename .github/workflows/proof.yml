@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: a991b8bcaecf961271ab827615e96c14469a4552
+  SOURCE: 1ea48ff5bd3d3e80cec3a5ae92f8d1eda76b0ef6
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -85,6 +85,8 @@ jobs:
           if bash tests/real-opencode-server.sh pinned > "$RUNNER_TEMP/out" 2>&1; then
             tail -20 "$RUNNER_TEMP/out"; echo "green without the repair: the test proves nothing"; exit 1
           fi
-          grep -E "^test .* (ok|FAILED)$|panicked|OPENCODE_PASSWORD\"\)" "$RUNNER_TEMP/out" || true
-          grep -q "a_real_sub_agents_commands_never_have_the_servers_password ... FAILED" "$RUNNER_TEMP/out" || grep -q "^    a_real_sub_agents_commands_never_have_the_servers_password$" "$RUNNER_TEMP/out"
-          grep -q 'OPENCODE_PASSWORD' "$RUNNER_TEMP/out"
+          grep -E "^test |panicked at|assertion" "$RUNNER_TEMP/out" || true
+          # Red at the password itself, not at a time limit.
+          grep -qF 'assertion failed: !text.contains("OPENCODE_PASSWORD")' "$RUNNER_TEMP/out"
+          ! grep -q "ran nothing" "$RUNNER_TEMP/out"
+          grep -q "a_real_chat_asks_stops_steers_and_resumes ... ok\|^ok$" "$RUNNER_TEMP/out"
