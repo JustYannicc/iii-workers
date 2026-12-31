@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 4faec6cc470d1d575faf21960a8774d025214137
+  COMMIT: dade4ca2012e98608c8125eb2ae18a669126ae02
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
