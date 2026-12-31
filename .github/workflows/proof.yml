@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "the new box writes, the classic one looks, and back", key: rich-classic, commit: 00894508ecfcb839d056126ad7968b95d0688268, a: rich, b: classic, judged: "yes" }
-          - { what: "the new box on both sides", key: rich-rich, commit: 00894508ecfcb839d056126ad7968b95d0688268, a: rich, b: rich, judged: "yes" }
+          - { what: "the new box writes, the classic one looks, and back", key: rich-classic, commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, a: rich, b: classic, judged: "yes" }
+          - { what: "the new box on both sides", key: rich-rich, commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, a: rich, b: rich, judged: "yes" }
           - { what: "WITHOUT the repair, only to compare: its faults don't turn this red", key: before, commit: c0c6c45770927919b744cf06b489f7f08c8d226d, a: rich, b: classic, judged: "no" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -62,14 +62,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: 00894508ecfcb839d056126ad7968b95d0688268, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: 00894508ecfcb839d056126ad7968b95d0688268, judged: "but-72062" }
-          - { what: "slow answers, up to 3 s, part 3", set: "SLOW=3000 FROM=73000", commit: 00894508ecfcb839d056126ad7968b95d0688268, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: 00894508ecfcb839d056126ad7968b95d0688268, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: 00894508ecfcb839d056126ad7968b95d0688268, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: 00894508ecfcb839d056126ad7968b95d0688268, judged: "yes" }
-          - { what: "a session worker that goes away", set: "AWAY=1 SLOW=1500 FROM=80000", commit: 00894508ecfcb839d056126ad7968b95d0688268, judged: "yes" }
-          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: 00894508ecfcb839d056126ad7968b95d0688268, judged: "yes" }
+          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "yes" }
+          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "but-72062" }
+          - { what: "slow answers, up to 3 s, part 3", set: "SLOW=3000 FROM=73000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "yes" }
+          - { what: "a session worker that goes away", set: "AWAY=1 SLOW=1500 FROM=80000", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "yes" }
+          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: d8b0429c318568ee6ba97c890d5208afdcc9173f, judged: "yes" }
           - { what: "WITHOUT the repair: the test has to see it, so faults are right here", set: "SLOW=3000 FROM=71000", commit: c0c6c45770927919b744cf06b489f7f08c8d226d, judged: "must-fail" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
