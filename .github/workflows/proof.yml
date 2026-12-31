@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 16b01383f00c7aa94612a4b7dcbec3ddd1bcc8ed
+  COMMIT: 67e910cdde79d8476abfc7ce767589be8cc31e17
   BASE: 02c64e0d661bf6bd51f631f5cf475a3d3c618934
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
@@ -31,7 +31,7 @@ jobs:
               pnpm exec biome check --write $F > /dev/null; echo PATCH-BEGINS; git diff; echo PATCH-ENDS; exit 1
           - name: the new tests are red without the change
             run: |
-              T="src/lib/attachments/draft-attachments.test.ts src/hooks/use-conversations.draft-places.test.tsx src/components/chat/Composer.insert.test.tsx src/components/chat/stop-queued.test.ts"
+              T="src/lib/attachments/draft-attachments.test.ts src/hooks/use-conversations.draft-places.test.tsx src/components/chat/Composer.insert.test.tsx src/components/chat/stop-queued.test.ts src/components/chat/Composer.hold-submit.test.tsx"
               pnpm exec vitest run $T || exit 1
               git checkout -q $BASE -- src/lib/attachments/draft-attachments.ts src/hooks/use-conversations.ts src/components/chat/Composer.tsx src/components/chat/ChatView.tsx src/components/chat/stop-queued.ts
               for t in $T; do if pnpm exec vitest run $t > /tmp/out; then echo "$t is green without the change"; exit 1; fi; grep -a "Tests " /tmp/out; done
