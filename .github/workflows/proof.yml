@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 42bc81b2bc75b8176260e94c64e7ca726d090302
+  COMMIT: d9201a4a282cd6f98cee70e6b9e497dec429b60b
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -14,16 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: harness }
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: llm-router }
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: harness-tui }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: llm-router }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-openai }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-claude-code provider-command-code provider-kimi }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-openai-codex provider-gemini provider-zai }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-opencode-go provider-openrouter provider-github-copilot }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-anthropic provider-xai }
+          - { commit: d9201a4a282cd6f98cee70e6b9e497dec429b60b, workers: harness }
+          - { commit: d9201a4a282cd6f98cee70e6b9e497dec429b60b, workers: llm-router }
+          - { commit: d9201a4a282cd6f98cee70e6b9e497dec429b60b, workers: harness-tui }
+          - { commit: d9201a4a282cd6f98cee70e6b9e497dec429b60b, workers: voice }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -42,6 +36,9 @@ jobs:
       - &node
         uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
+      - name: What Voice needs to build
+        if: matrix.workers == 'voice'
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
       - name: Build the pages the worker embeds
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
@@ -73,6 +70,22 @@ jobs:
             check cargo test --locked --workspace --all-features --no-fail-fast
           done
           [ -z "$failed" ]
+  binaries:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - *commit
+      - *node
+      - name: The harness and the runner of its model suite
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness
+          rustup show active-toolchain || rustup toolchain install
+          cd harness && cargo build --locked -p harness --bin harness -p harness-e2e
+          mkdir "$RUNNER_TEMP/bin" && cp target/debug/harness target/debug/harness-e2e "$RUNNER_TEMP/bin/" && sha256sum "$RUNNER_TEMP"/bin/*
+      - uses: actions/upload-artifact@v4
+        with: { name: harness-binaries, path: "${{ runner.temp }}/bin", retention-days: 3 }
   scenarios:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
