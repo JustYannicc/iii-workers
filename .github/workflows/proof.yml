@@ -5,29 +5,30 @@ on:
 permissions:
   contents: read
 jobs:
-  tools:
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 20
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     env:
-      COMMIT: "63797ae2ed5c3c3bfadc4bb7095a8ecc4e81795a"
+      COMMIT: "d045c816a5674824dc1f34abd684a9566fbe3402"
     steps:
-      - name: Get the commit
+      - name: Get the commit and a static Podman
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii-workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1; podman --version
-      - name: Build the image
-        run: podman build -t localhost/command-line:1 workers/command-line/container
-      - name: Install
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/p.tgz" https://github.com/mgoltzsche/podman-static/releases/download/v5.8.10/podman-linux-amd64.tar.gz
+          echo "9e7f117bb301aeab4f930935d4f3ae1b04243f449d83265fb635e5b103c23a80  $RUNNER_TEMP/p.tgz" | sha256sum -c -
+          mkdir -p "$HOME/pod" "$HOME/.config/containers" && tar -xzf "$RUNNER_TEMP/p.tgz" -C "$HOME/pod" --strip-components=1
+          U="$HOME/pod/usr/local"
+          printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\nruntime = "crun"\nhelper_binaries_dir = ["%s/lib/podman", "%s/libexec/podman", "%s/bin"]\nconmon_path = ["%s/lib/podman/conmon"]\n[engine.runtimes]\ncrun = ["%s/bin/crun"]\n' "$U" "$U" "$U" "$U" "$U" > "$HOME/.config/containers/containers.conf"
+          cp "$HOME/pod/etc/containers/policy.json" "$HOME/.config/containers/"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          echo "P=$U/bin/podman" >> "$GITHUB_ENV"; echo "$U/bin" >> "$GITHUB_PATH"
+      - name: Build the media image on a closed network
         run: |
-          mkdir "$HOME/node26"
-          curl -fsSL https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/').tar.xz | tar -xJ -C "$HOME/node26" --strip-components=1
-          export PATH="$HOME/node26/bin:$PATH"; echo "$HOME/node26/bin" >> "$GITHUB_PATH"
-          node -v
-          npm install -g "$(node -p 'require("./package.json").packageManager.split("+")[0]')"
-          pnpm install --frozen-lockfile --ignore-scripts --filter "command-line..."
-      - name: The real tools in the real container
-        run: node workers/command-line/live/tools.ts
+          "$P" --version
+          IF=$(ip -4 route show default | awk '{print $5; exit}')
+          mkdir context && cp workers/media/container/Containerfile context/
+          time "$P" build --pull=missing --force-rm --network="pasta:--ipv4-only,--map-guest-addr,none,--outbound-if4,$IF" --no-hosts --dns=1.1.1.1 --dns=9.9.9.9 -t localhost/media:1 context > build.log 2>&1 || { tail -40 build.log; exit 1; }
+          tail -4 build.log
+      - name: Its tools start
+        run: |
+          "$P" run --rm --network=none localhost/media:1 sh -c 'yt-dlp --version && ffmpeg -version | head -1 && ls -la /opt/whisper && node --version'
