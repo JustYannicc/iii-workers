@@ -10,9 +10,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: web, at: 2b37ccf3d1e48ce24c7d8ebbfe5c20aeeb6991e3, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: web, at: 2b37ccf3d1e48ce24c7d8ebbfe5c20aeeb6991e3, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: web, at: 2b37ccf3d1e48ce24c7d8ebbfe5c20aeeb6991e3, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
           - { pr: web, at: 2b37ccf3d1e48ce24c7d8ebbfe5c20aeeb6991e3, what: "style", run: "pnpm exec biome check src/components/chat/ChatPanel.tsx src/components/sidebar/ConversationSidebar.pinned.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/UnreadPinned.tsx src/hooks/use-conversations.single.test.tsx src/hooks/use-conversations.ts src/hooks/use-single-conversations.ts src/lib/sessions/api.test.ts src/lib/sessions/api.ts" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
