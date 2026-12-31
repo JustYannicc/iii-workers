@@ -1,0 +1,68 @@
+name: The message box and its buttons
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 8652adf6167285458bd428c794923091b84c52fd
+  III_TELEMETRY_ENABLED: "false"
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  page:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "iii's design lint", run: "pnpm run lint:design" }
+          - { name: page tests 1, run: "pnpm exec vitest run --shard=1/5" }
+          - { name: page tests 2, run: "pnpm exec vitest run --shard=2/5" }
+          - { name: page tests 3, run: "pnpm exec vitest run --shard=3/5" }
+          - { name: page tests 4, run: "pnpm exec vitest run --shard=4/5" }
+          - { name: page tests 5, run: "pnpm exec vitest run --shard=5/5" }
+          - { name: types and style, run: "node_modules/.bin/tsc -b --noEmit" }
+          - { name: the page itself, run: "node_modules/.bin/vite build && mkdir -p $RUNNER_TEMP/page && cp -r dist/. $RUNNER_TEMP/page/" }
+          - { name: the model picker in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test model-picker --browser=chromium" }
+          - { name: "with the old fault put back the tap test is red", browser: chromium, run: "grep -q 'onMouseDown={.event. => {' src/components/chat/Composer.tsx && sed -i '2060,2080s/onMouseDown={(event) => {/onPointerDown={(event) => {/' src/components/chat/Composer.tsx && git diff --stat && (FORCE_COLOR=0 NO_COLOR=1 node node_modules/@playwright/test/cli.js test composer-taps --browser=chromium --reporter=line > $RUNNER_TEMP/out 2>&1 && echo 'GREEN WITH THE FAULT' && exit 1 || true) && tail -n 40 $RUNNER_TEMP/out && grep -qE '^ *\\+ +.pointerdown.' $RUNNER_TEMP/out" }
+          - { name: phone and widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-phone composer-width composer-taps dictated-lines --browser=chromium" }
+          - { name: "the ide's page", folder: ide/ui, run: "pnpm run build && pnpm run --if-present test && mkdir -p $RUNNER_TEMP/page && cp -r dist $RUNNER_TEMP/page/ide-ui" }
+          - { name: console-ui, folder: packages/console-ui, run: "pnpm run --if-present typecheck && pnpm run --if-present test" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 60 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Browser
+        if: matrix.browser
+        working-directory: ade/web
+        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Style of the changed files (without two of iii's own, red on main too)
+        if: matrix.name == 'types and style'
+        working-directory: ade/web
+        run: git diff --name-only --diff-filter=d --relative HEAD^2 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -vE 'ui/Select.tsx|chat/ChatAside.tsx' | xargs pnpm exec biome check --diagnostic-level=error
+      - name: Run it
+        working-directory: ${{ matrix.folder || 'ade/web' }}
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "part-${{ strategy.job-index }}", path: "ade/web/target/console-e2e\ntarget/console-e2e\n${{ runner.temp }}/page", retention-days: 3, if-no-files-found: ignore }
+  rust:
+    name: ade in Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
+      - name: The page
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - { name: Format, working-directory: ade, run: cargo fmt --all -- --check }
+      - { name: Clippy, working-directory: ade, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+      - { name: Tests, working-directory: ade, run: cargo test --locked --all-features }
