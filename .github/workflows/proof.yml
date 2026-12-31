@@ -1,4 +1,4 @@
-name: The message box's menus, on the newest main
+name: A saved secret picked behind $ and approved on the card, in a running console
 on:
   push:
     branches: ["proof/**"]
@@ -6,31 +6,57 @@ permissions:
   contents: read
 env:
   III_TELEMETRY_ENABLED: "false"
-  III_ENGINE_WS_URL: ws://127.0.0.1:9
-  III_ENGINE_URL: ws://127.0.0.1:9
-  III_CONSOLE_URL: http://127.0.0.1:9
-  III_URL: ws://127.0.0.1:9
+  COMMIT: 536bac80b212fb5378b0ef990fa5b956f7800a23
 jobs:
-  web:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
+  build:
+    name: build ${{ matrix.worker }}
     strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - {"name": "types and lint", "commit": "eed96ea6112e212298b68a0fd5527a09e8d3d1d3", "run": "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e; t=$?; pnpm lint:design; l=$?; pnpm exec biome check --max-diagnostics=60 --diagnostic-level=error src/lib/attachments/shared.ts src/lib/chat-aside.ts e2e/composer-menus.client.ts e2e/composer-menus.fixture.tsx e2e/composer-menus.spec.ts e2e/rich-composer-menus.spec.ts src/components/chat/ChatView.tsx src/components/chat/Composer.compact.test.tsx src/components/chat/composer/host.ts src/components/chat/composer/tiptap/ComposerMenu.test.tsx src/components/chat/composer/tiptap/ComposerMenu.tsx src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/like-classic/props.fixture.tsx src/components/chat/composer/tiptap/menu-content.ts src/components/chat/composer/tiptap/MenuFrame.tsx src/components/chat/composer/tiptap/menu-highlight.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/RichComposer.test.tsx src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/RowInFull.tsx src/components/chat/composer/tiptap/skill-signs.test.ts src/components/chat/composer/tiptap/skill-signs.ts src/components/chat/composer/tiptap/trigger.ts src/components/chat/composer/tiptap/use-composer-trigger.ts src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/composer/tiptap/use-hash-items.tsx src/components/chat/composer/tiptap/use-pull-requests.ts src/components/chat/composer/tiptap/use-skill-items.tsx src/components/chat/composer/tiptap/use-skill-text.ts src/components/chat/composer/tiptap/use-slash-items.tsx src/components/chat/lexical/use-closed-sign.ts src/components/chat/lexical/use-closed-sign.test.tsx src/components/chat/lexical/WorkerMentions.test.tsx src/components/chat/lexical/FileMentionsPlugin.tsx src/components/chat/lexical/MentionsPlugin.tsx src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/lexical/FlipMenu.tsx src/components/chat/lexical/MentionRow.tsx src/components/chat/lexical/MenuRows.tsx src/components/chat/lexical/SlashCommandsPlugin.dom.test.tsx src/components/chat/lexical/use-file-search.ts src/lib/chat-aside.ts src/lib/pull-request-search.test.ts src/lib/pull-request-search.ts; b=$?; echo \"types $t design $l biome $b\"; [ $t$l$b = 000 ]"}
-          - {"name": "tests 1", "commit": "eed96ea6112e212298b68a0fd5527a09e8d3d1d3", "run": "pnpm exec vitest run --shard=1/4"}
-          - {"name": "tests 2", "commit": "eed96ea6112e212298b68a0fd5527a09e8d3d1d3", "run": "pnpm exec vitest run --shard=2/4"}
-          - {"name": "tests 3", "commit": "eed96ea6112e212298b68a0fd5527a09e8d3d1d3", "run": "pnpm exec vitest run --shard=3/4"}
-          - {"name": "tests 4", "commit": "eed96ea6112e212298b68a0fd5527a09e8d3d1d3", "run": "pnpm exec vitest run --shard=4/4"}
-          - {"name": "browser", "commit": "eed96ea6112e212298b68a0fd5527a09e8d3d1d3", "run": "( { pnpm exec playwright install chromium && node -e \"require('@playwright/test').chromium.launch().then((b) => b.close())\"; } || timeout 600 pnpm exec playwright install --with-deps chromium ) && node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1"}
-          - {"name": "Escape in the usual box, without its repair, must be red", "commit": "eed96ea6112e212298b68a0fd5527a09e8d3d1d3", "run": "grep -q 'if (at !== undefined) signs' src/components/chat/lexical/use-closed-sign.ts || exit 1; pnpm exec vitest run src/components/chat/lexical/use-closed-sign.test.tsx || exit 1; sed -i 's/if (at !== undefined) signs/if (at === -1) signs/' src/components/chat/lexical/use-closed-sign.ts; ! pnpm exec vitest run src/components/chat/lexical/use-closed-sign.test.tsx"}
-    name: ${{ matrix.part.name }}
-    defaults: { run: { shell: bash } }
+      matrix: { worker: [harness, secrets, ide, ade] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env: { CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.part.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: |
-          set +e
-          ${{ matrix.part.run }}
-        working-directory: ade/web
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - working-directory: ${{ matrix.worker }}
+        run: cargo build --locked --bin ${{ matrix.worker }} && mkdir "$RUNNER_TEMP/bin" && cp "$(cargo metadata --no-deps --format-version 1 | node -pe 'JSON.parse(require("fs").readFileSync(0)).target_directory')/debug/${{ matrix.worker }}" "$RUNNER_TEMP/bin/"
+      - uses: actions/upload-artifact@v4
+        with: { name: "bin-${{ matrix.worker }}", path: "${{ runner.temp }}/bin", retention-days: 2 }
+  look:
+    name: pick, send, approve
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit and the look
+        run: |
+          git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" try
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "bin-*", path: bin, merge-multiple: true }
+      - name: iii
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Packages and a browser
+        run: |
+          chmod +x bin/*; npm install -g pnpm@11.13.1 && cd code && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web
+          sed -i 's/^const DevAgentation = import.meta.env.DEV$/const DevAgentation = false/' src/main.tsx && grep -q '^const DevAgentation = false' src/main.tsx
+          pnpm exec playwright install --with-deps chromium
+      - name: Look
+        run: |
+          export PERSON="$PWD/person" T="$PWD" B="$PWD/bin"; S="$T/try/kit/scratch"; mkdir -p person pictures; cd code
+          BUILT="harness=$B/harness secrets=$B/secrets ide=$B/ide ade=$B/ade" "$S" up || { tail -80 "$HOME/scratch/code/compose.log" | cut -c1-300; exit 1; }
+          "$S" web | tail -4; . "$HOME/scratch/code/ports"
+          timeout 600 node "$T/try/look.mjs" "http://127.0.0.1:$WEB_PORT/" "$S" "$T/pictures" "$PWD/ade/web" "$PERSON" || bad=1
+          "$S" down || true
+          [ -z "${bad:-}" ] || { tail -40 "$HOME/scratch/code/compose.log" | cut -c1-300; tail -20 "$HOME/scratch/code/model.log"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: pictures, retention-days: 7 }
