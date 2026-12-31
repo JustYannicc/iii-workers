@@ -639,7 +639,7 @@ test("a run that ends early is told too, since nobody knows what it left out", a
       yield* tellLeftOut(automation);
       assert.match(
         world.told[0] ?? "",
-        /"Morning mail": 2 runs ended early: 2 runs ended early, and what came after/u
+        /"Morning mail": 2 runs ended early: 2 runs ended early, and what came after that got no chat/u
       );
       const after = yield* call(listAutomations, {});
       assert.equal(after.automations[0]?.leftOut, undefined);
