@@ -1,0 +1,36 @@
+name: Speech model timings
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  time:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { name: "Mac, Parakeet Ultra, with the long run", os: macos-15, models: "parakeet_ultra", loop: "420" }
+          - { name: "Mac, Parakeet v3 and Cohere 2", os: macos-15, models: "parakeet_v3 cohere_transcribe_2", loop: "0" }
+          - { name: "Linux, Parakeet Ultra and v3, with the long run", os: ubuntu-24.04, models: "parakeet_ultra parakeet_v3", loop: "300" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the release, checked against GitHub's own checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/hex" && cd "$RUNNER_TEMP/hex"
+          if [ "$RUNNER_OS" = macOS ]; then f=hex-3.9.1-macos-arm64.zip; else f=hex-3.9.1-linux-x64; sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends libvulkan1 libasound2t64; fi
+          gh release download v3.9.1 -R anomalyco/hex -p "$f"
+          want=$(gh release view v3.9.1 -R anomalyco/hex --json assets --jq ".assets[]|select(.name==\"$f\")|.digest")
+          test "sha256:$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$want"
+          if [ "$RUNNER_OS" = macOS ]; then unzip -q "$f"; b=$(find "$PWD" -path '*Contents/MacOS/hex' | head -1); else chmod +x "$f"; b=$PWD/$f; fi
+          "$b" --version; echo "HEX=$b" >> "$GITHUB_ENV"
+      - name: Time it
+        run: |
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install soundfile==0.13.1 numpy
+          "$RUNNER_TEMP/v/bin/python" time_speech.py --loop ${{ matrix.loop }} ${{ matrix.models }}
