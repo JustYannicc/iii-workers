@@ -163,7 +163,9 @@ async function run(seed: number, withFile: boolean) {
     return Promise.race([work, timedOut(PATIENCE, 'set')])
   })
   /** Every message of the chat, as a session keeps them. */
-  const messages = ['the first question']
+  const messages: { text: string; files: string[] }[] = [
+    { text: 'the first question', files: [] },
+  ]
   vi.mocked(fetchTranscriptTail).mockImplementation(async () => {
     say('tail asked')
     await after(pause())
@@ -171,11 +173,20 @@ async function run(seed: number, withFile: boolean) {
     await after(pause())
     say('tail answered')
     return {
-      items: texts.map((text, n) => ({
+      items: texts.map(({ text, files }, n) => ({
         entry_id: `e_${n + 1}`,
         message: {
           role: 'user',
-          content: [{ type: 'text', text }],
+          content: [
+            { type: 'text', text },
+            ...files.map((id) => ({
+              type: 'file',
+              attachment_id: id,
+              name: `${id}.txt`,
+              mime: 'text/plain',
+              size: 1,
+            })),
+          ],
           timestamp: n + 1,
         },
       })),
@@ -242,6 +253,10 @@ async function run(seed: number, withFile: boolean) {
     say(`SEND ${JSON.stringify(typed)}`)
     const words = typed
     sent.add(words)
+    // A message has the files that were in the box.
+    const along = (api.getDraftAttachments('s_1') ?? []).flatMap(
+      (a: Attachment) => a.attachmentId ?? [],
+    )
     typed = ''
     await act(async () => {
       api.setDraftAttachments('s_1', [], { reason: 'submit' })
@@ -249,7 +264,7 @@ async function run(seed: number, withFile: boolean) {
     })
     void after(random() * 3000).then(metaNews)
     void after(random() * 1500).then(() => {
-      messages.push(words)
+      messages.push({ text: words, files: along })
     })
     void after(random() * 1500).then(async () => {
       await act(async () =>
