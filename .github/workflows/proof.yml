@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 427244e74453f503a7278b32eb965d630a964dd4
+  SOURCE: 097a5dd0d69449812a9bfcda46e62cef318e1a85
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -24,6 +24,7 @@ jobs:
           - {name: harness library, dir: harness, only: "--lib"}
           - {name: harness contracts, dir: harness, only: "--test schemas --test ext_turn_contract --test delegation_contract"}
           - {name: claude code, dir: provider-claude-code, only: ""}
+          - {name: router, dir: llm-router, only: ""}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
