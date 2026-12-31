@@ -17,12 +17,12 @@ jobs:
       matrix:
         include:
           - { name: "types and lint", kind: lint }
-          - { name: "tests of the projects and the palette", kind: test, tests: "src/components/projects src/components/PaletteHost src/components/CommandPalette src/components/chat/ChatPanel" }
+          - { name: "tests of lib and hooks", kind: test, tests: "src/lib src/hooks" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 58ed20c67b8a9ab0c15dcb1d2ec90f65dbeb4a1c && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6bf1fba48056e15388b661ac29c3c2096eaf4d0f && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -44,7 +44,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: new, on: "the link shows its key|no project yet", commit: 58ed20c67b8a9ab0c15dcb1d2ec90f65dbeb4a1c, name: "the key and no project" }
+          - { kind: new, on: "pulls", commit: 6bf1fba48056e15388b661ac29c3c2096eaf4d0f, name: "pull requests" }
+          - { kind: new, on: "rows", commit: 6bf1fba48056e15388b661ac29c3c2096eaf4d0f, name: "chats and what was left off" }
     name: try, ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
