@@ -13,14 +13,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "last version: only read there", key: last-quiet, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, kind: quiet, judged: "yes" }
-          - { what: "last version: with words typed there", key: last-own, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, kind: own, judged: "yes" }
-          - { what: "last version: it loses the connection again", key: last-again, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, kind: again, judged: "yes" }
-          - { what: "before the repair: it loses the connection again", key: before-again, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: rich, kind: again, judged: "no" }
-          - { what: "today's console: it loses the connection again", key: today-again, commit: 816fe6414f414e7920bb385ab612bc87ff111041, a: rich, b: rich, kind: again, judged: "no" }
+          - { what: "last version: the chat is opened again", key: last-quiet, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, kind: quiet, judged: "yes" }
+          - { what: "last version: the connection goes once more", key: last-again, commit: f4fec85b8b28ab5e851c619f417ce50ad8c0f918, a: rich, b: rich, kind: again, judged: "yes" }
+          - { what: "before the repair: the chat is opened again", key: before-quiet, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: rich, kind: quiet, judged: "no" }
+          - { what: "before the repair: the connection goes once more", key: before-again, commit: aeb477b8746d24c4f7ad9120c2e462df45b2e7d0, a: rich, b: rich, kind: again, judged: "no" }
+          - { what: "today's console: the chat is opened again", key: today-quiet, commit: 816fe6414f414e7920bb385ab612bc87ff111041, a: rich, b: rich, kind: quiet, judged: "no" }
+          - { what: "today's console: the connection goes once more", key: today-again, commit: 816fe6414f414e7920bb385ab612bc87ff111041, a: rich, b: rich, kind: again, judged: "no" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env: { COMMIT: "${{ matrix.commit }}", BOX_A: "${{ matrix.a }}", BOX_B: "${{ matrix.b }}", KIND: "${{ matrix.kind }}" }
+    env: { COMMIT: "${{ matrix.commit }}", BOX_A: "${{ matrix.a }}", BOX_B: "${{ matrix.b }}", KIND: "${{ matrix.kind }}", MINUTES: "2" }
     steps:
       - name: Get the commit and the look
         run: |

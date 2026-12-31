@@ -62,11 +62,13 @@ try {
     await clear(a); await type(a, 'Plant roses instead'); await sleep(2000)
     if (KIND === 'own') await type(a, ', and buy a hose')
     await send(a); await until('sent: A is empty', is(a, '')); await sleep(5000)
-    await type(a, 'Water them'); await until('the session has the new words', holds(id[k], 'Water them'))
-    await sleep(MINUTES * 60000)
+    // The laptop wakes to an empty session: nobody can tell what became of its text. Only then something new is written.
+    await until('the session is empty', holds(id[k], '')); await sleep(MINUTES * 60000)
     await life.send('Page.setWebLifecycleState', { state: 'active' }); cut = false; console.log('       the laptop wakes')
-    await sleep(n % 2 ? 1500 : 12000)
-    if (KIND === 'again') { breakOff(); await sleep(4000); cut = false; await sleep(6000) }
+    await sleep(12000)
+    console.log(`       awake, it shows ${JSON.stringify(await box(b))}`)
+    await type(a, 'Water them'); await until('the session has the new words', holds(id[k], 'Water them'))
+    if (KIND === 'again') { breakOff(); await sleep(4000); cut = false; await sleep(9000) }
     await b.evaluate(() => window.dispatchEvent(new Event('blur'))); await sleep(1500)
     await show(b, T.other); await sleep(1500); await show(b, T[k]); await sleep(3000)
     await type(a, ' every day'); await sleep(6000)
