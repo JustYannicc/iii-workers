@@ -14,10 +14,9 @@ jobs:
       max-parallel: 3
       matrix:
         part:
-          - { name: size, commit: 0135b03a98335c178c6bb28e0504633b25b5bad9, spec: theme-switch.spec.ts, since: 53b7635ba3232408b80bb132b4e2f2d2608e6b8f }
-          - { name: themes, commit: b12f5ba44fbf6d856be228e5cf2fee6ba0c9b71c, spec: theme-switch.spec.ts chat-picture.spec.ts, since: 467f839723752c725430420977fb5e34fa4b63d9 }
-          - { name: maths, commit: d16a90a48251e40e52f97420dd2acacbd6d17922, since: 7f5a0a18669d1554795886fc7b06937b47ffe7ec }
-          - { name: text-direction, commit: b570b4496c83624ddb648b29095ba117875f8e23, since: d7ec096c6b1d6cbdba41cdf4d67e499a13b4465d }
+          - { name: size, commit: 149126f993d927cbf739373ab3fc9589562fea0f, spec: theme-switch.spec.ts, since: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
+          - { name: themes, commit: 1274580f74a5d63e8f850da60113be2297766d2b, spec: theme-switch.spec.ts chat-picture.spec.ts, since: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
+          - { name: maths, commit: 0d394ea456b8805884384203b60522d1923a3f17, since: 02c64e0d661bf6bd51f631f5cf475a3d3c618934 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -68,8 +67,7 @@ jobs:
       max-parallel: 3
       matrix:
         shot:
-          - { part: maths, commit: d16a90a48251e40e52f97420dd2acacbd6d17922 }
-          - { part: text-direction, commit: b570b4496c83624ddb648b29095ba117875f8e23, before: ea21885890c1b3df562394b620a72c7cf10d399a }
+          - { part: maths, commit: 0d394ea456b8805884384203b60522d1923a3f17 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -119,7 +117,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       matrix:
-        commit: ["b12f5ba44fbf6d856be228e5cf2fee6ba0c9b71c"]
+        commit: ["1274580f74a5d63e8f850da60113be2297766d2b"]
     steps:
       - name: Get the commit
         env:
@@ -144,3 +142,11 @@ jobs:
         if: always()
         working-directory: ade
         run: cargo test --locked
+      - name: The tests that read the permissions
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+      - name: The tests of the workflows
+        if: always()
+        run: pip install -q pytest pyyaml && python -m pytest -q .github/scripts/tests/test_rust_ci_workflows.py
