@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b80385162c8bedaed5f1a8a6f22e74fdd4b954f && git checkout -q 0b80385162c8bedaed5f1a8a6f22e74fdd4b954f
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 99c2371e46fdc6617f4fa593e8a1a3e003153408 && git checkout -q 99c2371e46fdc6617f4fa593e8a1a3e003153408
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b80385162c8bedaed5f1a8a6f22e74fdd4b954f && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 99c2371e46fdc6617f4fa593e8a1a3e003153408 && git checkout -q FETCH_HEAD
       - uses: ./.github/actions/harness-stack
         with: { profile: ci, bin-dir: bin, compile-cache: "false" }
       - run: pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0b80385162c8bedaed5f1a8a6f22e74fdd4b954f && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 99c2371e46fdc6617f4fa593e8a1a3e003153408 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
