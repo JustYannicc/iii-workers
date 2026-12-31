@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d5167b4ad7a296fb8146368f458a45ad83a81a84 && git checkout -q d5167b4ad7a296fb8146368f458a45ad83a81a84
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 605ad2db4bd372f8add48f065ff1133a1a84232e && git checkout -q 605ad2db4bd372f8add48f065ff1133a1a84232e
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d5167b4ad7a296fb8146368f458a45ad83a81a84 c3c672c9c5ca288c470288c0261b45d3e5c886be && git checkout -q d5167b4ad7a296fb8146368f458a45ad83a81a84
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 605ad2db4bd372f8add48f065ff1133a1a84232e c3c672c9c5ca288c470288c0261b45d3e5c886be && git checkout -q 605ad2db4bd372f8add48f065ff1133a1a84232e
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
