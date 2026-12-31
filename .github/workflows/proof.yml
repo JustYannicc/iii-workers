@@ -17,7 +17,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2989, repairs", worker: acp-client, commit: 5c9eec3b0733e62454cfc490775f493a570ed0b5 }
+          - { what: "2989, repairs", worker: acp-client, commit: 515085c73dca7de5434a9b9184bc51ea1e979d35 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
