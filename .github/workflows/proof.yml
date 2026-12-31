@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "two browsers", key: pr, commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, a: classic, b: classic, judged: "yes" }
+          - { what: "two browsers", key: pr, commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, a: classic, b: classic, judged: "yes" }
           - { what: "WITHOUT the repair, only to compare: its faults don't turn this red", key: before, commit: 3901196871c5cc1473a007826919a7096fb33bf1, a: classic, b: classic, judged: "no" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -61,13 +61,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
-          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
-          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
-          - { what: "a session worker that goes away, only to see: #2856 brings its repair, nothing here turns this red", set: "AWAY=1 SLOW=1500 FROM=80000", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "no" }
-          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, judged: "yes" }
+          - { what: "slow answers, up to 3 s, part 1", set: "SLOW=3000 FROM=71000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
+          - { what: "slow answers, up to 3 s, part 2", set: "SLOW=3000 FROM=72000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 1", set: "BREAKS=1 SLOW=3000 FROM=76000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 2", set: "BREAKS=1 SLOW=3000 FROM=77000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
+          - { what: "breaks, answers up to 3 s, part 3", set: "BREAKS=1 SLOW=3000 FROM=78000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
+          - { what: "a session worker that goes away, only to see: #2856 brings its repair, nothing here turns this red", set: "AWAY=1 SLOW=1500 FROM=80000", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "no" }
+          - { what: "one browser alone, as this morning", set: "TWO=0 SLOW=3000 FROM=0", commit: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, judged: "yes" }
           - { what: "WITHOUT the repair: the test has to see it, so faults are right here", set: "SLOW=3000 FROM=71000", commit: 3901196871c5cc1473a007826919a7096fb33bf1, judged: "must-fail" }
     name: "random rounds: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
@@ -92,9 +92,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: web, at: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: web, at: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: web, at: 4d6895a895f45c0fa6e17ac52b985b8bb23143a3, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: web, at: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: web, at: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: web, at: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: web, at: cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5, what: "style", run: "pnpm exec biome check src/hooks/use-conversations.draft-elsewhere.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.ts src/hooks/use-draft-catch-up.ts src/lib/unsent-elsewhere.ts" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30

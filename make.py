@@ -1,7 +1,7 @@
 """make.py joined|pr   writes .github/workflows/proof.yml: the try with real browsers and the random rounds, side by side"""
 import re,sys
 J=sys.argv[1]=='joined'
-NEW,OLD=('f619628e660a5736291394a46d05833924ea5a8f','c0c6c45770927919b744cf06b489f7f08c8d226d') if J else ('4d6895a895f45c0fa6e17ac52b985b8bb23143a3','3901196871c5cc1473a007826919a7096fb33bf1')
+NEW,OLD=('f619628e660a5736291394a46d05833924ea5a8f','c0c6c45770927919b744cf06b489f7f08c8d226d') if J else ('cdd50ab9cbfaeaff08cd31ed81435d6e17c32dd5','3901196871c5cc1473a007826919a7096fb33bf1')
 p='.github/workflows/proof.yml'; s=open(p).read()
 s=re.sub(r"^name: .*$",'name: "A sent text and a second browser: %s"'%("Sunday's version, step D" if J else "#2740 with the repair"),s,count=1,flags=re.M)
 rows=[("the new box writes, the classic one looks, and back","rich-classic",NEW,"rich","classic","yes"),("the new box on both sides","rich-rich",NEW,"rich","rich","yes"),("WITHOUT the repair, only to compare: its faults don't turn this red","before",OLD,"rich","classic","no")] if J else [("two browsers","pr",NEW,"classic","classic","yes"),("WITHOUT the repair, only to compare: its faults don't turn this red","before",OLD,"classic","classic","no")]
