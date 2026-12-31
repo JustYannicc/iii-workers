@@ -1,0 +1,43 @@
+name: A long Claude Code chat is imported whole
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { III_TELEMETRY_ENABLED: "false" }
+jobs:
+  rust:
+    name: ade, format, clippy, tests and the import against an engine
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git 65fb7841e220e76c7cb6d8dee44c7a4055ad2783 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
+      - run: cargo fmt --all -- --check
+        working-directory: ade
+      - if: always()
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: ade
+      - if: always()
+        run: cargo test --locked --all-features
+        working-directory: ade
+      - if: always()
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+      - name: the import with a real engine, red when it is skipped
+        if: always()
+        working-directory: ade
+        run: |
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); $III --version; mkdir -p "$RUNNER_TEMP/engine/data"
+          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 27655\n' > "$RUNNER_TEMP/engine/config.yaml"
+          (cd "$RUNNER_TEMP/engine" && nohup $III --config config.yaml --no-update-check > engine.log 2>&1 &)
+          for i in $(seq 60); do (exec 3<>/dev/tcp/127.0.0.1/27655) 2>/dev/null && break; sleep 0.5; done
+          ADE_IMPORT_TEST_ENGINE_URL=ws://127.0.0.1:27655 cargo test --locked --all-features --lib imports_create_independent_native_sessions -- --ignored --nocapture 2>&1 | tee out || { tail -40 "$RUNNER_TEMP/engine/engine.log"; exit 1; }
+          grep -q "1 passed" out || { tail -40 "$RUNNER_TEMP/engine/engine.log"; exit 1; }
+      - name: words
+        if: always()
+        run: sudo apt-get install -y -q ripgrep > /dev/null && bash scripts/check-terminology.sh
