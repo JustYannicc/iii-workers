@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 # iii's main (L0) is merged in from L5 up. L14 (older models) goes on L5, L15 (what really runs) on L9.
-# A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
+# L0 is main; each layer below is one commit that stands on it, L12 stands on L11.
 env:
   L0: 9945d3659893bd6a34012145dd2ee8a41081e802
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
@@ -19,20 +19,19 @@ env:
   L9: 68529356a950d3f967001be2c05a8dba491d485f
   L10: adf2fc09a1e54d7be947d5e753d30f2fd862320c
   L11: c50b099b71df4f33e269e03d149dbd31fcf30f2e
-  L12: 1a1b06a410b375ee0b0b3b47221f9d6484e9acf9
-  L13: 08f26479134ebcb13359188f66ac13209af938ad
-  L14: 4e8def1fd8e95eac290ef10ba5d052becf1aaede
+  L12: 46acb34adabb3fab87ee2c0ca9a5555594d7e7b0
+  L14: 98bd67c991e6a48969851db389afa498f29c1b90
   L15: 0fac96d91c23533c122ab2f89d9a6d521a421072
   # Each stands alone on main.
   L16: c8ba20029120cf7579dce919ddbd380407884185
-  L17: 8d46b377bf262bdf0f55391025b3f57b4d0a6e3d
+  L17: 408ae62bf862f5f4b93f4252da9e646ced334d3d
 
 jobs:
   test:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 8
       matrix:
         include:
           - { name: dead-connections, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
@@ -42,8 +41,17 @@ jobs:
           - { name: openai-codex-anthropic, layers: "11", kind: merged, crates: "provider-openai provider-openai-codex provider-anthropic", pages: "llm-router provider-openai provider-openai-codex provider-anthropic", engine: true }
           - { name: providers-a, layers: "11", kind: merged, crates: "provider-antigravity provider-command-code provider-deepseek provider-gemini provider-github-copilot provider-kimi", pages: all-providers, engine: true }
           - { name: providers-b, layers: "11", kind: merged, crates: "provider-llamacpp provider-opencode-go provider-openrouter provider-sarvam provider-xai provider-zai", pages: all-providers, engine: true }
+          - { name: programs, layers: "11", kind: programs, crates: "llm-router provider-openai provider-anthropic provider-xai", pages: "llm-router provider-openai provider-anthropic provider-xai" }
           - { name: web, layers: "11", kind: web }
-          - { name: checks, layers: "11 16", kind: checks }
+          - { name: web-clients, layers: "12", kind: web }
+          - { name: retry-replaces-the-cut-off, layers: "17", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: terminal-telegram-codex, layers: "12", kind: client, crates: "harness-tui telegram-bot codex" }
+          - { name: ide, layers: "12", kind: client, crates: ide, pages: ide, engine: true }
+          - { name: eval, layers: "12", kind: client, crates: eval, pages: "harness eval" }
+          - { name: ade, layers: "12", kind: client, crates: ade, pages: ade }
+          - { name: older-models-harness, layers: "14", kind: harness, pages: harness, engine: true }
+          - { name: older-models-router, layers: "14", kind: router, pages: llm-router, engine: true }
+          - { name: checks, layers: "11 12 14 16 17", kind: checks }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -59,7 +67,7 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L11" "$L16"
+          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L12" "$L14" "$L16" "$L17"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
           git cat-file -e "$L0^{commit}"; git log --oneline "$L0..${!first}" | wc -l
       - name: Build the pages the crates carry
@@ -184,6 +192,21 @@ jobs:
               step "$pages tests" pnpm --dir "$pages" test
             done
           }
+          client() {
+            for name in $CRATES; do
+              lint "$name"
+              case $name in
+                ide) step "ide tests" crate ide cargo test --locked --all-features --no-fail-fast ;;
+                ade) step "ade example prompts" crate ade cargo test --locked --lib --bins onboarding ;;
+                eval) step "eval tests" crate eval cargo test --locked --lib --bins ;;
+                *) step "$name tests" crate "$name" cargo test --locked --all-features --no-fail-fast ;;
+              esac
+              if [ -f "$name/ui/package.json" ]; then
+                step "$name/ui build" pnpm --dir "$name/ui" build
+                step "$name/ui tests" pnpm --dir "$name/ui" test
+              fi
+            done
+          }
           merged() {
             for name in $CRATES; do
               lint "$name"
@@ -192,7 +215,7 @@ jobs:
           }
           programs() {
             mkdir -p "$RUNNER_TEMP/programs"
-            for name in llm-router provider-openai provider-anthropic; do
+            for name in $CRATES; do
               step "$name program" crate "$name" cargo build --release --locked
               cp "$CARGO_TARGET_DIR/release/$name" "$RUNNER_TEMP/programs/"
             done
@@ -235,7 +258,7 @@ jobs:
             curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C /tmp actionlint
           fi
           for n in $LAYERS; do
-            this="L$n"; prev="L$((n - 1))"; case $n in 5|6|9|11|16|17) prev=L0 ;; 13|15) prev=L9 ;; 14) prev=L5 ;; esac; before="${!prev}"
+            this="L$n"; prev="L$((n - 1))"; case $n in 5|6|9|11|13|14|16|17) prev=L0 ;; 15) prev=L9 ;; esac; before="${!prev}"
             git checkout -q -f --detach "${!this}"
             "$KIND"
           done
