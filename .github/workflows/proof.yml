@@ -11,27 +11,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "names tests 1", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "names tests 2", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "names types, style, question card", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && pnpm --dir harness/ui build && pnpm --dir harness/ui test && node --test packages/console-ui/*.test.mjs" }
-          - { name: "names pictures 1", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 0 2" }
-          - { name: "names pictures 2", commit: 65becd202cf0aa79cee4c3da1301f7f45b9175d4, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 1 2" }
-          - { name: "look tests 1", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "look tests 2", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "look types, style", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 02c64e0d661bf6bd51f631f5cf475a3d3c618934" }
-          - { name: "look pictures 1", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 0 2" }
-          - { name: "look pictures 2", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "stories 02c64e0d661bf6bd51f631f5cf475a3d3c618934 1 2" }
-          - { name: "look pictures of the Workers page", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "workers after && git fetch -q --depth 1 origin 02c64e0d661bf6bd51f631f5cf475a3d3c618934 && git checkout -q 02c64e0d661bf6bd51f631f5cf475a3d3c618934 -- ade && workers before" }
-          - { name: "look Workers page in a browser", commit: f17dea6157f0f4de29a98b15b6d33e848c494b76, run: "cd ade/web && pnpm exec playwright install --with-deps chromium >/dev/null && pnpm exec playwright test --config e2e/workers-harness/playwright.config.ts" }
-          - { name: "typed text tests 1", commit: ab1e0919561b423af585c049fbbcb2acc7ac2c94, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "typed text tests 2", commit: ab1e0919561b423af585c049fbbcb2acc7ac2c94, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "typed text types and its pages", commit: ab1e0919561b423af585c049fbbcb2acc7ac2c94, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && touched 02c64e0d661bf6bd51f631f5cf475a3d3c618934" }
-          - { name: "page check tests 1", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "page check tests 2", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "page check types, WhatsApp's page", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && node --test packages/console-ui/*.test.mjs && git fetch -q --depth 1 origin ced77f5707495af2a08bd493214f833017636a0a && git checkout -q ced77f5707495af2a08bd493214f833017636a0a && page whatsapp/ui" }
-          - { name: "whatsapp in Go", commit: ced77f5707495af2a08bd493214f833017636a0a, run: "cd whatsapp && go vet ./... && go test ./..." }
-          - { name: "page check pages 1 without mesh and whatsapp", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pages 0 2 mesh whatsapp" }
-          - { name: "page check pages 2 without mesh and whatsapp", commit: 19d4138807406c971c407dead109ee9b4e2f9f99, run: "pages 1 2 mesh whatsapp" }
+          - { name: "typed text: its pages", commit: e9b2b2da433fceaa1fb3d6ae312d9261bc60663e, run: "touched 02c64e0d661bf6bd51f631f5cf475a3d3c618934" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
