@@ -1,4 +1,4 @@
-name: identity-oidc with the real oauth in its end-to-end test, and Keycloak
+name: identity-oidc, a member on several teams, Keycloak and Authentik
 on:
   push:
     branches: ["proof/**"]
@@ -7,9 +7,9 @@ permissions:
 env:
   III_TELEMETRY_ENABLED: "false"
   III_RELEASE_TAG: iii/v0.27.0 # as iii's CI pins it
-  OURS: 210bb94a50fb9dee7fa9c18877ba9b0d16fd61b1
+  OURS: ae51bab302f0f9119b7c398ab03ed85dd131f5d7
   # iii-hq/workers#3360, whose oauth worker signs people in for identity-oidc.
-  OAUTH: 1348d2542c9f777dec7b995c39c6da2628227e79
+  OAUTH: d2bf02f410ccba3a5d341dc62947de62456418b7
 jobs:
   build:
     strategy:
@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        provider: [keycloak]
+        provider: [keycloak, authentik]
     name: people of ${{ matrix.provider }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
