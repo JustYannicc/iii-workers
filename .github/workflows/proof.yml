@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-console-2"]
+    branches: ["proof/n22-console-3"]
 permissions:
   contents: read
 jobs:
@@ -12,11 +12,11 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "console, a chat that starts in the background, with iii's main", os: ubuntu-24.04, commit: "808892b9a4f39e1594376280dec65d57a62c7c76", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
-          - { name: "console, a project's scripts, with iii's main", os: ubuntu-24.04, commit: "9705fd1422d6deee7281827c8a04a2ab25872314", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
-          - { name: "ide, edits after a big deletion: all tests, clippy, format", os: ubuntu-24.04, commit: "e12a93e18a916ba76c9f819b72c68218b130feda", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
-          - { name: "ide page, edits after a big deletion", os: ubuntu-24.04, commit: "e12a93e18a916ba76c9f819b72c68218b130feda", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; [ $red = 0 ]" }
-          - { name: "console, edits after a big deletion: types, the panel", os: ubuntu-24.04, commit: "e12a93e18a916ba76c9f819b72c68218b130feda", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm exec vitest run src/components/chat/ChatContextPanel || red=1; [ $red = 0 ]" }
+          - { name: "console, a chat that starts in the background, with iii's main", os: ubuntu-24.04, commit: "6e94ebf81ab94a69df1375f79434fc3e9a904efc", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
+          - { name: "console, a project's scripts, with iii's main", os: ubuntu-24.04, commit: "0efcab700478bf0d751ed72daf8ceda151ff6dd6", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
+          - { name: "ide, edits after a big deletion: all tests, clippy, format", os: ubuntu-24.04, commit: "67d21ec69c6aefbfa7ca2c85a95f248ab39b0dd0", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide page, edits after a big deletion", os: ubuntu-24.04, commit: "67d21ec69c6aefbfa7ca2c85a95f248ab39b0dd0", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; [ $red = 0 ]" }
+          - { name: "console, edits after a big deletion: types, the panel", os: ubuntu-24.04, commit: "67d21ec69c6aefbfa7ca2c85a95f248ab39b0dd0", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm exec vitest run src/components/chat/ChatContextPanel || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
