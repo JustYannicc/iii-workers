@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "session-manager: the schema files, as a patch", at: 58e133723d4ef59ea16eb004c307fad91e24d317, folder: "session-manager", run: "UPDATE_GOLDENS=1 cargo test --locked --test schemas || true; git diff --stat; echo PATCH-BEGIN; git diff -- tests/golden | gzip -9 | base64 -w 160; echo PATCH-END" }
-          - { name: "session-manager: format and clippy", at: 58e133723d4ef59ea16eb004c307fad91e24d317, folder: "session-manager", run: "rustup component add clippy rustfmt; cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "session-manager: tests", at: 58e133723d4ef59ea16eb004c307fad91e24d317, folder: "session-manager", run: "UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; cargo test --locked --all-features" }
+          - { name: "session-manager: the schema files, as a patch", at: e5e251925977e20cfb523daa6acb83146fc16a57, folder: "session-manager", run: "UPDATE_GOLDENS=1 cargo test --locked --test schemas || true; git diff --stat; echo PATCH-BEGIN; git diff -- tests/golden | gzip -9 | base64 -w 160; echo PATCH-END" }
+          - { name: "session-manager: format and clippy", at: e5e251925977e20cfb523daa6acb83146fc16a57, folder: "session-manager", run: "rustup component add clippy rustfmt; cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "session-manager: tests", at: e5e251925977e20cfb523daa6acb83146fc16a57, folder: "session-manager", run: "UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; cargo test --locked --all-features" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
