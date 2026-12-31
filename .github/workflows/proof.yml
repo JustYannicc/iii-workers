@@ -1,48 +1,30 @@
-name: Notebooks, Office files and PDFs in a console, the try corrected (all else in documents-topic-1)
+name: Find a file and take it with you, one test corrected
 on:
   push:
-    branches: ["proof/documents-topic-2"]
+    branches: ["proof/**"]
 permissions:
   contents: read
   actions: read
 env:
-  COMMIT: 180cc38328639cb88bad01c8c9d10c8251d73824
+  COMMIT: e5c8b5f36bb09b91cf435ce9a98f692d1251dd05
 jobs:
-  try:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: look, tests: "e2e/zz-docs.spec.ts" }
-    name: in a console, ${{ matrix.name }}
+  types:
+    name: types, style and words
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
-      - if: matrix.name == 'look'
-        run: git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for t in zz-docs; do git show FETCH_HEAD:$t.spec.ts > ade/web/e2e/$t.spec.ts; done
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        # The workers this change doesn't touch, as an earlier run built them.
-        with: { pattern: "bin-*", path: got/1, run-id: 52894495831, github-token: "${{ github.token }}" }
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { pattern: "bin-*", path: got/2, run-id: 52908763907, github-token: "${{ github.token }}" }
-      - name: Programs, engine, packages and browser side by side
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          rm -rf got/1/bin-console && for t in got/1/*/bin.tar.zst $(find got/2 -name bin.tar.zst); do tar --zstd -xf "$t"; done
-          (cd "$RUNNER_TEMP" && at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu && curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c - && mkdir -p e && tar xzf e.tar.gz -C e && cp "$(find "$PWD/e" -name iii -type f | head -1)" "$GITHUB_WORKSPACE/bin/iii") & engine=$!
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          wait $engine
-          if [ "${{ matrix.name }}" != look ]; then curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc && cp "$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" bin/iii; fi
-          chmod +x bin/*; bin/iii --version; ls bin ade/web/dist/index.html
-          cd ade/web && node scripts/generate-vendor-shims.mjs && { { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium; }
-      - name: Try
-        working-directory: ade/web
-        run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test ${{ matrix.tests }} --reporter=line --workers=1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: "pics-${{ strategy.job-index }}", path: pics/, retention-days: 3, if-no-files-found: ignore }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
+      - run: cd ade/web && { pnpm exec biome check src/components/chat/Composer.replace.test.tsx src/components/chat/Composer.tsx src/components/chat/lexical/AttachmentNode.tsx src/lib/attachments/copies.test.ts src/lib/attachments/copies.ts src/lib/attachments/prompt-clipboard.test.ts src/lib/composer-insert.ts src/lib/export-session.test.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/mention-search.test.ts src/lib/mention-search.ts src/lib/ui-loader.test.tsx src/lib/ui-loader.tsx src/types/chat.ts src/types/injectable-ui.ts vite.config.ts || { pnpm exec biome check --write src/components/chat/Composer.replace.test.tsx src/components/chat/Composer.tsx src/components/chat/lexical/AttachmentNode.tsx src/lib/attachments/copies.test.ts src/lib/attachments/copies.ts src/lib/attachments/prompt-clipboard.test.ts src/lib/composer-insert.ts src/lib/export-session.test.ts src/lib/iii-client.test.ts src/lib/iii-client.ts src/lib/mention-search.test.ts src/lib/mention-search.ts src/lib/ui-loader.test.tsx src/lib/ui-loader.tsx src/types/chat.ts src/types/injectable-ui.ts vite.config.ts >/dev/null; git diff; exit 1; }; } && node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+      - run: pnpm --filter chat-app lint:design
+  web:
+    strategy: { fail-fast: false, matrix: { part: [3] } }
+    name: the console's tests ${{ matrix.part }}/3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}/3
