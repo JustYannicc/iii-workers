@@ -1,0 +1,32 @@
+namespace: default
+startup_timeout: 180s
+stop_timeout: 10s
+engine: { url: "ws://127.0.0.1:27630" }
+containers:
+  state: { worker: "package://state", version: "0.24.7" }
+  queue: { worker: "package://queue", version: "0.22.11" }
+  cron: { worker: "package://cron", version: "0.23.7" }
+  iii-directory:
+    worker: package://iii-directory
+    version: "1.5.6"
+    config_override: { skills_folder: data/skills, agents_folder: agents, claude_skills_folder: "", registry_search: false, auto_download: false }
+  ade:
+    worker: package://ade
+    version: "1.18.6"
+    start_after: [state, queue, cron, iii-directory]
+    config_override: { http_host: 127.0.0.1, http_port: 27631, http_port_up_to: 27631 }
+    environment: { III_CONSOLE_ONBOARDING_AUTO_OPEN: "false", III_TELEMETRY_ENABLED: "false" }
+  fp: { worker: "package://fp", version: "0.4.23" }
+  ide: { worker: "package://ide", version: "0.13.25" }
+  document: { worker: "package://document", version: "0.2.5" }
+  judge: { worker: "package://judge", version: "0.3.13" }
+  session-manager: { worker: "package://session-manager", version: "1.7.8" }
+  llm-router:
+    worker: package://llm-router
+    version: "1.8.1"
+    start_after: [state]
+  context-manager: { worker: "package://context-manager", version: "1.4.4", start_after: [llm-router] }
+  harness:
+    worker: package://harness
+    version: "1.29.5"
+    start_after: [ade, context-manager, cron, document, fp, ide, iii-directory, judge, llm-router, queue, session-manager, state]
