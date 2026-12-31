@@ -1,0 +1,30 @@
+name: Proof of a public commit
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+jobs:
+  github:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    defaults: { run: { shell: bash, working-directory: github } }
+    steps:
+      - working-directory: .
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git bad51cbf0475b93c47bdf8e73a9c98536f9e361b && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - working-directory: .
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" github
+      - run: cargo fmt --all -- --check
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Without the repair the new tests have to fail
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout -q HEAD~1 -- src/webhooks/poll.rs
+          sed -i 's/if !polls \&\& before.is_none() {/if false \&\& before.is_none() {/' src/webhooks/lifecycle.rs
+          git diff HEAD --stat
+          cargo test --locked --all-features --lib -- a_new_watch_of > /tmp/without.txt 2>&1 && { echo "they passed"; exit 1; }
+          grep -E "^test .*a_new_watch_of" /tmp/without.txt
+          [ "$(grep -cE '^test .*a_new_watch_of.*FAILED' /tmp/without.txt)" = 3 ]
