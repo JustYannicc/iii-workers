@@ -1,63 +1,97 @@
 name: Try and test a public commit
 on:
   push:
-    branches: ["proof/n14-tracefix-**"]
+    branches: ["proof/n14-join-**"]
 permissions:
   contents: read
   actions: read
 jobs:
-  rust:
-    name: "ADE worker: format, tests, Clippy, and the program"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 161e72d598fb5b27391367776d3f1a689f64a2b5 && git checkout -q 161e72d598fb5b27391367776d3f1a689f64a2b5 && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
-      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; cargo build --locked --manifest-path ade/Cargo.toml && ls -la ade/target/debug/ade
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: ade, path: ade/target/debug/ade, retention-days: 3 }
-      - run: cargo test --locked --manifest-path ade/Cargo.toml
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --manifest-path ade/Cargo.toml --all-targets -- -D warnings
-      - if: ${{ !cancelled() }}
-        run: cargo fmt --manifest-path ade/Cargo.toml -- --check
   web:
-    name: "Console: types, lint and tests, ${{ matrix.what }}"
-    strategy: { fail-fast: false, matrix: { include: [{ what: words, commit: 161e72d598fb5b27391367776d3f1a689f64a2b5, base: HEAD~1 }] } }
+    name: "Console and browser page: types, lint and tests"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    timeout-minutes: 40
+    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 10 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q ${{ matrix.commit }} && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2c8dd89987e439a0a4303e90b1458e1f1c94ac4 && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 02c64e0d661bf6bd51f631f5cf475a3d3c618934
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ade/web exec tsc -b --noEmit
       - if: ${{ !cancelled() }}
         run: pnpm --dir ade/web test
       - if: ${{ !cancelled() }}
-        run: pnpm --dir packages/traces-ui test && cd packages/traces-ui && npx --yes @biomejs/biome@2.4.10 check src/TracesView.tsx
-      - if: ${{ !cancelled() }}
         working-directory: ade/web
-        run: F=$(git diff --relative --name-only --diff-filter=d ${{ matrix.base }} HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
+        run: F=$(git diff --relative --name-only --diff-filter=d 02c64e0d661bf6bd51f631f5cf475a3d3c618934 HEAD -- '*.ts' '*.tsx') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
+      - if: ${{ !cancelled() }}
+        run: pnpm --dir browser/ui build && pnpm --dir browser/ui test
+      - if: ${{ !cancelled() }}
+        run: pnpm --dir browser/native-ui exec tsc --noEmit && pnpm --dir browser/native-ui test
+      - if: ${{ !cancelled() }}
+        run: python3 -m venv v && v/bin/pip -q install pyyaml ruamel.yaml && PYTHONDONTWRITEBYTECODE=1 v/bin/python -m unittest template/tests/test_template.py
+      - if: ${{ !cancelled() }}
+        run: sudo apt-get install -y -q ripgrep && scripts/check-terminology.sh
+  ade:
+    name: "ADE worker and calling-chat: tests, Clippy, format"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2c8dd89987e439a0a4303e90b1458e1f1c94ac4 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
+      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; cargo build --locked --manifest-path ade/Cargo.toml && ls -la ade/target/debug/ade
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: new-ade, path: ade/target/debug/ade, retention-days: 3 }
+      - run: cargo test --locked --manifest-path ade/Cargo.toml && cargo test --manifest-path crates/calling-chat/Cargo.toml
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path ade/Cargo.toml --all-targets -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo fmt --manifest-path ade/Cargo.toml -- --check
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2c8dd89987e439a0a4303e90b1458e1f1c94ac4 && git checkout -q FETCH_HEAD
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; mkdir -p bin && cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
+          for w in harness queue iii-directory session-manager context-manager cron state database ide browser; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          pnpm --dir ade/ui build
+      - name: Workers
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in harness queue iii-directory session-manager context-manager cron state database ide browser ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
+          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
+          # A debug build of the console reads its pages from ade/web/dist, so that folder goes along.
+          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
+          ls -la bin; tar --zstd -cf bin.tar.zst bin ade/web/dist
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: bin, path: bin.tar.zst, compression-level: 0, retention-days: 14 }
   try:
-    needs: rust
+    needs: build
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { include: [{ part: traces, commit: 161e72d598fb5b27391367776d3f1a689f64a2b5 }, { part: rows, commit: 161e72d598fb5b27391367776d3f1a689f64a2b5 }] } }
+    strategy: { fail-fast: false, matrix: { part: [panels, preview, owner, whose, closed, stays, full] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2c8dd89987e439a0a4303e90b1458e1f1c94ac4 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 52196128821, github-token: "${{ github.token }}", path: got }
+        with: { name: bin, path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: ade, path: new }
-      - run: cp new/ade bin/ade && chmod +x bin/ade
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
       # They are only fetched when the browser doesn't start without them.
