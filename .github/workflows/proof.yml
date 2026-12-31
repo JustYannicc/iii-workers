@@ -18,7 +18,7 @@ jobs:
       - &get
         name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 66c1ba01bce2f6ddef5f6daae1ffe9f19beea1b1 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d4c919b40673ecea38390677a42b08ca7ce8c0e4 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - &node
         uses: actions/setup-node@v5
