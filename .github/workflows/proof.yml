@@ -14,6 +14,9 @@ jobs:
         include:
           - { name: "console, a chat that starts in the background, with iii's main", os: ubuntu-24.04, commit: "83ecf14b3b05e3bcae417eda8488c7fa9182a593", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
           - { name: "console, a project's scripts, with iii's main", os: ubuntu-24.04, commit: "fa913a2be2160d1dfdfc25c8faac581bbf31b950", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; [ $red = 0 ]" }
+          - { name: "ide, edits after a big deletion: all tests, clippy, format", os: ubuntu-24.04, commit: "e12a93e18a916ba76c9f819b72c68218b130feda", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide page, edits after a big deletion", os: ubuntu-24.04, commit: "e12a93e18a916ba76c9f819b72c68218b130feda", folder: ide/ui, run: "red=0; pnpm exec vitest run || red=1; pnpm exec tsc --noEmit || red=1; [ $red = 0 ]" }
+          - { name: "console, edits after a big deletion: types, the panel", os: ubuntu-24.04, commit: "e12a93e18a916ba76c9f819b72c68218b130feda", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm exec vitest run src/components/chat/ChatContextPanel || red=1; [ $red = 0 ]" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
