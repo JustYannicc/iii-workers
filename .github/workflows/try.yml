@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 40
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cc4884f962a37e1a4785db49878d77863d892a43 && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 7434e1bc4b2fa92b6aeec8ca9983fba1bfb27ae6
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git faf869b12a010e1921d82dd1d3d65c98a89f1909 && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 7434e1bc4b2fa92b6aeec8ca9983fba1bfb27ae6
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir ade/web exec tsc -b --noEmit
       - if: ${{ !cancelled() }}
@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_WEB_BUILD: "1", SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cc4884f962a37e1a4785db49878d77863d892a43 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git faf869b12a010e1921d82dd1d3d65c98a89f1909 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
