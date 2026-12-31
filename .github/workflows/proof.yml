@@ -1,0 +1,101 @@
+name: Proof of a public commit
+on:
+  push:
+    branches:
+      - proof/**
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  suites:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "#2794 with #2797 and #2803: harness, format, Clippy, every test"
+            commit: 45bd581c6885fe938a30accfde2797dcec552030
+            dir: harness
+            run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
+          - name: "#2794 with #2797 and #2803: code-runner, format, Clippy, every test"
+            commit: 45bd581c6885fe938a30accfde2797dcec552030
+            dir: code-runner
+            run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - name: "#2794 with #2797 and #2803: home, every test"
+            commit: 45bd581c6885fe938a30accfde2797dcec552030
+            dir: home
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: "#2794 with #2797 and #2803: permissions: fp, approval-gate, workflow, opengantry; retired words"
+            commit: 45bd581c6885fe938a30accfde2797dcec552030
+            dir: .
+            run: policy
+          - name: "#2794 with #2797 and #2803: the script tests of iii's CI"
+            commit: 45bd581c6885fe938a30accfde2797dcec552030
+            dir: .
+            run: python3 -m pip install -q pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_harness_stack_bundle.py .github/scripts/tests/test_rust_ci_workflows.py
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Tools some tests start
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zsh ripgrep tmux
+      - name: Pages
+        if: matrix.dir != '.'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" $(echo "harness ${{ matrix.dir }}" | sed "s#crates/processes##")
+      - name: Engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          if [ "${{ matrix.run }}" = policy ]; then curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"; exit $?; fi
+          ${{ matrix.run }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+  scenarios:
+    name: "#2794 with #2797 and #2803: every scenario on a real engine"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 45bd581c6885fe938a30accfde2797dcec552030 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" queue iii-directory session-manager context-manager cron state database harness ide
+      - name: Engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1 && make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
+      - name: Every direct scenario
+        run: make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_JOBS=2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with:
+          name: evidence
+          path: target/integration
+          retention-days: 3
