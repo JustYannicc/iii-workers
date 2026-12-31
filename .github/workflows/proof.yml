@@ -1,0 +1,59 @@
+name: Everyday texts, places and the window, in the router
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", COMMIT: c96c3027e7b70014099e1b2275175fed0a94db32, TOOLS: "https://raw.githubusercontent.com/JustYannicc/workers/proof-tools" }
+jobs:
+  router:
+    name: llm-router, ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { part: [tests, clippy and format] }
+    steps:
+      - &get
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" $TOOLS/pages.sh && bash "$RUNNER_TEMP/pages.sh" llm-router
+      - if: matrix.part == 'tests'
+        working-directory: llm-router
+        run: cargo test --locked --all-features --no-fail-fast
+      - if: matrix.part != 'tests'
+        working-directory: llm-router
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+  policy:
+    name: What reads the permissions file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *get
+      - *node
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" $TOOLS/policy.sh && bash "$RUNNER_TEMP/policy.sh"
+  home:
+    name: Home's list of functions (iii's own six browser lines may be missing)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *get
+      - *node
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" $TOOLS/pages.sh && bash "$RUNNER_TEMP/pages.sh" home
+      - working-directory: home
+        run: cargo test --locked every_function_of_the_repository
+  page:
+    name: The router's page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *get
+      - *node
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - run: |
+          pnpm --dir llm-router/ui test || bad="$bad tests"; pnpm --dir llm-router/ui build || bad="$bad build"
+          npx --yes @biomejs/biome@2.4.10 check llm-router/ui || bad="$bad format"
+          echo "red:${bad:- nothing}"; [ -z "${bad:-}" ]
