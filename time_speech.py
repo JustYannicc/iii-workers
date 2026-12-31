@@ -65,8 +65,8 @@ all_clips = clips()
 print("clips", len(all_clips), "median seconds", round(st.median(c[2] for c in all_clips), 1), flush=True)
 for n, model in enumerate(a.models):
     s = Service()
-    if n == 0: print("models", [m.get("id") for m in json.loads(s.call("/models")).get("models", [])], flush=True)
-    t = time.time(); s.call(f"/models/{model}/prepare?language=en", b""); print(f"\n== {model}: ready after {time.time()-t:.0f} s, memory {memory(s.pid)[0]:.0f} MB", flush=True)
+    if n == 0: r = json.loads(s.call("/models")); print("models", [m["id"] for m in (r if isinstance(r, list) else r["models"])], flush=True)
+    t = time.time(); e = s.call(f"/models/{model}/prepare?language=en", b""); print(e.strip()[-160:]); print(f"\n== {model}: ready after {time.time()-t:.0f} s, memory {memory(s.pid)[0]:.0f} MB", flush=True)
     def say(c, lang):
         t = time.perf_counter(); r = json.loads(s.call(f"/transcriptions?model={model}&language={lang}", c[1], "audio/wav")); return time.perf_counter() - t, r["transcript"]
     say(all_clips[0], all_clips[0][0])
