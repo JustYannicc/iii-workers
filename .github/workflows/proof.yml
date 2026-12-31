@@ -1,0 +1,13 @@
+name: Proof of a public commit
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read }
+jobs:
+  kit:
+    name: the tests of the base kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bb2d513749f68e9f27868561464de3e3daafedc8 && git checkout -q FETCH_HEAD
+      - run: pip install -q pytest pyyaml
+      - working-directory: kits/base
+        run: python3 -m pytest tests -q
