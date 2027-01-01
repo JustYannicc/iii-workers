@@ -1,0 +1,39 @@
+# 3891094f81ee98b906e9b18dff3534b65d722fa8 and c6e91607b24014a03d365b1fc9544e48bc4e5e96: same tree df031563f57c5873bc79d118dd53ed4cea23a3fe. Every job checks that it tests this tree.
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  j0:
+    name: "iii's search for made-up private values"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 3891094f81ee98b906e9b18dff3534b65d722fa8 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          [ "$(git rev-parse HEAD^{tree})" = df031563f57c5873bc79d118dd53ed4cea23a3fe ] || { echo "another tree"; exit 1; }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" harness
+      - name: The engine some tests start
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: harness
+        env: { SKIP_UI_BUILD: "1" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash "$RUNNER_TEMP/pages.sh" secrets session-manager context-manager queue state && for w in secrets session-manager context-manager queue state harness; do cargo build --locked --manifest-path "$GITHUB_WORKSPACE/$w/Cargo.toml" --bin $w || exit 1; done && export PRIVATE_FORM_BIN_ROOT="$GITHUB_WORKSPACE" && cargo test --locked -p harness-integration --test private_form_canary -- --ignored --test-threads=1 --nocapture
