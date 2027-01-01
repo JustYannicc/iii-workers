@@ -204,7 +204,6 @@
     "workers/migros/src/catalogue.ts": 1,
     "workers/migros/src/checkout.ts": 1,
     "workers/migros/src/contracts/shapes.ts": 1,
-    "workers/migros/src/cumulus.ts": 1,
     "workers/migros/src/migros/wire.ts": 1,
     "workers/migros/src/route.ts": 2,
     "workers/migros/src/watch.ts": 2,

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Duration, Effect, Fiber, Layer, Predicate } from "effect";
 import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
+import type { WideEvent } from "evlog";
 import { call } from "iii-effect";
 import { test } from "vitest";
 import type { json } from "web-sessions/contracts";
@@ -860,23 +861,58 @@ test("a coupon or voucher id that could change an address is an answer in anothe
   assert.ok(voucher.failure instanceof UnexpectedAnswer);
 });
 
-test("a receipt whose id could change the address it goes into is an answer in another shape", async () => {
+test("a receipt's date and id that cannot be read are left out, and the log names the fields, never what they hold", async () => {
   const receipt = {
     amount: 1,
     cumulusPoints: 0,
-    date: "2026-12-01",
     storeName: "Sampletown",
   };
+  let seen: readonly WideEvent[] = [];
   const result = await withShop(
-    () => call(listReceipts, {}),
+    (world) =>
+      call(listReceipts, {}).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            seen = eventOf(world, listReceipts.id);
+          })
+        )
+      ),
     shopSaying("/receipts", {
-      body: [{ ...receipt, transactionId: "../2026/12" }],
+      body: [
+        // An id that could change the address it goes into is none.
+        {
+          ...receipt,
+          janeSample: "a private word",
+          purchaseDate: "a private day",
+          transactionId: "../2026/12",
+        },
+        { ...receipt, date: "2026-12-01", transactionId: 12 },
+        { ...receipt, date: "2026-12-01T10:00:00", transactionId: "r-1" },
+        // No such day, and a number that lost digits on its way.
+        { ...receipt, date: "2026-02-30", transactionId: 2 ** 60 },
+      ],
       status: 200,
     })
   );
-  assert.ok(result._tag === "Failure");
-  assert.ok(result.failure instanceof UnexpectedAnswer);
-  assert.match(result.failure.message, /\*\.transactionId/u);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.mayHaveMore, false);
+  const told = { points: 0, store: "Sampletown", total: 100 };
+  assert.deepEqual(result.success.receipts, [
+    told,
+    { ...told, date: "2026-12-01", id: "12" },
+    { ...told, date: "2026-12-01T10:00:00", id: "r-1" },
+    told,
+  ]);
+  assert.partialDeepStrictEqual(seen[0]?.cumulus, {
+    receipt_dates: ["missing", "text"],
+    receipt_fields: ["purchaseDate", "transactionId"],
+    receipt_ids: ["text", "a number"],
+    receipt_other_fields: 4,
+  });
+  assert.doesNotMatch(
+    JSON.stringify(seen),
+    /private|janeSample|Sampletown|2026\/12/u
+  );
 });
 
 test("a list is shared when somebody besides its owner is on it", async () => {
@@ -910,6 +946,55 @@ test("a customer without a Cumulus card or receipts is told so, not that the sho
   );
   assert.ok(receipts._tag === "Success", JSON.stringify(receipts));
   assert.deepEqual(receipts.success.receipts, []);
+});
+
+test("receipts that fill the limit say that there may be more", async () => {
+  const receipt = { amount: 1, cumulusPoints: 0, storeName: "Sampletown" };
+  const result = await withShop(
+    () =>
+      Effect.all([
+        call(listReceipts, { limit: 2 }),
+        call(listReceipts, { limit: 3 }),
+      ]),
+    shopSaying("/receipts", { body: [receipt, receipt], status: 200 })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.map(({ mayHaveMore }) => mayHaveMore),
+    [true, false]
+  );
+});
+
+test("a coupon whose minimum cannot be read says that there may be one, and hides no other", async () => {
+  const coupon = {
+    discountType: "FREE_ITEM",
+    ean: "1",
+    name: "A treat",
+    status: "AVAILABLE",
+  };
+  const result = await withShop(
+    () => call(listCoupons, {}),
+    shopSaying("/cumulus-coupons", {
+      body: [
+        { ...coupon, minimumPurchase: { some: "shape" } },
+        { ...coupon, minimumPurchase: 50 },
+        { ...coupon, minimumPurchase: null },
+      ],
+      status: 200,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.coupons.map((each) => [
+      each.minimumPurchase,
+      each.minimumPurchaseUnknown,
+    ]),
+    [
+      [undefined, true],
+      [5000, undefined],
+      [undefined, undefined],
+    ]
+  );
 });
 
 test("a coupon that names no amount is described by its name", async () => {
