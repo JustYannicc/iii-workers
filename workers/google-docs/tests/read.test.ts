@@ -2,12 +2,11 @@
 // what the answer becomes. No engine, no connect, no Google.
 import assert from "node:assert/strict";
 
-import { request } from "connect/contracts";
 import { withConnect } from "connect/testing";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import type { WideEvent } from "evlog";
 import { bytesOf } from "google-suite/answer-size";
-import { call, implement, serve, testLayer, waitFor } from "iii-effect";
+import { call, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -189,7 +188,7 @@ test.each([
     });
     assert.ok(parts.length > 1);
     for (const part of parts) {
-      assert.ok(bytesOf(JSON.stringify(part)) < 90_000);
+      assert.ok(bytesOf(JSON.stringify(part)) < 80_000);
     }
     assert.equal(
       parts
@@ -219,7 +218,7 @@ test("a match too long for an answer is given with its beginning, and still says
   const [match] = result.success.matches;
   assert.equal(match?.end_index, 30_001);
   assert.ok((match?.text.length ?? 0) > 5000);
-  assert.ok(bytesOf(JSON.stringify(result.success)) < 90_000);
+  assert.ok(bytesOf(JSON.stringify(result.success)) < 80_000);
 });
 
 test("a document with undecided suggestions says that new and old text are both in it", async () => {
@@ -449,21 +448,13 @@ test("a document id that could leave its path is refused before anything is sent
 
 test("the wide event names the document and counts, never its title or text", async () => {
   const events: WideEvent[] = [];
-  const connect = serve(
-    implement(request, () => Effect.succeed({ account: "work", ...google }))
-  );
-  const layer = Layer.mergeAll(functions(), connect).pipe(
-    Layer.provideMerge(
-      testLayer({
-        onEvent: (event) => {
-          events.push(event);
-        },
-      })
-    )
-  );
-  await Effect.runPromise(
-    call(getText, { document_id: "doc1" }).pipe(Effect.provide(layer))
-  );
+  const { run } = withConnect(functions(), google, {
+    onEvent: (event) => {
+      events.push(event);
+    },
+  });
+  const result = await run(call(getText, { document_id: "doc1" }));
+  assert.equal(result._tag, "Success");
   await Effect.runPromise(
     waitFor("the text's wide event", () =>
       events.some((each) => "document" in each)

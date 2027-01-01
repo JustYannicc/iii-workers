@@ -3,12 +3,28 @@
 // setting.
 import { runInNewContext } from "node:vm";
 
+import { UnexpectedAnswer } from "connect/service";
 import { Effect, Predicate, Schema } from "effect";
 import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 
 import type { Element } from "./document.ts";
 import { indexOf } from "./document.ts";
 import { PatternTooSlow } from "./fields.ts";
+import { service } from "./service.ts";
+
+// Some fields have no cursor, such as the list of tables. Never hand on an answer a caller
+// would drop whole, or ask it to read the same part again.
+export const tooLarge = () =>
+  new UnexpectedAnswer({
+    reason:
+      "The details that have to come with this part are too large for one answer.",
+    service: service.service.name,
+  });
+
+export const bounded = <A>(answer: A) =>
+  bytesOf(JSON.stringify(answer)) < MOST_BYTES
+    ? Effect.succeed(answer)
+    : Effect.fail(tooLarge());
 
 const OBJECT = "￼";
 
@@ -188,8 +204,7 @@ export const paragraphsFrom = (
 ) => {
   const paragraphs: Line[] = [];
   let used = 0;
-  // Half at least is for the paragraphs, so that a part always gets further.
-  let bytes = Math.max(MOST_BYTES - around, MOST_BYTES / 2);
+  let bytes = MOST_BYTES - around;
   for (const line of lines) {
     if (line.end_index > from) {
       const start = Math.max(line.start_index, from);
