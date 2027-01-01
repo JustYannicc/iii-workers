@@ -12,7 +12,9 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "harness, its worktrees in one: all of it", os: ubuntu-24.04, commit: "7e135c204f9612d8ff05d865e7644f358e8914e4", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "ide, cloning in one: all tests, clippy, format", os: ubuntu-24.04, commit: "196332bf7d94a2d33930f790648034fcd66b85cc", folder: ide, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; [ $red = 0 ]" }
+          - { name: "ide, cloning in one: through a real engine", os: ubuntu-24.04, commit: "196332bf7d94a2d33930f790648034fcd66b85cc", folder: ide, run: "e2e worktree_create repository_clone repository_create" }
+          - { name: "what reads iii-permissions.yaml, with cloning", os: ubuntu-24.04, commit: "196332bf7d94a2d33930f790648034fcd66b85cc", folder: ., run: "curl -fsSL --retry 6 --retry-all-errors -o \"$RUNNER_TEMP/policy.sh\" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && npm install -g pnpm@11.13.1 && bash \"$RUNNER_TEMP/policy.sh\"" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
