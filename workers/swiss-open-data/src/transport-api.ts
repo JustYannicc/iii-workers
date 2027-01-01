@@ -144,12 +144,15 @@ export const stopOf = (location: Location | null | undefined): Stop => {
   };
 };
 
-export const callOf = (point: Checkpoint, cancelled = false): Call => {
+/** A stop of a ride; `cancelled` is what the source says of the whole ride, if it says it. */
+export const callOf = (point: Checkpoint, cancelled?: boolean | null): Call => {
   const planned = point.platform ?? null;
   const announced = point.prognosis?.platform ?? null;
   return {
     arrival: isoOf(point.arrival),
-    cancelled: cancelled || point.cancelled === true,
+    // A ride that runs can still leave a stop out.
+    cancelled:
+      cancelled === true ? true : (point.cancelled ?? cancelled ?? null),
     delay_minutes:
       typeof point.delay === "number" ? Math.round(point.delay) : null,
     departure: isoOf(point.departure),
@@ -188,9 +191,7 @@ export const journeyOf = (connection: Connection): Journey => ({
       stops:
         ride === null
           ? []
-          : (ride.passList ?? []).map((stop) =>
-              callOf(stop, ride.cancelled === true)
-            ),
+          : (ride.passList ?? []).map((stop) => callOf(stop, ride.cancelled)),
       to: callOf(section.arrival),
       trip: ride?.trip ?? null,
       walk_seconds:

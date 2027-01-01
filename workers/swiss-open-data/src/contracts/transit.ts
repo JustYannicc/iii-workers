@@ -62,7 +62,10 @@ export const Call = Schema.Struct({
     description:
       "The platform now announced, when it differs from the planned one.",
   }),
-  cancelled: Schema.Boolean,
+  cancelled: Schema.NullOr(Schema.Boolean).annotate({
+    description:
+      "Whether it is cancelled. Null means that the source doesn't tell, never that it runs: journeys don't tell, a station's departures do.",
+  }),
 });
 export type Call = typeof Call.Type;
 
@@ -170,7 +173,7 @@ export const departures = defineFunction({
 
 export const journeys = defineFunction({
   description:
-    "Journeys from A to B by public transport, with real-time delays, platform changes, occupancy and every leg. From and to may be stops, addresses or places.",
+    "Journeys from A to B by public transport, with real-time delays, platform changes, occupancy and every leg. From and to may be stops, addresses or places. The source doesn't tell here whether a train is cancelled, so cancelled is null: swiss-open-data::transit::departures tells.",
   error: failures,
   id: "swiss-open-data::transit::journeys",
   input: Schema.Struct({
