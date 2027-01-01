@@ -8,7 +8,11 @@ import * as Schema from "effect/Schema";
 import { build } from "esbuild";
 import { onTestFinished, test } from "vitest";
 
-import { droppable, unusedContracts } from "../src/unused-contracts.ts";
+import {
+  droppable,
+  undescribed,
+  unusedContracts,
+} from "../src/unused-contracts.ts";
 
 const Page = Schema.Struct({ page: Schema.Array(Schema.String) });
 const CONTRACTS = `
@@ -60,5 +64,14 @@ test("only a const that a call makes is touched", () => {
       'const a = made(1);\nexport const b = [made(2)];\nlet c = made(3);\nexport const d = made("ä", made(4)), e = 5;\n'
     ),
     'const a = /* @__PURE__ */ (() => (made(1)))();\nexport const b = [made(2)];\nlet c = made(3);\nexport const d = /* @__PURE__ */ (() => (made("ä", made(4))))(), e = 5;\n'
+  );
+});
+
+test("what a contract says to the engine and to agents is not in the page, and nothing else of it changes", () => {
+  assert.equal(
+    undescribed(
+      'f({ description: "Lists, \\"all\\" of them.", id: "a::b", input: S({ description: text }) });\ng({\n  title: "A description: \\"x\\"",\n  description:\n    "Long, { one }",\n});\nconst description = "kept";\n'
+    ),
+    'f({ description: "", id: "a::b", input: S({ description: text }) });\ng({\n  title: "A description: \\"x\\"",\n  description: "",\n});\nconst description = "kept";\n'
   );
 });
