@@ -1,0 +1,53 @@
+name: The Claude Code worker, with an engine for its tests
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  rust:
+    name: provider-claude-code, ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - { name: the other agents, source: 9256a6c8b390060c3dac3712db7c0faa11d21cf3 }
+          - { name: while they answer, source: e0c5fe751ec4a55a8f9d54c505d9d75409a2e347 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        env:
+          SOURCE: ${{ matrix.of.source }}
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" provider-claude-code
+      - name: An engine for the tests that start one
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          engine=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1)
+          "$engine" --version
+          echo "III_ENGINE_BIN=$engine" >> "$GITHUB_ENV"
+      - name: Format, lint, test
+        working-directory: provider-claude-code
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          result=0
+          cargo fmt --all -- --check || result=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          cargo test --locked --all-features --no-fail-fast || result=1
+          exit "$result"
