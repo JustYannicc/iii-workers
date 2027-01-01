@@ -4,15 +4,15 @@ permissions: { contents: read }
 env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
 jobs:
   test:
-    name: ${{ matrix.worker }}
-    strategy: { fail-fast: false, matrix: { worker: ["github"] } }
+    name: ${{ matrix.worker }} ${{ matrix.commit }}
+    strategy: { fail-fast: false, matrix: { worker: ["github"], commit: ["68c945b690c6fc896c00782205bae259d413b2db", "954e428dda39aaa5912bf3b90fae0c228c45fbc8"] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { III_E2E_REQUIRE: "1", RUST_TEST_THREADS: "4" }
     defaults: { run: { shell: bash, working-directory: "${{ matrix.worker }}" } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7b7cdb79e13095d632f33651f5f4835c294f7d21 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
