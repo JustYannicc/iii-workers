@@ -27,7 +27,14 @@ import {
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { approvedCall, fromSession, gate, standIn } from "./change.ts";
-import { episode, page, playlistAnswer, track } from "./fixtures.ts";
+import {
+  album,
+  artist,
+  episode,
+  page,
+  playlistAnswer,
+  track,
+} from "./fixtures.ts";
 
 const success = <A, E>(result: Result.Result<A, E>): A => {
   assert.ok(Result.isSuccess(result), JSON.stringify(result));
@@ -51,7 +58,15 @@ test("search asks for tracks unless told otherwise and hands back the tracks", a
       service: "spotify",
     },
   ]);
-  assert.deepEqual(Object.keys(found), ["tracks"]);
+  assert.deepEqual(Object.keys(found).toSorted(), [
+    "left_out",
+    "pages",
+    "tracks",
+  ]);
+  assert.equal(found.left_out, 0);
+  assert.deepEqual(found.pages, {
+    track: { more: false, next_offset: null, total: 1 },
+  });
   assert.equal(found.tracks?.[0]?.uri, "spotify:track:t1");
   assert.equal(found.tracks?.[0]?.artists[0]?.name, "Some Artist");
   assert.ok(!("popularity" in (found.tracks?.[0] ?? {})));
@@ -67,12 +82,114 @@ test("search skips the null entries Spotify puts among playlists", async () => {
       call(search, { limit: 10, query: "focus", types: ["playlist", "track"] })
     )
   );
+  assert.equal(found.left_out, 2);
+  assert.deepEqual(found.pages, {
+    playlist: { more: false, next_offset: null, total: 3 },
+  });
   assert.equal(sent[0]?.query?.type, "playlist,track");
   assert.equal(sent[0]?.query?.limit, "10");
   assert.deepEqual(
     found.playlists?.map((p) => p.id),
     ["p1"]
   );
+});
+
+test("search continues each kind separately and counts withheld playlists in the offset", async () => {
+  const { run, sent } = withConnect(functions, ({ query }) => {
+    if (query?.offset === "2") {
+      return {
+        body: {
+          playlists: page([playlistAnswer("p2")], { offset: 2, total: 3 }),
+        },
+        status: 200,
+      };
+    }
+    return {
+      body: {
+        albums: page([album]),
+        // A short page: Spotify's link goes on past what it left out.
+        artists: page([artist], {
+          next: "https://api.spotify.com/v1/search?limit=2&offset=2&type=artist",
+          total: 4,
+        }),
+        playlists: page([null, playlistAnswer("p1")], {
+          next: "next",
+          total: 3,
+        }),
+        tracks: page([track("t1"), track("t2")]),
+      },
+      status: 200,
+    };
+  });
+  const first = success(
+    await run(
+      call(search, {
+        limit: 2,
+        query: "focus",
+        types: ["track", "album", "artist", "playlist"],
+      })
+    )
+  );
+  assert.deepEqual(first.pages, {
+    album: { more: false, next_offset: null, total: 1 },
+    artist: { more: true, next_offset: 2, total: 4 },
+    playlist: { more: true, next_offset: 2, total: 3 },
+    track: { more: false, next_offset: null, total: 2 },
+  });
+  assert.equal(first.left_out, 1);
+  const offset = first.pages.playlist?.next_offset;
+  assert.equal(offset, 2);
+  const last = success(
+    await run(
+      call(search, { limit: 2, offset, query: "focus", types: ["playlist"] })
+    )
+  );
+  assert.equal(sent[1]?.query?.type, "playlist");
+  assert.equal(last.playlists?.[0]?.id, "p2");
+  assert.equal(last.left_out, 0);
+  assert.deepEqual(last.pages, {
+    playlist: { more: false, next_offset: null, total: 3 },
+  });
+});
+
+test("search says there is more when Spotify counts more and links to no page", async () => {
+  const { run } = withConnect(functions, {
+    body: { tracks: page([track("t1")], { total: 9 }) },
+    status: 200,
+  });
+  const found = success(await run(call(search, { query: "focus" })));
+  assert.deepEqual(found.pages.track, {
+    more: true,
+    next_offset: null,
+    total: 9,
+  });
+});
+
+test("search advances past empty pages and never offers an offset beyond Spotify's limit", async () => {
+  const { run } = withConnect(functions, ({ query }) => {
+    const offset = Number(query?.offset);
+    const items = offset === 1000 ? [track("t1")] : [];
+    return {
+      body: { tracks: page(items, { next: "next", offset, total: 1010 }) },
+      status: 200,
+    };
+  });
+  const first = success(
+    await run(call(search, { offset: 995, query: "focus" }))
+  );
+  assert.deepEqual(first.pages.track, {
+    more: true,
+    next_offset: 1000,
+    total: 1010,
+  });
+  const last = success(
+    await run(call(search, { offset: 1000, query: "focus" }))
+  );
+  assert.deepEqual(last.pages.track, {
+    more: true,
+    next_offset: null,
+    total: 1010,
+  });
 });
 
 test("listing playlists gives where the next page starts and counts items under either name", async () => {

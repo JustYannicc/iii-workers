@@ -16,7 +16,8 @@ With an account connected (below):
 
 ```sh
 iii call spotify::catalog::search query='artist:Radiohead karma police'
-# { "tracks": [ { "name": "Karma Police", "uri": "spotify:track:…", "artists": [ … ], "duration_ms": … } ] }
+# { "left_out": 0, "pages": { "track": { "more": false, "next_offset": null, "total": 1 } },
+#   "tracks": [ { "name": "Karma Police", "uri": "spotify:track:…", "artists": [ … ], "duration_ms": … } ] }
 
 iii call spotify::devices::list
 # { "devices": [ { "id": "…", "name": "…", "type": "Computer", "is_active": true, … } ] }
@@ -44,7 +45,7 @@ Every function takes `account`, the name of a connected Spotify account, and use
 
 | Function | Does | Changes something |
 | --- | --- | --- |
-| `spotify::catalog::search` | Tracks, albums, artists or playlists matching a query; at most 10 of each per page |  |
+| `spotify::catalog::search` | Tracks, albums, artists or playlists matching a query, up to 10 of each per page. `left_out` counts withheld playlists. Each kind in `pages` has a `total` and a `next_offset` to use as `offset` for that kind alone. If `more` is true but `next_offset` is null, narrow the search. Spotify stops at offset 1000. |  |
 | `spotify::playlists::list` | The playlists in the account's library; `left_out` counts those Spotify leaves empty |  |
 | `spotify::playlists::get` | One playlist's details, its version (`snapshot_id`) and how many items it holds |  |
 | `spotify::playlists::create` | An empty, private playlist; one Spotify makes public all the same is closed again | yes |

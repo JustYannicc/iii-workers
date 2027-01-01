@@ -132,7 +132,27 @@ const Uris = (most: number, description: string) =>
 
 const RunsOrAsks = Schema.Union([Failure, AsksFirst]);
 
-const SearchType = Schema.Literals(["track", "album", "artist", "playlist"]);
+export const SearchType = Schema.Literals([
+  "track",
+  "album",
+  "artist",
+  "playlist",
+]);
+export const USUAL_SEARCH = 5;
+const SearchPage = Schema.Struct({
+  more: Schema.Boolean.annotate({
+    description:
+      "True when Spotify offers another page or counts more matches beyond this page.",
+  }),
+  next_offset: Schema.NullOr(Schema.Int).annotate({
+    description:
+      "Pass as offset for this type alone, or narrow the search if this is null and more is true.",
+  }),
+  total: Schema.Int.annotate({
+    description:
+      "How many matches Spotify counts for this type, including withheld playlists.",
+  }),
+});
 
 export const search = defineFunction({
   description:
@@ -141,7 +161,7 @@ export const search = defineFunction({
   id: "spotify::catalog::search",
   input: Schema.Struct({
     account,
-    limit: limitUpTo(10, 5),
+    limit: limitUpTo(10, USUAL_SEARCH),
     offset: searchOffset,
     query: Schema.NonEmptyString.annotate({
       description:
@@ -155,6 +175,18 @@ export const search = defineFunction({
   output: Schema.Struct({
     albums: Schema.optionalKey(Schema.Array(Album)),
     artists: Schema.optionalKey(Schema.Array(Artist)),
+    left_out: NonNegativeInt.annotate({
+      description: "How many playlists Spotify withheld on this page.",
+    }),
+    pages: Schema.Struct({
+      album: Schema.optionalKey(SearchPage),
+      artist: Schema.optionalKey(SearchPage),
+      playlist: Schema.optionalKey(SearchPage),
+      track: Schema.optionalKey(SearchPage),
+    }).annotate({
+      description:
+        "Where to continue for each kind Spotify returned, keyed by the names in types.",
+    }),
     playlists: Schema.optionalKey(Schema.Array(Playlist)),
     tracks: Schema.optionalKey(Schema.Array(Track)),
   }),

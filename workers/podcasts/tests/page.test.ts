@@ -38,6 +38,7 @@ import {
   importWords,
   looksFollowed,
   problemWords,
+  searchNotice,
 } from "../ui/src/words.ts";
 
 const KEY = "k3y9f8e7d6c5b4a3f2e1";
@@ -128,6 +129,8 @@ test("the list reads again when a podcast changes, wherever it was changed", asy
 
 test("typing a name asks nobody; submitting it searches once", async () => {
   const console = fakeConsole(() => ({
+    left_out: 0,
+    more: false,
     podcasts: [{ address: "https://open.example.com/rss", title: "Open" }],
   }));
   const registry = console.registry();
@@ -142,13 +145,37 @@ test("typing a name asks nobody; submitting it searches once", async () => {
     AtomRegistry.getResult(registry, findPodcasts, { suspendOnWaiting: true })
   );
   assert.equal(found.podcasts[0]?.title, "Open");
+  assert.equal(searchNotice(found), "");
   assert.deepEqual(console.calls, [
     { functionId: "podcasts::search", payload: { query: "open" } },
   ]);
 });
 
+test("the page distinguishes omitted matches from an empty search", () => {
+  const notice = searchNotice({ left_out: 2, more: true, podcasts: [] });
+  assert.match(notice, /2 matches without a feed address or title/u);
+  assert.match(notice, /may be more/u);
+  assert.match(
+    searchNotice({ left_out: 0, more: false, podcasts: [] }),
+    /Nothing found/u
+  );
+  const podcasts = [{ address: "https://open.example.com/rss", title: "Open" }];
+  assert.equal(
+    searchNotice({ left_out: 1, more: false, podcasts }),
+    "1 match without a feed address or title"
+  );
+  assert.equal(
+    searchNotice({ left_out: 0, more: true, podcasts }),
+    "There may be more matches. Try a more specific name."
+  );
+});
+
 test("an address typed as a name goes to its own field, and nowhere else", () => {
-  const console = fakeConsole(() => ({ podcasts: [] }));
+  const console = fakeConsole(() => ({
+    left_out: 0,
+    more: false,
+    podcasts: [],
+  }));
   const registry = console.registry();
   for (const atom of [lookUp, searchWords, typed, addressAsked]) {
     registry.mount<unknown>(atom);

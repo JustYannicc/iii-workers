@@ -65,7 +65,7 @@ Every function takes `account`, the name of a linked Plex account, and uses the 
 | `plex::libraries::list` | The server's libraries |
 | `plex::library-items::list` | One library's items, a page at a time, optionally only unwatched |
 | `plex::items::get` | One item, with a show's or season's children and where the person stands |
-| `plex::items::search` | Films, shows and episodes on the server by title |
+| `plex::items::search` | Films, shows and episodes on the server by title. `more` means the combined matches exceeded the limit or a group filled it and Plex may have more. |
 | `plex::plays::check` | Look at the server now: record plays in the watch history, raise `plex::on-play`. Plays the history could not take are read again at the next look |
 | `plex::on-play` | The event for a followed play starting, pausing, resuming or stopping |
 | `plex::items::rate` | Rate an item 0 to 10 (half stars), or clear its rating, named by its `title`; runs only on the person's approval of exactly that call |

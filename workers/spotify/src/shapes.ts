@@ -232,10 +232,13 @@ export const offset = optional(
   "Where to start, as given by next_offset of the previous page. 0 unless given."
 );
 
-/** Search pages stop at 1000, Spotify's own limit. */
+/** The last offset Spotify accepts for catalog searches. */
+export const LAST_SEARCH_OFFSET = 1000;
 export const searchOffset = optional(
-  Schema.Int.check(Schema.isBetween({ maximum: 1000, minimum: 0 })),
-  "Where to start, 0 unless given: the previous offset plus the limit. Spotify stops at 1000."
+  Schema.Int.check(
+    Schema.isBetween({ maximum: LAST_SEARCH_OFFSET, minimum: 0 })
+  ),
+  `Where to start for the selected types, from 0 by default up to ${LAST_SEARCH_OFFSET} using the previous page's next_offset.`
 );
 
 export const limitUpTo = (most: number, usual: number) =>

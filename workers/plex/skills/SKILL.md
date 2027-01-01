@@ -37,7 +37,7 @@ It is a backend of the `watching` layer, so On Deck, the watchlist, playlists, w
 - `plex::libraries::list` — the server's libraries.
 - `plex::library-items::list` — one library's items, a page at a time, optionally only unwatched.
 - `plex::items::get` — one item with its children for a show or season, and where the person stands.
-- `plex::items::search` — films, shows and episodes on the server by title.
+- `plex::items::search` — films, shows and episodes on the server by title. When `more` is true, the combined matches exceeded the limit or a group filled it. Narrow the search or raise the limit.
 - `plex::plays::check` — look at the server now: record plays in the watch history and raise `plex::on-play`.
 - `plex::on-play` — raised when a followed play starts, pauses, resumes or stops; observe it, never call it.
 - `plex::items::rate` — rate an item 0 to 10 (half stars), named by `title`; null clears it. Runs only on the person's approval of exactly that call; `NotThatItem` when the title is not the item's.

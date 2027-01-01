@@ -2,6 +2,7 @@ import { given, UnexpectedAnswer } from "connect/service";
 // The catalog and the playlists: each handler is one request through connect, decoded with the
 // shapes this worker stands behind.
 import { Effect, Schema } from "effect";
+import type { Types } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
@@ -26,9 +27,11 @@ import {
   reorderPlaylistItems,
   replacePlaylistItems,
   search,
+  SearchType,
   Snapshot,
   updatePlaylist,
   USUAL_PLAYLISTS,
+  USUAL_SEARCH,
 } from "./contracts.ts";
 import { OtherAccess } from "./other-access.ts";
 import { service } from "./service.ts";
@@ -36,6 +39,7 @@ import {
   Owner,
   Album,
   Artist,
+  LAST_SEARCH_OFFSET,
   nextOffset,
   pageOf,
   PlaylistAnswer,
@@ -66,6 +70,50 @@ const SearchAnswer = Schema.Struct({
 const PlaylistPage = pageOf(Schema.NullOr(PlaylistAnswer));
 const PlaylistItemPage = pageOf(PlaylistItemAnswer);
 
+/** Skip an empty page that says more follow by the requested limit so the offset advances. */
+const afterPage = (
+  page: Parameters<typeof nextOffset>[0] & { readonly total: number },
+  limit: number
+) => {
+  if (page.next === null || page.items.length > 0) {
+    return nextOffset(page);
+  }
+  const after = page.offset + limit;
+  return after < page.total ? after : null;
+};
+
+/** Where Spotify's own link to the next page starts, when it can be read and goes on. */
+const linkedOffset = ({
+  next,
+  offset,
+}: {
+  readonly next: string | null;
+  readonly offset: number;
+}) => {
+  if (next === null || !URL.canParse(next)) {
+    return;
+  }
+  const linked = Number(new URL(next).searchParams.get("offset"));
+  return Number.isSafeInteger(linked) && linked > offset ? linked : undefined;
+};
+
+const searchPages = (found: typeof SearchAnswer.Type, limit: number) => {
+  const pages: Types.Mutable<(typeof search.output.Type)["pages"]> = {};
+  for (const kind of SearchType.literals) {
+    const page = found[`${kind}s`];
+    if (page === undefined) {
+      continue;
+    }
+    const next = linkedOffset(page) ?? afterPage(page, limit);
+    pages[kind] = {
+      more: page.next !== null || page.offset + page.items.length < page.total,
+      next_offset: next !== null && next <= LAST_SEARCH_OFFSET ? next : null,
+      total: page.total,
+    };
+  }
+  return pages;
+};
+
 export const searchLive = implement(search, (input) =>
   Effect.gen(function* searchHandler() {
     const log = yield* EvlogLogger;
@@ -86,6 +134,9 @@ export const searchLive = implement(search, (input) =>
     const playlists = found.playlists?.items.flatMap((item) =>
       item === null ? [] : [playlistOf(item)]
     );
+    const left_out =
+      (found.playlists?.items.length ?? 0) - (playlists?.length ?? 0);
+    const pages = searchPages(found, input.limit ?? USUAL_SEARCH);
     log.set({
       spotify: {
         found: {
@@ -94,10 +145,14 @@ export const searchLive = implement(search, (input) =>
           playlists: playlists?.length,
           tracks: found.tracks?.items.length,
         },
+        left_out,
+        pages,
         types,
       },
     });
     return {
+      left_out,
+      pages,
       ...(found.albums === undefined ? {} : { albums: found.albums.items }),
       ...(found.artists === undefined ? {} : { artists: found.artists.items }),
       ...(playlists === undefined ? {} : { playlists }),
@@ -105,18 +160,6 @@ export const searchLive = implement(search, (input) =>
     };
   })
 );
-
-/**
- * Where the next page of playlists starts. An empty one that says more follow has not moved on, so
- * it is passed by as a full one would be, as far as there are playlists.
- */
-const afterPlaylists = (page: typeof PlaylistPage.Type, limit: number) => {
-  if (page.next === null || page.items.length > 0) {
-    return nextOffset(page);
-  }
-  const after = page.offset + limit;
-  return after < page.total ? after : null;
-};
 
 export const listPlaylistsLive = implement(
   listPlaylists,
@@ -140,7 +183,7 @@ export const listPlaylistsLive = implement(
       });
       return {
         left_out,
-        next_offset: afterPlaylists(page, limit ?? USUAL_PLAYLISTS),
+        next_offset: afterPage(page, limit ?? USUAL_PLAYLISTS),
         playlists,
         total: page.total,
       };

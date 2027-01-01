@@ -32,7 +32,12 @@ import {
   searchWords,
   typed,
 } from "./state.ts";
-import { failureWords, foundWords, looksFollowed } from "./words.ts";
+import {
+  failureWords,
+  foundWords,
+  looksFollowed,
+  searchNotice,
+} from "./words.ts";
 
 type Found = (typeof search.output.Type)["podcasts"][number];
 type Feeds = readonly (typeof Feed.Type)[];
@@ -129,16 +134,22 @@ const FoundList = ({ feeds }: { readonly feeds: Feeds }) => {
     return null;
   }
   const { podcasts } = result.value;
-  return podcasts.length === 0 ? (
-    <output className="text-muted-foreground block text-sm">
-      Nothing found. Try other words, or add it by its address.
-    </output>
-  ) : (
-    <ul aria-label="Podcasts found" className="flex flex-col">
-      {podcasts.map((found) => (
-        <FoundRow feeds={feeds} found={found} key={found.address} />
-      ))}
-    </ul>
+  const notice = searchNotice(result.value);
+  return (
+    <>
+      {podcasts.length > 0 && (
+        <ul aria-label="Podcasts found" className="flex flex-col">
+          {podcasts.map((found) => (
+            <FoundRow feeds={feeds} found={found} key={found.address} />
+          ))}
+        </ul>
+      )}
+      {notice !== "" && (
+        <output className="text-muted-foreground block text-sm">
+          {notice}
+        </output>
+      )}
+    </>
   );
 };
 

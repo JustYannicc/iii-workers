@@ -33,7 +33,7 @@ A paid show's feed address is the person's key to it. This worker keeps such an 
 
 ## Functions
 
-- `podcasts::search` — find shows by name in Apple's public directory.
+- `podcasts::search` — find shows by name in Apple's public directory. A full page (`more`) may mean more matches. `left_out` counts matches without a feed address or title.
 - `podcasts::feeds::follow` — follow a feed by public address or by the name of a secret holding a private one, or with `once` only read it now.
 - `podcasts::feeds::list` — the feeds followed, with any problem reading them.
 - `podcasts::feeds::get` — one feed.

@@ -119,7 +119,13 @@ export const listMemberships = defineFunction({
       "Only memberships in these states; every membership unless given. A membership that never paid (patron_status null) is kept only when this is left out."
     ),
   }),
-  output: Schema.Struct({ memberships: Schema.Array(Membership) }),
+  output: Schema.Struct({
+    left_out: Schema.Int.annotate({
+      description:
+        "How many memberships Patreon listed without their details or a campaign with a page, counted before filtering by status.",
+    }),
+    memberships: Schema.Array(Membership),
+  }),
   readOnly: true,
 });
 

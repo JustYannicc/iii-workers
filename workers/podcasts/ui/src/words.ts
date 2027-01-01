@@ -176,6 +176,22 @@ export const importWords = ({
 const episodesWords = (count: number) =>
   count === 1 ? "1 episode" : `${formatCount(count)} episodes`;
 
+/** What a directory search could not show. */
+export const searchNotice = ({
+  left_out: omitted,
+  more,
+  podcasts,
+}: typeof search.output.Type) => {
+  if (podcasts.length === 0 && omitted === 0) {
+    return "Nothing found. Try other words, or add it by its address.";
+  }
+  return joinDetails(
+    omitted > 0 &&
+      `${formatCount(omitted)} ${omitted === 1 ? "match" : "matches"} without a feed address or title`,
+    more && "There may be more matches. Try a more specific name."
+  );
+};
+
 /** The line under a podcast the search found. */
 export const foundWords = ({
   author,

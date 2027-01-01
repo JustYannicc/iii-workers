@@ -32,7 +32,7 @@ Patreon's API gives a patron's sign-in their memberships and the creators' campa
 
 ## Functions
 
-- `patreon::memberships::list` — every membership, with its campaign, tiers, status (`active_patron`, `declined_patron`, `former_patron`, or null for one that never paid), amounts and charge dates; `status` keeps only some states.
+- `patreon::memberships::list` — memberships with campaign, tiers, status (`active_patron`, `declined_patron`, `former_patron`, or null for one that never paid), amounts and charge dates. `left_out` counts memberships missing details or a campaign page before the `status` filter. An answer with neither the list nor any member fails with `UnexpectedAnswer`.
 - `patreon::campaigns::list` — the campaigns of the creators the person is or was a member of, in full.
 - `patreon::posts::list` — a creator's posts by `campaign_id`; fails with `NotOffered`.
 - `patreon::comments::list` — the comments under a post; fails with `NotOffered`.

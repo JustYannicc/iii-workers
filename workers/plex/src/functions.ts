@@ -14,6 +14,7 @@ import {
 } from "./contracts.ts";
 import type { Session } from "./contracts.ts";
 import { container, Directory, Hubs, Page, toItem } from "./plex.ts";
+import type { Metadata } from "./plex.ts";
 import { choose, machineId, server, serversOf, toServer } from "./server.ts";
 import type { PlexServer } from "./server.ts";
 import { settings } from "./settings.ts";
@@ -148,26 +149,35 @@ export const getItemLive = implement(getItem, ({ account, id }) =>
   })
 );
 
+/** What a search gives: films and shows, and no songs or people. */
+const isShown = ({ type }: Metadata) =>
+  ["movie", "show", "episode", "season"].includes(type ?? "");
+
 export const searchItemsLive = implement(
   searchItems,
-  ({ account, limit, query }) =>
+  ({ account, limit = 10, query }) =>
     Effect.gen(function* search() {
       const machine = yield* machineId(account);
       const answer = yield* toServer({
         ...who(account),
         method: "GET",
         path: "/hubs/search",
-        query: { limit: limit ?? 10, query },
+        query: { limit, query },
       }).pipe(server.as(Hubs));
-      const items = (answer.MediaContainer.Hub ?? [])
-        .flatMap((hub) => hub.Metadata ?? [])
-        .filter((metadata) =>
-          ["movie", "show", "episode", "season"].includes(metadata.type ?? "")
-        )
-        .slice(0, limit ?? 10)
+      const hubs = answer.MediaContainer.Hub ?? [];
+      const matches = hubs.flatMap((hub) => hub.Metadata ?? []).filter(isShown);
+      const more =
+        matches.length > limit ||
+        // A full group of what is not shown here, such as songs, hides nothing.
+        hubs.some(
+          ({ Metadata: group = [] }) =>
+            group.length >= limit && group.some(isShown)
+        );
+      const items = matches
+        .slice(0, limit)
         .map((metadata) => toItem(metadata, machine));
-      yield* note({ found: items.length });
-      return { items };
+      yield* note({ found: items.length, more });
+      return { items, more };
     })
 );
 
