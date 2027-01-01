@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: bbafd0c76471933a61a8bae13caa9c70ee819f58, pages: harness, run: "cd harness && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness Clippy and format", commit: bbafd0c76471933a61a8bae13caa9c70ee819f58, pages: harness, run: "cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "build this commit", commit: bbafd0c76471933a61a8bae13caa9c70ee819f58, pages: harness, run: "cd harness && cargo build --locked --bin harness && mkdir -p ../out && cp target/debug/harness ../out/", keep: this }
+          - { name: "harness tests", commit: 243c7475a065ef333a1752b3e29889feb4adc0d3, pages: harness, run: "cd harness && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness Clippy and format", commit: 243c7475a065ef333a1752b3e29889feb4adc0d3, pages: harness, run: "cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "build this commit", commit: 243c7475a065ef333a1752b3e29889feb4adc0d3, pages: harness, run: "cd harness && cargo build --locked --bin harness && mkdir -p ../out && cp target/debug/harness ../out/", keep: this }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
