@@ -3,33 +3,81 @@
 // `source`, so a caller knows whom to blame and whether asking again later can help.
 import { Schema } from "effect";
 
+const lastReadField = {
+  last_read: Schema.optionalKey(
+    Schema.NullOr(Schema.String).annotate({
+      description:
+        "When this was last read successfully (UTC), where the function keeps that; null when it isn't known.",
+    })
+  ),
+};
+
+/** The end of a failure's message where it is known when the service was last read. */
+const lastReadWords = (last: string | null | undefined) =>
+  last === undefined
+    ? ""
+    : ` ${last === null ? "When it was last read isn't known." : `It was last read at ${last}.`}`;
+
 /** The public service did not answer, answered 5xx, or asked to slow down. Asking later may work. */
 export class SourceUnavailable extends Schema.TaggedError<SourceUnavailable>()(
   "SourceUnavailable",
-  { reason: Schema.String, source: Schema.String }
+  { reason: Schema.String, source: Schema.String, ...lastReadField }
 ) {
   override get message() {
-    return `${this.source} is not answering right now (${this.reason}). Try again later.`;
+    return `${this.source} is not answering right now (${this.reason}). Try again later.${lastReadWords(this.last_read)}`;
+  }
+
+  /** The same failure, saying when the service was last read. */
+  lastReadAt(last: string | null) {
+    return new SourceUnavailable({
+      last_read: last,
+      reason: this.reason,
+      source: this.source,
+    });
   }
 }
 
 /** The public service refused the request (4xx): asking again the same way will not help. */
 export class SourceRefused extends Schema.TaggedError<SourceRefused>()(
   "SourceRefused",
-  { reason: Schema.String, source: Schema.String, status: Schema.Int }
+  {
+    reason: Schema.String,
+    source: Schema.String,
+    status: Schema.Int,
+    ...lastReadField,
+  }
 ) {
   override get message() {
-    return `${this.source} refused the request (${this.status}): ${this.reason}`;
+    return `${this.source} refused the request (${this.status}): ${this.reason}${lastReadWords(this.last_read)}`;
+  }
+
+  /** The same failure, saying when the service was last read. */
+  lastReadAt(last: string | null) {
+    return new SourceRefused({
+      last_read: last,
+      reason: this.reason,
+      source: this.source,
+      status: this.status,
+    });
   }
 }
 
 /** The public service answered with something this worker does not understand. */
 export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
   "UnexpectedAnswer",
-  { reason: Schema.String, source: Schema.String }
+  { reason: Schema.String, source: Schema.String, ...lastReadField }
 ) {
   override get message() {
-    return `${this.source} answered in a shape this worker does not know: ${this.reason}`;
+    return `${this.source} answered in a shape this worker does not know: ${this.reason}${lastReadWords(this.last_read)}`;
+  }
+
+  /** The same failure, saying when the service was last read. */
+  lastReadAt(last: string | null) {
+    return new UnexpectedAnswer({
+      last_read: last,
+      reason: this.reason,
+      source: this.source,
+    });
   }
 }
 

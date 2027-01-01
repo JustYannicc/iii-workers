@@ -44,7 +44,7 @@ const QUIET_DAYS = 3;
 const DAY_MS = 86_400_000;
 
 /** When SBB's list got its newest notice, whatever it is about; null when it holds none. */
-const newestNotice = Effect.gen(function* readNewestNotice() {
+export const newestNotice = Effect.gen(function* readNewestNotice() {
   const page = yield* records(
     {
       dataset: "rail-traffic-information",
@@ -65,7 +65,10 @@ const inWords = new Intl.DateTimeFormat("en-GB", {
 });
 
 /** Why the list can't say what is disrupted now, or null when it is fresh enough to. */
-const unknownSince = (newest: string | null, now: number): string | null => {
+export const unknownSince = (
+  newest: string | null,
+  now: number
+): string | null => {
   const at = newest === null ? Number.NaN : Date.parse(newest);
   if (now - at <= QUIET_DAYS * DAY_MS) {
     return null;

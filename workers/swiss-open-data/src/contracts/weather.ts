@@ -125,6 +125,10 @@ export const warnings = defineFunction({
     total: Schema.Int.annotate({
       description: "How many there are, one per warning region.",
     }),
+    read_at: Schema.String.annotate({
+      description:
+        "When MeteoSwiss's warnings were read for this answer (UTC), at most five minutes ago.",
+    }),
     left_out: Schema.Array(
       Schema.Struct({
         event: Schema.String,

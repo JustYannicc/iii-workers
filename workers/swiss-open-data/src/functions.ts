@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 
-import { onDisruption, onWarning } from "./contracts.ts";
+import { onCheckState, onDisruption, onWarning } from "./contracts.ts";
 // Every function the worker serves, in one list for the worker and its tests.
 import {
   fetchDatasetLive,
@@ -28,6 +28,9 @@ import { forecastLive } from "./weather.ts";
 
 // The events hand back what they were raised with; observers do the rest.
 const onWarningLive = implement(onWarning, (event) => Effect.succeed(event));
+const onCheckStateLive = implement(onCheckState, (event) =>
+  Effect.succeed(event)
+);
 const onDisruptionLive = implement(onDisruption, (event) =>
   Effect.succeed(event)
 );
@@ -51,4 +54,5 @@ export const functions = [
   wasteCollectionsLive,
   onWarningLive,
   onDisruptionLive,
+  onCheckStateLive,
 ] as const;

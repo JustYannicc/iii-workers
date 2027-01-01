@@ -2,7 +2,7 @@
 #
 # Every function reads public open data and changes nothing, so an agent may call all of them
 # without approval. swiss-open-data::on-config-change is the settings reload hook: the engine calls it,
-# agents may not. The two events are raised by the worker alone. The watch job the engine's cron
+# agents may not. The three events are raised by the worker alone. The watch job the engine's cron
 # runs is registered by iii-effect-adapters' schedule, not by a contract here, so this file cannot
 # name it: the README says how to deny it with agent-guard.
 #

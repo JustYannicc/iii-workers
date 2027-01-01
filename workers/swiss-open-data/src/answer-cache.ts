@@ -29,6 +29,11 @@ export class AnswerCache {
     return found.text;
   }
 
+  /** Until when a kept answer is fresh; undefined when it isn't kept. */
+  until(key: string): number | undefined {
+    return this.#entries.get(key)?.until;
+  }
+
   set(key: string, text: string, until: number, limit: number): void {
     const bytes = text.length * 2 + key.length * 2;
     const old = this.#entries.get(key);

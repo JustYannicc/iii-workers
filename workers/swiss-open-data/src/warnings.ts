@@ -8,6 +8,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { warnings } from "./contracts.ts";
 import type { Point, Warning } from "./contracts.ts";
 import { fitting } from "./fitting.ts";
+import { lastRead, noteRead } from "./looks.ts";
 import { settings } from "./settings.ts";
 import { Sources } from "./source.ts";
 import { placeFor } from "./weather.ts";
@@ -94,20 +95,21 @@ export interface RegionWarning {
   readonly rings: readonly (readonly Point[])[];
 }
 
+const FEED = {
+  fresh: "5 minutes",
+  source: "feeds.meteoalarm.org (MeteoSwiss)",
+  url: "https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland",
+} as const;
+
 /** Every warning in force or announced, one per region, at or above a level, in a language. */
 export const warningsInForce = (language: string, minimum: number) =>
   Effect.gen(function* readWarningsInForce() {
     const sources = yield* Sources;
-    const feed = yield* sources.json(
-      {
-        fresh: "5 minutes",
-        source: "feeds.meteoalarm.org (MeteoSwiss)",
-        url: "https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland",
-      },
-      Feed
-    );
+    const feed = yield* sources.json(FEED, Feed);
+    const readAt = yield* sources.readAt(FEED);
+    yield* noteRead("warnings", readAt);
     const now = Date.now();
-    return feed.warnings.flatMap(({ alert }): RegionWarning[] => {
+    const regions = feed.warnings.flatMap(({ alert }): RegionWarning[] => {
       if (alert.msgType === "Cancel") {
         return [];
       }
@@ -144,6 +146,7 @@ export const warningsInForce = (language: string, minimum: number) =>
         },
       }));
     });
+    return { readAt, regions };
   });
 
 /** Whether a point lies in any of a region's rings. */
@@ -180,7 +183,16 @@ export const warningsLive = implement(warnings, (input) =>
       input.postcode === undefined && input.near === undefined
         ? undefined
         : (yield* placeFor(input)).location;
-    const regions = yield* warningsInForce(language, input.minimum_level ?? 2);
+    const { readAt, regions } = yield* warningsInForce(
+      language,
+      input.minimum_level ?? 2
+    ).pipe(
+      Effect.catch((error) =>
+        lastRead("warnings").pipe(
+          Effect.flatMap((last) => Effect.fail(error.lastReadAt(last)))
+        )
+      )
+    );
     const found = regions
       .filter((region) => at === undefined || covers(region, at))
       .map(({ warning }) => warning)
@@ -199,6 +211,7 @@ export const warningsLive = implement(warnings, (input) =>
     log.set({ weather: { shown: shown.length, warnings: found.length } });
     return {
       left_out: kindsOf(found.slice(shown.length)),
+      read_at: new Date(readAt).toISOString(),
       total: found.length,
       warnings: shown,
     };

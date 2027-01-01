@@ -48,4 +48,10 @@ export {
   trip,
 } from "./contracts/transit.ts";
 export { Warning, forecast, warnings } from "./contracts/weather.ts";
-export { WarningEvent, onDisruption, onWarning } from "./contracts/events.ts";
+export {
+  CheckState,
+  WarningEvent,
+  onCheckState,
+  onDisruption,
+  onWarning,
+} from "./contracts/events.ts";

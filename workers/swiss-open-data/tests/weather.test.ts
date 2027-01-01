@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 
-import { call } from "iii-effect";
+import { call, memoryState } from "iii-effect";
 import { test } from "vitest";
 
-import { forecast, warnings } from "../src/contracts.ts";
+import { forecast, SourceUnavailable, warnings } from "../src/contracts.ts";
 import { failure, run, success } from "./stand-in.ts";
 import type { Answer, Sent } from "./stand-in.ts";
 
@@ -337,4 +337,30 @@ test("the warnings of a stormy day are read, although the feed is twice its usua
     { webMaxBytes: 40 * 1_048_576 }
   );
   assert.equal(success(result).warnings.length, 1);
+});
+
+const busy = () => ({ status: 503, text: "busy" });
+
+test("warnings say when they were read, and a failure when they last could be", async () => {
+  const state = memoryState();
+  const before = Date.now();
+  const read = await run(
+    call(warnings, {}),
+    () => ({ json: FEED }),
+    {},
+    { state }
+  );
+  const at = success(read.result).read_at;
+  assert.ok(Date.parse(at) >= before - 1 && Date.parse(at) <= Date.now());
+
+  const second = await run(call(warnings, {}), busy, {}, { state });
+  const failed = failure(second.result);
+  assert.ok(failed instanceof SourceUnavailable);
+  assert.equal(failed.last_read, at);
+  assert.ok(failed.message.includes(at));
+
+  const third = await run(call(warnings, {}), busy);
+  const never = failure(third.result);
+  assert.ok(never instanceof SourceUnavailable);
+  assert.equal(never.last_read, null);
 });

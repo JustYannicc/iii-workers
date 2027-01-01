@@ -64,6 +64,8 @@ export interface SourcesShape {
     request: SourceRequest,
     schema: Schema.Codec<A, unknown>
   ) => Effect.Effect<A, SourceFailure>;
+  /** When the answer just given for a request was read from its service, in milliseconds. */
+  readonly readAt: (request: SourceRequest) => Effect.Effect<number>;
   /**
    * Whether a link a catalogue gave may be fetched from the engine's machine: public by its
    * text, and every address its name resolves to public too.
@@ -339,10 +341,21 @@ export const makeSourcesLayer = (resolve: Resolve = systemResolve) =>
           )
         );
 
+      const readAt = (request: SourceRequest) =>
+        Effect.sync(() => {
+          const until = kept.until(keyOf(addressOf(request), request, false));
+          // One too large to keep was read just now.
+          return until === undefined
+            ? Date.now()
+            : until -
+                Duration.toMillis(Duration.fromInputUnsafe(request.fresh));
+        });
+
       return Sources.of({
         download,
         isPublicLink: publicLinks(resolve),
         json,
+        readAt,
         text,
       });
     })
