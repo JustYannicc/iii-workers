@@ -1,3 +1,4 @@
+/// <reference lib="es2024.promise" />
 /// <reference lib="es2024.collection" />
 // Connect groups accounts with Map.groupBy, as its own ES2024 page project does.
 // Native checkbox and radio keyboard behavior in a narrow Connections pane.
@@ -7,6 +8,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { sample } from "../../../workers/connect/ui/fixtures/sample.ts";
+import { AgentsWayLine } from "../../../workers/connect/ui/src/one-flow/agents-way-notice.tsx";
 import { useAgentsWay } from "../../../workers/connect/ui/src/one-flow/agents-way.tsx";
 import { suitesOf } from "../../../workers/connect/ui/src/suites.ts";
 
@@ -79,4 +81,59 @@ test("the agent choice is labelled and works by keyboard at 360 px", async () =>
   await expect.element(refuse).toBeChecked();
   await userEvent.keyboard("{Tab}");
   await expect.element(save).toHaveFocus();
+});
+
+test("a narrow switch-back notice wraps, opens by keyboard and blocks both presses while saving", async () => {
+  await page.viewport(360, 640);
+  const pane = document.createElement("div");
+  pane.style.padding = "16px";
+  document.body.append(pane);
+  const root = createRoot(pane);
+  const pending = Promise.withResolvers<boolean>();
+  onTestFinished(() => {
+    pending.resolve(true);
+    root.unmount();
+    pane.remove();
+  });
+  const first = {
+    at: "2027-01-03T10:00:00Z",
+    by: "tab-one",
+    without_tool: "api",
+  } as const;
+  const saved: boolean[] = [];
+  flushSync(() => {
+    root.render(
+      <AgentsWayLine
+        locked={false}
+        onPress={async (again) => {
+          saved.push(again);
+          await pending.promise;
+        }}
+        way={{
+          account_id: "00000000-0000-4000-8000-000000000001",
+          agents_after_untick: "by_date",
+          agents_use: "api",
+          ready: true,
+          without_tool: "api",
+          went_back: [
+            first,
+            { ...first, at: "2027-01-04T10:00:00Z", by: "tab-two" },
+          ],
+        }}
+      />
+    );
+  });
+  const gotIt = page.getByRole("button", { name: "Got it" });
+  const again = page.getByRole("button", { name: "Set it again" });
+  await userEvent.keyboard("{Tab}{Enter}");
+  await expect.element(page.getByText("tab-one")).toBeVisible();
+  expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth);
+  await userEvent.keyboard("{Tab}");
+  await expect.element(gotIt).toHaveFocus();
+  await userEvent.keyboard("{Tab}{Enter}");
+  await expect.element(gotIt).toBeDisabled();
+  await expect.element(again).toBeDisabled();
+  expect(saved).toEqual([true]);
+  pending.resolve(true);
+  await expect.element(again).toBeEnabled();
 });

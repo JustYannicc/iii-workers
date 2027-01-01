@@ -192,6 +192,9 @@ export const useAgentsWay = (
     agents_after_untick: listed.agents_after_untick,
     without_tool: listed.without_tool,
   };
+  if (listed.switched_off === true && listed.agents_use === "api") {
+    return { blocked: false, control: null };
+  }
   if (listed.switched_off === true) {
     return {
       back: { ...kept, agents_use: "api" },
