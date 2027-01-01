@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 435396bd7e7064fe645d5a779ebbba38184d7bb8
+  SOURCE: e4a074abb57fd1a3323c1dd5bb57f7b72aed588f
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -20,6 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { test: lint }
           - { test: rust }
           - { test: opencode-server, version: pinned }
           - { test: opencode-server, version: latest }
@@ -40,17 +41,21 @@ jobs:
           git log --oneline -1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" acp-client
-      - name: Format, lint and test
-        if: matrix.test == 'rust'
-        working-directory: acp-client
+      - name: Rust
+        if: matrix.test == 'lint' || matrix.test == 'rust'
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.test == 'lint'
+        working-directory: acp-client
+        run: |
           cargo fmt --all -- --check
-          result=0
-          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
-          cargo test --locked --all-features --no-fail-fast || result=1
-          exit "$result"
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: matrix.test == 'rust'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
       - name: Real OpenCode with a local model
         if: matrix.test == 'opencode-server'
         working-directory: acp-client
