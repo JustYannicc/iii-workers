@@ -21,7 +21,7 @@ import {
   SpaceNotFound,
   updatePage,
 } from "../src/contracts.ts";
-import { storageToText, textToStorage } from "../src/storage.ts";
+import { matchText, storageToText, textToStorage } from "../src/storage.ts";
 import { ok, worker } from "./harness.ts";
 
 test("storage format reads as text, and text writes as escaped paragraphs", () => {
@@ -250,9 +250,43 @@ test("code blocks, page links, list items, cells and tasks read as their text", 
     storageToText(
       '<p>Run:</p><ac:structured-macro ac:name="code"><ac:parameter ac:name="language">bash</ac:parameter><ac:plain-text-body><![CDATA[npm i && echo "a < b"]]></ac:plain-text-body></ac:structured-macro><p>See <ac:link><ri:page ri:content-title="The plan" /></ac:link> now</p><ul><li><p>One</p></li><li><p>Two</p></li></ul><ac:task-list><ac:task><ac:task-id>1</ac:task-id><ac:task-status>incomplete</ac:task-status><ac:task-body>Do x</ac:task-body></ac:task></ac:task-list><p>it&rsquo;s</p>'
     ),
-    'Run:\n\nnpm i && echo "a < b"\n\nSee The plan now\n\n- One\n- Two\n\nDo x\n\nit\u2019s'
+    'Run:\n\nnpm i && echo "a < b"\n\nSee The plan now\n\n- One\n- Two\n\n[ ] Do x\n\nit\u2019s'
   );
   assert.equal(textToStorage("a\u001B[31mred"), "<p>a[31mred</p>");
+});
+
+test("an emoji reads as its character, else by its name, in a line and in a table", () => {
+  const tick =
+    '<ac:emoticon ac:emoji-fallback="✅" ac:emoji-id="2705" ac:emoji-shortname=":white_check_mark:" ac:name="tick" />';
+  const cross =
+    '<ac:emoticon ac:name="blue-star" ac:emoji-shortname=":x:" ac:emoji-id="274c" ac:emoji-fallback="❌" />';
+  assert.equal(
+    storageToText(
+      `<table><tbody><tr><th>Build</th><td>${tick}</td></tr><tr><th>Docs</th><td><p>${cross}</p></td></tr></tbody></table>`
+    ),
+    "Build | ✅\nDocs | ❌"
+  );
+  const named =
+    '<ac:emoticon ac:name="blue-star" ac:emoji-shortname=":our_logo:" ac:emoji-id="1f" />';
+  const old = '<ac:emoticon ac:name="cross" />';
+  assert.equal(
+    storageToText(`<p>${named} a ${old}</p>`),
+    ":our_logo: a :cross:"
+  );
+  assert.equal(matchText(`<p>Done ${tick}</p>`).trim(), "Done ✅");
+});
+
+/** A task as Confluence's editor writes it. */
+const task = (status: string, body: string) =>
+  `<ac:task>\n<ac:task-id>1</ac:task-id>\n<ac:task-status>${status}</ac:task-status>\n<ac:task-body>${body}</ac:task-body>\n</ac:task>`;
+
+test("a task says whether it is done, and its status is none of the page's own words", () => {
+  const list = `<ac:task-list>${task("complete", "<p>Pay</p>")}${task("incomplete", "<span>Call</span>")}</ac:task-list>`;
+  assert.deepEqual(storageToText(list).split(/\n+/u), ["[x] Pay", "[ ] Call"]);
+  assert.deepEqual(matchText(list).split(/\n+/u).filter(Boolean), [
+    "Pay",
+    "Call",
+  ]);
 });
 
 test("a page without a parent goes to the top of the tree; storage is sent as given", async () => {
