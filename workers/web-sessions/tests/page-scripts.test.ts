@@ -644,6 +644,20 @@ test("an act checks the visible button words at the point of the click", async (
   });
 });
 
+test("the last look at an act's button reads the same words as its preview", async () => {
+  // An icon beside the word, and a part the page doesn't show: what innerText reads otherwise.
+  const html =
+    '<button data-box="500 20"><i>+</i><span>Check in</span><style>.x{}</style></button>';
+  const shown = Schema.decodeUnknownSync(
+    Schema.Struct({ label: Schema.String })
+  )(await runOn(html, read(undefined, { label: { css: "button" } })));
+  assert.equal(shown.label, "+ Check in");
+  assert.deepEqual(
+    await locatedOn(html, { css: "button" }, shown.label),
+    middle
+  );
+});
+
 for (const [what, html, target] of [
   ["itself", '<button data-box="500 20">Buy</button>', buy],
   [

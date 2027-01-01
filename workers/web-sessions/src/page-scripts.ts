@@ -35,6 +35,20 @@ const find = (target) => {
 };
 `;
 
+// One reader for a preview and for the last look at an act's button: innerText follows the
+// page's CSS (upper case, no space between parts), so the two would not agree on the same button.
+const TEXT = `// An element's text, read from a copy without what a page keeps from the person: an element
+// that is not rendered (head, display:none) gives its whole content, inline scripts included.
+const HIDDEN = "script, style, template, noscript, iframe, object, embed, meta, link, input[type=hidden], input[type=password]";
+const textOf = (el) => {
+  const copy = el.cloneNode(true);
+  for (const inner of copy.querySelectorAll(HIDDEN)) inner.remove();
+  // Neighbouring elements read as separate words, as they show on the page.
+  for (const inner of copy.querySelectorAll("*")) inner.append(" ");
+  return (copy.textContent ?? "").replace(/\\s+/g, " ").trim();
+};
+`;
+
 /**
  * The centre of the target in viewport pixels, scrolled into view, or null. `blocked` says why a
  * click there would not reach it, by the test iii's browser makes before it clicks an element by
@@ -49,7 +63,7 @@ export const locate = (
 ): string =>
   withArgs(
     { button, select, target },
-    `${FIND}
+    `${FIND}${TEXT}
 const el = find(args.target);
 if (el === null) return null;
 // At once, whatever the page's own scroll-behavior: the box and the hit test below are read now.
@@ -64,7 +78,7 @@ if (hit === null) return { ...at, blocked: "outside the visible page" };
 // The last look after spending an act's nonce. Check the actual target, including which
 // element receives the click, in the same script that returns the coordinates.
 if (args.button !== undefined) {
-  if (!el.contains(hit) || (el.innerText ?? "").replace(/\\s+/g, " ").trim() !== args.button) {
+  if (!el.contains(hit) || textOf(el) !== args.button) {
     return { ...at, blocked: "no longer the button that was previewed" };
   }
   return at;
@@ -99,17 +113,7 @@ export const read = (
 ): string =>
   withArgs(
     { each: each ?? null, fields, single },
-    `// An element's text, read from a copy without what a page keeps from the person: an element
-// that is not rendered (head, display:none) gives its whole content, inline scripts included.
-const HIDDEN = "script, style, template, noscript, iframe, object, embed, meta, link, input[type=hidden], input[type=password]";
-const textOf = (el) => {
-  const copy = el.cloneNode(true);
-  for (const inner of copy.querySelectorAll(HIDDEN)) inner.remove();
-  // Neighbouring elements read as separate words, as they show on the page.
-  for (const inner of copy.querySelectorAll("*")) inner.append(" ");
-  return (copy.textContent ?? "").replace(/\\s+/g, " ").trim();
-};
-// A hidden or password input holds what the page keeps from the person (a CSRF token, a
+    `${TEXT}// A hidden or password input holds what the page keeps from the person (a CSRF token, a
 // password): never read, whatever attribute is asked for.
 // So do a script (its text is its source, a page's state with its tokens), a meta tag (a CSRF
 // token), a template, a frame, and any attribute named like a credential (data-csrf, data-token).
