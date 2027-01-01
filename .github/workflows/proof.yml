@@ -60,7 +60,7 @@ jobs:
         if: matrix.dir != '.'
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" $(echo "harness ${{ matrix.dir }}" | sed "s#approval-gate#approval-gate eval#")
+          bash "$RUNNER_TEMP/pages.sh" $(echo "harness ${{ matrix.dir }}" | sed "s#approval-gate#approval-gate eval#; s#cockpit#cockpit crates/widget-compiler#")
       - name: Engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
