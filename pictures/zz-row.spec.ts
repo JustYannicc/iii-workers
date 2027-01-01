@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test } from '@playwright/test'
-import { fixturePage } from './fixture-page'
+import { fixturePage } from './zz-fixture-page'
 for (const theme of ['light', 'dark'] as const)
   test(theme, async ({ page }) => {
     await page.route('**/*', await fixturePage('zz-row.fixture.tsx', theme))

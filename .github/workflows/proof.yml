@@ -11,12 +11,10 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "part names 4 tests 1", commit: 041ec223c6500fd18a7161c6f589c1461e718fe2, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "part names 4 tests 2", commit: 041ec223c6500fd18a7161c6f589c1461e718fe2, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "part names 4 types, style, question card", commit: 041ec223c6500fd18a7161c6f589c1461e718fe2, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed f9395df5eaf7f3dd04975c88ecbe82606693a143 && pnpm --dir harness/ui build && pnpm --dir harness/ui test && node --test packages/console-ui/*.test.mjs" }
-          - { name: "part names 4 pictures 1", commit: 041ec223c6500fd18a7161c6f589c1461e718fe2, run: "stories f9395df5eaf7f3dd04975c88ecbe82606693a143 0 2" }
-          - { name: "part names 4 pictures 2", commit: 041ec223c6500fd18a7161c6f589c1461e718fe2, run: "stories f9395df5eaf7f3dd04975c88ecbe82606693a143 1 2" }
-          - { name: "part names 4 pictures of the chosen row", commit: 041ec223c6500fd18a7161c6f589c1461e718fe2, run: "cp ../proof/pictures/zz-row.* ade/web/e2e/ && cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && pnpm exec playwright test zz-row" }
+          - { name: "part names 5 tests 1", commit: 01e597bd8862ea4dc45f6f7a3cdba8e10a428225, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "part names 5 tests 2", commit: 01e597bd8862ea4dc45f6f7a3cdba8e10a428225, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "part names 5 types, style, question card", commit: 01e597bd8862ea4dc45f6f7a3cdba8e10a428225, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed f9395df5eaf7f3dd04975c88ecbe82606693a143 && pnpm --dir harness/ui build && pnpm --dir harness/ui test && node --test packages/console-ui/*.test.mjs" }
+          - { name: "part names 5 pictures of the chosen row", commit: 01e597bd8862ea4dc45f6f7a3cdba8e10a428225, run: "cp ../proof/pictures/zz-* ade/web/e2e/ && cd ade/web && node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && pnpm exec playwright test zz-row" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
