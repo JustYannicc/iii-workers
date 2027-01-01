@@ -127,6 +127,16 @@ const Hints = Schema.Array(Schema.String).annotate({
     "Present when nothing was found and the question may be why: a field no event has (with the fields that look like it), a value that differs only in case, a time window outside what is stored.",
 });
 
+const History = {
+  incompleteHistory: Schema.optionalKey(Schema.Literal(true)),
+  retainedFrom: Schema.optionalKey(
+    Schema.NullOr(Schema.String).annotate({
+      description:
+        "When history may be incomplete, the oldest event still stored in UTC, or null for an empty store.",
+    })
+  ),
+};
+
 const TimeWindow = Schema.Struct({
   from: Schema.optionalKey(Schema.String),
   to: Schema.optionalKey(Schema.String),
@@ -137,7 +147,7 @@ const TimeWindow = Schema.Struct({
 
 export const search = defineFunction({
   description:
-    'Finds wide events by what is known about them: a field that equals or contains a value, a number in a range, a time window, all combined. Newest first. "What happened to order 1042 yesterday?" is {"where":[{"equals":"1042"}],"from":"<yesterday 00:00>","to":"<today 00:00>"}; failures of one function are {"where":[{"field":"iii.function","equals":"shop::pay"},{"field":"outcome","equals":"failure"}]}. Each event carries its trace id.',
+    'Finds wide events by what is known about them: a field that equals or contains a value, a number in a range, a time window, all combined. Newest first. "What happened to order 1042 yesterday?" is {"where":[{"equals":"1042"}],"from":"<yesterday 00:00>","to":"<today 00:00>"}; failures of one function are {"where":[{"field":"iii.function","equals":"shop::pay"},{"field":"outcome","equals":"failure"}]}. Each event carries its trace id. If from precedes stored history, incompleteHistory and retainedFrom report the gap.',
   error: Schema.Union([InvalidSearch, StoreUnavailable]),
   id: "events::search",
   input: Schema.Struct({
@@ -168,6 +178,7 @@ export const search = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    ...History,
     events: Schema.Array(StoredEvent),
     hints: Schema.optionalKey(Hints),
     next: Schema.optionalKey(
@@ -189,7 +200,7 @@ export const search = defineFunction({
 
 export const count = defineFunction({
   description:
-    'Counts the wide events that match, and groups them by a field: "how many failures today" is {"where":[{"field":"outcome","equals":"failure"}],"from":"<today 00:00>"}; "which function fails most" adds "by":"iii.function". Takes the same where, from and to as events::search.',
+    'Counts the wide events that match, and groups them by a field: "how many failures today" is {"where":[{"field":"outcome","equals":"failure"}],"from":"<today 00:00>"}; "which function fails most" adds "by":"iii.function". Takes the same where, from and to as events::search. If from precedes stored history, incompleteHistory and retainedFrom report the gap.',
   error: Schema.Union([InvalidSearch, StoreUnavailable]),
   id: "events::count",
   input: Schema.Struct({
@@ -215,6 +226,7 @@ export const count = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    ...History,
     countedBackTo: Schema.String.annotate({
       description:
         "Every event from the end of the window back to this time was counted.",

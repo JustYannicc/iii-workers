@@ -3,7 +3,7 @@
 import { Clock, Context, Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { questionOf, windowOf } from "./ask.ts";
+import { historyOf, questionOf, windowOf } from "./ask.ts";
 import { fields, search, status } from "./contracts.ts";
 import { cursorOf } from "./cursor.ts";
 import { spanOf, usedBytes } from "./db.ts";
@@ -60,6 +60,7 @@ export const searchLive = implement(search, (input) =>
     });
     return {
       events: found.hits.map((hit) => shaped(hit, input.select)),
+      ...historyOf(from, found.retained),
       searchedBackTo: iso(found.reached),
       tookMs,
       ...(hints.length === 0 ? {} : { hints }),
