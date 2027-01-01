@@ -2058,6 +2058,16 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
 );
 
 /**
+ * Whether a sign-in begun here still goes on: the page then knows of it when it is opened again. Its
+ * start goes on too, where the copy of the page it was pressed in closes for it (ConsolePage's
+ * `together`).
+ */
+export const signInsUnderWay = Atom.make((get) => {
+  get.mount(startSignIn);
+  return get(waitState).waiting.length > 0;
+});
+
+/**
  * What the rows' readiness is asked about, as one text: the sign-ins the lists offer, what of each
  * service decides whether one can start, and where each account stands, which decides what a website
  * can be linked to. A list read again that says the same is the same text, and asks nobody anything
