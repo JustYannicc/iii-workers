@@ -10,9 +10,11 @@ import {
   addMember,
   changeMember,
   levelOf,
+  listMembers,
   NotOffered,
   NotWhatWasApproved,
   removeMember,
+  roleOf,
   User,
   viewMember,
 } from "./contracts.ts";
@@ -24,11 +26,20 @@ import {
   isPerson,
   memberAt,
   membersOf,
+  membershipOf,
   outcomeOf,
   OWN_ACCESS,
 } from "./memberships.ts";
 import type { Named } from "./memberships.ts";
-import { below, change, fixedAt, get, projectAt } from "./requests.ts";
+import {
+  below,
+  change,
+  fixedAt,
+  get,
+  getPage,
+  pageOf,
+  projectAt,
+} from "./requests.ts";
 import { API, note, service } from "./service.ts";
 import { Entrance, Listed, orNull, throughGroups } from "./through-groups.ts";
 
@@ -56,6 +67,29 @@ export const viewMemberLive = implement(
         through_groups,
         user,
         visibility: there.visibility,
+      };
+    })
+);
+
+export const listMembersLive = implement(
+  listMembers,
+  ({ account, project, search, ...paging }) =>
+    Effect.gen(function* list() {
+      yield* note({ project });
+      const page = yield* pageOf(paging);
+      const found = yield* getPage(
+        account,
+        below(membersOf(project), "/all"),
+        Listed,
+        { query: search, ...page }
+      );
+      yield* note({ found: found.items.length });
+      return {
+        members: found.items.map((listed) => ({
+          ...membershipOf(listed),
+          role: roleOf(listed.access_level) ?? null,
+        })),
+        next_page: found.next_page,
       };
     })
 );

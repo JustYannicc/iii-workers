@@ -320,7 +320,7 @@ const refuse = (
 ) =>
   new ServiceRefused({
     ...(redirected_to !== undefined && { redirected_to }),
-    reason: `${why}, and nothing was done: use ${instead.id} with the same input, which needs the person's approval`,
+    reason: `${why}, and nothing was done: use ${instead.id} with the same input, which needs the person's approval. Where you are not offered that function, nobody can be asked from here: tell the person so`,
     service: "GitLab",
     status: 403,
   });

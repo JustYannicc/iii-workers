@@ -101,6 +101,7 @@ rules:
   - gitlab::todo::done
   - gitlab::event::list
   - gitlab::member::view
+  - gitlab::member::list
   - gitlab::variable::list
   - gitlab::project::create
   - gitlab::project::edit

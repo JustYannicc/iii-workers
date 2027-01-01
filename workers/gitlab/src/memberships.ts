@@ -19,9 +19,8 @@ export const membersOf = (project: string) =>
 export const memberAt = (project: string, user: number) =>
   below(membersOf(project), "/{user}", { user });
 
-/** A membership as this worker names it. */
-export const asMember = Effect.fnUntraced(function* asMember({
-  access_level,
+/** A membership as this worker names it, but for its role. */
+export const membershipOf = ({
   expires_at,
   id,
   member_role,
@@ -29,29 +28,33 @@ export const asMember = Effect.fnUntraced(function* asMember({
   name,
   username,
   web_url,
-}: typeof Listed.Type) {
-  const role = roleOf(access_level);
+}: typeof Listed.Type): Omit<Member, "role"> => ({
+  expires_at: expires_at ?? null,
+  id,
+  name,
+  username,
+  web_url,
+  ...given({
+    awaiting: membership_state === "awaiting" ? (true as const) : undefined,
+    custom_role:
+      (member_role ?? null) === null
+        ? undefined
+        : (member_role?.name ?? "custom"),
+  }),
+});
+
+/** The same with its role, which has to be one a project has. */
+export const asMember = Effect.fnUntraced(function* asMember(
+  listed: typeof Listed.Type
+) {
+  const role = roleOf(listed.access_level);
   if (role === undefined) {
     return yield* new UnexpectedAnswer({
       reason: "GitLab gave a member a role this worker does not know",
       service: "GitLab",
     });
   }
-  const member: Member = {
-    expires_at: expires_at ?? null,
-    id,
-    name,
-    role,
-    username,
-    web_url,
-    ...given({
-      awaiting: membership_state === "awaiting" ? (true as const) : undefined,
-      custom_role:
-        (member_role ?? null) === null
-          ? undefined
-          : (member_role?.name ?? "custom"),
-    }),
-  };
+  const member: Member = { ...membershipOf(listed), role };
   return member;
 });
 
