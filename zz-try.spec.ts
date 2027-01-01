@@ -833,3 +833,127 @@ test("rows: a filtered list says what the person wrote", async ({ page, stack })
   console.log('TRY failed steps rows', JSON.stringify(failed))
   expect(failed).toEqual([])
 })
+
+test("row: the browser's web pages stand in the panel's row", async ({ page, stack }) => {
+  const { ide, site, home, at } = await start(page, stack)
+  const { failed, step } = steps(page, 'row')
+  const browser: ChildProcess = worker(stack, 'browser', home)
+  const root = stack.ready.session.id
+  const ready = (call: () => Promise<unknown>) =>
+    expect(async () => void (await call())).toPass({ timeout: 90_000, intervals: [1_000] })
+  // Each picture in both themes, the pointer where it is.
+  const shot = async (title: string) => {
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.waitForTimeout(500)
+      await page.screenshot({ path: `${PICS}/row-${title}-${colorScheme}.png` })
+    }
+  }
+  const tab = (name: string) => page.locator('[data-row-tab]:visible').filter({ hasText: name })
+  const names = () =>
+    page.locator('[data-row-tab]:visible').evaluateAll((all) =>
+      all.map((one) => `${one.querySelector('bdi')?.textContent}${one.getAttribute('aria-selected') === 'true' ? '*' : ''}`),
+    )
+  const row = async (expected: string[]) => {
+    await expect.poll(names, { timeout: 20_000 }).toEqual(expected)
+    console.log('TRY row', JSON.stringify(await names()))
+  }
+  const long = 'A very long page name about harbour tours, tides and the weather on Sunday'
+  await openSession(page, stack)
+  await ready(() => stack.invoke('browser::sessions::list', {}))
+  await ready(() => stack.invoke('shell::pty::sessions', {}))
+  for (const name of ['Harbour tours', 'Tide tables', long])
+    await stack.invoke('browser::sessions::start', { url: at(name), conversation_id: root, preview: false })
+  await stack.invoke('ade::workspace::open', { screen: 'ext:browser', conversation_id: root })
+  let order: string[] = []
+
+  await step('1 one row, and no strip or header of the page below it', async () => {
+    await expect(page.locator('[data-row-tab]:visible')).toHaveCount(3, { timeout: 30_000 })
+    order = (await names()).map((name) => name.replace('*', ''))
+    console.log('TRY row', JSON.stringify(await names()))
+    expect([...order].sort()).toEqual([long, 'Harbour tours', 'Tide tables'].sort())
+    await expect(page.locator('.br-ui-tab')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Close panel' })).toHaveCount(1)
+    await shot('1-one-row')
+  })
+  await step('2 a click shows the page, the arrow keys too', async () => {
+    await tab(order[1]).click()
+    await row(order.map((name, at) => (at === 1 ? `${name}*` : name)))
+    await page.waitForTimeout(1_000)
+    await shot('2-another-page')
+    await tab(order[1]).focus()
+    await page.keyboard.press('ArrowRight')
+    await row(order.map((name, at) => (at === 2 ? `${name}*` : name)))
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('tab')
+  })
+  await step('3 the right-click menu', async () => {
+    await tab(order[0]).click({ button: 'right' })
+    await expect(page.getByRole('menuitem')).toHaveText(['Copy address', 'Close', 'Close others', 'Close to the right'])
+    await shot('3-menu')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menuitem')).toHaveCount(0)
+  })
+  await step('4 a new page from the +', async () => {
+    await page.getByRole('button', { name: 'New page' }).click()
+    await row([...order, 'New tab*'])
+    await shot('4-new-page')
+  })
+  await step('5 beside the IDE in the same panel', async () => {
+    await stack.invoke('ade::workspace::open', { screen: 'ext:ide', conversation_id: root })
+    await expect(tab('IDE')).toHaveCount(1, { timeout: 20_000 })
+    console.log('TRY row', JSON.stringify(await names()))
+    await tab('IDE').click()
+    await expect(tab('IDE')).toHaveAttribute('aria-selected', 'true')
+    await page.waitForTimeout(1_500)
+    await shot('5-the-ide-in-front')
+    await tab(order[0]).click()
+    await expect(tab(order[0])).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.br-ui-browser:visible')).toHaveCount(1)
+    await shot('5-back-to-a-page')
+  })
+  await step("5b the IDE's quick open answers on the IDE's tab only", async () => {
+    const quickOpen = page.locator('.shui-quick-open')
+    await tab(order[0]).focus()
+    await page.keyboard.press('Control+p')
+    await page.waitForTimeout(700)
+    await expect(quickOpen).toHaveCount(0)
+    await tab('IDE').click()
+    await tab('IDE').focus()
+    await page.keyboard.press('Control+p')
+    await expect(quickOpen).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(quickOpen).toHaveCount(0)
+    await tab(order[0]).click()
+  })
+  await step('6 at the width of a phone', async () => {
+    await page.setViewportSize({ width: 412, height: 860 })
+    await page.waitForTimeout(1_500)
+    await shot('6-phone')
+    console.log('TRY row', JSON.stringify(await names()))
+  })
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await page.waitForTimeout(1_000)
+  await step('7 after a reload', async () => {
+    await page.reload()
+    await expect(tab(order[0])).toHaveCount(1, { timeout: 40_000 })
+    await expect(page.locator('.br-ui-tab')).toHaveCount(0)
+    console.log('TRY row', JSON.stringify(await names()))
+    await shot('7-after-a-reload')
+  })
+  await step('8 the x closes a page, the last one its page of the panel', async () => {
+    const web = page.locator('[data-row-tab]:visible').filter({ hasNotText: 'IDE' })
+    for (let left = await web.count(); left > 0; left--) {
+      await web.first().hover()
+      await web.first().getByRole('button', { name: /^Close / }).click()
+      await expect(web).toHaveCount(left - 1, { timeout: 15_000 })
+    }
+    await expect(page.locator('.br-ui-browser')).toHaveCount(0)
+    const { chat_panels } = (await stack.invoke('ade::workspace::list', { conversation_id: root })) as { chat_panels: unknown }
+    console.log('TRY open', JSON.stringify(chat_panels))
+    await shot('8-all-closed')
+  })
+  for (const process of [browser, ide]) process.kill('SIGTERM')
+  site.close()
+  console.log('TRY failed steps row', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})
