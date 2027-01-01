@@ -16,12 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness Clippy and format", commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "provider-claude-code tests", commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "provider-claude-code Clippy and format", commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "acp-client tests, #3471", commit: 0d32d59769bfb29eb2b7ab16ec274f102ae2c934, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "acp-client Clippy and format, #3471", commit: 0d32d59769bfb29eb2b7ab16ec274f102ae2c934, folder: acp-client, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness tests", commit: 6bf38d0da00a653b790867bd23e9441829c87a81, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness Clippy and format", commit: 6bf38d0da00a653b790867bd23e9441829c87a81, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
@@ -50,44 +46,3 @@ jobs:
       - name: Run it
         working-directory: ${{ matrix.folder }}
         run: ${{ matrix.run }}
-  e2e:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { worker: provider-claude-code, commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20 }
-          - { worker: acp-client, commit: 0d32d59769bfb29eb2b7ab16ec274f102ae2c934 }
-    name: "${{ matrix.worker }} end to end, the harness away for 20 seconds included"
-    runs-on: ubuntu-24.04
-    env:
-      COMMIT: ${{ matrix.commit }}
-    timeout-minutes: 35
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "$REPOSITORY" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-          rustup show active-toolchain || rustup toolchain install
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Get the engine
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 6 --retry-all-errors -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 6 --retry-all-errors -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          dirname "$bin" >> "$GITHUB_PATH"
-      - name: Build the pages
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
-          bash "$RUNNER_TEMP/pages.sh" queue state iii-directory session-manager context-manager cron harness ${{ matrix.worker }}
-      - name: Build and test, as the pull request's workflow does
-        timeout-minutes: 20
-        run: ${{ matrix.worker }}/tests/e2e/run-tests.sh
-      - name: Twice more, to see that it holds
-        timeout-minutes: 10
-        run: for i in 1 2; do ${{ matrix.worker }}/tests/e2e/run-tests.sh --no-build || exit 1; done
-      - name: The logs when it failed
-        if: failure()
-        run: tail -n 60 /tmp/*-e2e-*/logs/*.log || true
