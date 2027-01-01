@@ -12,6 +12,18 @@ import { receiptLive, withdrawLive } from "./receipts.ts";
 import { notifyLive } from "./send.ts";
 import { statusChangedLive, statusUpdates } from "./status-change.ts";
 import { checkNamespace } from "./store.ts";
+import { tellWayLive } from "./tell-way.ts";
+
+const functions = serve(
+  notifyLive,
+  statusLive,
+  statusChangedLive,
+  receiptLive,
+  withdrawLive,
+  noticesLive,
+  chatNoticeLive,
+  tellWayLive()
+);
 
 const worker = layer({
   connections: manifest.connections,
@@ -32,31 +44,13 @@ const phone = () =>
       yield* checkNamespace.pipe(
         Effect.retry({ times: 5, schedule: Schedule.spaced("1 second") })
       );
-      return Layer.merge(
-        serve(
-          notifyLive,
-          statusLive,
-          statusChangedLive,
-          receiptLive,
-          withdrawLive,
-          noticesLive,
-          chatNoticeLive
-        ),
-        sweep().layer
-      ).pipe(Layer.provide(statusUpdates(report)));
+      return Layer.merge(functions, sweep().layer).pipe(
+        Layer.provide(statusUpdates(report))
+      );
     })
   );
 runMain(
-  (process.env.NOTIFY_BACKEND === "ntfy"
-    ? phone()
-    : serve(
-        notifyLive,
-        statusLive,
-        statusChangedLive,
-        receiptLive,
-        withdrawLive,
-        noticesLive,
-        chatNoticeLive
-      )
-  ).pipe(Layer.provide(worker))
+  (process.env.NOTIFY_BACKEND === "ntfy" ? phone() : functions).pipe(
+    Layer.provide(worker)
+  )
 );
