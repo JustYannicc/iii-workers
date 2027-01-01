@@ -16,8 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: 6bf38d0da00a653b790867bd23e9441829c87a81, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness Clippy and format", commit: 6bf38d0da00a653b790867bd23e9441829c87a81, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness tests", commit: 20187f7b74437df57f5f328c7a6582fbb1b595a3, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness Clippy and format", commit: 20187f7b74437df57f5f328c7a6582fbb1b595a3, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
