@@ -17,6 +17,8 @@ const MAX_LIMIT = 100;
 const MAX_QUERY = 200;
 /** How many captures one page of a search looks through. */
 const MAX_SEARCHED = 400;
+/** How many recordings nobody has written down yet a search names by id. */
+const MAX_UNHEARD = 20;
 
 interface Row extends Preview {
   readonly marks?: number;
@@ -27,6 +29,14 @@ interface Row extends Preview {
 export interface Page {
   readonly items: readonly Row[];
   readonly next: string | null;
+}
+
+/** A page, and the recordings passed on the way whose words nobody has written down yet. */
+interface Walk extends Page {
+  readonly unheard: {
+    readonly count: number;
+    readonly newest: readonly string[];
+  };
 }
 
 interface Asked {
@@ -105,8 +115,11 @@ const broken = (record: CaptureRecord): Preview => ({
 const isBroken = (error: CallFailed | TransferFailed) =>
   error._tag === "TransferFailed" && error.reason !== "failed";
 
-export const page = ({ before, limit, words }: Asked) =>
-  Effect.gen(function* readPage() {
+const isUnheard = (record: CaptureRecord) =>
+  record.wav !== null && record.transcript === undefined;
+
+export const walk = ({ before, limit, words }: Asked) =>
+  Effect.gen(function* walkCaptures() {
     const bucket = yield* StoreBucket;
     const all = yield* newestRefs;
     const rest =
@@ -143,9 +156,21 @@ export const page = ({ before, limit, words }: Asked) =>
       }
     }
     const end = looking[last - 1];
-    const answer: Page = {
+    const listed = new Set(items.map(({ id }) => id));
+    const unheard = looking
+      .slice(0, last)
+      .filter((record) => isUnheard(record) && !listed.has(record.id));
+    const answer: Walk = {
       items,
       next: end !== undefined && last < rest.length ? cursorOf(end) : null,
+      unheard: {
+        count: unheard.length,
+        newest: unheard.slice(0, MAX_UNHEARD).map(({ id }) => id),
+      },
     };
     return answer;
   }).pipe(orUnavailable);
+
+/** What the devices get, in the shape WIRE.md gives it. */
+export const page = (asked: Asked) =>
+  walk(asked).pipe(Effect.map(({ items, next }): Page => ({ items, next })));

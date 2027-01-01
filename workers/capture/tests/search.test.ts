@@ -101,6 +101,73 @@ test("one call looks through 400 captures and says that older ones weren't searc
   assert.equal(storage.objects.size, 405);
 });
 
+test("recordings nobody has transcribed are counted, each on one page only", async () => {
+  const { note, run } = await setup();
+  const record = async (number: number, text = "") =>
+    await run(
+      save(
+        {
+          audio: "wav",
+          createdAt: number,
+          id: idOf(number),
+          source: "clip",
+          text,
+        },
+        new Uint8Array([number])
+      )
+    );
+  await record(1);
+  await note(2, "Garage aufräumen");
+  await record(3, "Garage");
+  await record(4);
+  await run(rememberTranscript(idOf(4), "Nothing about it."));
+  await record(5);
+  const none = await run(call(search, { query: "fahrrad" }));
+  assert.deepEqual(none, {
+    items: [],
+    next: null,
+    unheard: { count: 3, newest: [idOf(5), idOf(3), idOf(1)] },
+  });
+  // Found by its caption, so it is an answer and not a gap.
+  const first = await run(call(search, { limit: 1, query: "garage" }));
+  assert.deepEqual(
+    first.items.map((found) => found.id),
+    [idOf(3)]
+  );
+  assert.deepEqual(first.unheard, { count: 1, newest: [idOf(5)] });
+  assert.ok(first.next !== null);
+  const second = await run(
+    call(search, { before: first.next, query: "garage" })
+  );
+  assert.deepEqual(second.unheard, { count: 1, newest: [idOf(1)] });
+});
+
+test("at most 20 recordings are named, all are counted", async () => {
+  const { run } = await setup();
+  await Promise.all(
+    Array.from(
+      { length: 23 },
+      async (_, at) =>
+        await run(
+          save(
+            {
+              audio: "wav",
+              createdAt: at + 1,
+              id: idOf(at + 1),
+              source: "clip",
+              text: "",
+            },
+            new Uint8Array([1])
+          )
+        )
+    )
+  );
+  const { unheard } = await run(call(search, { query: "garage" }));
+  assert.equal(unheard.count, 23);
+  assert.equal(unheard.newest.length, 20);
+  assert.equal(unheard.newest[0], idOf(23));
+});
+
 test("the newest matches win, reading stops there, a damaged note is named and storage that is down is a failure", async () => {
   const { failures, find, note, storage } = await setup();
   await Promise.all(
