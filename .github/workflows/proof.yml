@@ -1,0 +1,67 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "tailscale, tests", folder: tailscale, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "tailscale, clippy", folder: tailscale, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - name: tailscale, policy and keys end to end
+            folder: tailscale
+            run: |
+              curl -fsSL --retry 6 --retry-all-errors -o /tmp/install-iii.sh https://install.iii.dev/iii/main/install.sh
+              III_RELEASE_TAG=iii/v0.27.0 sh /tmp/install-iii.sh
+              export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+              iii --version
+              cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+              cargo build --locked --manifest-path ../secrets/Cargo.toml --bin secrets
+              export III_ENGINE_BIN="$(command -v iii)" III_STATE_BIN="$PWD/../state/target/debug/state" III_SECRETS_BIN="$PWD/../secrets/target/debug/secrets" III_E2E_REQUIRE=1
+              cargo test --locked --test e2e_policy --test e2e_secrets
+          - name: home, tests
+            folder: home
+            run: |
+              curl -fsSL --retry 6 --retry-all-errors -o /tmp/install-iii.sh https://install.iii.dev/iii/main/install.sh
+              III_RELEASE_TAG=iii/v0.27.0 sh /tmp/install-iii.sh
+              export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+              cargo build --locked --manifest-path ../state/Cargo.toml --bin state
+              export III_ENGINE_BIN="$(command -v iii)" III_STATE_BIN="$PWD/../state/target/debug/state" III_E2E_REQUIRE=1
+              cargo test --locked --all-features --no-fail-fast
+          - name: the tests that read iii-permissions.yaml
+            folder: .
+            run: |
+              curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+              bash "$RUNNER_TEMP/policy.sh"
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: 7db8252ff5ed6b790b1139d8180cb26c381ececb
+      SKIP_UI_BUILD: "1"
+      GITHUB_TOKEN: ${{ github.token }} # read-only, for the installer's download limit
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the pages these need
+        if: matrix.folder != '.'
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }} state secrets
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
