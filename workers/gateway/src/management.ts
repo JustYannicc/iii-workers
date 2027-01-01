@@ -11,11 +11,14 @@ import {
   Redacted,
   Schema,
   Semaphore,
+  Stream,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import { findInstance, requireKeyDestination } from "./destinations.ts";
+import { enteredKeysCounter } from "./entered-keys.ts";
 import {
   InstanceUnreachable,
   KeyUnavailable,
@@ -81,11 +84,11 @@ interface Raw {
 export class ManagementKeys extends Context.Service<
   ManagementKeys,
   {
-    readonly guard: <E, R>(
+    readonly guard: <A extends Pick<Raw, "status">, E, R>(
       at: { readonly instance: string; readonly url: string },
       key: string,
-      send: Effect.Effect<Raw, E, R>
-    ) => Effect.Effect<Raw, E | ManagementRefused, R>;
+      send: Effect.Effect<A, E, R>
+    ) => Effect.Effect<A, E | ManagementRefused, R>;
   }
 >()("gateway/ManagementKeys") {
   static readonly layer = Layer.sync(ManagementKeys, () => {
@@ -222,10 +225,18 @@ export const connect = (name: string | undefined) =>
     const unreachable = (reason: string) =>
       new InstanceUnreachable({ instance: instance.name, reason });
 
-    const send = (
+    const exchange = <A>(
       method: Method,
       path: string,
-      { api = "v0", body, query = {}, seconds = requestSeconds }: RequestOptions
+      {
+        api = "v0",
+        body,
+        query = {},
+        seconds = requestSeconds,
+      }: RequestOptions,
+      take: (
+        response: HttpClientResponse.HttpClientResponse
+      ) => Effect.Effect<A, HttpClientError.HttpClientError>
     ) =>
       client
         .execute(
@@ -252,15 +263,7 @@ export const connect = (name: string | undefined) =>
             redirect: "error",
           }),
           // One limit for the whole answer: the headers and the body.
-          Effect.flatMap((response) =>
-            response.text.pipe(
-              Effect.map((text): Raw => ({
-                headers: response.headers,
-                status: response.status,
-                text,
-              }))
-            )
-          ),
+          Effect.flatMap(take),
           Effect.timeoutOrElse({
             duration: Duration.seconds(seconds),
             orElse: () =>
@@ -270,6 +273,17 @@ export const connect = (name: string | undefined) =>
             Effect.fail(unreachable(transportReason(failure.reason)))
           )
         );
+
+    const send = (method: Method, path: string, options: RequestOptions) =>
+      exchange(method, path, options, (response) =>
+        response.text.pipe(
+          Effect.map((text): Raw => ({
+            headers: response.headers,
+            status: response.status,
+            text,
+          }))
+        )
+      );
 
     const request = <A>(
       method: Method,
@@ -330,6 +344,32 @@ export const connect = (name: string | undefined) =>
     ) => request("GET", path, schema, { api, query });
 
     /**
+     * The API keys entered at the proxy, counted, with the status of its answer. That answer holds the
+     * keys themselves, so it is never read whole and nothing of it is in what comes back: without
+     * counts it could not be read.
+     */
+    const enteredKeys = keys
+      .guard(
+        { instance: instance.name, url: instance.url },
+        value,
+        exchange("GET", "api-key-usage", {}, ({ status, stream }) => {
+          const counter = enteredKeysCounter();
+          const isAnswer = status >= 200 && status < 300;
+          return stream.pipe(
+            Stream.runForEachWhile((piece) =>
+              Effect.sync(() => isAnswer && counter.feed(piece))
+            ),
+            Effect.map(() => ({ counts: counter.counts(), status }))
+          );
+        })
+      )
+      .pipe(
+        Effect.catch(() =>
+          Effect.succeed({ counts: undefined, status: undefined })
+        )
+      );
+
+    /**
      * A change to the proxy (an account enabled, removed, signed in). Never retried: a write whose
      * answer is lost is reported as unreachable, and the caller reads the proxy again to see.
      */
@@ -340,7 +380,7 @@ export const connect = (name: string | undefined) =>
       options: RequestOptions = {}
     ) => request(method, path, schema, options);
 
-    return { instance, read, write };
+    return { enteredKeys, instance, read, write };
   });
 
 /** An instance connected for one invocation. */

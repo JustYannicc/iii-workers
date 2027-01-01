@@ -205,7 +205,7 @@ Each group tracks the first eight directories with qualifying settlements in its
 | `gateway::history::status` | `{ instance? }` | configured source, retention, import counts and sync status | `HistoryReadFailure`, `DestinationNotAllowed` |
 | `gateway::history::sync` | `{ instance? }` | number of new rows imported | `HistoryReadFailure`, `DestinationNotAllowed`. Internal. |
 | `gateway::capacity::sample` | `{}` | accounts and instances read | `CapacityReadFailure`. Internal: the gateway's own timer calls it every `capacitySampleMinutes`. |
-| `gateway::usage::read` | `{ "instance"?: string }` | per account: requests succeeded and failed since the proxy started, and per 10 minutes for the last 200 minutes | any read failure |
+| `gateway::usage::read` | `{ "instance"?: string }` | per account: requests succeeded and failed since the proxy started, and per 10 minutes for the last 200 minutes; `enteredKeys`: how many API keys are entered at the proxy per provider and the requests that went over them, or `"unknown"` | any read failure |
 | `gateway::accounts::set-enabled` | `{ "index": string, "enabled": boolean, "instance"?: string }` | `{ index, enabled }` | a read failure, `AccountNotFound` |
 | `gateway::accounts::remove` | `{ "index": string, "instance"?: string }` | `{ index, removed }` | a read failure, `AccountNotFound` |
 | `gateway::resets::list` | `{ "index"?: string, "instance"?: string }` | per Claude and Codex account: `state: "read"` with `resets` (`left`, `batches` with `until`, `refills`, `blocked?`, `offer?`), `unanswered?` and, for one `index`, `limits?` and `holder?`; or `state: "unknown"` with `reason` | any read failure |

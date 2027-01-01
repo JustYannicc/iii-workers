@@ -128,6 +128,8 @@ export const usageReadLive = implement(usageRead, ({ instance: name }) =>
     const accounts = entries.map((entry) =>
       toUsage(connection.instance, entry, observedAt)
     );
+    const entered = yield* connection.enteredKeys;
+    const enteredKeys = entered.counts ?? "unknown";
     log.set({
       gateway: {
         accounts: accounts.map(({ failed, label, succeeded }) => ({
@@ -135,11 +137,14 @@ export const usageReadLive = implement(usageRead, ({ instance: name }) =>
           label,
           succeeded,
         })),
+        enteredKeys,
+        ...present({ enteredKeysStatus: entered.status }),
       },
     });
     return {
       accounts,
       byKind: countByKind(entries),
+      enteredKeys,
       instance: connection.instance.name,
       observedAt: new Date(observedAt).toISOString(),
     };

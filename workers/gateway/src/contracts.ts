@@ -4,6 +4,7 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
+import { EnteredKeys } from "./entered-keys-contract.ts";
 import { ReadFailure } from "./failures.ts";
 import { Instant, Limits } from "./limits-contract.ts";
 
@@ -248,7 +249,7 @@ export const modelsList = defineFunction({
 
 export const usageRead = defineFunction({
   description:
-    "Reads the requests a CLIProxyAPI instance has counted per account since it last started: succeeded and failed in total, and per 10 minutes for the last 200 minutes. Reads only; leaves the proxy's usage queue alone.",
+    "Reads the requests a CLIProxyAPI instance has counted per account since it last started: succeeded and failed in total, and per 10 minutes for the last 200 minutes. Also counts the API keys entered there and the requests that went over them, never the keys. Reads only; leaves the proxy's usage queue alone.",
   error: ReadFailure,
   readOnly: true,
   id: "gateway::usage::read",
@@ -256,6 +257,7 @@ export const usageRead = defineFunction({
   output: Schema.Struct({
     accounts: Schema.Array(AccountUsage),
     byKind: Schema.Record(Schema.String, KindCount),
+    enteredKeys: EnteredKeys,
     instance: Schema.String,
     observedAt: Instant,
   }),

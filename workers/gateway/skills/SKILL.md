@@ -55,7 +55,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - `gateway::usage::forecast` — projected requests, tokens and estimated API cost by lab and for the whole pool.
 - `gateway::usage::accounts` — usage per account for the requested range. Follow `next` to get the rest.
 - `gateway::usage::source` — what went through the proxy per UTC day, provider and model, for iii's Usage page. Refused to agents.
-- `gateway::usage::read` — requests succeeded and failed per account since the proxy started, and per 10 minutes for the last 200 minutes.
+- `gateway::usage::read` — requests succeeded and failed per account since the proxy started, and per 10 minutes for the last 200 minutes. Also how many API keys are entered at the proxy per provider, and the requests that went over them.
 - `gateway::accounts::set-enabled` — turns an account on or off by its index; a turned-off account keeps its sign-in and serves nothing.
 - `gateway::accounts::remove` — removes one account by its index, deleting its sign-in on the proxy; never more than that one.
 - `gateway::sign-in::start` — starts a sign-in for a vendor: a url to open, a `state`, and for device flows (xai, meta, kimi) a `userCode` to enter there.
