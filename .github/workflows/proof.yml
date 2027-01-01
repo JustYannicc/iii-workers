@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 3497ee3e73a58a6a9da9645458d76c2c87fe1862
+  COMMIT: c4f9c79ea93bd0097eeac87ccfdfb0c7193969d8
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -14,16 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 3497ee3e73a58a6a9da9645458d76c2c87fe1862, workers: harness }
-          - { commit: 3497ee3e73a58a6a9da9645458d76c2c87fe1862, workers: llm-router }
-          - { commit: 3497ee3e73a58a6a9da9645458d76c2c87fe1862, workers: harness-tui }
-          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: llm-router }
-          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-openai }
-          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-claude-code provider-command-code provider-kimi }
-          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-openai-codex provider-gemini provider-zai }
-          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek }
-          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-opencode-go provider-openrouter provider-github-copilot }
-          - { commit: 9c5e168d06a6e70c81f9b161b4711a75f462a0bb, workers: provider-anthropic provider-xai }
+          - { commit: c4f9c79ea93bd0097eeac87ccfdfb0c7193969d8, workers: llm-router }
+          - { commit: 94c50734eee65724846b8ba71921e65300a2d4fb, workers: llm-router }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -73,21 +65,3 @@ jobs:
             check cargo test --locked --workspace --all-features --no-fail-fast
           done
           [ -z "$failed" ]
-  scenarios:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - *commit
-      - *node
-      - name: Engine and the stack the scenarios boot
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh" --rc
-          bin=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1); "$bin" --version
-          echo "III_BIN=$bin" >> "$GITHUB_ENV"
-          npm install -g pnpm@11.13.1
-          rustup show active-toolchain || rustup toolchain install
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack $(.github/scripts/harness_stack_bundle.sh list | grep -vx ade)
-      - name: Every scenario on a real engine
-        run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/stack" INTEGRATION_JOBS="$(nproc)"
