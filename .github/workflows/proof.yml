@@ -30,6 +30,12 @@ jobs:
           bash "$RUNNER_TEMP/pages.sh" state
           CARGO_TARGET_DIR="$RUNNER_TEMP/state" cargo build --locked --manifest-path state/Cargo.toml --bin state
           echo "III_STATE_BIN=$RUNNER_TEMP/state/debug/state" >> "$GITHUB_ENV"
+      - name: Cron and queue, for github's test on a real engine
+        if: matrix.worker == 'github'
+        working-directory: .
+        run: |
+          bash "$RUNNER_TEMP/pages.sh" cron queue
+          for w in cron queue; do CARGO_TARGET_DIR="$RUNNER_TEMP/$w" cargo build --locked --manifest-path $w/Cargo.toml --bin $w; echo "III_${w^^}_BIN=$RUNNER_TEMP/$w/debug/$w" >> "$GITHUB_ENV"; done
       - run: cargo fmt --all -- --check
       - name: Tests (home without the list that lacks two functions of main, harness::peers and harness::tell)
         if: ${{ !cancelled() }}
