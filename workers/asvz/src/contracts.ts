@@ -87,3 +87,11 @@ export {
   describeRenewal,
   describeWithdraw,
 } from "./contracts/describe.ts";
+export {
+  lessonEvent,
+  type LessonState,
+  lessonWatchStatus,
+  lookAtLessons,
+  unwatchLesson,
+  watchLesson,
+} from "./contracts/lesson-watch.ts";

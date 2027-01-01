@@ -5,12 +5,16 @@
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, memoryState, serve, testLayer } from "iii-effect";
-import type { MemoryState } from "iii-effect";
+import type { MemoryState, ObserverFilter } from "iii-effect";
 import { CallFailed } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 
-import { AsvzUnavailable, SignInRequired } from "../src/contracts.ts";
+import {
+  AsvzUnavailable,
+  lessonEvent,
+  SignInRequired,
+} from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { Public, Session } from "../src/http.ts";
 import type { Answer, Request } from "../src/http.ts";
@@ -70,6 +74,7 @@ export interface Options {
   /** The pace's gap; the real one is a second, tests use less. */
   readonly gapMs?: number;
   readonly state?: MemoryState;
+  readonly observers?: (id: string) => readonly ObserverFilter[];
   /** The code this event's raise fails with at the engine, as a timeout or a refusal does. */
   readonly raiseFails?: (id: string) => "TIMEOUT" | "FORBIDDEN" | undefined;
 }
@@ -148,7 +153,10 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
         // The test's calls come as an agent's, through the harness, as person-approval requires.
         caller: { worker: "harness" },
         intercept: (made, proceed) => {
-          if (!made.functionId.startsWith("asvz::on-")) {
+          if (
+            !made.functionId.startsWith("asvz::on-") &&
+            made.functionId !== lessonEvent.id
+          ) {
             return proceed;
           }
           raised.push({
@@ -167,6 +175,7 @@ export const standIn = (asvz: Asvz, options: Options = {}) => {
                 })
               );
         },
+        observers: options.observers ?? (() => []),
         onEvent: (event) => {
           events.push(event);
         },

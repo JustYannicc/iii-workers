@@ -1,7 +1,7 @@
 ---
 name: asvz
 description: >-
-  ASVZ, the university sports association: search its timetable, read a lesson's free places and enrolment window, list a member's enrolments, and enrol or withdraw, one attempt per call. Use it when someone asks about ASVZ classes or their ASVZ bookings, or when an automation watches a class.
+  ASVZ, the university sports association: search its timetable, read a lesson's free places and enrolment window, list a member's enrolments, and enrol or withdraw, one attempt per call. Use it when someone asks about ASVZ classes or their ASVZ bookings, or wants to hear when a place frees up.
 ---
 
 # asvz
@@ -15,14 +15,15 @@ ASVZ's terms forbid booking by bots or scripts and allow a suspension for it, an
 - Finding a class: `asvz::lessons::search` with `text`, or with ids from `asvz::filters::list`. Then `asvz::lessons::get` for the details, and `asvz::lessons::next` for the same class in coming weeks.
 - What the person is booked into: `asvz::enrolments::list`, or `asvz::enrolments::get` for one lesson.
 - Booking a lesson: `asvz::enrolments::create` with the lesson's `title`, `starts` and `place` as `asvz::lessons::get` gives them (place: its facilities' names, joined by ", "). The person approves exactly that call; then it makes one attempt, now. Before enrolment opens it fails with `NotOpenYet` and sends nothing; call again at `opens`. Withdrawing (`asvz::enrolments::delete`) takes the same facts and `cancel_until`, and the same approval.
-- Watching a lesson or a class: `asvz::follows::add`, then observe the events below.
+- “Tell me when a place frees up in this lesson” or other changes to one lesson for this chat — use `asvz::lessons::watch`. No account needed.
+- For a whole class (`whole_class=true`) or notice just before enrolment opens, observe the relevant follow events below and call `asvz::follows::add`.
 - A `SignInRequired` failure: the person signs in to ASVZ again through Connect. Never ask for their password.
 
 ## Boundaries
 
 - It never pays: paid courses and membership renewal refuse with `NotOffered`. It can't show the membership card at the door either (`NotPossible`).
 - `NeedsPersonApproval` means the person has not approved exactly this enrolment or withdrawal, or the approval is used: ask them in a way they can approve, never retry on your own. `LessonChanged` means the lesson moved since they approved it: read it again and ask again.
-- `EnrolmentRefused` means ASVZ said no, usually because the lesson is full. Don't call again in a loop: follow the lesson to be told when a place frees.
+- `EnrolmentRefused` means ASVZ said no, usually because the lesson is full. Don't call again in a loop: watch the lesson to be told when a place frees.
 - `EnrolmentUnknown` means the outcome can't be told: the answer was lost and the place isn't shown as held, or ASVZ took the attempt but then showed no enrolment. Check `asvz::enrolments::get` before anything else; the member may already hold the place.
 - `SessionRefused` means web-sessions turned the guest or member request away before sending it (ASVZ not registered with it, or its selected route unavailable). Follow its `reason`. If a route is down, wait for it to recover. Signing in again won't repair the route.
 - The `id` of a search row is the lesson id; times are in ASVZ's own time zone.
@@ -49,6 +50,10 @@ ASVZ's terms forbid booking by bots or scripts and allow a suspension for it, an
 - `asvz::registrations::create` — register for a paid course; refuses with `NotOffered`, naming the route it needs
 - `asvz::memberships::renew` — renew, extend or apply for a membership; refuses with `NotOffered`, naming the route it needs
 - `asvz::card::show` — show the card at the entrance; always `NotPossible`
+- `asvz::lessons::watch` — watch one lesson for this chat until it is cancelled or over
+- `asvz::lessons::watch-status` — read the last snapshot, untold news and why the watch ended
+- `asvz::lessons::unwatch` — stop the watch without a final event
+- `asvz::lessons::on-event` — changes to the watched lesson or the end of its watch
 - `asvz::follows::add` — follow a lesson, or with `whole_class` every coming lesson of its class
 - `asvz::follows::list` — what is followed
 - `asvz::follows::remove` — stop following, and get back what was followed
@@ -60,7 +65,14 @@ ASVZ's terms forbid booking by bots or scripts and allow a suspension for it, an
 
 ## Observing events
 
-Each event carries the followed `lesson` (as `asvz::lessons::get` returns it) and `whole_class`:
+For one lesson in this chat, use a watch so news waits while the chat is away.
+
+1. Choose a unique `watch_id`. Observe `asvz::lessons::on-event` filtered on `input.watch_id` for that id. Wait for the observer to be active.
+2. Call `asvz::lessons::watch` with that id, `thing` containing the `lesson_id`, and a future `expires_at` with offset (up to 30 days). Check the initial snapshot for places already free. Remove the observer if starting fails or the lesson is already done.
+3. Handle each entry in `items` once by its `event_id`. For `place_freed`, check `asvz::lessons::get` before reporting availability. A place can go again. The watch also reports `enrolment_opened`, `moved`, `cancelled` and `over`.
+4. Unless `final_event` is true, observe again before ending your turn and call `asvz::lessons::watch-status`. Check `untold` if it ended. After `no_observer` restart with the same id. Skip items already handled.
+
+Follow events reach current observers only. Each carries the followed `lesson` (as `asvz::lessons::get` returns it) and `whole_class`.
 
 - `asvz::on-enrolment-opening`: enrolment opens within `leadSeconds`, or opened less than a minute ago; `opens` says when. Tell the person the window opens; `asvz::enrolments::create` runs when they ask. A lesson whose enrolment opened earlier raises none.
 - `asvz::on-place-freed`: a full lesson has `free` places while enrolment is open.

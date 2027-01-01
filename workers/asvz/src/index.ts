@@ -15,7 +15,7 @@ import { siteRegistered } from "./site.ts";
 const worker = layer({
   connections: manifest.connections,
   description:
-    "ASVZ's timetable, a member's enrolments, memberships and course registrations, enrolling and withdrawing at a person's pace, and events for followed lessons.",
+    "ASVZ's timetable, a member's enrolments, memberships and course registrations, enrolling and withdrawing at a person's pace, watches for individual lessons and events for followed lessons.",
   name: manifest.name,
   version: manifest.version,
 });
