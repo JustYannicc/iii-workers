@@ -73,9 +73,36 @@ test("a page comes back as web::fetch's envelope, the text under its title and s
   assert.equal(read.redirect_chain, undefined);
   assert.match(
     read.body,
-    /^# A page\n\nPage · .*— https:\/\/example\.org\/a\n\n/u
+    /^# A page\n\nPage · .*— https:\/\/example\.org\/a\nRead \d{4}-\d\d-\d\d \d\d:\d\d UTC\. .*fresh: true.*\n\n/u
   );
   assert.match(read.body, /word0 word1/u);
+});
+
+test("a kept page says when it was read, the same in every window, and fresh: true reads it again", async (t) => {
+  const url = "https://example.org/kept-since-yesterday";
+  const kept = new Map<string, Kept>();
+  const before = await makeDoorWorld(t, { fetch: article, kept });
+  envelope(await before.askWeb({ url }));
+  // The same read, kept for 20 of the 24 hours a page is kept.
+  const readAt = new Date(Date.now() - 20 * 3_600_000).toISOString();
+  const world = await makeDoorWorld(t, {
+    fetch: article,
+    kept: new Map([...kept].map(([id, copy]) => [id, { ...copy, readAt }])),
+  });
+  const line = `\nRead ${readAt.slice(0, 10)} ${readAt.slice(11, 16)} UTC. `;
+  const copy = envelope(await world.askWeb({ url }));
+  assert.ok(copy.body.includes(line), copy.body.slice(0, 300));
+  const first = envelope(
+    await world.askWeb({ max_bytes: 1000, offset: 0, url })
+  );
+  const next = first.next_offset ?? 0;
+  assert.ok(next > 0);
+  const second = envelope(await world.askWeb({ offset: next, url }));
+  assert.equal(`${first.body}${second.body}`, copy.body);
+
+  const fresh = envelope(await world.askWeb({ fresh: true, url }));
+  assert.match(fresh.body, /\nRead \d{4}-\d\d-\d\d \d\d:\d\d UTC\. /u);
+  assert.ok(!fresh.body.includes(line));
 });
 
 test("a PDF comes back as its text", async (t) => {
@@ -97,6 +124,8 @@ test("a video comes back as its transcript", async (t) => {
   const read = envelope(await world.askWeb({ url: VIDEO }));
   assert.match(read.body, /^# Me at the zoo/u);
   assert.match(read.body, /Video, its transcript · YouTube · by jawed/u);
+  // A transcript does not change: when it was read, and nothing about reading it again.
+  assert.match(read.body, /\nRead \d{4}-\d\d-\d\d \d\d:\d\d UTC\.\n/u);
   // With the time of each paragraph, so a caller can cite where it is said.
   assert.match(read.body, /\[0:01\] here we are/u);
 });
