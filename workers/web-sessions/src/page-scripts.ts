@@ -167,14 +167,19 @@ if (args.kind === "bytes") {
 }
 return { status: r.status, body: parsed, retry_after: r.headers.get("retry-after"), content_type: r.headers.get("content-type"), challenged: r.headers.get("cf-mitigated") === "challenge", too_large, not_json, redirected: r.redirected, final_url: r.url, headers: Object.fromEntries(args.want.map((h) => [h, r.headers.get(h)]).filter(([, v]) => v !== null)) };`;
 
-/** A check and its retry must agree on when a stored header is ready. */
+/**
+ * A check and its retry must agree on when a stored header is ready. It reads a path as `fieldOf` in
+ * auth.ts does, which reads the saved session.
+ */
 const STORED_VALUE = `const storedValue = (auth) => {
   const store = auth.area === "session" ? sessionStorage : localStorage;
   let value = store.getItem(auth.storage);
   if (auth.field !== undefined) {
     try { value = JSON.parse(value); } catch { return ""; }
-    for (const key of auth.field.split(".")) {
-      value = value !== null && typeof value === "object" ? value[key] : undefined;
+    for (const step of auth.field.split(".")) {
+      if (value === null || typeof value !== "object") return "";
+      const keys = step === "*" ? Object.keys(value) : [step];
+      value = keys.length === 1 ? value[keys[0]] : undefined;
     }
   }
   return typeof value === "string" ? value : "";

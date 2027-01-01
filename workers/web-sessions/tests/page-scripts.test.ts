@@ -9,6 +9,7 @@ import { Schema } from "effect";
 import { parseHTML } from "linkedom";
 import { onTestFinished, test, vi } from "vitest";
 
+import { fieldOf } from "../src/auth.ts";
 import {
   fetchJson,
   hasCheckStorage,
@@ -441,6 +442,42 @@ test("a check reads a declared session storage field and withholds a fetch error
   assert.equal(headers.get(bearer.header), `Bearer ${token}`);
   assert.deepEqual(result, { body: "the call did not go through", status: 0 });
 });
+
+for (const [what, stored, expected] of [
+  ["the only key", { a1: { token } }, `Bearer ${token}`],
+  ["no key", {}, null],
+  ["several keys", { a1: { token }, b2: { token: "another" } }, null],
+  ["no object", "text", null],
+] as const) {
+  test(`a check takes a value under an account's own id from ${what} as the saved session does`, async () => {
+    const checkAuth = [{ ...bearer, field: "by_id.*.token" }];
+    const kept = JSON.stringify({ by_id: stored });
+    const globals = {
+      localStorage: storageArea(new Map([[bearer.storage, kept]])),
+      location,
+    };
+    const requests: RequestInit[] = [];
+    await runOn(
+      page,
+      fetchJson("GET", `${shop}/me`, undefined, { checkAuth }),
+      {
+        ...globals,
+        fetch: async (_url, init) => {
+          requests.push(init);
+          return await Promise.resolve(Response.json({}));
+        },
+      }
+    );
+    const sent = new Headers(requests[0]?.headers).get(bearer.header);
+    assert.equal(sent, expected);
+    assert.equal(
+      await runOn(page, hasCheckStorage(checkAuth), globals),
+      expected !== null
+    );
+    const value = fieldOf(kept, "by_id.*.token");
+    assert.equal(value === undefined ? null : `Bearer ${value}`, expected);
+  });
+}
 
 // A request with no header to derive runs the script byte for byte as before signed-in checks
 // could derive one: its SHA-256, taken from that earlier script for this exact call.
