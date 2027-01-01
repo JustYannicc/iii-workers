@@ -380,7 +380,10 @@ test("create metadata: the project's types, and a type's fields by its name", as
     name: "Colour",
     required: false,
     type: "array of option",
+    values_without_id: 0,
   });
+  assert.equal(types.more, false);
+  assert.equal(fields.more, false);
   const unknown = await run(
     call(listCreateFields, { issue_type: "Epic", project: "PROJ" })
   );
@@ -397,9 +400,10 @@ test("projects and people are found", async () => {
     projects: [{ id: "10000", key: "PROJ", name: "Project", type: "software" }],
   });
   const users = ok(await run(call(searchUsers, { query: "ada" })));
-  assert.deepEqual(users.users, [
-    { account_id: "u-1", active: true, name: "Ada Example" },
-  ]);
+  assert.deepEqual(users, {
+    next_start_at: null,
+    users: [{ account_id: "u-1", active: true, name: "Ada Example" }],
+  });
 });
 
 test("with several sites a call names one, or the default_site setting picks it", async () => {

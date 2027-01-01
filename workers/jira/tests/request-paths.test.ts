@@ -171,7 +171,9 @@ const cases = [
   [
     "searching people",
     call(searchUsers, { query: "a.b+c@example.com" }),
-    [`GET ${API}/user/search?maxResults=25&query=a.b%2Bc%40example.com`],
+    [
+      `GET ${API}/user/search?maxResults=25&query=a.b%2Bc%40example.com&startAt=0`,
+    ],
   ],
   [
     "listing an issue's worklogs",

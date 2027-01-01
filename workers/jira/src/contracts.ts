@@ -257,13 +257,18 @@ export const IssueType = Schema.Struct({
   subtask: Schema.Boolean,
 });
 
+const More = Schema.Boolean.annotate({
+  description:
+    "true when Jira has more than these: they are read up to 2,000 and no further.",
+});
+
 export const listIssueTypes = defineFunction({
   description:
     "Lists the issue types a person can create in a Jira project, for jira::issues::create.",
   error: Failure,
   id: "jira::issue-types::list",
   input: Schema.Struct({ account, project: ProjectKey, site }),
-  output: Schema.Struct({ issue_types: Schema.Array(IssueType) }),
+  output: Schema.Struct({ issue_types: Schema.Array(IssueType), more: More }),
   readOnly: true,
 });
 
@@ -281,6 +286,10 @@ export const CreateField = Schema.Struct({
         "What it holds: string, number, user, option, array of option…",
     })
   ),
+  values_without_id: Schema.Int.annotate({
+    description:
+      "How many more values it takes that Jira lists without an id, which are not in allowed_values.",
+  }),
 });
 
 export const listCreateFields = defineFunction({
@@ -296,13 +305,13 @@ export const listCreateFields = defineFunction({
     project: ProjectKey,
     site,
   }),
-  output: Schema.Struct({ fields: Schema.Array(CreateField) }),
+  output: Schema.Struct({ fields: Schema.Array(CreateField), more: More }),
   readOnly: true,
 });
 
 export const searchUsers = defineFunction({
   description:
-    "Finds Jira users by name or email, for their account id to assign or mention.",
+    "Finds Jira users by name or email, for their account id to assign or mention. When several fit, or next_start_at is not null, give more of the name or ask the person whom they mean.",
   error: Failure,
   id: "jira::users::search",
   input: Schema.Struct({
@@ -310,8 +319,13 @@ export const searchUsers = defineFunction({
     limit,
     query: Schema.String.check(Schema.isMinLength(1)),
     site,
+    start_at: startAt,
   }),
   output: Schema.Struct({
+    next_start_at: Schema.NullOr(Schema.Int).annotate({
+      description:
+        "Pass as start_at to read on: there may be more users who match. null when these were all, or the first thousand, which is as far as Jira searches.",
+    }),
     users: Schema.Array(
       Schema.Struct({
         account_id: Schema.String,
