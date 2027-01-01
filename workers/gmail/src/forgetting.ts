@@ -25,6 +25,7 @@ import { raiseNotSent } from "./scheduled-tell.ts";
 import * as scheduled from "./scheduled.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { threadWatching } from "./thread-watch.ts";
 import type { Snoozed } from "./snooze-contracts.ts";
 import * as snoozed from "./snooze.ts";
 
@@ -373,6 +374,7 @@ const forgetsAccounts = forgetsRemoved<
       deleteSnooze
     ),
     ...watchesKept,
+    threadWatching.kept,
   ],
   service: service.service,
 });

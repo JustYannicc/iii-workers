@@ -49,6 +49,7 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - `gmail::messages::list`, `gmail::threads::list` — message or conversation ids of one account by search or label.
 - `gmail::messages::get`, `gmail::messages::read`, `gmail::messages::original` — a message's summary; its text and attachments; its raw source.
 - `gmail::threads::read` — a whole conversation as text, oldest first.
+- `gmail::thread::watch` — follow replies to one conversation. Observe `gmail::thread::on-event` first. Use `gmail::thread::watch-status` to check or `gmail::thread::unwatch` to stop.
 - `gmail::attachments::get` — an attachment's bytes, and a text file's text.
 - `gmail::messages::modify`, `gmail::threads::modify` — archive, read, star, important, tab, not spam, trash, labels.
 - `gmail::spam::report` — report messages and conversations as spam; asks the person, since Google gets a copy.
@@ -79,6 +80,8 @@ Plain mail belongs to iii's stock `email` worker: sending a message now with no 
 - `gmail::messages::delete-forever`, `gmail::trash::empty`, `gmail::spam::empty` — not built yet; refuse with `NotOffered`.
 
 ## Observing events
+
+For “tell me when they answer”, observe `gmail::thread::on-event` filtered on `input.watch_id` first. Call `gmail::thread::watch` with the same unique `watch_id`, `thing: { account, thread_id }` and `expires_at` with offset, at most 30 days ahead. Tell the person once per item’s `event_id`. For `answered`, somebody else replied. For `gone`, Gmail no longer shows the conversation. Check `final_event` and `stopped_because` even without items. Use `gmail::thread::watch-status` or `gmail::thread::unwatch` with `watch_id` to check or stop. Read the conversation separately with `gmail::threads::read` only when needed.
 
 `gmail::on-message-received` is called once per message that arrives in a connected account, with `account`, `message_id`, `thread_id`, `at` (when it arrived; not always there), `place` (`inbox`, `spam`, `elsewhere`), `label_ids` and `event_id`. `gmail::on-message-changed` is called once per message `relabelled` (read, archived, starred, trashed: see `labels_added`, `labels_removed`) or `deleted` for good (`kind`). Neither holds a sender, subject or text: read those with `gmail::messages::get` or `gmail::messages::read`. They arrive up to `pollSeconds` (30) after the change and can come twice (act once per `event_id`); a subscriber that was away while others observed misses what they got, so search the mailbox after a long absence. Drafts and mail the person sent are not reported as received. Observe them rather than polling `gmail::messages::search` or `gmail::history::list`.
 

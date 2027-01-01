@@ -336,6 +336,17 @@ For a scheduled send or a snooze the worker keeps a row in iii's `state`: the ac
 
 `gmail::spam::report` does it, once the person approved it. It takes up to 1000 messages and 100 conversations. The person reads how many, and that Google gets a copy. For up to five together the call names every sender in `senders`, the line shows them whole, and the worker reads each mail's From, changes nothing when they are others (`NotWhatWasApproved`), and reports exactly the mails it read, not one that came into the conversation since, and no draft in it. More than 1000 messages go to Gmail in several requests: `message_ids` are those reported, `not_changed` and `unknown` those that were not or may not have been. For more than five the line says that it does not name the senders. `spam: false` on the two functions above takes mail back out of Spam.
 
+## Waiting for a reply
+
+Observe `gmail::thread::on-event` filtered on `input.watch_id` before calling `gmail::thread::watch` with that `watch_id`, `thing: { account, thread_id }` and an RFC 3339 `expires_at` up to 30 days ahead. The first answer sets the baseline. Use `gmail::thread::watch-status` with the id to check progress and `gmail::thread::unwatch` to stop silently.
+
+- `answered` means somebody else replied. Several replies between looks count once. The snapshot names the latest reply in `answer_id` and lists current message ids. Drafts, sent mail (even in the inbox), spam, trash and label changes do not trigger it.
+- `gone` means Gmail no longer shows the conversation. The watch ends and `gone_at` says when the worker noticed.
+
+Act once per item’s `event_id`. Check `final_event` and `stopped_because` even with no items. A watch ends after an hour without an observer. Removing the account removes its watches.
+
+Starting costs a profile read and a thread read. At the default 30 seconds, one or twenty observed threads at the same mailbox history id share 120 history reads an hour, in addition to any mailbox events. Separate accounts or cursors need separate reads until caught up. Adding or deleting messages costs one more read per affected thread per look. If Gmail drops history, the worker reads the profile and conversation again and compares message ids. A reply already deleted by then can be missed.
+
 ## Events
 
 | Event | Reports |

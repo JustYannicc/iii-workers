@@ -9,6 +9,7 @@ import { forgetting } from "./forgetting.ts";
 import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { threadWatching } from "./thread-watch.ts";
 import { workflowLayer } from "./workflows.ts";
 
 const worker = layer({
@@ -28,6 +29,7 @@ runMain(
       functions,
       forgetting,
       receivedEvents.layer,
+      threadWatching.layer,
       changedEvents.layer
     ).pipe(
       Layer.provide(settings.layer),
