@@ -34,6 +34,8 @@ test('a finger marks and copies', async ({ page }) => {
   expect(await mark()).toBe(address)
   await expect(copy).toBeVisible()
   await page.screenshot({ path: `${pics}/1-address.png` })
+  const [button, screen] = [(await copy.boundingBox())!, page.viewportSize()!.height]
+  expect(button.y).toBeGreaterThan(screen / 2)
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('TEXTAREA')
   await copy.tap()
   expect(await clip()).toBe(address)
@@ -55,6 +57,24 @@ test('a finger marks and copies', async ({ page }) => {
   await expect(copy).toHaveCount(0)
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA')
   console.log('OK words, tap')
+  // In a program that follows the mouse: it marks, and the tap that ends it is not the program's.
+  await page.evaluate(() => (window as any).term.write('\x1b[?1000h\x1b[?1006h'))
+  await page.waitForTimeout(100)
+  await page.evaluate(() => (window as any).sent.splice(0))
+  await hold(1, words); await touch('touchEnd')
+  expect(await mark()).toBe('and')
+  await expect(copy).toBeVisible()
+  await page.touchscreen.tap(at(3, 0).x, at(3, 0).y)
+  expect(await mark()).toBe('')
+  await expect(copy).toHaveCount(0)
+  expect((await page.evaluate(() => (window as any).sent as string[])).filter((data) => data.includes('[<'))).toEqual([])
+  await page.evaluate(() => (window as any).term.write('\x1b[?1000l\x1b[?1006l'))
+  // A new start takes the button along.
+  await hold(1, words); await touch('touchEnd')
+  await expect(copy).toBeVisible()
+  await page.evaluate(() => (window as any).term.reset())
+  await expect(copy).toHaveCount(0)
+  console.log('OK mouse program, reset')
   // Delete held down on a keyboard that repeats its key.
   await page.evaluate(() => (window as any).sent.splice(0))
   for (let i = 0; i < 5; i++) await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: '', windowsVirtualKeyCode: 8, autoRepeat: i > 0 })
