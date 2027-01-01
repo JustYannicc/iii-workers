@@ -697,6 +697,24 @@ test("a page whose video the media worker cannot read says so in the reader's wo
   assert.doesNotMatch(said, /yt-dlp|429/u);
 });
 
+test("a page says its recording was not read when only the browser found one, and says nothing without one", async (t) => {
+  const audio = `<meta property="og:audio" content="https://example.org/a.mp3">`;
+  const drawn = await makeWorld(t, {
+    fetch: () => Effect.succeed(page(html("<p>Loading</p>"))),
+    render: (url) =>
+      Effect.succeed({ html: html(prose(300), audio), status: 200, url }),
+  });
+  const notes = done(await drawn.ask({ link: "https://example.org/show" }));
+  assert.equal(notes.kind, "page");
+  assert.match(notes.warnings.join(" "), /the recording was not read/u);
+
+  const plain = await makeWorld(t, {
+    fetch: () => Effect.succeed(page(html(prose(300)))),
+  });
+  const answer = done(await plain.ask({ link: "https://example.org/plain" }));
+  assert.deepEqual(answer.warnings, []);
+});
+
 test("a page that is only a video gives the video's words; an article with a video stays an article", async (t) => {
   const video = `<meta property="og:type" content="video.other">`;
   const clip = await makeWorld(t, {
@@ -717,6 +735,9 @@ test("a page that is only a video gives the video's words; an article with a vid
   const answer = done(await story.ask({ link: "https://example.org/story" }));
   assert.equal(answer.kind, "page");
   assert.deepEqual(story.calls.media, []);
+  // Its text is whole, and it says that nobody listened to the recording beside it.
+  assert.equal(answer.complete, true);
+  assert.match(answer.warnings.join(" "), /the recording was not read/u);
 
   // A bot check that carries a video tag is still a refusal, not a media failure.
   const check = html(

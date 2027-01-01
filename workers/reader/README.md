@@ -108,7 +108,7 @@ One answer returns at most `max_chars` characters (the `maxChars` setting, 60,00
 
 - `kind`: `page`, `pdf`, `document`, `video`, `audio`, `post` or `text`.
 - `url`: where the text came from after redirects. `title`, `author`, `published`, `site`, `language`, `description` and `duration_seconds` where they are known, `null` where they are not. `text` is the content alone: put the title and source around it yourself when you hand it to a model.
-- `warnings`: what limits trust in the text. A transcript made by a speech model or from automatic captions says so here; so does a PDF with pages that are scans, a page with very little on it, a page the browser could not open, and one it handed over only in part (it gives at most 64 KB of HTML).
+- `warnings`: what limits trust in the text. A transcript made by a speech model or from automatic captions says so here; so does a PDF with pages that are scans, a page with very little on it, a page the browser could not open, and one it handed over only in part (it gives at most 64 KB of HTML). A page with enough words of its own that says it has a video or audio (`og:video`, `og:audio`, or an `og:type` of video) is read as its text, with a warning that the recording was not; a player the page does not declare this way goes unmentioned.
 - `complete`: `false` when part of it is known to be missing. Such a read is answered and not kept.
 - `paywalled`: `true` when the publisher marks the article as not free to read; the text is then only what was shown.
 - `notes`: plain facts about the read, such as its page count or that a browser was used.
