@@ -1,0 +1,45 @@
+name: Voice #3169 asks for word times once
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  voice:
+    name: voice choices test (#3169)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d8db9062d3e4860ce15af782eee0adf1a1f60e0 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Voice build deps (whisper.cpp vulkan + sherpa), as iii's CI
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
+      - name: Install the engine (choices.rs runs against a loopback engine)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          engine_bin=$(command -v iii); test -x "$engine_bin"
+          echo "III_ENGINE_BIN=$engine_bin" >> "$GITHUB_ENV"
+      - name: Build the voice page (so ui_build.rs does not panic)
+        run: |
+          npm install -g pnpm@11.13.1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" voice
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          components: rustfmt
+      # iii-hq/workers has no root Cargo.toml; voice is its own crate.
+      - name: fmt
+        run: cd voice && cargo fmt -- --check
+      - name: the voice tests that cover #3169 (choices)
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cd voice && cargo test --test choices
