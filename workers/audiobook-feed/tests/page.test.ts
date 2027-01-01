@@ -234,7 +234,7 @@ const page = (
           library_token: tokenOf("library"),
           next_cursor:
             some.length < left.length ? (some.at(-1)?.asin ?? null) : null,
-          reach: "private_network",
+          reach: host === PRIVATE ? "private_network" : "nowhere",
           total: 2,
         };
       }
@@ -333,8 +333,8 @@ test("the page reads on until it has every book, when the list answers only some
   );
 });
 
-test("the page starts over when the private address changes while it reads, so all it has is of one place", async () => {
-  const elsewhere = "https://localhost:9443";
+test("the page starts over when the private address becomes a public one while it reads, so it knows that nothing opens", async () => {
+  const elsewhere = "https://books.example.com";
   const at = page({ movesTo: elsewhere, size: 1 });
   const all = await at.listed();
   assert.deepEqual(
@@ -345,6 +345,7 @@ test("the page starts over when the private address changes while it reads, so a
       `${elsewhere}/audiobooks/books/${OTHER.asin}/feed`,
     ]
   );
+  assert.equal(all.reach, "nowhere");
   assert.equal(at.asked(listBooks.id).length, 4);
 });
 

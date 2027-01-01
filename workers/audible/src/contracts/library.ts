@@ -60,7 +60,7 @@ export type LibraryItem = typeof LibraryItem.Type;
 
 export const listLibrary = defineFunction({
   description:
-    "Lists the books in the person's Audible library, newest purchase first, with how far they are in each and the marketplace each is in. Without a marketplace it reads every marketplace the account reaches and merges them; page and limit then apply in each marketplace, so a page holds up to limit items from each. One page is rarely the whole library: next_page says that more books may follow, cut_off that some could not be reached. Pre-orders are not in it until they are released: audible::orders::list has them.",
+    "Lists the books in the person's Audible library, newest purchase first, with how far they are in each and the marketplace each is in. Without a marketplace it reads every marketplace the account reaches and merges them; page and limit then apply in each marketplace, so a page holds up to limit items from each. One page is rarely the whole library: next_page says that more books may follow, cut_off that some may be missing which no page has. Pre-orders are not in it until they are released: audible::orders::list has them.",
   error: Failure,
   id: "audible::library::list",
   input: Schema.Struct({
@@ -94,7 +94,7 @@ export const listLibrary = defineFunction({
     cut_off: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "True when the library goes on past what this call reads, and no further page has the rest: with a status, 2,500 books of a marketplace are looked at. Say that books can be missing; without status, or with a larger limit, more are reached.",
+          "True when books may be missing that no further page has: status finished or unfinished looks at the newest 2,500 books of a marketplace, and no list goes past page 1000. Another marketplace may still have a next_page. To miss none, read from page 1 without status, with limit 50, and go by each book's finished; else tell the person that some may be missing.",
       })
     ),
     next_page: Schema.optionalKey(
