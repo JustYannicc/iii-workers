@@ -394,13 +394,10 @@ export const fetchDatasetLive = implement(fetchDataset, (input) =>
         });
       }
       rows = parsed;
-      columns = [
-        ...new Set(parsed.slice(0, 100).flatMap((row) => Object.keys(row))),
-      ];
+      columns = [...new Set(parsed.flatMap((row) => Object.keys(row)))];
     }
     const missing = Object.keys(input.where ?? {}).find(
-      (column) =>
-        !columns.includes(column) && !rows.some((row) => column in row)
+      (column) => !columns.includes(column)
     );
     if (missing !== undefined) {
       return yield* new NotFound({

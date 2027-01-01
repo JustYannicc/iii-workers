@@ -105,10 +105,10 @@ const check = <T>(
 
 /** One check of SBB's disruptions; the number of events raised. */
 export const watchDisruptions = Effect.gen(function* watchDisruptions() {
-  const found = yield* latestDisruptions({ current: true, limit: 50 });
+  const { notices } = yield* latestDisruptions({ current: true, limit: 50 });
   return yield* check(
     "disruptions",
-    found,
+    notices,
     (each) => each.id,
     (each) => raise(raiseEvent(onDisruption, each), onDisruption.id)
   );

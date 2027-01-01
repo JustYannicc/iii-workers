@@ -138,6 +138,10 @@ export const findStations = defineFunction({
     limit: limit(20, 10, "stops"),
   }),
   output: Schema.Struct({
+    more: Schema.Boolean.annotate({
+      description:
+        "Whether there can be more stops than these: give a fuller name or a nearer point to see them.",
+    }),
     stations: Schema.Array(
       Schema.Struct({
         ...Stop.fields,
@@ -166,6 +170,13 @@ export const departures = defineFunction({
   }),
   output: Schema.Struct({
     station: Stop,
+    more: Schema.Boolean.annotate({
+      description: "Whether the board goes on after these.",
+    }),
+    next_at: Schema.NullOr(LocalTime).annotate({
+      description:
+        "Where the board goes on: ask again with it as at, and what leaves in that very minute can come twice. Null when it doesn't go on, or when one minute holds more than limit: then ask for a larger limit.",
+    }),
     departures: Schema.Array(Departure),
   }),
   readOnly: true,
@@ -204,7 +215,16 @@ export const journeys = defineFunction({
       })
     ),
   }),
-  output: Schema.Struct({ journeys: Schema.Array(Journey) }),
+  output: Schema.Struct({
+    next_page: Schema.NullOr(Schema.Int).annotate({
+      description:
+        "These are not all: later journeys are on this page, with everything else asked the same. Null when nothing was found, or after page 10: then ask with a later at.",
+    }),
+    previous_page: Schema.NullOr(Schema.Int).annotate({
+      description: "The page with the journeys before these, or null.",
+    }),
+    journeys: Schema.Array(Journey),
+  }),
   readOnly: true,
 });
 
@@ -294,6 +314,11 @@ export const disruptions = defineFunction({
       })
     ),
     limit: limit(50, 10, "disruptions"),
+    offset: optional(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 9000, minimum: 0 })
+      ).annotate({ description: "How many to pass over. Default 0." })
+    ),
   }),
   output: Schema.Struct({
     unknown: Schema.NullOr(Schema.String).annotate({
@@ -302,6 +327,10 @@ export const disruptions = defineFunction({
     }),
     newest_notice: Schema.NullOr(Iso).annotate({
       description: "When SBB's list got its newest notice, on any subject.",
+    }),
+    total: Schema.Int.annotate({
+      description:
+        "How many notices in the list fit, before limit and offset; more than disruptions holds means that there are others.",
     }),
     disruptions: Schema.NullOr(Schema.Array(Disruption)).annotate({
       description:

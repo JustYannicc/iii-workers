@@ -74,6 +74,8 @@ The two sizes are in MiB (1,048,576 bytes). Checks run on the engine's cron ever
 
 Every function changes nothing and reads only public data.
 
+A list that is cut says so. `more` says whether others fit (departures, stops, addresses, layers, features at a point); a departure board goes on from `next_at`, journeys on `next_page` and `previous_page`, bin days from `next_from`, disruptions and datasets with `offset` up to `total`, and warnings count in `left_out` what isn't there.
+
 Failures say whose they are. `SourceUnavailable` means the service did not answer or asked to slow down; asking later may work. `SourceRefused` means it, or `web::fetch`'s guard, said no; `UnexpectedAnswer` that its answer changed shape or was too large. `NotFound` means nothing is known under what was given. `NotPublished` means nobody publishes this as open data for that place, and the failure says what is covered. `TooLarge` and `UnreadableFormat` come only from `swiss-open-data::datasets::fetch`.
 
 ## Events

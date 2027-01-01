@@ -114,6 +114,7 @@ export const latestDisruptions = (input: {
   readonly query?: string | undefined;
   readonly current?: boolean | undefined;
   readonly limit: number;
+  readonly offset?: number | undefined;
 }) =>
   Effect.gen(function* readLatestDisruptions() {
     const filters = [
@@ -128,13 +129,14 @@ export const latestDisruptions = (input: {
         dataset: "rail-traffic-information",
         fresh: "2 minutes",
         limit: input.limit,
+        offset: input.offset,
         orderBy: "published desc",
         portal: SBB_DATA,
         where: filters.length === 0 ? undefined : filters.join(" and "),
       },
       Notice
     );
-    return page.rows.map((row): Disruption => {
+    const notices = page.rows.map((row): Disruption => {
       const description = row.description ?? "";
       const title = row.title ?? "";
       return {
@@ -149,6 +151,7 @@ export const latestDisruptions = (input: {
         title,
       };
     });
+    return { notices, total: page.total };
   });
 
 export const disruptionsLive = implement(disruptions, (input) =>
@@ -160,6 +163,7 @@ export const disruptionsLive = implement(disruptions, (input) =>
         latestDisruptions({
           current: input.current,
           limit: input.limit ?? 10,
+          offset: input.offset,
           query: input.query,
         }),
         newestNotice,
@@ -169,15 +173,16 @@ export const disruptionsLive = implement(disruptions, (input) =>
     const unknown = unknownSince(newest, Date.now());
     log.set({
       transit: {
-        disruptions: found.length,
+        disruptions: found.notices.length,
         newest_notice: newest,
         unknown: unknown !== null,
       },
     });
     return {
       // An empty list would read as "none".
-      disruptions: unknown !== null && found.length === 0 ? null : found,
+      disruptions: unknown !== null && found.total === 0 ? null : found.notices,
       newest_notice: newest,
+      total: found.total,
       unknown,
     };
   })

@@ -21,6 +21,11 @@ import { Sources } from "./source.ts";
 const GEOADMIN = "api3.geo.admin.ch";
 const GEOADMIN_API = "https://api3.geo.admin.ch/rest/services/api";
 
+/** However many are asked for, the service never names more layers than this. */
+const MOST_LAYERS = 30;
+/** The most features the geoportal gives for one layer at once. */
+const MOST_FEATURES = 200;
+
 const stripTags = (text: string) => text.replaceAll(/<[^>]*>/gu, "").trim();
 
 const Found = Schema.Struct({
@@ -96,12 +101,14 @@ export const searchAddressesLive = implement(searchAddresses, (input) =>
   Effect.gen(function* searchAddressesHandler() {
     const log = yield* EvlogLogger;
     log.set({ addresses: { query: input.query } });
+    const wanted = input.limit ?? 5;
     const sources = yield* Sources;
     const found = yield* sources.json(
       {
         fresh: "1 day",
         query: {
-          limit: input.limit ?? 5,
+          // One more than is answered: it says whether there are others.
+          limit: wanted + 1,
           origins: "address",
           searchText: input.query,
           sr: 4326,
@@ -112,11 +119,12 @@ export const searchAddressesLive = implement(searchAddresses, (input) =>
       },
       Found
     );
-    const addresses = found.results.flatMap(
-      (result) => addressOf(result.attrs) ?? []
-    );
-    log.set({ addresses: { found: addresses.length } });
-    return { addresses };
+    const addresses = found.results
+      .slice(0, wanted)
+      .flatMap((result) => addressOf(result.attrs) ?? []);
+    const more = found.results.length > wanted;
+    log.set({ addresses: { found: addresses.length, more } });
+    return { addresses, more };
   })
 );
 
@@ -125,13 +133,14 @@ export const searchLayersLive = implement(searchLayers, (input) =>
     const log = yield* EvlogLogger;
     log.set({ geo: { query: input.query } });
     const language = input.language ?? (yield* settings.get).language;
+    const wanted = input.limit ?? 10;
     const sources = yield* Sources;
     const found = yield* sources.json(
       {
         fresh: "1 day",
         query: {
           lang: language,
-          limit: input.limit ?? 10,
+          limit: Math.min(wanted + 1, MOST_LAYERS),
           searchText: input.query,
           type: "layers",
         },
@@ -141,11 +150,15 @@ export const searchLayersLive = implement(searchLayers, (input) =>
       Found
     );
     return {
-      layers: found.results.flatMap(({ attrs }) =>
-        attrs.layer === undefined
-          ? []
-          : [{ id: attrs.layer, title: stripTags(attrs.label) }]
-      ),
+      layers: found.results
+        .slice(0, wanted)
+        .flatMap(({ attrs }) =>
+          attrs.layer === undefined
+            ? []
+            : [{ id: attrs.layer, title: stripTags(attrs.label) }]
+        ),
+      more:
+        found.results.length > wanted || found.results.length >= MOST_LAYERS,
     };
   })
 );
@@ -191,6 +204,7 @@ export const identifyLive = implement(identify, (input) =>
           imageDisplay: "100,100,96",
           lang: language,
           layers: `all:${input.layers.join(",")}`,
+          limit: MOST_FEATURES,
           mapExtent: [
             longitude - dLon,
             latitude - dLat,
@@ -211,8 +225,14 @@ export const identifyLive = implement(identify, (input) =>
       id: String(result.featureId ?? result.id ?? ""),
       layer: result.layerBodId,
     }));
-    log.set({ geo: { features: features.length } });
-    return { features };
+    const shown = fitting(features);
+    const full = input.layers.some(
+      (id) =>
+        features.filter(({ layer }) => layer === id).length >= MOST_FEATURES
+    );
+    const more = full || features.length > shown.length;
+    log.set({ geo: { features: shown.length, more } });
+    return { features: shown, more };
   })
 );
 
