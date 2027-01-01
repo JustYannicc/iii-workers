@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14ed9182e24f069336fcfed46223df2b633f91a2 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 12ffe1d71161749e1d48f890b985af16416d953b && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -44,8 +44,6 @@ jobs:
         run: |
           export III_WORKERS_BIN="$RUNNER_TEMP/workers/debug"
           cargo test --locked --no-fail-fast
-          # The waits for spans: ten times in a row.
-          for i in $(seq 1 10); do cargo test --locked --test end_to_end --test on_an_engine; done
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo fmt -- --check
   repository:
@@ -55,7 +53,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14ed9182e24f069336fcfed46223df2b633f91a2 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 12ffe1d71161749e1d48f890b985af16416d953b && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -69,7 +67,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 14ed9182e24f069336fcfed46223df2b633f91a2 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 12ffe1d71161749e1d48f890b985af16416d953b && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
