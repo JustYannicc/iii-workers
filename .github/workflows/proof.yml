@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 15
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: c6bba18aeca2def9906fd405efc27b13c93343d5
+      COMMIT: 2c2a5a5814747ec360e77ce8880cd205f179d1b5
       III_ENGINE_WS_URL: ws://127.0.0.1:9
       III_URL: ws://127.0.0.1:9
       III_CONSOLE_URL: http://127.0.0.1:9
