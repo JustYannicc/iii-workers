@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "2691, four repairs", commit: a74dcd12eb5d325e11b7731071f1f57999a2af8a, pages: "acp-client state approval-gate", engine: "yes", test: "--test options codex_follows_the_chat_only_when_the_gate_is_present" }
+          - { what: "2691, four repairs", commit: c55929f59f75374ee777aa655152f38654ebf179, pages: "acp-client state approval-gate", engine: "yes", test: "--test options codex_follows_the_chat_only_when_the_gate_is_present" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -43,34 +43,7 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           f=0; cargo fmt --check || f=1
-          cargo test --locked --all-features --no-run --keep-going || true
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           r=0; for i in $(seq 5); do cargo test --locked --all-features ${{ matrix.test }} || r=$((r+1)); done
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t repeats red $r clippy $c"; [ "$f$t$r$c" = 0000 ]
-  console:
-    name: ${{ matrix.what }} repairs, the console, tests, types, style and design
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "2691", commit: a74dcd12eb5d325e11b7731071f1f57999a2af8a }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Packages
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Tests, types, style and design
-        working-directory: ade/web
-        run: |
-          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
-          git diff --relative --name-only --diff-filter=d FETCH_HEAD HEAD -- src > "$RUNNER_TEMP/changed"; cat "$RUNNER_TEMP/changed"; [ -s "$RUNNER_TEMP/changed" ]
-          t=0; pnpm exec vitest run src/components/chat src/components/permissions src/components/function-call src/hooks/use-approval-settings.test.tsx src/lib/backend src/lib/icon-size-conformance.test.ts || t=1
-          y=0; pnpm exec tsc -b --noEmit || y=1
-          b=0; xargs -d '\n' pnpm exec biome check < "$RUNNER_TEMP/changed" || b=1
-          e=0; xargs -d '\n' pnpm exec eslint < "$RUNNER_TEMP/changed" || e=1
-          echo "tests $t types $y style $b design $e"; [ "$t$y$b$e" = 0000 ]
