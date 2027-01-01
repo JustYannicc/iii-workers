@@ -1974,10 +1974,10 @@ index 91a4801fdfe..361887d9e91 100644
  }
  
 diff --git a/code-runner/src/agent_dispatch.rs b/code-runner/src/agent_dispatch.rs
-index 357fa9039c8..07de50f4b43 100644
+index 2acba951195..46f45eb4b28 100644
 --- a/code-runner/src/agent_dispatch.rs
 +++ b/code-runner/src/agent_dispatch.rs
-@@ -262,6 +262,7 @@ fn validate_function(function_id: &str) -> Result<(), String> {
+@@ -299,6 +299,7 @@ fn validate_function(function_id: &str) -> Result<(), String> {
              // session-manager may call; `on-config-change` just reads its
              // settings again.
              && !function_id.starts_with("session::on-"))
@@ -1986,7 +1986,7 @@ index 357fa9039c8..07de50f4b43 100644
          || HARNESS_PERSONS.contains(&function_id)
          || CREDENTIALS.contains(&function_id)
 diff --git a/code-runner/tests/agent_dispatch.rs b/code-runner/tests/agent_dispatch.rs
-index 5e0cb48824c..4e31f4665b4 100644
+index 7428e26c073..e280b8d3b13 100644
 --- a/code-runner/tests/agent_dispatch.rs
 +++ b/code-runner/tests/agent_dispatch.rs
 @@ -82,6 +82,7 @@ const FORBIDDEN: &[&str] = &[
@@ -2524,7 +2524,7 @@ index 83c483ae4e1..a2ce4c15e3c 100644
  serial_test = "3"
  tokio = { version = "1", features = ["test-util"] }
 diff --git a/cron/README.md b/cron/README.md
-index 569d5cccbdb..9186e9ccd8c 100644
+index 569d5cccbdb..5ff58a090fd 100644
 --- a/cron/README.md
 +++ b/cron/README.md
 @@ -90,11 +90,12 @@ its `input` and `output` and the observer's id as `observer_id`.
@@ -2582,7 +2582,7 @@ index 569d5cccbdb..9186e9ccd8c 100644
  | `cron::schedules::create { … }` | `{ schedule, durable }` |
 -| `cron::schedules::update { id, revision?, … }` | `{ schedule, durable }`. Changes the fields it is given; `max_fires: null` and `expires_at: null` take the limit away. With `revision`, refused if the schedule changed since it was read. |
 -| `cron::schedules::pause { id }`, `resume { id }` | `{ schedule, durable }`. What passes while it is paused is not missed. |
-+| `cron::schedules::update { id, revision?, … }` | `{ schedule, durable }`. An agent update keeps omitted each_run and quiet unless you choose a chat with session_id. Changes the fields it is given; `max_fires: null` and `expires_at: null` take the limit away. `at` with an offset needs `timezone` here, and `missed` and `overlap` stay as they are. With `revision`, refused if the schedule changed since it was read. |
++| `cron::schedules::update { id, revision?, … }` | `{ schedule, durable }`. An agent update keeps omitted harness, each_run and quiet unless you choose a chat with session_id. Send harness: 'iii' to return to iii's own agent. Changes the fields it is given; `max_fires: null` and `expires_at: null` take the limit away. `at` with an offset needs `timezone` here, and `missed` and `overlap` stay as they are. With `revision`, refused if the schedule changed since it was read. |
 +| `cron::schedules::pause { id }`, `resume { id }` | `{ schedule, durable }`. What passes while it is paused is not missed. A run in progress goes on, but one waiting for its model or a free chat ends. |
  | `cron::schedules::skip { id, scheduled_at, undo? }` | `{ schedule, durable }`. The next fire, the one at `scheduled_at`, [does not run](#saved-schedules); with `undo`, it does after all. |
 -| `cron::schedules::delete { id }` | `{ deleted, id }`. Its history goes too; a run in progress goes on. |
@@ -2715,7 +2715,7 @@ index 569d5cccbdb..9186e9ccd8c 100644
  told to an agent only when its own chat did.
  
  Of its own schedules, `skipped_by` names who asked only when it was that chat.
-@@ -344,6 +355,384 @@ by the caller the engine names (iii 0.26 does). Elsewhere an agent cannot save
+@@ -344,6 +355,396 @@ by the caller the engine names (iii 0.26 does). Elsewhere an agent cannot save
  one, and a run of one saved before is `failed` with that reason. Schedules
  without an `authority` run in any namespace.
  
@@ -2830,10 +2830,11 @@ index 569d5cccbdb..9186e9ccd8c 100644
 +`/clear`. If the harness refuses right away, the run fails without sending
 +the prompt. If the prompt fails after the reset, the chat stays fresh.
 +
-+Cron waits until the chat is free, checking every five seconds. A running
-+turn or a message in the queue, even one on hold, keeps it busy. If time
-+runs out while it waits, the run fails without a reset or a prompt. The
-+reset and prompt are separate. If a person writes in between, cron waits again
++A running turn or a message in the queue, even one on hold, keeps the chat
++busy. Cron tries the reset again when a turn ends. Without an event it tries
++after 5 seconds, then 10, 20, 40 and once a minute, sooner near the end
++of the run. If time runs out while it waits, the run fails without a reset
++or a prompt. The reset and prompt are separate. If a person writes in between, cron waits again
 +and sends the prompt without a second reset.
 +
 +Each run needs a harness with `harness::schedules::start_fresh`. Cron checks
@@ -2963,10 +2964,15 @@ index 569d5cccbdb..9186e9ccd8c 100644
 +
 +### A late run
 +
-+A catch-up run waiting for an earlier agent checks its status every five
-+seconds until it can run or the schedule is paused or deleted. A turn ending
-+doesn't say whether sub-agents or observers are done, and a completion event
-+missed during a restart could leave the schedule waiting forever.
++A catch-up run checks at once whether the earlier agent is still working.
++It waits until it can run or the schedule is paused or deleted.
++
++Both the run following its own agent and a catch-up run check the chat when
++a turn starts or ends, a question closes, the chat's observers change or
++the chat is deleted. The turn that ended may belong to someone else. Only
++what the harness says about the chat and the prompt counts. In case an
++event is lost, cron also checks after 5 seconds, then 10, 20, 40 and once
++a minute. It checks sooner when the run is nearly out of time.
 +
 +Every run says at the end of its prompt which day and time it is, on the
 +schedule's clock: an agent may not know which day "today" is. One that starts in
@@ -3021,10 +3027,16 @@ index 569d5cccbdb..9186e9ccd8c 100644
 +other without one. It asks again before it starts. Is the limit still used up, a
 +new time from the provider counts; without one `until` moves on by 2, 5, 15, 30
 +and then 60 minutes, and it starts an hour after the limit was last met, since
-+only a try can tell then. While a schedule waits it looks once a minute, so it
-+goes on soon after the chat that stood at the limit got an answer. Nobody hears of
-+a limit that was lifted early, or of another account picked meanwhile, before
-+somebody tries: `cron::schedules::run` does.
++only a try can tell then.
++
++A waiting schedule checks again when it hears `harness::usage-limits::on-changed`
++or `router::provider::on-changed`. Several changes close together lead to one check. Only the answer to `harness::usage-limits::check`
++decides whether the schedule can run. Without news it checks after one minute,
++then after two, four and every five minutes, or sooner when its time comes. A
++change starts the intervals over at one minute. It can
++take up to five minutes to notice that another account was picked, or that a
++limit was lifted with a harness that sends no such event.
++To try at once, use `cron::schedules::run`.
 +
 +| What happens meanwhile | What becomes of the wait |
 +|---|---|
@@ -3100,7 +3112,7 @@ index 569d5cccbdb..9186e9ccd8c 100644
  ### Reading the schedules
  
  Three functions, for a screen that shows what runs and when. They change
-@@ -358,7 +747,7 @@ schedules, durable? }`, the next to fire first:
+@@ -358,7 +759,7 @@ schedules, durable? }`, the next to fire first:
  | `origin` | `saved`: made with `create`. `code`: a worker observes `cron::on-tick` with one of its functions. `chat`: an agent did, with `harness::observe`. |
  | `name` | The one it was given; the function of one in code; the label or the title of a chat, with a harness that answers `harness::observers::list { function_id }`. |
  | `owner` | `{ kind: 'person' \| 'agent' \| 'worker' \| 'chat', name?, session_id? }`, also in `get`, in each clash of `preview` and in `cron::runs::list`. `session_id` is the chat's, or the one of the agent that chose the target. |
@@ -3109,7 +3121,7 @@ index 569d5cccbdb..9186e9ccd8c 100644
  | `expression`, `timezone` | As written, and the timezone it is read in: UTC for an observer. |
  | `description`, `per_day` | What the expression says, as data, and how many times it fires on a day it fires on. |
  | `enabled` | `false` while it is paused, or its worker is away: none of its fires run. |
-@@ -371,7 +760,9 @@ schedules, durable? }`, the next to fire first:
+@@ -371,7 +772,9 @@ schedules, durable? }`, the next to fire first:
  A saved one also has `last?` (its latest run), `last_failed?` (the latest that
  went wrong, however many went well since), `fired`, `running` (how many are in
  progress) and their `running_ids?`, `skipped_at?` (the time `skip` keeps from
@@ -3120,7 +3132,7 @@ index 569d5cccbdb..9186e9ccd8c 100644
  `missed`, `overlap`, `timeout_ms`, `max_fires?`, `expires_at?`, `authority?`,
  `created_by`, `created_at` and `updated_at`.
  
-@@ -389,7 +780,7 @@ Behind now, a saved schedule's are the runs it made, as far as its history goes:
+@@ -389,7 +792,7 @@ Behind now, a saved schedule's are the runs it made, as far as its history goes:
  before `known_from`, when the window reaches further, nothing is known. One that
  fires more than once a minute is known by the hour, and its bands stop where it
  was paused or missed fires. `runs: [{ id, at, status, count?, until?,
@@ -3129,7 +3141,7 @@ index 569d5cccbdb..9186e9ccd8c 100644
  
  `cron::schedules::preview { expression, timezone?, count?, except?,
  viewer_timezone? }` answers `{ clock, fires, description, per_day, clashes }`:
-@@ -449,8 +840,27 @@ private to the worker: it is observed, never called.
+@@ -449,8 +852,27 @@ private to the worker: it is observed, never called.
  
  ## Configuration
  
@@ -3159,7 +3171,7 @@ index 569d5cccbdb..9186e9ccd8c 100644
  
  ## Native app
  
-@@ -497,14 +907,42 @@ is in [`docs/sops/native-ui.md`](../docs/sops/native-ui.md).
+@@ -497,14 +919,42 @@ is in [`docs/sops/native-ui.md`](../docs/sops/native-ui.md).
  ## Console page
  
  While the worker is connected it injects a **cron** page into the console
@@ -3652,7 +3664,7 @@ index aff1546c406..3df857406d5 100644
          assert_eq!(gone.told_to(&Reader::Agent(Some("s".into()))).last, None);
      }
 diff --git a/cron/src/boot.rs b/cron/src/boot.rs
-index 579c7f701fb..4dc09293ae0 100644
+index 579c7f701fb..8d06299c0f6 100644
 --- a/cron/src/boot.rs
 +++ b/cron/src/boot.rs
 @@ -6,17 +6,20 @@
@@ -3666,8 +3678,9 @@ index 579c7f701fb..4dc09293ae0 100644
 +use iii_sdk::{IIIClient, ObserverHandle, ObserverOptions, RegisterFunction, Source};
 +use serde_json::json;
  
- use crate::bus::EngineBus;
+-use crate::bus::EngineBus;
 -use crate::keeper::Keeper;
++use crate::bus::{Bus, EngineBus};
 +use crate::keeper::{Keeper, Patience};
  use crate::manage;
  use crate::native_ui;
@@ -3678,24 +3691,30 @@ index 579c7f701fb..4dc09293ae0 100644
  
  /// A running worker: the scheduler its observers retain jobs in, and
  /// `cron::on-tick`.
-@@ -28,6 +31,7 @@ pub struct BootHandle {
+@@ -27,7 +30,9 @@ pub struct BootHandle {
+     keeper: Arc<Keeper>,
      /// `cron::schedules::*`, `cron::runs::list` and the events.
      functions: Vec<FunctionRef>,
++    observers: Vec<ObserverHandle>,
      native_ui: NativeUiHandle,
 +    webhook: ObserverHandle,
      iii: Arc<IIIClient>,
  }
  
-@@ -38,6 +42,8 @@ impl BootHandle {
+@@ -38,7 +43,12 @@ impl BootHandle {
      /// again, by a restarted worker.
      pub async fn shutdown(&self) {
          self.keeper.shutdown();
 +        let _ =
 +            tokio::time::timeout(std::time::Duration::from_secs(2), self.webhook.dispose()).await;
          self.native_ui.unregister();
++        for observer in &self.observers {
++            let _ = observer.dispose().await;
++        }
          for function in &self.functions {
              function.unregister();
-@@ -66,8 +72,14 @@ pub async fn refused(iii: &IIIClient) -> iii_sdk::Error {
+         }
+@@ -66,8 +76,15 @@ pub async fn refused(iii: &IIIClient) -> iii_sdk::Error {
  /// and its native app, and starts to look for State. Nothing waits for it:
  /// `cron::on-tick` is served at once.
  pub fn start(iii: Arc<IIIClient>) -> BootHandle {
@@ -3707,12 +3726,16 @@ index 579c7f701fb..4dc09293ae0 100644
      let scheduler = Arc::new(Scheduler::new(Arc::new(OnTickCaller::new(iii.clone()))));
 -    let keeper = Keeper::start(Arc::new(EngineBus::new(iii.clone())));
 +    let bus = Arc::new(EngineBus::new(iii.clone()));
++    let (chat_changed, observers) = bus.chat_changes().register(&iii);
 +    let keeper = Keeper::start(bus, Patience::default(), targets);
      let changed = keeper.clone();
      let on_tick = on_tick::register(
          &iii,
-@@ -82,6 +94,8 @@ pub fn start(iii: Arc<IIIClient>) -> BootHandle {
+@@ -80,8 +97,11 @@ pub fn start(iii: Arc<IIIClient>) -> BootHandle {
+         keeper.clone(),
+     ));
      let mut functions = schedules::register(&iii, schedules.clone());
++    functions.push(chat_changed);
      functions.extend(manage::register(&iii, keeper.clone(), schedules));
  
 +    let (receiver, webhook) = register_webhook(&iii, keeper.clone());
@@ -3720,9 +3743,11 @@ index 579c7f701fb..4dc09293ae0 100644
      crate::ui::register(&iii);
      let native_ui = native_ui::register(&iii);
  
-@@ -91,6 +105,35 @@ pub fn start(iii: Arc<IIIClient>) -> BootHandle {
+@@ -90,7 +110,37 @@ pub fn start(iii: Arc<IIIClient>) -> BootHandle {
+         on_tick,
          keeper,
          functions,
++        observers,
          native_ui,
 +        webhook,
          iii,
@@ -3757,10 +3782,19 @@ index 579c7f701fb..4dc09293ae0 100644
 +    (function, iii.observe_with(route, RECEIVE, options))
 +}
 diff --git a/cron/src/bus.rs b/cron/src/bus.rs
-index 4b751a60564..13ee6d29058 100644
+index 4b751a60564..8cee530553d 100644
 --- a/cron/src/bus.rs
 +++ b/cron/src/bus.rs
-@@ -51,6 +51,11 @@ impl Outgoing {
+@@ -14,6 +14,8 @@ use iii_sdk::runtime::IIIConnectionState;
+ use iii_sdk::{CallAction, CallRequest, CallRequestWithMetadata, IIIClient};
+ use serde_json::Value;
+ 
++pub use crate::chats::ChatChanges;
++
+ /// A boxed answer: the trait is used as an object.
+ pub type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+ 
+@@ -51,6 +53,11 @@ impl Outgoing {
  }
  
  pub trait Bus: Send + Sync + 'static {
@@ -3772,7 +3806,31 @@ index 4b751a60564..13ee6d29058 100644
      /// Calls a function and waits for its answer.
      fn call(&self, call: Outgoing) -> Answer<'_, Result<Value, Error>>;
  
-@@ -81,6 +86,10 @@ fn traceparent(trace_id: &str) -> String {
+@@ -60,16 +67,22 @@ pub trait Bus: Send + Sync + 'static {
+     /// Whether the engine is there. The answers of the calls in progress are
+     /// lost when it goes.
+     fn connected(&self) -> bool;
++
++    fn chat_changes(&self) -> &ChatChanges;
+ }
+ 
+ /// The engine this worker is connected to.
+ pub struct EngineBus {
+     iii: Arc<IIIClient>,
++    changes: ChatChanges,
+ }
+ 
+ impl EngineBus {
+     pub fn new(iii: Arc<IIIClient>) -> Self {
+-        Self { iii }
++        Self {
++            iii,
++            changes: ChatChanges::default(),
++        }
+     }
+ }
+ 
+@@ -81,6 +94,10 @@ fn traceparent(trace_id: &str) -> String {
  }
  
  impl Bus for EngineBus {
@@ -3783,8 +3841,217 @@ index 4b751a60564..13ee6d29058 100644
      fn call(&self, call: Outgoing) -> Answer<'_, Result<Value, Error>> {
          Box::pin(async move {
              // The SDK would hold the call until there is a connection, and
+@@ -124,6 +141,10 @@ impl Bus for EngineBus {
+         });
+     }
+ 
++    fn chat_changes(&self) -> &ChatChanges {
++        &self.changes
++    }
++
+     fn connected(&self) -> bool {
+         self.iii.get_connection_state() == IIIConnectionState::Connected
+     }
+diff --git a/cron/src/chats.rs b/cron/src/chats.rs
+new file mode 100644
+index 00000000000..0ad5318aed9
+--- /dev/null
++++ b/cron/src/chats.rs
+@@ -0,0 +1,192 @@
++//! One observer per event for the worker. Runs listen for their own chat.
++//! A model can be shared across chats, so all schedules waiting for a model
++//! hear of a change. Each asks the harness what it means for its own run.
++
++use std::collections::HashMap;
++use std::sync::{Arc, Mutex, MutexGuard};
++use std::time::Duration;
++
++use iii_sdk::errors::Error;
++use iii_sdk::runtime::FunctionRef;
++use iii_sdk::{Capture, IIIClient, Observed, ObserverHandle, RegisterFunction, Source};
++use schemars::JsonSchema;
++use serde::Deserialize;
++use serde_json::{Value, json};
++use tokio::sync::{Notify, watch};
++use tokio::time::Instant;
++
++pub(crate) const FIRST_LOOK: Duration = Duration::from_secs(5);
++const LONGEST: Duration = Duration::from_secs(60);
++const TARGET: &str = "cron::on-chat-changed";
++pub(crate) const TURN_COMPLETED: &str = "harness::on-turn-completed";
++const EVENTS: [&str; 5] = [
++    "harness::on-turn-started",
++    TURN_COMPLETED,
++    "harness::on-observers-changed",
++    "harness::on-ask-settled",
++    "session::on-deleted",
++];
++
++/// Not `harness::accounts::on-changed`: while somebody observes it, tmux asks
++/// its accounts every second.
++const MODEL_EVENTS: [&str; 2] = [
++    "router::provider::on-changed",
++    "harness::usage-limits::on-changed",
++];
++
++#[derive(Deserialize, JsonSchema)]
++struct Chat {
++    session_id: String,
++}
++
++struct Listener {
++    turn_end_only: bool,
++    changed: Notify,
++}
++
++type Listeners = HashMap<String, Vec<Arc<Listener>>>;
++
++#[derive(Clone, Default)]
++pub struct ChatChanges {
++    listeners: Arc<Mutex<Listeners>>,
++    models: watch::Sender<()>,
++}
++
++impl ChatChanges {
++    pub(crate) fn register(&self, iii: &IIIClient) -> (FunctionRef, Vec<ObserverHandle>) {
++        let changes = self.clone();
++        let target = iii.register_function(
++            TARGET,
++            RegisterFunction::new(move |event: Observed<Value, Chat>| {
++                if MODEL_EVENTS.contains(&event.function_id.as_str()) {
++                    changes.model_changed();
++                } else if let Some(chat) = event.output {
++                    changes.signal(&chat.session_id, &event.function_id);
++                }
++                Ok::<_, Error>(())
++            })
++            .description("Internal: asks schedules waiting on a chat or model to check again.")
++            .metadata(json!({ "internal": true })),
++        );
++        let chats = EVENTS.map(|id| Source::function(id).capture([Capture::Output]));
++        // The model can be shared across chats. No event payload is needed.
++        let models = MODEL_EVENTS.map(|id| Source::function(id).capture([]));
++        let observers = chats
++            .into_iter()
++            .chain(models)
++            .map(|source| iii.observe(source, TARGET))
++            .collect();
++        (target, observers)
++    }
++
++    pub(crate) fn model_changed(&self) {
++        self.models.send_replace(());
++    }
++
++    pub(crate) fn models(&self) -> watch::Receiver<()> {
++        self.models.subscribe()
++    }
++
++    fn listeners(&self) -> MutexGuard<'_, Listeners> {
++        self.listeners.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    pub(crate) fn signal(&self, session_id: &str, source: &str) {
++        if let Some(waiting) = self.listeners().get(session_id) {
++            for listener in waiting {
++                if !listener.turn_end_only || source == TURN_COMPLETED {
++                    listener.changed.notify_one();
++                }
++            }
++        }
++    }
++
++    /// Subscribe before asking. A change during the call stays unread until
++    /// the next wait, and a hundred such changes still mean one more look.
++    pub(crate) fn listen(&self, session_id: &str) -> ChatWait {
++        self.subscribe(session_id, false)
++    }
++
++    pub(crate) fn listen_for_turn_end(&self, session_id: &str) -> ChatWait {
++        self.subscribe(session_id, true)
++    }
++
++    fn subscribe(&self, session_id: &str, turn_end_only: bool) -> ChatWait {
++        let changes = Arc::new(Listener {
++            turn_end_only,
++            changed: Notify::new(),
++        });
++        self.listeners()
++            .entry(session_id.to_owned())
++            .or_default()
++            .push(changes.clone());
++        ChatWait {
++            chats: self.clone(),
++            session_id: session_id.to_owned(),
++            changes,
++            delay: FIRST_LOOK,
++            at_least: false,
++        }
++    }
++}
++
++pub(crate) struct ChatWait {
++    chats: ChatChanges,
++    pub(crate) session_id: String,
++    changes: Arc<Listener>,
++    delay: Duration,
++    /// The next wait lasts its time, whatever is heard meanwhile.
++    at_least: bool,
++}
++
++impl Drop for ChatWait {
++    fn drop(&mut self) {
++        let mut listeners = self.chats.listeners();
++        let Some(waiting) = listeners.get_mut(&self.session_id) else {
++            return;
++        };
++        waiting.retain(|changes| !Arc::ptr_eq(changes, &self.changes));
++        if waiting.is_empty() {
++            listeners.remove(&self.session_id);
++        }
++    }
++}
++
++impl ChatWait {
++    pub(crate) fn next_in(&mut self, delay: Duration) {
++        self.delay = delay;
++    }
++
++    /// For a second look that is there to see what begins after the first: an
++    /// event right behind it must not bring the two together.
++    pub(crate) fn not_before(&mut self, delay: Duration) {
++        self.delay = delay;
++        self.at_least = true;
++    }
++
++    /// A lost event or an older harness can cost at most a minute. Leave
++    /// time for the answer even on a short run. A carried turn has no deadline.
++    pub(crate) async fn wait(&mut self, deadline: Option<Instant>) {
++        let mut wait = self.delay;
++        if let Some(up) = deadline {
++            let left = up.duration_since(Instant::now());
++            wait = wait
++                .min((left / 2).max(Duration::from_millis(250)))
++                .min(left);
++        }
++        if std::mem::take(&mut self.at_least) {
++            // What is heard meanwhile leads to one more look after this one.
++            tokio::time::sleep(wait).await;
++            self.delay = FIRST_LOOK;
++            return;
++        }
++        self.delay = if tokio::time::timeout(wait, self.changes.changed.notified())
++            .await
++            .is_ok()
++        {
++            FIRST_LOOK
++        } else {
++            (self.delay * 2).clamp(FIRST_LOOK, LONGEST)
++        };
++    }
++}
 diff --git a/cron/src/definition.rs b/cron/src/definition.rs
-index 42065ef80a1..f07fe17791a 100644
+index 42065ef80a1..de6095db50b 100644
 --- a/cron/src/definition.rs
 +++ b/cron/src/definition.rs
 @@ -9,6 +9,7 @@ use serde_json::{Value, json};
@@ -3859,7 +4126,7 @@ index 42065ef80a1..f07fe17791a 100644
  /// By its fields, so that what is wrong in one is what the error says.
  impl<'de> Deserialize<'de> for Work {
      fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-@@ -99,15 +133,91 @@ impl<'de> Deserialize<'de> for Work {
+@@ -99,15 +133,98 @@ impl<'de> Deserialize<'de> for Work {
  pub struct AgentWork {
      pub prompt: String,
      /// The chat that gets the prompt. Without one, the schedule has a chat of
@@ -3937,6 +4204,13 @@ index 42065ef80a1..f07fe17791a 100644
 +        self.only_if.as_ref().and_then(Option::as_deref)
 +    }
 +
++    fn omit_default_harness(&mut self) {
++        // With a chosen chat any explicit harness must still be refused.
++        if self.session_id.is_none() && self.harness.as_deref() == Some(III) {
++            self.harness = None;
++        }
++    }
++
 +    /// The harness of its new chat, when that is not iii's own.
 +    pub fn other_harness(&self) -> Option<&str> {
 +        self.harness.as_deref().filter(|harness| *harness != III)
@@ -3953,7 +4227,7 @@ index 42065ef80a1..f07fe17791a 100644
  }
  
  /// What to do about fires that passed while nothing could run them.
-@@ -121,7 +231,8 @@ pub enum Missed {
+@@ -121,7 +238,8 @@ pub enum Missed {
      RunOnce,
  }
  
@@ -3963,7 +4237,7 @@ index 42065ef80a1..f07fe17791a 100644
  #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
  #[serde(rename_all = "snake_case")]
  pub enum Overlap {
-@@ -201,12 +312,15 @@ pub struct Definition {
+@@ -201,12 +319,15 @@ pub struct Definition {
      /// The revision that gave it the expression and the timezone it has.
      #[serde(default)]
      pub times_revision: u64,
@@ -3979,7 +4253,7 @@ index 42065ef80a1..f07fe17791a 100644
      pub name: Option<String>,
      pub expression: Option<String>,
      pub timezone: Option<String>,
-@@ -231,7 +345,7 @@ impl Definition {
+@@ -231,7 +352,7 @@ impl Definition {
          now: DateTime<Utc>,
      ) -> Result<Self, Refusal> {
          let definition = Self::draft(id, wanted, created_by, now)?;
@@ -3988,7 +4262,7 @@ index 42065ef80a1..f07fe17791a 100644
          Ok(definition)
      }
  
-@@ -247,7 +361,7 @@ impl Definition {
+@@ -247,7 +368,7 @@ impl Definition {
          else {
              return refuse(
                  codes::INVALID_SCHEDULE,
@@ -3997,7 +4271,7 @@ index 42065ef80a1..f07fe17791a 100644
              );
          };
          let default_timeout = match target {
-@@ -275,6 +389,7 @@ impl Definition {
+@@ -275,6 +396,7 @@ impl Definition {
              armed_at: now_ms,
              owned_since: None,
              times_revision: 1,
@@ -4005,7 +4279,7 @@ index 42065ef80a1..f07fe17791a 100644
          };
          definition.tidy();
          definition.check()?;
-@@ -310,8 +425,10 @@ impl Definition {
+@@ -310,8 +432,10 @@ impl Definition {
              armed_at: _,
              owned_since: _,
              times_revision: _,
@@ -4017,7 +4291,24 @@ index 42065ef80a1..f07fe17791a 100644
              && *name == other.name
              && *expression == other.expression
              && *timezone == other.timezone
-@@ -380,19 +497,43 @@ impl Definition {
+@@ -346,11 +470,15 @@ impl Definition {
+     /// The schedule of a stored record, checked as a new one is: this worker
+     /// may not be who wrote it. The error says why it cannot run.
+     pub fn stored(id: &str, record: &Value) -> Result<Self, String> {
+-        let definition = Self::deserialize(record).map_err(|error| error.to_string())?;
++        let mut definition = Self::deserialize(record).map_err(|error| error.to_string())?;
+         if definition.id != id {
+             return Err(format!("it is kept as '{id}' and says '{}'", definition.id));
+         }
+         definition.check().map_err(|refusal| refusal.message)?;
++        // Older records can name iii explicitly. Compare targets as we save them.
++        if let Work::Agent { agent } = &mut definition.target {
++            agent.omit_default_harness();
++        }
+         Ok(definition)
+     }
+ 
+@@ -380,19 +508,46 @@ impl Definition {
              updated_at: now.timestamp_millis(),
              ..self.clone()
          };
@@ -4029,6 +4320,9 @@ index 42065ef80a1..f07fe17791a 100644
 +                agent.only_if.clone_from(&old.only_if);
 +            }
 +            if agent.session_id.is_none() {
++                if agent.harness.is_none() {
++                    agent.harness.clone_from(&old.harness);
++                }
 +                agent.each_run = agent.each_run.or(old.each_run);
 +                agent.quiet = agent.quiet.or(old.quiet);
 +            }
@@ -4065,7 +4359,7 @@ index 42065ef80a1..f07fe17791a 100644
              next.armed_at = at;
          }
          if self.owner() != next.owner() {
-@@ -401,14 +542,24 @@ impl Definition {
+@@ -401,14 +556,24 @@ impl Definition {
          next
      }
  
@@ -4092,12 +4386,13 @@ index 42065ef80a1..f07fe17791a 100644
          }
          Ok(next)
      }
-@@ -423,9 +574,24 @@ impl Definition {
+@@ -423,9 +588,25 @@ impl Definition {
      }
  
      fn tidy(&mut self) {
 +        // Keep the stored form and target comparisons free of explicit defaults.
 +        if let Work::Agent { agent } = &mut self.target {
++            agent.omit_default_harness();
 +            agent.each_run = agent.each_run.filter(|each| *each != EachRun::SameChat);
 +            agent.quiet = agent.quiet.filter(|quiet| *quiet);
 +        }
@@ -4118,7 +4413,7 @@ index 42065ef80a1..f07fe17791a 100644
              if target.input.is_null() {
                  target.input = json!({});
              }
-@@ -436,11 +602,32 @@ impl Definition {
+@@ -436,11 +617,32 @@ impl Definition {
          }
      }
  
@@ -4155,7 +4450,7 @@ index 42065ef80a1..f07fe17791a 100644
              );
          }
          Ok(())
-@@ -455,6 +642,9 @@ impl Definition {
+@@ -455,6 +657,9 @@ impl Definition {
          }
          self.cadence()?;
          self.check_target()?;
@@ -4165,7 +4460,7 @@ index 42065ef80a1..f07fe17791a 100644
          if self.timeout_ms < 1000 || self.timeout_ms > MAX_TIMEOUT_MS {
              return refuse(
                  codes::INVALID_SCHEDULE,
-@@ -477,38 +667,84 @@ impl Definition {
+@@ -477,38 +682,84 @@ impl Definition {
  
      fn check_target(&self) -> Result<(), Refusal> {
          match &self.target {
@@ -4242,16 +4537,16 @@ index 42065ef80a1..f07fe17791a 100644
 -                        "target.agent.prompt must say what the agent should do",
 +                        "target.agent.quiet is for a chat of the schedule's own: in one somebody \
 +                         chose, the last answer may be to another message",
-                     );
-                 }
--                if agent.session_id.is_none() && agent.model.is_none() && agent.profile.is_none() {
++                    );
++                }
 +                if agent.quiet.unwrap_or_default() && agent.prompt.trim_start().starts_with('/') {
 +                    return refuse(
 +                        codes::INVALID_TARGET,
 +                        "target.agent.quiet has the agent told how to say that it found nothing, \
 +                         and a prompt that starts with / is a command, sent as it is",
-+                    );
-+                }
+                     );
+                 }
+-                if agent.session_id.is_none() && agent.model.is_none() && agent.profile.is_none() {
 +                if agent.other_harness().is_some() && agent.profile.is_some() {
 +                    return refuse(
 +                        codes::INVALID_TARGET,
@@ -4266,12 +4561,12 @@ index 42065ef80a1..f07fe17791a 100644
                      return refuse(
                          codes::INVALID_TARGET,
                          "a new chat needs target.agent.model, or a profile that names one",
-@@ -581,6 +817,65 @@ mod tests {
+@@ -581,6 +832,90 @@ mod tests {
          refused.expect_err("a refusal").code
      }
  
 +    #[test]
-+    fn older_editors_keep_each_run_and_quiet_until_explicitly_reset() {
++    fn older_editors_keep_harness_each_run_and_quiet_until_explicitly_reset() {
 +        let target = |agent: Value| json!({"agent": agent});
 +        let edit = |agent| {
 +            crate::manage::update_request(json!({"id": "s1", "target": target(agent)}))
@@ -4289,13 +4584,38 @@ index 42065ef80a1..f07fe17791a 100644
 +        let plain = json!({"prompt": "Look", "model": "m"});
 +        let defaults = new(plain.clone());
 +        assert_eq!(json!(defaults.target), target(plain.clone()));
-+        let saved =
-+            new(json!({"prompt": "Before", "model": "m", "each_run": "new_chat", "quiet": true}));
++        let saved = new(json!({
++            "prompt": "Before", "harness": "claude-code", "each_run": "new_chat", "quiet": true
++        }));
++        let profile = json!({"prompt": "Look", "profile": "ops"});
++        assert_eq!(
++            code(saved.changed(edit(profile), 0, now())),
++            codes::INVALID_TARGET
++        );
++        // The model is passed on as given, even one from iii's list.
++        let model = json!({"prompt": "Look", "model": "acme::small"});
++        let next = saved.changed(edit(model), 0, now()).unwrap();
++        assert_eq!(json!(next.target)["agent"]["model"], "acme::small");
++        assert_eq!(json!(next.target)["agent"]["harness"], "claude-code");
++        let reset = json!({"prompt": "Look", "model": "m", "harness": "iii"});
++        let next = saved.changed(edit(reset.clone()), 0, now()).unwrap();
++        assert_eq!(
++            json!(next.target),
++            target(json!({
++                "prompt": "Look", "model": "m", "each_run": "new_chat", "quiet": true
++            }))
++        );
++        let mut old = json!(defaults);
++        old["target"] = target(reset);
++        let read = Definition::stored("s1", &old).unwrap();
++        assert_eq!(read.target, defaults.target);
++        assert!(read.asks_as(&defaults));
 +        for (reset_chat, reset_quiet) in
 +            [(false, false), (true, false), (false, true), (true, true)]
 +        {
 +            let mut agent = plain.clone();
 +            let mut expected = plain.clone();
++            expected["harness"] = json!("claude-code");
 +            if reset_chat {
 +                agent["each_run"] = json!("same_chat");
 +            } else {
@@ -4332,7 +4652,7 @@ index 42065ef80a1..f07fe17791a 100644
      #[test]
      fn a_new_one_is_tidied_and_given_its_defaults() {
          let definition = made(wanted()).unwrap();
-@@ -675,6 +970,10 @@ mod tests {
+@@ -675,6 +1010,10 @@ mod tests {
                              session_id: None,
                              profile: None,
                              model: None,
@@ -4343,7 +4663,7 @@ index 42065ef80a1..f07fe17791a 100644
                          },
                      });
                  },
-@@ -698,9 +997,14 @@ mod tests {
+@@ -698,9 +1037,14 @@ mod tests {
                  ..wanted()
              })
          };
@@ -4361,7 +4681,7 @@ index 42065ef80a1..f07fe17791a 100644
              assert_eq!(code(calling(format!("laptop::{id}"))), "INVALID_TARGET");
              assert!(
                  calling(format!("my{id}")).is_ok(),
-@@ -710,6 +1014,164 @@ mod tests {
+@@ -710,6 +1054,165 @@ mod tests {
          assert!(calling("cron::schedules::pause".to_string()).is_ok());
      }
  
@@ -4512,6 +4832,7 @@ index 42065ef80a1..f07fe17791a 100644
 +            json!({ "prompt": "Look", "harness": "Claude Code" }),
 +            json!({ "prompt": "Look", "harness": "claude-code", "profile": "ops" }),
 +            json!({ "prompt": "Look", "harness": "claude-code", "session_id": "chat-7" }),
++            json!({ "prompt": "Look", "harness": "iii", "session_id": "chat-7" }),
 +            json!({ "prompt": "Look", "each_run": "new_chat", "session_id": "chat-7" }),
 +            json!({ "prompt": "Look", "each_run": "fresh_session", "session_id": "chat-7" }),
 +            json!({ "prompt": " /Clear ", "each_run": "fresh_session", "model": "m" }),
@@ -4526,7 +4847,7 @@ index 42065ef80a1..f07fe17791a 100644
      #[test]
      fn only_a_persons_schedule_starts_an_agent() {
          let by = |authority: Option<Authority>| {
-@@ -720,6 +1182,10 @@ mod tests {
+@@ -720,6 +1223,10 @@ mod tests {
                          session_id: None,
                          profile: None,
                          model: Some("acme/small".to_string()),
@@ -4537,7 +4858,7 @@ index 42065ef80a1..f07fe17791a 100644
                      },
                  }),
                  authority: Some(authority),
-@@ -797,6 +1263,53 @@ mod tests {
+@@ -797,6 +1304,53 @@ mod tests {
          assert_eq!(code(paused.changed(on, 1, after)), "NO_FUTURE_FIRE");
      }
  
@@ -4592,10 +4913,10 @@ index 42065ef80a1..f07fe17791a 100644
      fn a_limit_goes_only_when_it_is_taken_away() {
          let limited = made(Wanted {
 diff --git a/cron/src/fire.rs b/cron/src/fire.rs
-index 6052de0e5df..bb185935230 100644
+index 6052de0e5df..e5e9ab23baa 100644
 --- a/cron/src/fire.rs
 +++ b/cron/src/fire.rs
-@@ -2,17 +2,32 @@
+@@ -2,17 +2,33 @@
  
  use std::time::Duration;
  
@@ -4606,6 +4927,7 @@ index 6052de0e5df..bb185935230 100644
  
  use crate::bus::{Bus, Outgoing};
 -use crate::definition::{AgentWork, Authority, Definition, FunctionWork, Work};
++use crate::chats::{ChatWait, FIRST_LOOK};
 +use crate::definition::{AgentWork, Authority, Definition, EachRun, FunctionWork, Work};
 +use crate::log::{Log, Reason};
 +use crate::quiet;
@@ -4629,20 +4951,22 @@ index 6052de0e5df..bb185935230 100644
  pub const FUNCTION_INFO_FN: &str = "engine::functions::info";
  
  /// What the engine answers for a call whose worker went away before its own
-@@ -25,9 +40,24 @@ const HARNESS_REFUSAL: &str = "harness/invalid_request";
+@@ -25,9 +41,24 @@ const HARNESS_REFUSAL: &str = "harness/invalid_request";
  /// for its answer about it.
  const HARNESS_MARGIN: Duration = Duration::from_secs(15);
  const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 +/// A message that waited for a free chat is not tried again with less time than
 +/// this: the answer could come too late to know that it was sent.
 +const LAST_TRY: Duration = Duration::from_secs(15);
++/// How often to try a send the harness refused because the chat was busy.
++const RETRY_SEND: Duration = Duration::from_secs(5);
  const STATUS_TIMEOUT: Duration = Duration::from_secs(10);
+-/// How often an agent's turn is looked at.
+-const FOLLOW_EVERY: Duration = Duration::from_secs(5);
 +/// For what is only asked to say better how a run ended, whose time may be up.
 +const LAST_LOOK_TIMEOUT: Duration = Duration::from_secs(2);
 +/// A fire waits for the answer.
 +const AT_WORK_TIMEOUT: Duration = Duration::from_secs(5);
- /// How often an agent's turn is looked at.
- const FOLLOW_EVERY: Duration = Duration::from_secs(5);
 +/// How far the harness's clock may be behind: what it observes since a moment
 +/// before the run may be the run's.
 +const CLOCKS_APART_MS: i64 = 60_000;
@@ -4654,7 +4978,7 @@ index 6052de0e5df..bb185935230 100644
  /// How often a target that is not there yet is looked for.
  const LOOK_EVERY: Duration = Duration::from_millis(500);
  const CONNECTION_CHECK: Duration = Duration::from_millis(100);
-@@ -38,7 +68,7 @@ const CONNECTION_CHECK: Duration = Duration::from_millis(100);
+@@ -38,7 +69,7 @@ const CONNECTION_CHECK: Duration = Duration::from_millis(100);
  /// After a restart the workers come back one by one, and this one may be the
  /// first: a run that makes up for a missed one would fail for want of its
  /// target. Only asks, so it can be done before the run is claimed.
@@ -4663,7 +4987,7 @@ index 6052de0e5df..bb185935230 100644
      let mut needed: Vec<(&str, Option<&str>)> = Vec::new();
      match &definition.target {
          Work::Function(target) => {
-@@ -60,20 +90,46 @@ pub async fn target_is_there(bus: &dyn Bus, definition: &Definition, patience: D
+@@ -60,20 +91,46 @@ pub async fn target_is_there(bus: &dyn Bus, definition: &Definition, patience: D
                  match bus.call(call).await {
                      Err(Error::Remote { code, .. }) if code == "NOT_FOUND" => {}
                      Err(Error::NotConnected | Error::Timeout) => {}
@@ -4713,7 +5037,7 @@ index 6052de0e5df..bb185935230 100644
      Failed(String),
      /// The harness refused to make the call.
      Blocked(String),
-@@ -81,6 +137,29 @@ pub enum Outcome {
+@@ -81,6 +138,29 @@ pub enum Outcome {
      Interrupted(String),
  }
  
@@ -4743,7 +5067,7 @@ index 6052de0e5df..bb185935230 100644
  /// The run of a schedule, as its target sees it.
  pub struct Firing<'a> {
      pub definition: &'a Definition,
-@@ -88,25 +167,162 @@ pub struct Firing<'a> {
+@@ -88,25 +168,162 @@ pub struct Firing<'a> {
      /// asked for by hand came with.
      pub authority: Option<&'a Authority>,
      pub run_id: &'a str,
@@ -4916,7 +5240,7 @@ index 6052de0e5df..bb185935230 100644
      pub async fn run(&self, bus: &dyn Bus) -> Outcome {
          let work = async {
              match (&self.definition.target, self.authority) {
-@@ -115,7 +331,10 @@ impl Firing<'_> {
+@@ -115,7 +332,10 @@ impl Firing<'_> {
                      self.through_the_harness(bus, target, authority.grant())
                          .await
                  }
@@ -4928,7 +5252,7 @@ index 6052de0e5df..bb185935230 100644
                  (Work::Agent { .. }, Some(_)) => {
                      Outcome::Blocked("only a person's schedule starts an agent".to_string())
                  }
-@@ -136,14 +355,14 @@ impl Firing<'_> {
+@@ -136,14 +356,14 @@ impl Firing<'_> {
          Duration::from_millis(self.definition.timeout_ms)
      }
  
@@ -4950,7 +5274,7 @@ index 6052de0e5df..bb185935230 100644
          match bus.call(call).await {
              Ok(_) => Outcome::Ok,
              Err(error) => failed(&error, self.timeout()),
-@@ -189,78 +408,317 @@ impl Firing<'_> {
+@@ -189,78 +409,318 @@ impl Firing<'_> {
      }
  
      /// Sends the prompt to the schedule's chat, and follows the chat until it
@@ -5107,7 +5431,7 @@ index 6052de0e5df..bb185935230 100644
 +            return outcome;
 +        }
 +        let mut waiting_for_answer = None;
-+        let (sent, asked_at, prompt, before) = loop {
++        let (sent, asked_at, prompt, before, mut changes) = loop {
 +            let answering = waiting_for_answer == Some(true);
 +            if let Some(why) = (self.newer)(answering) {
 +                return Outcome::Failed(why.into());
@@ -5157,6 +5481,7 @@ index 6052de0e5df..bb185935230 100644
 +            request["message"] = json!(message);
 +            let call =
 +                Outgoing::new(HARNESS_SEND_FN, request.clone(), patience).traced(self.run_id);
++            let changes = bus.chat_changes().listen(&session_id);
 +            let sent = match bus.call(call).await {
 +                Ok(sent) => sent,
 +                Err(error) if request["harness"].is_string() && moved_elsewhere(&error) => {
@@ -5195,13 +5520,13 @@ index 6052de0e5df..bb185935230 100644
 +                }));
              }
 +            if !busy {
-+                break (sent, asked_at, message, before);
++                break (sent, asked_at, message, before, changes);
 +            }
 +            if let Some(why) = (self.newer)(question) {
 +                return Outcome::Failed(why.into());
 +            }
 +            waiting_for_answer = Some(question);
-+            tokio::time::sleep(within(FOLLOW_EVERY)).await;
++            tokio::time::sleep(within(RETRY_SEND)).await;
          };
 -        tokio::time::timeout_at(deadline, follow)
 -            .await
@@ -5215,7 +5540,6 @@ index 6052de0e5df..bb185935230 100644
 +        // does not say as what: it stays there.
 +        let mut waiting = sent["entry_id"].as_str().filter(|_| sent["queued"] == true);
 +        let mut tries = TAKE_BACK_TRIES;
-+        let mut first_look = FOLLOW_EVERY;
 +        // What is left to say of a prompt nobody can place.
 +        let mut unplaced = "the prompt may be waiting in its chat, or have started";
 +        loop {
@@ -5226,7 +5550,7 @@ index 6052de0e5df..bb185935230 100644
 +                queued: waiting,
 +                on_carried: self.on_carried,
 +            };
-+            let ended = follow(bus, chat, first_look, &mut seen, &mut time);
++            let ended = follow(bus, chat, &mut changes, &mut seen, &mut time);
 +            let why = match ended.await {
 +                Some(Outcome::Failed(why)) => Some(why),
 +                // Not of this run, while its prompt still waits.
@@ -5286,12 +5610,13 @@ index 6052de0e5df..bb185935230 100644
 +                // A turn has it. What ended may have been the one before: how
 +                // the chat stands now says which.
 +                (Some(false), Some(_)) if waited.is_some() => {
-+                    first_look = Duration::ZERO;
++                    changes.next_in(Duration::ZERO);
 +                    continue;
 +                }
 +                // It may be starting just now.
 +                (None, Some(_)) if tries > 1 => {
 +                    tries -= 1;
++                    changes.not_before(FIRST_LOOK);
 +                    waiting = waited;
 +                    continue;
 +                }
@@ -5312,7 +5637,7 @@ index 6052de0e5df..bb185935230 100644
      }
  }
  
-@@ -271,12 +729,345 @@ async fn status(bus: &dyn Bus, session_id: &str, patience: Duration) -> Option<V
+@@ -271,12 +731,338 @@ async fn status(bus: &dyn Bus, session_id: &str, patience: Duration) -> Option<V
          .ok()
  }
  
@@ -5533,14 +5858,14 @@ index 6052de0e5df..bb185935230 100644
 +    on_carried: &'a (dyn Fn(Option<Carried>) + Sync),
 +}
 +
-+/// Looks at a chat until it stops working, the first time after `first_look`,
++/// Looks at a chat until it stops working, whenever it may have changed,
 +/// and leaves how it was at the last look in `seen`. `None` when the `time` is
 +/// up. While the harness carries the chat on the time stands still, from a look
 +/// that says so until the next one.
 +async fn follow(
 +    bus: &dyn Bus,
 +    chat: Followed<'_>,
-+    first_look: Duration,
++    changes: &mut ChatWait,
 +    seen: &mut Value,
 +    time: &mut Time,
 +) -> Option<Outcome> {
@@ -5552,24 +5877,17 @@ index 6052de0e5df..bb185935230 100644
 +    } = chat;
 +    // The turn that waited when it was asked whose it is.
 +    let mut anothers = Value::Null;
-+    let mut wait = first_look;
 +    let mut held = false;
 +    // The turn that was over at the last look, but for what was observed before.
 +    let mut over = None;
 +    loop {
 +        let from = Instant::now();
-+        // Leave time for each answer, without polling faster and faster
-+        // in the last fraction of a second. A carried turn has no deadline.
-+        if !held {
-+            let left = time.up.duration_since(from);
-+            wait = wait
-+                .min((left / 2).max(Duration::from_millis(250)))
-+                .min(left);
++        changes.wait((!held).then_some(time.up)).await;
++        // A timeout polls its future once even at the deadline.
++        if !held && Instant::now() >= time.up {
++            return None;
 +        }
-+        let look = async {
-+            tokio::time::sleep(wait).await;
-+            look(bus, session_id, began, STATUS_TIMEOUT).await
-+        };
++        let look = look(bus, session_id, began, STATUS_TIMEOUT);
 +        let status = if held {
 +            let status = look.await;
 +            time.up += from.elapsed();
@@ -5577,7 +5895,6 @@ index 6052de0e5df..bb185935230 100644
 +        } else {
 +            tokio::time::timeout_at(time.up, look).await.ok()?
 +        };
-+        wait = FOLLOW_EVERY;
 +        // A harness that does not answer says nothing of that either.
 +        held = status.as_ref().is_some_and(is_carried_on);
 +        time.waited |= held;
@@ -5614,6 +5931,7 @@ index 6052de0e5df..bb185935230 100644
 +            let turn = Some(seen["turn_id"].clone());
 +            if over != turn {
 +                over = turn;
++                changes.not_before(FIRST_LOOK);
 +                continue;
 +            }
 +        }
@@ -5662,7 +5980,7 @@ index 6052de0e5df..bb185935230 100644
          || status["open_asks"].as_u64().is_some_and(|asks| asks > 0);
      match status["status"].as_str()? {
          "cancelled" => Some(Outcome::Failed("the agent was stopped".to_string())),
-@@ -285,6 +1076,8 @@ fn ended(status: &Value) -> Option<Outcome> {
+@@ -285,6 +1071,8 @@ fn ended(status: &Value) -> Option<Outcome> {
              let why = status["result_error"]
                  .as_str()
                  .or_else(|| status["failure"]["message"].as_str())
@@ -5671,7 +5989,7 @@ index 6052de0e5df..bb185935230 100644
                  .or_else(|| status["failure"]["code"].as_str())
                  .unwrap_or("the agent's turn failed");
              Some(Outcome::Failed(why.to_string()))
-@@ -293,6 +1086,14 @@ fn ended(status: &Value) -> Option<Outcome> {
+@@ -293,6 +1081,14 @@ fn ended(status: &Value) -> Option<Outcome> {
      }
  }
  
@@ -5686,10 +6004,11 @@ index 6052de0e5df..bb185935230 100644
  /// How a call to a target ended that gave no answer of its own.
  fn failed(error: &Error, timeout: Duration) -> Outcome {
      match error {
-@@ -366,63 +1167,288 @@ async fn disconnected(bus: &dyn Bus) {
+@@ -366,63 +1162,295 @@ async fn disconnected(bus: &dyn Bus) {
  
  #[cfg(test)]
  mod tests {
++    mod changes;
 +    mod fresh_sessions;
 +
      use std::collections::VecDeque;
@@ -5713,6 +6032,7 @@ index 6052de0e5df..bb185935230 100644
 +        clear_busy: Mutex<usize>,
 +        offline: bool,
 +        before: Vec<Value>,
++        changes: crate::bus::ChatChanges,
          sends: Result<Value, &'static str>,
 +        busy: Mutex<VecDeque<usize>>,
          statuses: Mutex<VecDeque<Value>>,
@@ -5770,6 +6090,7 @@ index 6052de0e5df..bb185935230 100644
 +                before: Vec::new(),
                  sends: Ok(json!({ "accepted": true })),
 +                busy: Mutex::default(),
++                changes: Default::default(),
                  statuses: Mutex::new(statuses.iter().cloned().collect()),
 +                chat_answer: None,
                  calls: Mutex::default(),
@@ -5842,6 +6163,10 @@ index 6052de0e5df..bb185935230 100644
      impl Bus for Harness {
 +        fn namespace(&self) -> String {
 +            "jobs".into()
++        }
++
++        fn chat_changes(&self) -> &crate::bus::ChatChanges {
++            &self.changes
 +        }
 +
          fn call(&self, call: Outgoing) -> Answer<'_, Result<Value, Error>> {
@@ -5981,7 +6306,7 @@ index 6052de0e5df..bb185935230 100644
              self.calls.lock().unwrap().push(call);
              Box::pin(async move {
                  let answered = tokio::time::timeout(timeout, tokio::time::sleep(slow)).await;
-@@ -447,6 +1473,10 @@ mod tests {
+@@ -447,6 +1475,10 @@ mod tests {
                      session_id: session_id.map(str::to_string),
                      profile: profile.map(str::to_string),
                      model: Some("acme/small".to_string()),
@@ -5992,7 +6317,7 @@ index 6052de0e5df..bb185935230 100644
                  },
              }),
              ..Wanted::default()
-@@ -455,85 +1485,1053 @@ mod tests {
+@@ -455,84 +1487,1066 @@ mod tests {
      }
  
      async fn run(harness: &Harness, definition: &Definition) -> Outcome {
@@ -6106,7 +6431,6 @@ index 6052de0e5df..bb185935230 100644
          ] {
 -            let harness = Harness::with(&[status]);
 -            let outcome = run(&harness, &schedule(None, None)).await;
--            assert_eq!(outcome, Outcome::Failed(why.to_string()));
 +            let harness = Harness {
 +                check: Ok(answer),
 +                ..Harness::with(&[])
@@ -6678,6 +7002,19 @@ index 6052de0e5df..bb185935230 100644
 +        assert_eq!(outcome, Outcome::Failed("no credit".to_string()));
 +    }
 +
++    #[tokio::test(start_paused = true)]
++    async fn a_short_run_can_see_the_agent_finish_after_the_first_look() {
++        let harness = Harness::with(&[
++            json!({ "status": "running" }),
++            json!({ "status": "completed" }),
++        ]);
++        let mut saved = schedule(None, None);
++        saved.timeout_ms = 4000;
++        let started = Instant::now();
++        assert_eq!(run(&harness, &saved).await, Outcome::Ok);
++        assert!(started.elapsed() < Duration::from_secs(4));
++    }
++
 +    /// Prevents: every run after a question nobody answered waiting out its
 +    /// time, and failing for it.
 +    #[tokio::test(start_paused = true)]
@@ -6699,7 +7036,7 @@ index 6052de0e5df..bb185935230 100644
 +            let outcome = run(&harness, &schedule).await;
 +            assert_eq!(outcome == Outcome::Quiet, quiet, "{outcome:?}");
 +            assert!(matches!(outcome, Outcome::Ok | Outcome::Quiet));
-+            assert!(started.elapsed() < 2 * FOLLOW_EVERY);
++            assert!(started.elapsed() < 2 * FIRST_LOOK);
 +        }
 +    }
 +
@@ -6716,7 +7053,7 @@ index 6052de0e5df..bb185935230 100644
 +        let quick = |status: Value| async move {
 +            let started = tokio::time::Instant::now();
 +            let outcome = run(&Harness::with(&[status]), &schedule(None, None)).await;
-+            (outcome == Outcome::Ok, started.elapsed() < 3 * FOLLOW_EVERY)
++            (outcome == Outcome::Ok, started.elapsed() < 3 * FIRST_LOOK)
 +        };
 +        let old = json!({ "observer_id": "o1", "created_at": 1 });
 +        assert_eq!(quick(of(json!([old, old]))).await, (true, true));
@@ -6906,8 +7243,8 @@ index 6052de0e5df..bb185935230 100644
 +        let working = json!({ "status": "running", "turn_id": "t-2" });
 +        let done = json!({ "status": "completed", "turn_id": "t-2" });
 +        let hours = |after: &[Value]| {
-+            // A look every five seconds: three hours at the limit.
-+            let mut statuses = vec![at_its_limit(); 3 * 720];
++            // From 5 s to 75 s in four looks, then one a minute.
++            let mut statuses = vec![at_its_limit(); 182];
 +            statuses.extend_from_slice(after);
 +            statuses
 +        };
@@ -6924,7 +7261,8 @@ index 6052de0e5df..bb185935230 100644
 +        let still = "the agent was still working after 1 h; its chat goes on";
 +        assert_eq!(outcome, Outcome::Failed(still.to_string()));
 +        let took = started.elapsed().as_secs();
-+        assert!((4 * 3600 - 10..4 * 3600 + 10).contains(&took), "{took} s");
++        // The first working answer is at 10,815 s. Time stood still from 5 s.
++        assert_eq!(took, 3600 + 10_815 - 5);
 +        // The wait ended without another turn: this is how it ended.
 +        let over = json!({ "status": "failed", "result_error": "limit" });
 +        let outcome = run(&of(&[at_its_limit(), over]), &schedule).await;
@@ -7104,11 +7442,10 @@ index 6052de0e5df..bb185935230 100644
 +        ] {
 +            let harness = Harness::with(&[status]);
 +            let outcome = run(&harness, &schedule(None, None)).await;
-+            assert_eq!(outcome, Outcome::Failed(why.to_string()));
+             assert_eq!(outcome, Outcome::Failed(why.to_string()));
          }
          let refusing = Harness {
-             sends: Err("no model"),
-@@ -546,6 +2544,356 @@ mod tests {
+@@ -546,6 +2560,356 @@ mod tests {
          );
      }
  
@@ -7138,7 +7475,7 @@ index 6052de0e5df..bb185935230 100644
 +        };
 +        let began = Instant::now();
 +        assert_eq!(firing.run(&harness).await, Outcome::Ok);
-+        assert!(began.elapsed() >= 5 * FOLLOW_EVERY);
++        assert!(began.elapsed() >= 5 * RETRY_SEND);
 +        assert!(harness.taken_back().is_empty());
 +        let told = told.into_inner().unwrap();
 +        assert_eq!(&told[..2], &[Some(Reason::Answer), None]);
@@ -7196,7 +7533,7 @@ index 6052de0e5df..bb185935230 100644
 +
 +    #[tokio::test(start_paused = true)]
 +    async fn when_free_checks_before_the_first_send_and_after_the_last_pause() {
-+        for stop_after in [Duration::ZERO, FOLLOW_EVERY] {
++        for stop_after in [Duration::ZERO, RETRY_SEND] {
 +            let mut saved = schedule(Some("chosen"), None);
 +            saved.timeout_ms = 5000;
 +            let harness = Harness {
@@ -7446,7 +7783,7 @@ index 6052de0e5df..bb185935230 100644
 +        let running = json!({ "status": "running" });
 +        let goes_on = "the agent was still working after 1 h; its chat goes on";
 +        for (chat, why, after) in [
-+            (Ok(Value::Null), "its chat was deleted", 10),
++            (Ok(Value::Null), "its chat was deleted", 15),
 +            // Without a turn, or with nobody to ask, it may still begin.
 +            (Ok(json!({ "meta": {} })), goes_on, 3600),
 +            (Err(Error::Timeout), goes_on, 3600),
@@ -7465,7 +7802,7 @@ index 6052de0e5df..bb185935230 100644
      /// The time a run may take is of all of it, the asking included.
      #[tokio::test(start_paused = true)]
      async fn a_slow_harness_takes_no_longer_than_the_run_may() {
-@@ -581,7 +2929,10 @@ mod tests {
+@@ -581,7 +2945,10 @@ mod tests {
          let started = tokio::time::Instant::now();
          assert_eq!(
              run(&slow(26), &schedule).await,
@@ -7479,14 +7816,14 @@ index 6052de0e5df..bb185935230 100644
      }
 diff --git a/cron/src/fire/fresh.rs b/cron/src/fire/fresh.rs
 new file mode 100644
-index 00000000000..1c6b3833815
+index 00000000000..87812bfab02
 --- /dev/null
 +++ b/cron/src/fire/fresh.rs
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,123 @@
 +//! A schedule's own chat, with a fresh session each run.
 +
 +use super::{
-+    AgentWork, Bus, Error, FOLLOW_EVERY, FUNCTION_INFO_FN, Firing, HARNESSES_FN, Instant, Outcome,
++    AgentWork, Bus, Error, FIRST_LOOK, FUNCTION_INFO_FN, Firing, HARNESSES_FN, Instant, Outcome,
 +    Outgoing, SEND_TIMEOUT, STATUS_TIMEOUT, Value, failed, json, no_answer, spoken,
 +};
 +
@@ -7574,6 +7911,7 @@ index 00000000000..1c6b3833815
 +    }
 +
 +    let request = json!({ "session_id": session_id, "schedule_id": firing.definition.id });
++    let mut turns = bus.chat_changes().listen_for_turn_end(session_id);
 +    loop {
 +        if let Some(why) = (firing.newer)(false) {
 +            return Err(Outcome::Failed(why.into()));
@@ -7586,7 +7924,17 @@ index 00000000000..1c6b3833815
 +            }
 +            _ => return Err(Outcome::Failed(format!("unexpected answer from {START}"))),
 +        }
-+        tokio::time::sleep_until((Instant::now() + FOLLOW_EVERY).min(up)).await;
++        // A pause, edit or deletion still stops the run within five seconds.
++        // Checking the schedule locally must not restart the wait for the chat.
++        let mut changed = std::pin::pin!(turns.wait(Some(up)));
++        while tokio::time::timeout(FIRST_LOOK, &mut changed)
++            .await
++            .is_err()
++        {
++            if let Some(why) = (firing.newer)(false) {
++                return Err(Outcome::Failed(why.into()));
++            }
++        }
 +        if up.duration_since(Instant::now()).as_millis() == 0 {
 +            return Err(Outcome::Failed(format!(
 +                "the prompt was not started: its chat was still busy after {}",
@@ -7595,12 +7943,146 @@ index 00000000000..1c6b3833815
 +        }
 +    }
 +}
+diff --git a/cron/src/fire/tests/changes.rs b/cron/src/fire/tests/changes.rs
+new file mode 100644
+index 00000000000..8987d015e6e
+--- /dev/null
++++ b/cron/src/fire/tests/changes.rs
+@@ -0,0 +1,128 @@
++use super::*;
++
++fn looks(harness: &Harness) -> usize {
++    harness
++        .calls
++        .lock()
++        .unwrap()
++        .iter()
++        .filter(|call| call.function_id == HARNESS_STATUS_FN)
++        .count()
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_turn_ending_does_not_answer_for_the_prompt_in_the_queue() {
++    let mut harness = Harness::queueing(
++        Some(false),
++        &[
++            json!({"turn_id": "earlier", "status": "running"}),
++            json!({"turn_id": "ours", "status": "completed"}),
++        ],
++    );
++    harness.sends.as_mut().unwrap()["turn_id"] = json!("earlier");
++    let saved = schedule(Some("ours"), None);
++    let mut run = std::pin::pin!(run(&harness, &saved));
++    let moment = Duration::from_millis(100);
++    assert!(tokio::time::timeout(moment, &mut run).await.is_err());
++    harness
++        .changes
++        .signal("elsewhere", crate::chats::TURN_COMPLETED);
++    assert!(tokio::time::timeout(moment, &mut run).await.is_err());
++    assert_eq!(looks(&harness), 0);
++
++    // The earlier turn's completion can arrive before status catches up.
++    harness.changes.signal("ours", crate::chats::TURN_COMPLETED);
++    assert!(tokio::time::timeout(moment, &mut run).await.is_err());
++    assert_eq!(looks(&harness), 1);
++    assert!(harness.taken_back().is_empty());
++
++    // The next completion was lost. Follow the message out of the queue.
++    let from = Instant::now();
++    assert_eq!(run.await, Outcome::Ok);
++    assert!(from.elapsed() < FIRST_LOOK + moment);
++    assert_eq!(harness.taken_back().len(), 1);
++    assert_eq!(looks(&harness), 3);
++}
++
++#[tokio::test(start_paused = true)]
++async fn changes_during_send_and_during_a_look_are_not_lost_or_counted_twice() {
++    let harness = Harness {
++        slow: Duration::from_secs(1),
++        ..Harness::with(&[
++            json!({"status": "running"}),
++            json!({"status": "running"}),
++            json!({"status": "completed"}),
++        ])
++    };
++    let saved = schedule(Some("chat"), None);
++    let mut run = std::pin::pin!(run(&harness, &saved));
++    let second = Duration::from_secs(1);
++    assert!(tokio::time::timeout(second / 2, &mut run).await.is_err());
++    harness.changes.signal("chat", crate::chats::TURN_COMPLETED);
++    assert!(tokio::time::timeout(second, &mut run).await.is_err());
++    assert_eq!(looks(&harness), 1);
++    for _ in 0..100 {
++        harness.changes.signal("chat", crate::chats::TURN_COMPLETED);
++    }
++    assert!(tokio::time::timeout(second * 2, &mut run).await.is_err());
++    assert_eq!(looks(&harness), 2);
++    harness.changes.signal("chat", crate::chats::TURN_COMPLETED);
++    assert_eq!(
++        tokio::time::timeout(second * 2, run).await.unwrap(),
++        Outcome::Ok
++    );
++    assert_eq!(looks(&harness), 3);
++}
++
++#[tokio::test(start_paused = true)]
++async fn half_an_hour_without_events() {
++    let harness = Harness::with(&[json!({"status": "running"})]);
++    let saved = schedule(None, None);
++    let mut run = std::pin::pin!(run(&harness, &saved));
++    let half_hour = Duration::from_secs(30 * 60);
++    assert!(tokio::time::timeout(half_hour, &mut run).await.is_err());
++    // 5, 15, 35 and 75 seconds, then once a minute.
++    assert_eq!(looks(&harness), 32);
++    *harness.statuses.lock().unwrap() = [json!({"status":"completed"})].into();
++    assert_eq!(
++        tokio::time::timeout(Duration::from_secs(60), run)
++            .await
++            .unwrap(),
++        Outcome::Ok
++    );
++}
++
++#[tokio::test(start_paused = true)]
++async fn the_last_look_is_before_the_deadline() {
++    let mut saved = schedule(None, None);
++    saved.timeout_ms = 30 * 60 * 1000;
++    let harness = Harness::with(&[json!({"status": "running"})]);
++    let start = Instant::now();
++    let outcome = run(&harness, &saved).await;
++    assert!(matches!(outcome, Outcome::Failed(_)));
++    assert_eq!(start.elapsed(), Duration::from_secs(30 * 60));
++    // 31 looks through 28:15, then nine closer together as time runs out.
++    assert_eq!(looks(&harness), 40);
++}
++
++/// Prevents: a run over while the chat's next turn is just about to start,
++/// because two events came right behind each other.
++#[tokio::test(start_paused = true)]
++async fn the_second_look_at_a_turn_that_is_over_keeps_its_distance() {
++    let old = json!({ "observer_id": "o1", "created_at": 1 });
++    let over = json!({
++        "status": "completed", "turn_id": "t-1", "observing": true, "observers": [old],
++    });
++    let harness = Harness::with(&[over]);
++    let saved = schedule(Some("chat"), None);
++    let mut run = std::pin::pin!(run(&harness, &saved));
++    let moment = Duration::from_millis(100);
++    assert!(tokio::time::timeout(moment, &mut run).await.is_err());
++    harness.changes.signal("chat", crate::chats::TURN_COMPLETED);
++    assert!(tokio::time::timeout(moment, &mut run).await.is_err());
++    harness.changes.signal("chat", crate::chats::TURN_COMPLETED);
++    let nearly = FIRST_LOOK - 3 * moment;
++    assert!(tokio::time::timeout(nearly, &mut run).await.is_err());
++    let outcome = tokio::time::timeout(3 * moment, run).await;
++    assert_eq!(outcome.unwrap(), Outcome::Ok);
++}
 diff --git a/cron/src/fire/tests/fresh_sessions.rs b/cron/src/fire/tests/fresh_sessions.rs
 new file mode 100644
-index 00000000000..433a72db131
+index 00000000000..cb146dde112
 --- /dev/null
 +++ b/cron/src/fire/tests/fresh_sessions.rs
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,467 @@
 +use super::*;
 +
 +fn starting_fresh(mut definition: Definition) -> Definition {
@@ -7840,8 +8322,8 @@ index 00000000000..433a72db131
 +    };
 +    let started = Instant::now();
 +    assert_eq!(run(&harness, &own()).await, Outcome::Ok);
-+    // Two waits for the chat, then one look at the turn.
-+    assert!((FOLLOW_EVERY * 3..FOLLOW_EVERY * 4).contains(&started.elapsed()));
++    // Without events, wait five then ten seconds, then five for the first look.
++    assert_eq!(started.elapsed().as_secs(), 20);
 +    let sent = messages(&harness);
 +    let request = json!({ "session_id": "cron-s1", "schedule_id": "s1" });
 +    assert_eq!(
@@ -7869,13 +8351,14 @@ index 00000000000..433a72db131
 +        );
 +        assert_eq!(started.elapsed(), Duration::from_secs(seconds));
 +        let calls = harness.calls.lock().unwrap();
-+        assert_eq!(
-+            calls
-+                .iter()
-+                .filter(|call| call.function_id == fresh::START)
-+                .count(),
-+            if seconds == 10 { 2 } else { 3 }
-+        );
++        // Leave room for one last answer even on a short run.
++        let tries: Vec<_> = calls
++            .iter()
++            .filter(|call| call.function_id == fresh::START)
++            .collect();
++        assert!(tries.len() > 2 && tries.len() < 10);
++        let last = tries.last().unwrap().timeout;
++        assert!(last > Duration::ZERO && last <= Duration::from_millis(250));
 +        assert!(calls.iter().all(|call| matches!(
 +            call.function_id.as_str(),
 +            FUNCTION_INFO_FN | "session::get" | fresh::START
@@ -8002,8 +8485,73 @@ index 00000000000..433a72db131
 +        }
 +    }
 +}
++
++#[tokio::test(start_paused = true)]
++async fn only_a_turn_ending_in_this_chat_brings_the_reset_forward() {
++    let harness = Harness {
++        clear_busy: Mutex::new(1),
++        ..done()
++    };
++    let saved = own();
++    let mut run = std::pin::pin!(run(&harness, &saved));
++    let moment = Duration::from_millis(100);
++    assert!(tokio::time::timeout(moment, &mut run).await.is_err());
++    assert_eq!(messages(&harness).len(), 1);
++    harness
++        .changes
++        .signal("elsewhere", crate::chats::TURN_COMPLETED);
++    harness
++        .changes
++        .signal("cron-s1", "harness::on-turn-started");
++    assert!(tokio::time::timeout(moment, &mut run).await.is_err());
++    assert_eq!(messages(&harness).len(), 1);
++    harness
++        .changes
++        .signal("cron-s1", crate::chats::TURN_COMPLETED);
++    assert!(tokio::time::timeout(moment, &mut run).await.is_err());
++    assert_eq!(messages(&harness).len(), 3);
++    assert_eq!(messages(&harness)[2], harness.sent());
++    harness
++        .changes
++        .signal("cron-s1", crate::chats::TURN_COMPLETED);
++    assert_eq!(
++        tokio::time::timeout(moment, run).await.unwrap(),
++        Outcome::Ok
++    );
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_pause_stops_the_wait_without_another_reset_attempt() {
++    let harness = Harness {
++        clear_busy: Mutex::new(usize::MAX),
++        ..done()
++    };
++    let definition = own();
++    let began = Instant::now();
++    let why = "the schedule was paused before its message was sent";
++    let firing = Firing {
++        definition: &definition,
++        authority: None,
++        run_id: "r1",
++        chat: Some("cron-s1"),
++        scheduled_at: Utc::now().timestamp_millis(),
++        waited: false,
++        by_hand: false,
++        newer: &|_| (began.elapsed() >= Duration::from_secs(36)).then_some(why),
++        on_carried: &|_| (),
++    };
++    assert_eq!(firing.run(&harness).await, Outcome::Failed(why.into()));
++    assert_eq!(began.elapsed().as_secs(), 40);
++    // Only at 0, 5, 15 and 35 seconds.
++    assert_eq!(messages(&harness).len(), 4);
++    assert!(
++        messages(&harness)
++            .iter()
++            .all(|call| call.get("message").is_none())
++    );
++}
 diff --git a/cron/src/keeper.rs b/cron/src/keeper.rs
-index 8665d7cbe45..473684189f7 100644
+index 8665d7cbe45..487d40cf094 100644
 --- a/cron/src/keeper.rs
 +++ b/cron/src/keeper.rs
 @@ -7,6 +7,9 @@
@@ -8052,17 +8600,7 @@ index 8665d7cbe45..473684189f7 100644
      pub change: String,
      #[serde(default, skip_serializing_if = "Option::is_none")]
      pub id: Option<String>,
-@@ -88,6 +103,9 @@ pub const MAX_SCHEDULES: usize = 500;
- const SWAPS: usize = 8;
- /// How often a fire looks whether the one before it was claimed.
- const CLAIM_POLL: Duration = Duration::from_millis(50);
-+/// A turn ending says nothing about work it left to sub-agents or observers,
-+/// and a completion event missed during a restart would hold the run forever.
-+const AT_WORK_POLL: Duration = Duration::from_secs(5);
- 
- pub mod codes {
-     /// Nothing was changed.
-@@ -150,6 +168,13 @@ pub struct Patience {
+@@ -150,6 +165,13 @@ pub struct Patience {
      pub grace: TimeDelta,
      /// State that has not answered for this long is not on the engine.
      pub starting: Duration,
@@ -8071,12 +8609,12 @@ index 8665d7cbe45..473684189f7 100644
 +    pub after: TimeDelta,
 +    /// Between two schedules that waited for the same.
 +    pub apart: TimeDelta,
-+    /// How often one that waits looks whether it still has to.
++    /// The first check without an event. The interval grows to five times this.
 +    pub look: TimeDelta,
  }
  
  impl Default for Patience {
-@@ -157,6 +182,9 @@ impl Default for Patience {
+@@ -157,6 +179,9 @@ impl Default for Patience {
          Self {
              grace: TimeDelta::seconds(60),
              starting: Duration::from_secs(30),
@@ -8086,7 +8624,7 @@ index 8665d7cbe45..473684189f7 100644
          }
      }
  }
-@@ -166,6 +194,8 @@ impl Default for Patience {
+@@ -166,6 +191,8 @@ impl Default for Patience {
  pub struct Kept {
      pub definition: Arc<Definition>,
      pub log: Arc<Log>,
@@ -8095,7 +8633,7 @@ index 8665d7cbe45..473684189f7 100644
  }
  
  impl Kept {
-@@ -194,6 +224,14 @@ impl Kept {
+@@ -194,6 +221,14 @@ impl Kept {
          ahead.then(|| skip.clone())
      }
  
@@ -8110,7 +8648,7 @@ index 8665d7cbe45..473684189f7 100644
      pub fn skipped_at(&self, now: DateTime<Utc>) -> Option<i64> {
          self.skip(now).map(|skip| skip.at)
      }
-@@ -245,6 +283,14 @@ struct Held<T> {
+@@ -245,6 +280,14 @@ struct Held<T> {
  type Logging = tokio::sync::Mutex<()>;
  type NoChange<'a> = tokio::sync::MutexGuard<'a, ()>;
  
@@ -8125,7 +8663,7 @@ index 8665d7cbe45..473684189f7 100644
  struct Entry {
      id: String,
      definition: RwLock<Held<Definition>>,
-@@ -256,8 +302,19 @@ struct Entry {
+@@ -256,8 +299,19 @@ struct Entry {
      /// under. Taken last.
      logging: Logging,
      timer: Mutex<Option<JoinHandle<()>>>,
@@ -8145,7 +8683,7 @@ index 8665d7cbe45..473684189f7 100644
      /// Held by a run from its claim to its target's answer: one at a time.
      turn: tokio::sync::Mutex<()>,
      /// Scheduled times on their way to be claimed: not missed yet.
-@@ -267,6 +324,7 @@ struct Entry {
+@@ -267,6 +321,7 @@ struct Entry {
      /// Up to when a run that waits for its turn makes up for what passed. One
      /// such run at a time: what passes meanwhile is made up for by it too.
      late: Mutex<Option<DateTime<Utc>>>,
@@ -8153,7 +8691,7 @@ index 8665d7cbe45..473684189f7 100644
      /// Up to when the late run that has its turn makes up, until its claim is
      /// written: a change before that writes off what it was for.
      owed: Mutex<Option<DateTime<Utc>>>,
-@@ -293,11 +351,18 @@ impl Entry {
+@@ -293,11 +348,18 @@ impl Entry {
              editing: tokio::sync::Mutex::default(),
              logging: Logging::default(),
              timer: Mutex::default(),
@@ -8172,7 +8710,7 @@ index 8665d7cbe45..473684189f7 100644
              owed: Mutex::default(),
              handed: Mutex::default(),
              deleting: AtomicBool::new(false),
-@@ -331,7 +396,37 @@ impl Entry {
+@@ -331,7 +393,37 @@ impl Entry {
          // the schedule before, and are told as such.
          let log = self.log();
          let definition = self.definition();
@@ -8211,7 +8749,7 @@ index 8665d7cbe45..473684189f7 100644
      }
  
      /// Takes the log State has. After a crash it may have come back to one of
-@@ -362,6 +457,36 @@ impl Entry {
+@@ -362,6 +454,36 @@ impl Entry {
          Some(Due::new(self, at.timestamp_millis()))
      }
  
@@ -8248,7 +8786,7 @@ index 8665d7cbe45..473684189f7 100644
      /// The fires up to `until` that were not dealt with. One on its way to be
      /// claimed is not missed.
      fn passed(&self, definition: &Definition, log: &Log, until: DateTime<Utc>) -> Option<Gap> {
-@@ -421,11 +546,27 @@ impl Entry {
+@@ -421,11 +543,27 @@ impl Entry {
      }
  
      fn stop(&self) {
@@ -8278,7 +8816,7 @@ index 8665d7cbe45..473684189f7 100644
      fn is_deleted(&self) -> bool {
          self.deleted.load(Ordering::SeqCst)
      }
-@@ -486,19 +627,22 @@ fn clock_limits() -> (i64, i64) {
+@@ -486,19 +624,22 @@ fn clock_limits() -> (i64, i64) {
  }
  
  /// The log without a skip that counts for nothing any more: the schedule was
@@ -8313,7 +8851,7 @@ index 8665d7cbe45..473684189f7 100644
  }
  
  /// A scheduled time on its way to be claimed, until dropped.
-@@ -556,8 +700,11 @@ enum Cause {
+@@ -556,8 +697,11 @@ enum Cause {
      OnTime(i64),
      /// It makes up for the fires missed until this one.
      Late(i64),
@@ -8325,7 +8863,7 @@ index 8665d7cbe45..473684189f7 100644
  }
  
  struct Standing {
-@@ -581,8 +728,11 @@ pub struct Keeper {
+@@ -581,8 +725,11 @@ pub struct Keeper {
      standing: Mutex<Standing>,
      /// Asks the watch for another look at State.
      lost: Notify,
@@ -8337,7 +8875,7 @@ index 8665d7cbe45..473684189f7 100644
  }
  
  type Outcomes<T> = Result<T, Refusal>;
-@@ -623,11 +773,7 @@ pub struct Written {
+@@ -623,11 +770,7 @@ pub struct Written {
  
  impl Keeper {
      /// Starts to look for State, and to keep what it has. Returns at once.
@@ -8350,7 +8888,7 @@ index 8665d7cbe45..473684189f7 100644
          let keeper = Arc::new(Self {
              records: Records::new(bus.clone()),
              bus,
-@@ -640,11 +786,23 @@ impl Keeper {
+@@ -640,11 +783,23 @@ impl Keeper {
                  durable: None,
              }),
              lost: Notify::new(),
@@ -8374,7 +8912,7 @@ index 8665d7cbe45..473684189f7 100644
          keeper
      }
  
-@@ -655,6 +813,9 @@ impl Keeper {
+@@ -655,6 +810,9 @@ impl Keeper {
              task.abort();
          }
          for entry in self.entries() {
@@ -8384,7 +8922,7 @@ index 8665d7cbe45..473684189f7 100644
              entry.stop();
          }
      }
-@@ -801,6 +962,10 @@ impl Keeper {
+@@ -801,6 +959,10 @@ impl Keeper {
                  retry.wait().await;
              }
              lock(&self.standing).store = Store::Ready;
@@ -8395,7 +8933,7 @@ index 8665d7cbe45..473684189f7 100644
              self.tell(ChangeEvent {
                  change: "ready".to_string(),
                  ..ChangeEvent::default()
-@@ -863,6 +1028,7 @@ impl Keeper {
+@@ -863,6 +1025,7 @@ impl Keeper {
                  }
              }
              self.keep_time(&entry);
@@ -8403,7 +8941,7 @@ index 8665d7cbe45..473684189f7 100644
          }
          let store = match store {
              Some(store) => store,
-@@ -916,7 +1082,8 @@ impl Keeper {
+@@ -916,7 +1079,8 @@ impl Keeper {
      }
  
      /// Writes the log `change` makes of the stored one, and tells of the fires
@@ -8413,7 +8951,7 @@ index 8665d7cbe45..473684189f7 100644
      async fn write_log(
          &self,
          entry: &Entry,
-@@ -940,11 +1107,11 @@ impl Keeper {
+@@ -940,11 +1104,11 @@ impl Keeper {
              if entry.is_deleted() {
                  return Ok(false);
              }
@@ -8427,7 +8965,7 @@ index 8665d7cbe45..473684189f7 100644
              let Some(next) = change(&definition, &log) else {
                  return Ok(false);
              };
-@@ -958,20 +1125,31 @@ impl Keeper {
+@@ -958,20 +1122,37 @@ impl Keeper {
                  self.note_durable(swap.durable);
              }
              if swap.stored(&value) {
@@ -8445,7 +8983,13 @@ index 8665d7cbe45..473684189f7 100644
 +                    Some((waiting.reason, waiting.since, waiting.until, waiting.passed))
 +                };
 +                let waits = told(&next) != told(&known);
++                let ended = known.waiting.is_some() && next.waiting.is_none();
                  Entry::write(&entry.log, next, value);
++                // A pause or a successful run by hand can end a wait while
++                // its clock sleeps. The next wait needs a clock of its own.
++                if ended && let Some(task) = lock(&entry.waits).task.take() {
++                    task.abort();
++                }
                  for run in passed.iter().rev() {
                      self.ran(entry, run);
                  }
@@ -8462,7 +9006,7 @@ index 8665d7cbe45..473684189f7 100644
                  continue;
              }
              // Not what this process last wrote: an answer that was lost, or
-@@ -1018,8 +1196,7 @@ impl Keeper {
+@@ -1018,8 +1199,7 @@ impl Keeper {
              if !entry.expects(&definition, &log, due) {
                  return;
              }
@@ -8472,7 +9016,7 @@ index 8665d7cbe45..473684189f7 100644
              if !on_time {
                  // The computer slept through it, and maybe through others; or
                  // its clock was put back, and this one is hours away.
-@@ -1047,7 +1224,8 @@ impl Keeper {
+@@ -1047,7 +1227,8 @@ impl Keeper {
      /// A fire's time came.
      async fn on_time(self: &Arc<Self>, due: Due, give_up: DateTime<Utc>) {
          let (entry, at) = (due.entry.clone(), due.at);
@@ -8482,7 +9026,7 @@ index 8665d7cbe45..473684189f7 100644
              Overlap::Skip => {
                  // The turn and the claim on it are taken at once: a fire that
                  // finds the turn taken waits for this one to be written down.
-@@ -1061,7 +1239,7 @@ impl Keeper {
+@@ -1061,7 +1242,7 @@ impl Keeper {
                      Err(_) => {
                          drop(claiming);
                          if let Some(_due) = entry.left_to_late(due) {
@@ -8491,7 +9035,7 @@ index 8665d7cbe45..473684189f7 100644
                          }
                          return;
                      }
-@@ -1073,29 +1251,82 @@ impl Keeper {
+@@ -1073,29 +1254,78 @@ impl Keeper {
                      tracing::warn!(id = %entry.id, at, "too many fires waiting; one was dropped");
                      return;
                  }
@@ -8518,7 +9062,10 @@ index 8665d7cbe45..473684189f7 100644
          };
          let due = due.with_its_turn();
 +        let asked = tokio::time::Instant::now();
-+        if overlap == Overlap::Skip && self.outlasted(&entry).await {
++        if overlap == Overlap::Skip
++            && let Some(chat) = Self::previous_agent(&entry)
++            && is_at_work(self.bus.as_ref(), &chat).await
++        {
 +            if let Some(_due) = entry.left_to_late(due) {
 +                self.pass_busy(&entry, at, true).await;
 +            }
@@ -8531,24 +9078,17 @@ index 8665d7cbe45..473684189f7 100644
  
 -    /// A fire came while a run was in progress.
 -    async fn pass_busy(&self, entry: &Entry, at: i64) {
-+    /// Whether the agent of the last run is still at it in the schedule's own
-+    /// chat, although the run is over: its time was up, say. Another prompt
-+    /// would only wait behind it, and each later one too. In a chat somebody
-+    /// chose others may be at work, and nobody can say which it is.
-+    async fn outlasted(&self, entry: &Entry) -> bool {
++    /// Which chat to check for an agent whose run may have ended before
++    /// it did. In a chat somebody chose, others may be at work.
++    fn previous_agent(entry: &Entry) -> Option<String> {
 +        let (definition, log) = (entry.definition(), entry.log());
 +        let Work::Agent { agent } = &definition.target else {
-+            return false;
++            return None;
 +        };
-+        let chat = chat_of(&definition, &log, None).filter(|_| agent.session_id.is_none());
-+        let Some(chat) = chat else {
-+            return false;
-+        };
++        let chat = chat_of(&definition, &log, None).filter(|_| agent.session_id.is_none())?;
 +        // One whose end is not written down yet counts as well.
-+        let last = log.active.last().or(log.latest.as_ref());
-+        last.is_some_and(|run| {
-+            run.status != RunStatus::Ok && run.session_id.as_ref() == Some(&chat)
-+        }) && is_at_work(self.bus.as_ref(), &chat).await
++        let last = log.active.last().or(log.latest.as_ref())?;
++        (last.status != RunStatus::Ok && last.session_id.as_ref() == Some(&chat)).then_some(chat)
 +    }
 +
 +    /// A fire came while a run was in progress, or its agent was still at it.
@@ -8578,7 +9118,7 @@ index 8665d7cbe45..473684189f7 100644
                          let missed = gap(definition, log, instant(at - 1));
                          log.skipped(
                              at,
-@@ -1114,6 +1345,7 @@ impl Keeper {
+@@ -1114,6 +1344,7 @@ impl Keeper {
          // One that is only counted is told of here.
          let told = |run: &Run| run.at() == at && run.status == RunStatus::Skipped;
          if let Ok(true) = written
@@ -8586,7 +9126,7 @@ index 8665d7cbe45..473684189f7 100644
              && !entry.log().runs.iter().any(told)
          {
              self.ran(entry, &Run::new(id, RunStatus::Skipped, Some(at)));
-@@ -1176,15 +1408,45 @@ impl Keeper {
+@@ -1176,15 +1407,56 @@ impl Keeper {
              return;
          }
          if definition.missed == Missed::RunOnce && !definition.is_past_its_end(now_ms()) {
@@ -8612,16 +9152,27 @@ index 8665d7cbe45..473684189f7 100644
 +                let ready = async {
 +                    let patience = keeper.patience.grace.to_std().unwrap_or_default();
 +                    target_is_there(keeper.bus.as_ref(), &definition, patience).await;
++                    let mut waiting: Option<crate::chats::ChatWait> = None;
 +                    loop {
 +                        let turn = entry.turn.lock().await;
 +                        // Fires that pass meanwhile are left to this run too.
-+                        if entry.definition().overlap != Overlap::Skip
-+                            || !keeper.outlasted(&entry).await
-+                        {
++                        if entry.definition().overlap != Overlap::Skip {
++                            break turn;
++                        }
++                        let Some(chat) = Self::previous_agent(&entry) else {
++                            break turn;
++                        };
++                        // After a restart look at once, already listening.
++                        if waiting.as_ref().is_some_and(|w| w.session_id != chat) {
++                            waiting = None;
++                        }
++                        let changes =
++                            waiting.get_or_insert_with(|| keeper.bus.chat_changes().listen(&chat));
++                        if !is_at_work(keeper.bus.as_ref(), &chat).await {
 +                            break turn;
 +                        }
 +                        drop(turn);
-+                        tokio::time::sleep(AT_WORK_POLL).await;
++                        changes.wait(None).await;
 +                    }
 +                };
 +                let _turn = tokio::select! {
@@ -8635,7 +9186,7 @@ index 8665d7cbe45..473684189f7 100644
                  // A change writes the schedule, then off what this run was
                  // for, under `logging`: what it is for is taken under it too.
                  let due = {
-@@ -1211,9 +1473,223 @@ impl Keeper {
+@@ -1211,9 +1483,223 @@ impl Keeper {
              .await;
      }
  
@@ -8860,7 +9411,7 @@ index 8665d7cbe45..473684189f7 100644
      async fn run(
          self: &Arc<Self>,
          entry: &Arc<Entry>,
-@@ -1221,6 +1697,12 @@ impl Keeper {
+@@ -1221,6 +1707,12 @@ impl Keeper {
          give_up: DateTime<Utc>,
          due: Due,
      ) {
@@ -8873,7 +9424,7 @@ index 8665d7cbe45..473684189f7 100644
          let claim = self.claim(entry, &cause, give_up).await;
          // It is in the log by now. What passes during the run is another's.
          drop(due);
-@@ -1285,6 +1767,23 @@ impl Keeper {
+@@ -1285,6 +1777,23 @@ impl Keeper {
          Ok(())
      }
  
@@ -8897,7 +9448,7 @@ index 8665d7cbe45..473684189f7 100644
      /// Writes down that the run starts, before it does. A claim State may
      /// have written without saying so is tried again under the same id.
      async fn claim(
-@@ -1295,11 +1794,14 @@ impl Keeper {
+@@ -1295,11 +1804,14 @@ impl Keeper {
      ) -> Claim {
          let at = match cause {
              Cause::OnTime(at) | Cause::Late(at) => Some(*at),
@@ -8913,7 +9464,7 @@ index 8665d7cbe45..473684189f7 100644
          // Known before it is written: whoever makes up for lost time
          // meanwhile must not take it for a run nobody waits for.
          lock(&entry.alive).insert(run.id.clone());
-@@ -1311,11 +1813,26 @@ impl Keeper {
+@@ -1311,11 +1823,26 @@ impl Keeper {
              let held = self.as_stored(entry).await;
              let started_at = Some(now_ms());
              let decide = |definition: &Definition, log: &Log| {
@@ -8941,7 +9492,7 @@ index 8665d7cbe45..473684189f7 100644
                  // Also the one an earlier try wrote: the last fire of a
                  // schedule ends it.
                  let Some(at) = at.filter(|_| !log.holds(&run.id)) else {
-@@ -1344,9 +1861,16 @@ impl Keeper {
+@@ -1344,9 +1871,16 @@ impl Keeper {
              };
              let claimed = match held {
                  Ok(no_change) => {
@@ -8960,7 +9511,7 @@ index 8665d7cbe45..473684189f7 100644
                          .await;
                      // Whatever it decided is written: nothing is owed any more.
                      if written.is_ok() && run.late {
-@@ -1366,14 +1890,17 @@ impl Keeper {
+@@ -1366,14 +1900,17 @@ impl Keeper {
                  Ok(Some(run)) => {
                      // The try that State has, which may not be the last one.
                      let made = tries.iter().rev().find(|(at, _)| *at == run.started_at);
@@ -8980,7 +9531,7 @@ index 8665d7cbe45..473684189f7 100644
                      tracing::warn!(id = %entry.id, ?at, %error, "a fire was not run: State did not answer");
                      lock(&entry.alive).remove(&run.id);
                      return Claim::Missed { perhaps_written };
-@@ -1386,27 +1913,56 @@ impl Keeper {
+@@ -1386,27 +1923,56 @@ impl Keeper {
      async fn carry_out(self: &Arc<Self>, entry: &Arc<Entry>, cause: Cause, started: Started) {
          let Started {
              mut run,
@@ -9041,7 +9592,7 @@ index 8665d7cbe45..473684189f7 100644
              Outcome::Failed(why) => (RunStatus::Failed, Some(why)),
              Outcome::Blocked(why) => (RunStatus::Blocked, Some(why)),
              Outcome::Interrupted(why) => (RunStatus::Interrupted, Some(why)),
-@@ -1417,11 +1973,22 @@ impl Keeper {
+@@ -1417,11 +1983,22 @@ impl Keeper {
          tokio::spawn(async move { keeper.settle(&entry, run).await });
      }
  
@@ -9066,7 +9617,7 @@ index 8665d7cbe45..473684189f7 100644
                  log.settled(&run, one_by_one(definition))
              })
              .await
-@@ -1452,9 +2019,14 @@ impl Keeper {
+@@ -1452,9 +2029,14 @@ impl Keeper {
                   without its hyphens",
              );
          }
@@ -9081,7 +9632,7 @@ index 8665d7cbe45..473684189f7 100644
          if self.store() != Store::Ready {
              return Err(self.unavailable());
          }
-@@ -1462,7 +2034,9 @@ impl Keeper {
+@@ -1462,7 +2044,9 @@ impl Keeper {
          if chosen && let Some(there) = self.asked_before(&draft)? {
              return Ok(there);
          }
@@ -9092,7 +9643,7 @@ index 8665d7cbe45..473684189f7 100644
          if self.entries().len() >= MAX_SCHEDULES {
              return refuse(
                  codes::TOO_MANY_SCHEDULES,
-@@ -1538,6 +2112,7 @@ impl Keeper {
+@@ -1538,6 +2122,7 @@ impl Keeper {
                  let entry = Entry::new(definition, record, log, stored_log);
                  self.insert(entry.clone());
                  self.keep_time(&entry);
@@ -9100,7 +9651,7 @@ index 8665d7cbe45..473684189f7 100644
              }
              Err(why) => {
                  tracing::error!(%id, %why, "a saved schedule cannot run");
-@@ -1589,7 +2164,9 @@ impl Keeper {
+@@ -1589,7 +2174,9 @@ impl Keeper {
                  (held.value.clone(), held.stored.clone())
              });
              let stored = if lost { Value::Null } else { stored };
@@ -9110,7 +9661,7 @@ index 8665d7cbe45..473684189f7 100644
              let value = serde_json::to_value(&next).unwrap_or(Value::Null);
              let written = self
                  .records
-@@ -1622,12 +2199,44 @@ impl Keeper {
+@@ -1622,12 +2209,44 @@ impl Keeper {
                  }
                  continue;
              }
@@ -9155,7 +9706,7 @@ index 8665d7cbe45..473684189f7 100644
              for grant in [before.authority.as_ref(), sent].into_iter().flatten() {
                  self.release(grant);
              }
-@@ -1675,6 +2284,12 @@ impl Keeper {
+@@ -1675,6 +2294,12 @@ impl Keeper {
                  let before = entry.definition();
                  Entry::write(&entry.definition, definition, record);
                  self.keep_time(entry);
@@ -9168,7 +9719,7 @@ index 8665d7cbe45..473684189f7 100644
                  if let Some(authority) = &before.authority {
                      self.release(authority);
                  }
-@@ -1752,9 +2367,15 @@ impl Keeper {
+@@ -1752,9 +2377,15 @@ impl Keeper {
          wanted: Wanted,
      ) -> Outcomes<Written> {
          let sent = wanted.authority.clone().flatten();
@@ -9185,7 +9736,7 @@ index 8665d7cbe45..473684189f7 100644
          })
          .await
      }
-@@ -1772,6 +2393,7 @@ impl Keeper {
+@@ -1772,6 +2403,7 @@ impl Keeper {
      pub async fn resume(self: &Arc<Self>, id: &str, revision: Option<u64>) -> Outcomes<Written> {
          self.edit(id, "resumed", None, |stored, log| {
              same_revision(stored, revision)?;
@@ -9193,7 +9744,7 @@ index 8665d7cbe45..473684189f7 100644
              let on = Wanted {
                  enabled: Some(true),
                  ..Wanted::default()
-@@ -1784,16 +2406,26 @@ impl Keeper {
+@@ -1784,16 +2416,26 @@ impl Keeper {
      /// Has one fire not run, or run after all. The schedule stays at its
      /// revision: a change somebody is making to it is still over what they
      /// read.
@@ -9223,7 +9774,7 @@ index 8665d7cbe45..473684189f7 100644
                      .map_err(|refusal| *lock(&refused) = Some(refusal))
                      .ok()?
              })
-@@ -1827,6 +2459,7 @@ impl Keeper {
+@@ -1827,6 +2469,7 @@ impl Keeper {
              if entry.is_deleted() {
                  break;
              }
@@ -9231,7 +9782,7 @@ index 8665d7cbe45..473684189f7 100644
              let stored = Entry::read(&entry.definition, |held| held.stored.clone());
              let swap = self
                  .records
-@@ -1855,6 +2488,7 @@ impl Keeper {
+@@ -1855,6 +2498,7 @@ impl Keeper {
      async fn delete_broken(self: &Arc<Self>, mut broken: Broken) -> Outcomes<()> {
          let _goes = self.membership.lock().await;
          for _ in 0..SWAPS {
@@ -9239,7 +9790,7 @@ index 8665d7cbe45..473684189f7 100644
              let swap = self
                  .records
                  .swap(SCHEDULES, &broken.id, &broken.record, &Value::Null, true)
-@@ -1868,6 +2502,14 @@ impl Keeper {
+@@ -1868,6 +2512,14 @@ impl Keeper {
                  continue;
              }
              lock(&self.broken).remove(&broken.id);
@@ -9254,7 +9805,7 @@ index 8665d7cbe45..473684189f7 100644
              if let Some(authority) = broken.authority() {
                  self.release(&authority);
              }
-@@ -1896,6 +2538,14 @@ impl Keeper {
+@@ -1896,6 +2548,14 @@ impl Keeper {
          if let Some(authority) = &definition.authority {
              self.release(authority);
          }
@@ -9269,7 +9820,7 @@ index 8665d7cbe45..473684189f7 100644
          self.changed("deleted", entry);
          let keeper = self.clone();
          let entry = entry.clone();
-@@ -1909,7 +2559,8 @@ impl Keeper {
+@@ -1909,7 +2569,8 @@ impl Keeper {
      }
  
      /// Runs it now, whether or not it is enabled. Answers as soon as the run
@@ -9279,7 +9830,7 @@ index 8665d7cbe45..473684189f7 100644
      pub async fn run_now(
          self: &Arc<Self>,
          id: &str,
-@@ -1919,17 +2570,20 @@ impl Keeper {
+@@ -1919,17 +2580,20 @@ impl Keeper {
          if self.store() != Store::Ready {
              return Err(self.unavailable());
          }
@@ -9305,7 +9856,7 @@ index 8665d7cbe45..473684189f7 100644
                  return;
              };
              match keeper.claim(&entry, &cause, Utc::now()).await {
-@@ -2168,23 +2822,25 @@ fn missed_between(
+@@ -2168,23 +2832,25 @@ fn missed_between(
      })
  }
  
@@ -9471,7 +10022,7 @@ index 00000000000..58ab4b7aa74
 +    }
 +}
 diff --git a/cron/src/keeper/tests.rs b/cron/src/keeper/tests.rs
-index 12d099830c8..1cf12ad9b26 100644
+index 12d099830c8..636d809b10d 100644
 --- a/cron/src/keeper/tests.rs
 +++ b/cron/src/keeper/tests.rs
 @@ -10,9 +10,13 @@ use iii_sdk::errors::Error;
@@ -9506,7 +10057,15 @@ index 12d099830c8..1cf12ad9b26 100644
              connected: AtomicBool::new(true),
              targets: Mutex::default(),
              unlisted: AtomicBool::new(false),
-@@ -207,13 +214,25 @@ struct Worker {
+@@ -187,6 +194,7 @@ impl World {
+ 
+ /// One worker's connection to the world.
+ struct Wire {
++    changes: crate::bus::ChatChanges,
+     world: Arc<World>,
+     /// The worker was killed: nothing it was doing goes on.
+     dead: Arc<AtomicBool>,
+@@ -207,13 +215,26 @@ struct Worker {
  
  impl Worker {
      fn new(world: &Arc<World>) -> Self {
@@ -9524,6 +10083,7 @@ index 12d099830c8..1cf12ad9b26 100644
 +    fn made(world: &Arc<World>, patience: Patience, targets: SavedTargets) -> Self {
          let dead = Arc::new(AtomicBool::new(false));
          let wire = Wire {
++            changes: Default::default(),
              world: world.clone(),
              dead: dead.clone(),
          };
@@ -9533,7 +10093,18 @@ index 12d099830c8..1cf12ad9b26 100644
              dead,
          }
      }
-@@ -248,6 +267,11 @@ impl Bus for Wire {
+@@ -234,6 +255,10 @@ impl std::ops::Deref for Worker {
+ }
+ 
+ impl Bus for Wire {
++    fn chat_changes(&self) -> &crate::bus::ChatChanges {
++        &self.changes
++    }
++
+     fn call(&self, call: Outgoing) -> Answer<'_, Result<Value, Error>> {
+         let world = self.world.clone();
+         Box::pin(async move {
+@@ -248,6 +273,11 @@ impl Bus for Wire {
                  if id == "cron::state::compare-and-set" && call.payload["scope"] == SCHEDULES {
                      drop(world.on_the_way.lock().await);
                  }
@@ -9545,7 +10116,7 @@ index 12d099830c8..1cf12ad9b26 100644
                  let state = *lock(&world.state);
                  return match state {
                      StateIs::Up => world.answer_of_state(&id, &call.payload),
-@@ -314,11 +338,17 @@ fn patience() -> Patience {
+@@ -314,11 +344,17 @@ fn patience() -> Patience {
      Patience {
          grace: TimeDelta::seconds(4),
          starting: Duration::from_millis(600),
@@ -9564,7 +10135,7 @@ index 12d099830c8..1cf12ad9b26 100644
      until("State is found", || worker.store() == Store::Ready).await;
      worker
  }
-@@ -1067,6 +1097,183 @@ async fn a_schedule_runs_by_hand_once_at_a_time_paused_or_not() {
+@@ -1067,6 +1103,183 @@ async fn a_schedule_runs_by_hand_once_at_a_time_paused_or_not() {
      keeper.shutdown();
  }
  
@@ -9873,10 +10444,10 @@ index 1c5f3d2280b..a3c70dc26f6 100644
 +}
 diff --git a/cron/src/keeper/tests/overtime.rs b/cron/src/keeper/tests/overtime.rs
 new file mode 100644
-index 00000000000..926cfcc9687
+index 00000000000..7ce5a807f54
 --- /dev/null
 +++ b/cron/src/keeper/tests/overtime.rs
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,207 @@
 +//! A run whose time is up while its agent goes on, waiting for a permission
 +//! for instance.
 +
@@ -10049,6 +10620,40 @@ index 00000000000..926cfcc9687
 +        assert_eq!(sent(&world), 0);
 +        keeper.shutdown();
 +    }
++}
++
++#[tokio::test(start_paused = true)]
++async fn a_restart_checks_at_once_and_a_late_run_hears_when_to_ask_again() {
++    let world = World::new();
++    stands(&world, "running");
++    world.serves(SEND, Duration::ZERO, Ok(Value::Null));
++    let once = Wanted {
++        missed: Some(Missed::RunOnce),
++        expression: Some(HOURLY.into()),
++        ..asking()
++    };
++    let id = left_behind(&world, once, TimeDelta::hours(2), None);
++    let chat = format!("cron-{id}");
++    tamper(&world, &runs_of(&id), &id, |record| {
++        record["latest"] = json!({"id": "old", "status": "failed", "session_id": chat});
++    });
++    let from = tokio::time::Instant::now();
++    let keeper = start(&world).await;
++    until("the first look", || !world.calls_of(STATUS).is_empty()).await;
++    keeper
++        .bus
++        .chat_changes()
++        .signal(&chat, crate::chats::TURN_COMPLETED);
++    until("it asks again", || world.calls_of(STATUS).len() == 2).await;
++    assert_eq!(sent(&world), 0);
++    stands(&world, "completed");
++    keeper
++        .bus
++        .chat_changes()
++        .signal(&chat, crate::chats::TURN_COMPLETED);
++    until("it sends the late prompt", || sent(&world) == 1).await;
++    assert!(from.elapsed() < Duration::from_secs(5));
++    keeper.shutdown();
 +}
 diff --git a/cron/src/keeper/tests/signed.rs b/cron/src/keeper/tests/signed.rs
 new file mode 100644
@@ -10903,10 +11508,10 @@ index 00000000000..08bc5f9dfc1
 +}
 diff --git a/cron/src/keeper/tests/waits.rs b/cron/src/keeper/tests/waits.rs
 new file mode 100644
-index 00000000000..ead2ae5708c
+index 00000000000..1ac43c00e79
 --- /dev/null
 +++ b/cron/src/keeper/tests/waits.rs
-@@ -0,0 +1,1014 @@
+@@ -0,0 +1,1064 @@
 +//! A schedule whose model is at its usage limit.
 +
 +use super::*;
@@ -11020,6 +11625,56 @@ index 00000000000..ead2ae5708c
 +    let id = create(&keeper, wanted).await;
 +    passed(&keeper, &id, 1).await;
 +    (keeper, id, at)
++}
++
++#[tokio::test(start_paused = true)]
++async fn changes_together_mean_one_check_and_a_pause_ends_the_wait_at_once() {
++    let world = with_limits(used_up(in_an_hour()));
++    let once = Wanted {
++        missed: Some(Missed::RunOnce),
++        ..waking(HOURLY)
++    };
++    let id = left_behind(&world, once, TimeDelta::hours(2), None);
++    let keeper = start(&world).await;
++    until("it waits", || waiting(&keeper, &id).is_some()).await;
++    let checks = || world.calls_of(LIMITS).len();
++    assert_eq!(checks(), 1);
++    let changes = keeper.bus.chat_changes();
++    let start = tokio::time::Instant::now();
++    changes.model_changed();
++    tokio::time::sleep(Duration::from_millis(50)).await;
++    for _ in 1..50 {
++        changes.model_changed();
++    }
++    assert_eq!(checks(), 1);
++    until("one more check", || checks() == 2).await;
++    assert!(start.elapsed() < patience().look.to_std().unwrap());
++    tokio::time::sleep(Duration::from_millis(150)).await;
++    assert_eq!((checks(), sent(&world)), (2, 0));
++    assert!(waiting(&keeper, &id).is_some());
++
++    // Another burst while the harness is answering asks once, after it answers.
++    let slow = Duration::from_secs(1);
++    world.serves(LIMITS, slow, Ok(used_up(in_an_hour())));
++    changes.model_changed();
++    until("the slow check starts", || checks() == 3).await;
++    for _ in 0..50 {
++        changes.model_changed();
++    }
++    tokio::time::sleep(slow / 2).await;
++    assert_eq!(checks(), 3);
++    says(&world, used_up(in_an_hour()));
++    until("it checks once more", || checks() == 4).await;
++
++    changes.model_changed();
++    let paused = keeper.pause(&id).await.unwrap();
++    assert!(paused.kept.waiting().is_none());
++    assert!(lock(&keeper.entry(&id).unwrap().waits).task.is_none());
++    lifted(&world);
++    changes.model_changed();
++    a_while().await;
++    assert_eq!((checks(), sent(&world)), (4, 0));
++    keeper.shutdown();
 +}
 +
 +#[tokio::test(flavor = "multi_thread")]
@@ -11923,10 +12578,10 @@ index 00000000000..ead2ae5708c
 +}
 diff --git a/cron/src/keeper/waits.rs b/cron/src/keeper/waits.rs
 new file mode 100644
-index 00000000000..cf8ee978aab
+index 00000000000..78ac6413665
 --- /dev/null
 +++ b/cron/src/keeper/waits.rs
-@@ -0,0 +1,441 @@
+@@ -0,0 +1,406 @@
 +//! A schedule whose model cannot work waits, says so, and then runs once.
 +//!
 +//! **No run waits.** A fire asks first ([`ready`]). Is the model at its limit,
@@ -11934,16 +12589,19 @@ index 00000000000..cf8ee978aab
 +//! nothing is claimed. The fires after it join it there.
 +//!
 +//! **One run is owed.** A task of the schedule's own looks when the time comes,
-+//! and once a minute before that: the limit may be lifted early. The run is
++//! on news of a change, and less and less often in between. The run is
 +//! claimed as any other, by the compare-and-set that ends the wait, so a
 +//! restart in between finds the one or the other.
 +
 +use tokio::sync::oneshot;
 +
++mod checks;
++
 +use super::*;
 +use crate::definition::Work;
 +use crate::log::Waiting;
 +use crate::ready::{self, Answer, Wait};
++use checks::Checks;
 +
 +/// How long until the next try when nobody names a time, from the first one on,
 +/// in minutes. The last one again and again.
@@ -12020,28 +12678,6 @@ index 00000000000..cf8ee978aab
 +    begins: Option<Waiting>,
 +) -> Option<Log> {
 +    log.held(at, gap(definition, log, instant(at - 1)), begins)
-+}
-+
-+/// When a schedule that waits `until` then looks next: a moment after that, or
-+/// at the next whole minute, which may be before. `turn` is how long it leaves
-+/// to the ones that waited longer. Did it look since its time came, and could
-+/// not start, the minute counts.
-+fn next_look(
-+    until: DateTime<Utc>,
-+    turn: TimeDelta,
-+    looked: DateTime<Utc>,
-+    now: DateTime<Utc>,
-+    patience: &Patience,
-+) -> DateTime<Utc> {
-+    let every = patience.look.num_milliseconds().max(1);
-+    let past = now.timestamp_millis().rem_euclid(every);
-+    let minute = now + TimeDelta::milliseconds(every - past) + turn;
-+    let due = until + patience.after;
-+    // Between the two the chats at the same limit carry on: they go first.
-+    if due <= looked || minute < until {
-+        return minute;
-+    }
-+    due.max(now) + turn
 +}
 +
 +impl Keeper {
@@ -12151,27 +12787,36 @@ index 00000000000..cf8ee978aab
 +    /// and looks before anything else: what it runs, or where, may be another by
 +    /// now.
 +    pub(super) fn keep_waiting(self: &Arc<Self>, entry: &Arc<Entry>, at_once: bool) {
++        let mut clock = lock(&entry.waits);
 +        if entry.log().waiting.is_none() {
 +            return;
 +        }
-+        let mut clock = lock(&entry.waits);
 +        // It goes on: started over by each fire that joins, it would never come
 +        // to look.
 +        if !at_once && clock.task.is_some() {
 +            return;
 +        }
 +        clock.nth += 1;
-+        let task = tokio::spawn(self.clone().wait_out(entry.clone(), clock.nth, at_once));
++        let checks = Checks::new(self.bus.chat_changes(), &self.patience);
++        let task = tokio::spawn(
++            self.clone()
++                .wait_out(entry.clone(), clock.nth, at_once, checks),
++        );
 +        if let Some(before) = clock.task.replace(task) {
 +            before.abort();
 +        }
 +    }
 +
 +    /// Looks again and again whether the run can start, until nothing is owed.
-+    async fn wait_out(self: Arc<Self>, entry: Arc<Entry>, nth: u64, mut at_once: bool) {
++    async fn wait_out(
++        self: Arc<Self>,
++        entry: Arc<Entry>,
++        nth: u64,
++        mut at_once: bool,
++        mut checks: Checks,
++    ) {
 +        // Every schedule is there before they are put in a line.
 +        drop(self.membership.lock().await);
-+        let mut looked = DateTime::<Utc>::MIN_UTC;
 +        loop {
 +            let waiting = entry.log().waiting.clone();
 +            let Some(waiting) = waiting.filter(|_| !entry.is_deleted()) else {
@@ -12182,11 +12827,10 @@ index 00000000000..cf8ee978aab
 +            };
 +            if !at_once {
 +                let until = instant(waiting.until.unwrap_or_default());
-+                let turn = self.turn_after(&self.longer(&entry, &waiting));
-+                let next = next_look(until, turn, looked, Utc::now(), &self.patience);
-+                let _ = sleep_until(Utc::now, next).await;
++                let turn = || self.turn_after(&self.longer(&entry, &waiting));
++                checks.wait(Utc::now, until, turn, &self.patience).await;
 +            }
-+            looked = Utc::now();
++            checks.looked = Utc::now();
 +            let (keeper, entry) = (self.clone(), entry.clone());
 +            let (clock, done) = oneshot::channel();
 +            // On its own: a clock that starts over does not stop a claim, or
@@ -12287,7 +12931,7 @@ index 00000000000..cf8ee978aab
 +            // The time it was told stands: the harness may be restarting too.
 +            Answer::Unknown => waiting.until.is_none_or(|until| until <= now_ms()),
 +            Answer::Wait(wait) => {
-+                // Not written: it asks again in a minute.
++                // Not written: the next check asks again.
 +                let _ = self
 +                    .write_log(entry, on_disk, |definition, log| {
 +                        if definition.target != target {
@@ -12343,36 +12987,161 @@ index 00000000000..cf8ee978aab
 +        let after = put_off(&told, &unnamed, now + 7).unwrap();
 +        assert_eq!(after.until, Some(now + 7 + 2 * MINUTE));
 +    }
++}
+diff --git a/cron/src/keeper/waits/checks.rs b/cron/src/keeper/waits/checks.rs
+new file mode 100644
+index 00000000000..f6461ac9997
+--- /dev/null
++++ b/cron/src/keeper/waits/checks.rs
+@@ -0,0 +1,135 @@
++//! When to ask the harness again while a schedule waits for its model.
 +
-+    #[test]
-+    fn it_looks_every_minute_and_a_moment_after_its_time() {
-+        let patience = Patience::default();
-+        let at = |ms: i64| instant(1_700_000_040_000 + ms);
-+        let never = DateTime::<Utc>::MIN_UTC;
-+        let look = |until: i64, turn: i64, looked: DateTime<Utc>, now: i64| {
-+            let turn = TimeDelta::seconds(turn);
-+            let next = next_look(at(until), turn, looked, at(now), &patience);
-+            (next - at(0)).num_milliseconds()
++use chrono::{DateTime, TimeDelta, Utc};
++use tokio::sync::watch;
++
++use crate::chats::ChatChanges;
++use crate::keeper::{Patience, sleep_until};
++
++pub(super) struct Checks {
++    changes: watch::Receiver<()>,
++    delay: TimeDelta,
++    pub(super) looked: DateTime<Utc>,
++}
++
++impl Checks {
++    pub(super) fn new(chats: &ChatChanges, patience: &Patience) -> Self {
++        Self {
++            changes: chats.models(),
++            delay: patience.look,
++            looked: DateTime::<Utc>::MIN_UTC,
++        }
++    }
++
++    pub(super) async fn wait(
++        &mut self,
++        now: impl Fn() -> DateTime<Utc>,
++        until: DateTime<Utc>,
++        turn: impl Fn() -> TimeDelta,
++        patience: &Patience,
++    ) {
++        // Give chats the first moments after the limit. Once we checked
++        // then, a failed write must not have us try again without a pause.
++        let due = until + patience.after;
++        let next = |at: DateTime<Utc>, delay: TimeDelta, apart: TimeDelta| {
++            let check = at + delay + apart;
++            if due > self.looked && check >= until {
++                due.max(at) + turn()
++            } else {
++                check
++            }
 +        };
-+        assert_eq!(at(0).timestamp() % 60, 0);
-+        // Long before: the next whole minute, one after the other.
-+        assert_eq!(look(10 * MINUTE, 0, never, 20_000), MINUTE);
-+        assert_eq!(look(10 * MINUTE, 6, never, 20_000), MINUTE + 6_000);
-+        // The minute it is due, it leaves the first moment to the chats.
-+        assert_eq!(look(MINUTE, 0, never, 20_000), MINUTE + 10_000);
-+        assert_eq!(look(MINUTE, 6, never, 20_000), MINUTE + 16_000);
-+        // Its time passed while nothing ran: now, one after the other.
-+        assert_eq!(look(-MINUTE, 0, never, 20_000), 20_000);
-+        assert_eq!(look(-MINUTE, 6, never, 20_000), 26_000);
-+        // It looked, and State did not answer.
-+        assert_eq!(look(0, 0, at(10_500), 11_000), MINUTE);
++        // Stagger the first checks. Later ones are already that far apart.
++        let first = self.looked == DateTime::<Utc>::MIN_UTC;
++        let regular = next(
++            now(),
++            self.delay,
++            if first { turn() } else { TimeDelta::zero() },
++        );
++        tokio::select! {
++            biased;
++            Ok(()) = self.changes.changed() => {
++                // Count everything up to the check as one change. A change
++                // during the check itself stays unread until the next wait.
++                let at = now();
++                let soon = next(at, TimeDelta::milliseconds(100), turn()).min(regular);
++                tokio::time::sleep((soon - at).to_std().unwrap_or_default()).await;
++                self.changes.mark_unchanged();
++                self.delay = patience.look;
++            }
++            _ = sleep_until(&now, regular) => {
++                self.delay = (self.delay * 2).min(patience.look * 5);
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use tokio::time::Instant;
++
++    fn clock() -> impl Fn() -> DateTime<Utc> {
++        let start = Instant::now();
++        move || DateTime::UNIX_EPOCH + TimeDelta::from_std(start.elapsed()).unwrap()
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn four_hours_without_news() {
++        let patience = Patience::default();
++        let chats = ChatChanges::default();
++        let mut checks = Checks::new(&chats, &patience);
++        let now = clock();
++        let until = now() + TimeDelta::hours(4);
++        let mut count = 0;
++        for minute in [1, 3, 7].into_iter().chain((12..240).step_by(5)) {
++            checks.wait(&now, until, TimeDelta::zero, &patience).await;
++            checks.looked = now();
++            count += 1;
++            assert_eq!(now().timestamp(), minute * 60);
++        }
++        assert_eq!(count, 49);
++        checks.wait(&now, until, TimeDelta::zero, &patience).await;
++        assert_eq!(now().timestamp(), 4 * 3600 + 10);
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn news_brings_the_check_forward_in_turn_and_resets_the_interval() {
++        let patience = Patience::default();
++        let chats = ChatChanges::default();
++        let mut checks = Checks::new(&chats, &patience);
++        let now = clock();
++        let until = now() + TimeDelta::hours(1);
++        let turn = || patience.apart * 2;
++        checks.wait(&now, until, turn, &patience).await;
++        checks.looked = now();
++        assert_eq!(now().timestamp(), 66);
++
++        chats.model_changed();
++        checks.wait(&now, until, turn, &patience).await;
++        assert_eq!((now() - checks.looked).num_seconds(), 6);
++        checks.looked = now();
++        checks.wait(&now, until, turn, &patience).await;
++        assert_eq!((now() - checks.looked).num_seconds(), 60);
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn the_time_it_waits_for_stands_even_with_news_and_after_a_restart() {
++        let patience = Patience::default();
++        let chats = ChatChanges::default();
++        let mut checks = Checks::new(&chats, &patience);
++        let now = clock();
++        let turn = || patience.apart * 2;
++        let until = now() + TimeDelta::seconds(1);
++        chats.model_changed();
++        checks.wait(&now, until, turn, &patience).await;
++        assert_eq!(now().timestamp(), 17);
++        // The write failed. Wait for the next check instead of spinning.
++        checks.looked = now();
++        checks.wait(&now, until, turn, &patience).await;
++        assert_eq!(now().timestamp(), 77);
++        let mut restarted = Checks::new(&chats, &patience);
++        restarted.wait(&now, until, turn, &patience).await;
++        assert_eq!(now().timestamp(), 83);
 +    }
 +}
 diff --git a/cron/src/lib.rs b/cron/src/lib.rs
-index 80c8a576d79..1d678719c9e 100644
+index 80c8a576d79..0f07642aa1a 100644
 --- a/cron/src/lib.rs
 +++ b/cron/src/lib.rs
-@@ -11,11 +11,17 @@ pub mod manage;
+@@ -2,6 +2,7 @@ pub mod agents;
+ pub mod boot;
+ pub mod bus;
+ pub mod cadence;
++mod chats;
+ pub mod definition;
+ pub mod describe;
+ pub mod fire;
+@@ -11,11 +12,17 @@ pub mod manage;
  pub mod manifest;
  pub mod native_ui;
  pub mod on_tick;
@@ -13191,7 +13960,7 @@ index 0090af47139..6c9863e76bb 100644
 +    }
 +}
 diff --git a/cron/src/manage.rs b/cron/src/manage.rs
-index 11546dba75c..73db208d5f9 100644
+index 11546dba75c..02272bab98b 100644
 --- a/cron/src/manage.rs
 +++ b/cron/src/manage.rs
 @@ -12,12 +12,13 @@ use schemars::JsonSchema;
@@ -13209,7 +13978,7 @@ index 11546dba75c..73db208d5f9 100644
  use crate::reader::{self, SESSION_STAMP};
  use crate::schedules::{self, Origin, Owner, ScheduleRow, Schedules, owner_of, refused};
  use crate::titles;
-@@ -33,28 +34,47 @@ pub const DELETE_FN: &str = "cron::schedules::delete";
+@@ -33,28 +34,48 @@ pub const DELETE_FN: &str = "cron::schedules::delete";
  pub const RUN_FN: &str = "cron::schedules::run";
  pub const RUNS_LIST_FN: &str = "cron::runs::list";
  
@@ -13255,7 +14024,8 @@ index 11546dba75c..73db208d5f9 100644
       cron::schedules::create } -> { schedule, durable }. max_fires: null and expires_at: null take \
 -     the limit away. With revision, it fails with REVISION_CONFLICT when the schedule changed \
 -     since it was read.";
-+     the limit away. An agent update keeps omitted each_run and quiet unless you choose a chat with session_id. \
++     the limit away. An agent update keeps omitted harness, each_run and quiet unless you choose a chat with session_id. \
++     Send harness: 'iii' to return to iii's own agent. \
 +     at with an offset needs timezone, and missed and overlap stay as they are: \
 +     send 'run_once' and 'queue' with it for a time that must not be lost. An agent target that omits only_if keeps its check. Use only_if: null to \
 +     remove it. Switching to a function target also drops the check. With revision, \
@@ -13268,7 +14038,7 @@ index 11546dba75c..73db208d5f9 100644
  
  pub const RESUME_DESCRIPTION: &str = "Have a paused schedule fire again, from its next time on: { id, revision? } -> { schedule, \
       durable }. What passed while it was paused was not missed. With revision, it fails with \
-@@ -67,41 +87,46 @@ pub const SKIP_DESCRIPTION: &str = "Have a saved schedule not run at its next ti
+@@ -67,41 +88,46 @@ pub const SKIP_DESCRIPTION: &str = "Have a saved schedule not run at its next ti
       schedule is paused, TOO_LATE once it has come.";
  
  pub const DELETE_DESCRIPTION: &str = "Delete a saved schedule and its history: { id } -> { deleted: true, id }. A run in progress \
@@ -13332,7 +14102,7 @@ index 11546dba75c..73db208d5f9 100644
  /// Fields a request does not have. A mistyped one is refused rather than
  /// ignored: a schedule would be saved with another time than the one asked
  /// for. The engine adds fields of its own, whose names start with `_`.
-@@ -164,13 +189,26 @@ pub fn update_request(sent: Value) -> Result<UpdateRequest, Error> {
+@@ -164,13 +190,26 @@ pub fn update_request(sent: Value) -> Result<UpdateRequest, Error> {
  }
  
  impl CreateRequest {
@@ -13361,7 +14131,7 @@ index 11546dba75c..73db208d5f9 100644
          let created_by = if self.authority.is_some() {
              "agent".to_string()
          } else {
-@@ -180,8 +218,9 @@ impl CreateRequest {
+@@ -180,8 +219,9 @@ impl CreateRequest {
                  .unwrap_or_else(|| "unknown".to_string())
          };
          let wanted = Wanted {
@@ -13372,7 +14142,7 @@ index 11546dba75c..73db208d5f9 100644
              timezone: self.timezone,
              target: Some(self.target),
              enabled: self.enabled,
-@@ -192,11 +231,30 @@ impl CreateRequest {
+@@ -192,11 +232,30 @@ impl CreateRequest {
              expires_at: Some(self.expires_at),
              authority: Some(self.authority.map(|by| by.of_session(session))),
          };
@@ -13404,7 +14174,7 @@ index 11546dba75c..73db208d5f9 100644
      /// Whether what the schedule calls after it has an authority of its own,
      /// or the one it had.
      fn answers(&self) -> bool {
-@@ -207,8 +265,10 @@ impl UpdateRequest {
+@@ -207,8 +266,10 @@ impl UpdateRequest {
      }
  
      /// The change it asks the keeper for.
@@ -13417,7 +14187,7 @@ index 11546dba75c..73db208d5f9 100644
              name: self.name,
              expression: self.expression,
              timezone: self.timezone,
-@@ -222,8 +282,26 @@ impl UpdateRequest {
+@@ -222,8 +283,26 @@ impl UpdateRequest {
              authority: self
                  .authority
                  .map(|sent| sent.map(|by| by.of_session(session))),
@@ -13445,7 +14215,7 @@ index 11546dba75c..73db208d5f9 100644
  }
  
  fn refuse_unknown(unknown: &Unknown) -> Result<(), Error> {
-@@ -245,6 +323,7 @@ fn refuse_unknown_but_authority(mut unknown: Unknown) -> Result<(), Error> {
+@@ -245,6 +324,7 @@ fn refuse_unknown_but_authority(mut unknown: Unknown) -> Result<(), Error> {
  
  #[derive(Debug, Clone, Deserialize, JsonSchema)]
  pub struct CreateRequest {
@@ -13453,7 +14223,7 @@ index 11546dba75c..73db208d5f9 100644
      /// An id for it, so that asking again after an answer that was lost does
      /// not make two: 32 hexadecimal digits in lower case, a new UUID without
      /// its hyphens. Default one made here.
-@@ -253,8 +332,16 @@ pub struct CreateRequest {
+@@ -253,8 +333,16 @@ pub struct CreateRequest {
      /// What to call it, up to 120 characters.
      pub name: String,
      /// Cron expression (6 fields: sec min hour day month weekday; a 7th year
@@ -13472,7 +14242,7 @@ index 11546dba75c..73db208d5f9 100644
      /// The IANA timezone the expression is read in. Default UTC.
      #[serde(default)]
      pub timezone: Option<String>,
-@@ -264,10 +351,11 @@ pub struct CreateRequest {
+@@ -264,10 +352,11 @@ pub struct CreateRequest {
      #[serde(default)]
      pub enabled: Option<bool>,
      /// What to do about fires that passed while the engine was off. Default
@@ -13486,7 +14256,7 @@ index 11546dba75c..73db208d5f9 100644
      #[serde(default)]
      pub overlap: Option<Overlap>,
      /// How long a run may take. Default 10 minutes, an hour for an agent; at
-@@ -296,6 +384,8 @@ pub struct CreateRequest {
+@@ -296,6 +385,8 @@ pub struct CreateRequest {
  
  #[derive(Debug, Clone, Deserialize, JsonSchema)]
  pub struct UpdateRequest {
@@ -13495,7 +14265,7 @@ index 11546dba75c..73db208d5f9 100644
      pub id: String,
      /// The revision the change was made over: refused when it is another by
      /// now.
-@@ -305,6 +395,11 @@ pub struct UpdateRequest {
+@@ -305,6 +396,11 @@ pub struct UpdateRequest {
      pub name: Option<String>,
      #[serde(default)]
      pub expression: Option<String>,
@@ -13507,7 +14277,7 @@ index 11546dba75c..73db208d5f9 100644
      #[serde(default)]
      pub timezone: Option<String>,
      #[serde(default)]
-@@ -490,6 +585,9 @@ fn without_pid(name: &str) -> &str {
+@@ -490,6 +586,9 @@ fn without_pid(name: &str) -> &str {
  /// checked. Agents cannot write it.
  const CHECKED_STAMP: &str = "__harness_schedule_checked";
  
@@ -13517,7 +14287,7 @@ index 11546dba75c..73db208d5f9 100644
  /// The chat of the agent whose call this is. `None` for anybody else: the
  /// apps, the CLI, another worker.
  ///
-@@ -594,7 +692,7 @@ impl Manager {
+@@ -594,7 +693,7 @@ impl Manager {
          refuse_unknown(&request.unknown)?;
          let viewer = schedules::viewer(request.viewer_timezone.as_deref())?;
          let id = request.id.clone();
@@ -13526,7 +14296,7 @@ index 11546dba75c..73db208d5f9 100644
          let written = self.keeper.create(id, wanted, created_by).await?;
          self.answer(written, viewer)
      }
-@@ -607,7 +705,7 @@ impl Manager {
+@@ -607,7 +706,7 @@ impl Manager {
          let (id, revision) = (request.id.clone(), request.revision);
          let written = self
              .keeper
@@ -13535,7 +14305,7 @@ index 11546dba75c..73db208d5f9 100644
              .await?;
          self.answer(written, viewer)
      }
-@@ -655,7 +753,9 @@ impl Manager {
+@@ -655,7 +754,9 @@ impl Manager {
                  redacted: false,
              });
          }
@@ -13546,7 +14316,7 @@ index 11546dba75c..73db208d5f9 100644
          let runs = log.active.iter().rev().chain(&log.runs).cloned().collect();
          let (runs, next) = page(runs, before, limit);
          Ok(RunsResponse {
-@@ -687,9 +787,18 @@ pub fn register(
+@@ -687,9 +788,18 @@ pub fn register(
              let manager = manager.clone();
              reader::serve(iii, $id, $description, move |sent: Sent<$kind>| {
                  let $manager = manager.clone();
@@ -13567,7 +14337,7 @@ index 11546dba75c..73db208d5f9 100644
                  }
              })
          }};
-@@ -820,6 +929,70 @@ mod tests {
+@@ -820,6 +930,70 @@ mod tests {
          assert_eq!(given.authority, Some(Some(grant)));
      }
  
@@ -17953,6 +18723,146 @@ index 00000000000..6caa352295b
 +  }, [ticking])
 +  return now
 +}
+diff --git a/cron/ui/src/lib/api.test.ts b/cron/ui/src/lib/api.test.ts
+index 386e6d0b21d..b1b89850fcd 100644
+--- a/cron/ui/src/lib/api.test.ts
++++ b/cron/ui/src/lib/api.test.ts
+@@ -39,7 +39,7 @@ describe('createSchedule', () => {
+     expect(scheduleSessionAllow('state::get')).toContain('state::get')
+ 
+     const { host, call } = fakeHost({ 'harness::send': () => ({ session_id: 's1' }) })
+-    await createSchedule(host, { title: 't', instruction: 'i', model: 'm', target: 'state::get' })
++    await createSchedule(host, { sessionId: 's1', title: 't', instruction: 'i', model: 'm', target: 'state::get' })
+     const payload = call.mock.calls[0][1] as { options: { functions: { allow: string[] } } }
+     expect(payload.options.functions.allow).toEqual([
+       'harness::observe',
+diff --git a/cron/ui/src/lib/api.ts b/cron/ui/src/lib/api.ts
+index ac35b5100af..fbec65724bc 100644
+--- a/cron/ui/src/lib/api.ts
++++ b/cron/ui/src/lib/api.ts
+@@ -321,9 +321,10 @@ export function scheduleSessionAllow(target?: string): string[] {
+     operator asked for this by pressing the button. */
+ export async function createSchedule(
+   host: Host,
+-  input: { title: string; instruction: string; model: string; target?: string },
++  input: { sessionId: string; title: string; instruction: string; model: string; target?: string },
+ ): Promise<string> {
+   const response = await host.iii.call('harness::send', {
++    session_id: input.sessionId,
+     message: input.instruction,
+     model: input.model,
+     session: {
+diff --git a/cron/ui/src/lib/own-chat.test.ts b/cron/ui/src/lib/own-chat.test.ts
+new file mode 100644
+index 00000000000..f4f7c5e3779
+--- /dev/null
++++ b/cron/ui/src/lib/own-chat.test.ts
+@@ -0,0 +1,63 @@
++import type { Host } from '@iii-dev/console-ui'
++import { beforeEach, expect, it, vi } from 'vitest'
++import { ownChat } from './own-chat'
++
++const allowed: string[] = []
++vi.mock('./api', async (load) => ({
++  ...(await load<object>()),
++  allowScheduleCalls: async (_host: Host, sessionId: string) => void allowed.push(sessionId),
++}))
++
++const request = { title: 'Morning check', instruction: 'i', model: 'm' }
++type Send = { session_id: string; session: { title: string } }
++
++function page(send: (payload: Send) => Promise<unknown>) {
++  const opened: string[] = []
++  const sent: Send[] = []
++  const call = async (_id: string, payload: Send) => {
++    sent.push(payload)
++    return send(payload)
++  }
++  return { ...ownChat({ iii: { call } } as unknown as Host, (id) => opened.push(id)), opened, sent }
++}
++
++beforeEach(() => {
++  allowed.length = 0
++})
++
++it('gives the permission once, to the chat it named, as soon as that exists', async () => {
++  const chat = page(async ({ session_id }) => {
++    expect(chat.created('s-other')).toBe(false)
++    expect(chat.created(session_id)).toBe(true)
++    expect(allowed).toEqual([session_id])
++    return { session_id }
++  })
++  const sessionId = await chat.start(request)
++  expect(chat.sent[0]).toMatchObject({ session_id: sessionId, session: { title: 'Morning check' } })
++  expect(chat.created(sessionId)).toBe(false)
++  expect(allowed).toEqual([sessionId])
++  expect(new Set(chat.opened)).toEqual(new Set([sessionId]))
++})
++
++it('gives it after the send when nobody told that the chat was made', async () => {
++  const chat = page(async ({ session_id }) => ({ session_id }))
++  const sessionId = await chat.start(request)
++  expect(allowed).toEqual([sessionId])
++  expect(chat.opened).toEqual([sessionId])
++})
++
++it('leaves nothing behind when the schedule could not be sent', async () => {
++  const chat = page(async () => {
++    throw new Error('no model')
++  })
++  await expect(chat.start(request)).rejects.toThrow('no model')
++  expect(chat.created(chat.sent[0].session_id)).toBe(false)
++  expect(chat.created('s-next')).toBe(false)
++  expect(allowed).toEqual([])
++  expect(chat.opened).toEqual([])
++})
++
++it('names another chat for each send', async () => {
++  const chat = page(async ({ session_id }) => ({ session_id }))
++  expect(await chat.start(request)).not.toBe(await chat.start(request))
++})
+diff --git a/cron/ui/src/lib/own-chat.ts b/cron/ui/src/lib/own-chat.ts
+new file mode 100644
+index 00000000000..e421af3d85a
+--- /dev/null
++++ b/cron/ui/src/lib/own-chat.ts
+@@ -0,0 +1,36 @@
++import type { Host } from '@iii-dev/console-ui'
++import { newId } from '../saved/draft'
++import { allowScheduleCalls, createSchedule } from './api'
++
++type Request = Omit<Parameters<typeof createSchedule>[1], 'sessionId'>
++
++/** The chat a new schedule is made in. The page names it before the send, so
++    it knows that chat when it is made and can allow its two calls. A schedule
++    that couldn't be sent leaves nothing behind for the next chat. */
++export function ownChat(host: Host, open: (sessionId: string) => void) {
++  let awaited: string | null = null
++  /** `session::on-created` named a chat. `harness::send` resolves only when the
++      whole turn is done: this is the moment worth following, and the last one
++      before the turn's first call meets the approval gate. */
++  const created = (sessionId: string | undefined): boolean => {
++    if (!sessionId || sessionId !== awaited) return false
++    awaited = null
++    void allowScheduleCalls(host, sessionId)
++    open(sessionId)
++    return true
++  }
++  const start = async (request: Request): Promise<string> => {
++    const own = `cron-ui-${newId()}`
++    awaited = own
++    try {
++      const sessionId = await createSchedule(host, { ...request, sessionId: own })
++      // Usually the observer got there first; this covers a session-manager
++      // that does not host session::on-created.
++      if (!created(sessionId)) open(sessionId)
++      return sessionId
++    } finally {
++      if (awaited === own) awaited = null
++    }
++  }
++  return { created, start }
++}
 diff --git a/cron/ui/src/lib/schedules.test.ts b/cron/ui/src/lib/schedules.test.ts
 new file mode 100644
 index 00000000000..96810521183
@@ -18747,10 +19657,10 @@ index 00000000000..87ae1e4c37c
 +  expect(document.body.textContent).toContain('reminder')
 +})
 diff --git a/cron/ui/src/page/index.tsx b/cron/ui/src/page/index.tsx
-index efcfda9c503..46b1938e5a6 100644
+index efcfda9c503..53c917462c8 100644
 --- a/cron/ui/src/page/index.tsx
 +++ b/cron/ui/src/page/index.tsx
-@@ -30,7 +30,7 @@ import {
+@@ -30,12 +30,10 @@ import {
    uiClasses,
  } from '@iii-dev/console-ui'
  import { copyText, errorMessage } from '@iii-dev/console-ui/format'
@@ -18759,7 +19669,18 @@ index efcfda9c503..46b1938e5a6 100644
  import { ChevronLeft, Clock, Plus, RefreshCw, Sparkles, X } from '@iii-workers/icons'
  import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
  import {
-@@ -55,7 +55,9 @@ import {
+-  allowScheduleCalls,
+-  createSchedule,
+   type FunctionSummary,
+   listAllSchedules,
+   listFunctions,
+@@ -50,12 +48,15 @@ import {
+   waitForSchedule,
+ } from '../lib/api'
+ import { nextCronRun } from '../lib/cron'
++import { ownChat } from '../lib/own-chat'
+ import {
+   createSchedulePrompt,
    manualSchedulePrompt,
    replaceSchedulePrompt,
  } from '../lib/prompts'
@@ -18769,7 +19690,7 @@ index efcfda9c503..46b1938e5a6 100644
  import { ManualTaskForm, type ManualTaskSpec } from './manual-form'
  import { parseCronPanelContext } from './panel-context'
  import {
-@@ -68,13 +70,11 @@ import {
+@@ -68,13 +69,11 @@ import {
  import {
    byNextRun,
    countByStatus,
@@ -18783,7 +19704,7 @@ index efcfda9c503..46b1938e5a6 100644
  type Feedback = {
    tone: 'info' | 'success' | 'warn' | 'alert'
    message: string
-@@ -137,8 +137,16 @@ export function CronSchedulesPage({
+@@ -137,8 +136,16 @@ export function CronSchedulesPage({
    conversationId,
    panelContext,
    commands,
@@ -18801,7 +19722,7 @@ index efcfda9c503..46b1938e5a6 100644
    const [tasks, setTasks] = useState<SessionCronTask[]>([])
    const [observers, setObservers] = useState<SystemCronObserver[]>([])
    const [functions, setFunctions] = useState<FunctionSummary[]>([])
-@@ -146,14 +154,18 @@ export function CronSchedulesPage({
+@@ -146,24 +153,20 @@ export function CronSchedulesPage({
    const [observersLoading, setObserversLoading] = useState(false)
    const [tasksError, setTasksError] = useState<string | null>(null)
    const [observersError, setObserversError] = useState<string | null>(null)
@@ -18821,8 +19742,26 @@ index efcfda9c503..46b1938e5a6 100644
 +  )
    const { ref: layoutRef, narrow } = useContainerNarrow({ below: 760 })
    const [now, setNow] = useState(() => new Date())
-   /** The schedule session a send is waiting on. `harness::send` resolves only
-@@ -245,10 +257,12 @@ export function CronSchedulesPage({
+-  /** The schedule session a send is waiting on. `harness::send` resolves only
+-      when the whole turn is done, so following its answer would leave the
+-      operator on an unrelated chat for the length of a turn.
+-      `session::on-created` is called as soon as the session exists, which is both
+-      the moment worth following and the last moment before the turn's first
+-      call meets the approval gate. */
+-  const awaitedSession = useRef<{ title: string; since: number } | null>(null)
+-
+   const instanceId = useRef(++mountSequence)
+   const tasksRequest = useRef(0)
+   const observersRequest = useRef(0)
+@@ -173,6 +176,7 @@ export function CronSchedulesPage({
+   const composerRef = useRef<HTMLTextAreaElement | null>(null)
+   const searchRef = useRef<HTMLInputElement | null>(null)
+   const openConversationRef = useRef<(sessionId: string) => void>(() => {})
++  const newChat = useMemo(() => ownChat(host, (sessionId) => openConversationRef.current(sessionId)), [host])
+ 
+   /** A schedule runs in a session of its own, and a session that has never
+       taken a turn inherits no model — so a send has to name one. The operator's
+@@ -245,10 +249,12 @@ export function CronSchedulesPage({
      setObserversLoading(false)
    }, [host])
  
@@ -18836,7 +19775,71 @@ index efcfda9c503..46b1938e5a6 100644
  
    useEffect(() => {
      void refreshTasks()
-@@ -582,27 +596,44 @@ export function CronSchedulesPage({
+@@ -318,7 +324,7 @@ export function CronSchedulesPage({
+ 
+   useEffect(
+     () =>
+-      subscribe<{ session_id?: string; title?: string; created_at?: number }>(
++      subscribe<{ session_id?: string }>(
+         host,
+         `iii::cron_ui_session_created_${instanceId.current}`,
+         {
+@@ -330,17 +336,9 @@ export function CronSchedulesPage({
+             ]),
+           ),
+         },
+-        (event) => {
+-          const awaited = awaitedSession.current
+-          if (!awaited || !event?.session_id) return
+-          if (event.title !== awaited.title) return
+-          if ((event.created_at ?? 0) < awaited.since) return
+-          awaitedSession.current = null
+-          void allowScheduleCalls(host, event.session_id)
+-          openConversationRef.current(event.session_id)
+-        },
++        (event) => newChat.created(event?.session_id),
+       ),
+-    [host],
++    [host, newChat],
+   )
+ 
+   useEffect(() => {
+@@ -415,16 +413,7 @@ export function CronSchedulesPage({
+         openConversation(replacing.sessionId)
+       } else {
+         const title = taskRequest.slice(0, 72)
+-        awaitedSession.current = { title, since: Date.now() }
+-        const sessionId = await createSchedule(host, {
+-          title,
+-          instruction,
+-          model,
+-        })
+-        // Usually the observer got there first; this covers a session-manager
+-        // that does not host session::on-created.
+-        awaitedSession.current = null
+-        openConversation(sessionId)
++        const sessionId = await newChat.start({ title, instruction, model })
+         if (request !== sendRequest.current) return
+         setComposer('')
+         setReplacementTask(null)
+@@ -470,15 +459,12 @@ export function CronSchedulesPage({
+       }
+       const model = requireModel()
+       if (!model) return
+-      awaitedSession.current = { title: spec.label, since: Date.now() }
+-      const sessionId = await createSchedule(host, {
++      const sessionId = await newChat.start({
+         title: spec.label,
+         instruction: manualSchedulePrompt(observation),
+         model,
+         target: spec.delivery === 'call' ? spec.functionId : undefined,
+       })
+-      awaitedSession.current = null
+-      openConversation(sessionId)
+       if (request !== sendRequest.current) return
+       closeInspector()
+       setSending(false)
+@@ -582,27 +568,44 @@ export function CronSchedulesPage({
    // setup-time "New schedule" command (`{ action: 'new' }`). A schedule is
    // left unapplied until it shows up in `tasks` — the page can mount before
    // the first fetch resolves.
@@ -18891,7 +19894,7 @@ index efcfda9c503..46b1938e5a6 100644
  
    const counts = countByStatus(tasks, now.getTime())
    const orderedTasks = useMemo(() => {
-@@ -630,7 +661,12 @@ export function CronSchedulesPage({
+@@ -630,7 +633,12 @@ export function CronSchedulesPage({
      [observers, query],
    )
  
@@ -18905,7 +19908,7 @@ index efcfda9c503..46b1938e5a6 100644
    const error = view === 'tasks' ? tasksError : observersError
    const showDetail = inspector !== null
    const detailOnly = narrow && showDetail
-@@ -645,18 +681,22 @@ export function CronSchedulesPage({
+@@ -645,18 +653,22 @@ export function CronSchedulesPage({
            title: 'Focus the schedule composer',
            detail: 'Describe a routine to schedule in plain language',
            keywords: ['compose', 'describe'],
@@ -18934,7 +19937,7 @@ index efcfda9c503..46b1938e5a6 100644
            },
          },
          {
-@@ -674,7 +714,7 @@ export function CronSchedulesPage({
+@@ -674,7 +686,7 @@ export function CronSchedulesPage({
            run: () => void refreshAll(),
          },
        ]),
@@ -18943,7 +19946,7 @@ index efcfda9c503..46b1938e5a6 100644
    )
  
    const detailBody =
-@@ -723,9 +763,9 @@ export function CronSchedulesPage({
+@@ -723,9 +735,9 @@ export function CronSchedulesPage({
                variant="secondary"
                size="sm"
                onClick={() => {
@@ -18956,7 +19959,7 @@ index efcfda9c503..46b1938e5a6 100644
                }}
              >
                <Plus className={uiClasses.icon} aria-hidden />
-@@ -754,6 +794,7 @@ export function CronSchedulesPage({
+@@ -754,6 +766,7 @@ export function CronSchedulesPage({
              <div className="cron-ui-content" ref={layoutRef}>
                <form
                  className="cron-ui-composer"
@@ -18964,7 +19967,7 @@ index efcfda9c503..46b1938e5a6 100644
                  data-disabled={sending || !model ? '' : undefined}
                  onSubmit={(event) => {
                    event.preventDefault()
-@@ -776,7 +817,7 @@ export function CronSchedulesPage({
+@@ -776,7 +789,7 @@ export function CronSchedulesPage({
                    <textarea
                      ref={composerRef}
                      className="cron-ui-composer-input"
@@ -18973,7 +19976,7 @@ index efcfda9c503..46b1938e5a6 100644
                      rows={1}
                      value={composer}
                      onChange={(event) => setComposer(event.target.value)}
-@@ -867,7 +908,7 @@ export function CronSchedulesPage({
+@@ -867,7 +880,7 @@ export function CronSchedulesPage({
                  />
                ) : null}
  
@@ -18982,7 +19985,7 @@ index efcfda9c503..46b1938e5a6 100644
                  <StatusPanel
                    variant="info"
                    headline="Choose a model before scheduling"
-@@ -883,8 +924,14 @@ export function CronSchedulesPage({
+@@ -883,8 +896,14 @@ export function CronSchedulesPage({
                      refreshing what they show on the right. */}
                  <div className="cron-ui-toolbar">
                    <ShadcnTabsList variant="line" activateOnFocus>
@@ -18998,7 +20001,7 @@ index efcfda9c503..46b1938e5a6 100644
                        <span className="cron-ui-count">{tasks.length}</span>
                      </ShadcnTabsTrigger>
                      <ShadcnTabsTrigger value="observers">
-@@ -906,7 +953,9 @@ export function CronSchedulesPage({
+@@ -906,7 +925,9 @@ export function CronSchedulesPage({
                      <IconButton
                        label="Refresh schedules"
                        onClick={() => void refreshAll()}
@@ -19009,7 +20012,7 @@ index efcfda9c503..46b1938e5a6 100644
                      >
                        <RefreshCw
                          className={
-@@ -919,7 +968,31 @@ export function CronSchedulesPage({
+@@ -919,7 +940,31 @@ export function CronSchedulesPage({
                    </div>
                  </div>
  
@@ -22658,7 +23661,7 @@ index 00000000000..0936f8dbe17
 +  },
 +})
 diff --git a/fp/README.md b/fp/README.md
-index 59e8554da4c..96d6141daef 100644
+index 251c36da72c..b89117975f3 100644
 --- a/fp/README.md
 +++ b/fp/README.md
 @@ -184,7 +184,7 @@ fp::batch { calls: [
@@ -22671,7 +23674,7 @@ index 59e8554da4c..96d6141daef 100644
    `agents`, `board::read`, `rounds::list`/`get`, `notes::list` and `agreed::read` are allowed), every `home::*` but `get` and
    `look` (as with canvas), `widgets::*` and `widget::*` (as with canvas), `kanban::milestone::complete`/`reopen`/`delete` and `kanban::project::agents` (the person's,
 diff --git a/fp/src/pipe.rs b/fp/src/pipe.rs
-index 417451b6897..05494e8958b 100644
+index 200dbee580b..d4765d883fc 100644
 --- a/fp/src/pipe.rs
 +++ b/fp/src/pipe.rs
 @@ -382,7 +382,10 @@ fn forbidden_unprefixed_step(
@@ -22686,7 +23689,7 @@ index 417451b6897..05494e8958b 100644
          return Some(
              "the cron worker's private functions are not supported in a pipe — steps run with \
               worker authority, which would bypass the agent-level deny on them",
-@@ -1655,6 +1658,7 @@ pub(crate) mod tests {
+@@ -1684,6 +1687,7 @@ pub(crate) mod tests {
              ("cron::runs::list", "call it from the turn"),
              ("laptop::cron::runs::list", "call it from the turn"),
              ("cron::schedules::options", "private functions"),
@@ -22695,10 +23698,10 @@ index 417451b6897..05494e8958b 100644
              ("cron::state::compare-and-set", "private functions"),
              ("laptop::cron::state::compare-and-set", "private functions"),
 diff --git a/harness/CHANGELOG.md b/harness/CHANGELOG.md
-index c45eb7f2b39..560dad2d2d9 100644
+index e597b838b47..40332fc0114 100644
 --- a/harness/CHANGELOG.md
 +++ b/harness/CHANGELOG.md
-@@ -128,6 +128,13 @@
+@@ -160,6 +160,13 @@
    Secrets of a known shape are masked on the way to a model. Needs a
    provider-claude-code with `claude-code::permissions::check`; an older one
    answers `side_chat_unsupported`, as before.
@@ -22712,7 +23715,7 @@ index c45eb7f2b39..560dad2d2d9 100644
  - **A held message is a card** (held-messages §1). `harness::ask::open` takes
    a fourth object, `held_message`: a message another session sent that an
    agent holds until the person delivers or declines it. The Needs-you index
-@@ -218,6 +225,10 @@
+@@ -250,6 +257,10 @@
    begin an exchange. A last exchange too large to keep whole is cut as before. A forced
    `/compact` of a conversation with one exchange answers that there is nothing to compact,
    notices or not. An older context-manager ignores the list and cuts as before.
@@ -22723,7 +23726,7 @@ index c45eb7f2b39..560dad2d2d9 100644
  - **What you asked for last goes along when a chat moves to another agent.** A long chat is
    shortened for the new agent, to your first message and the newest items. Several long
    results after your last message pushed that message out. It is kept now, before what is newest.
-@@ -893,6 +904,9 @@
+@@ -925,6 +936,9 @@
    `harness_model_calls` usage telemetry name it instead of `""`. Needs session-manager's
    `session::update-message` `provider` field; an older session-manager ignores it and the
    provider stays empty as before.
@@ -22734,7 +23737,7 @@ index c45eb7f2b39..560dad2d2d9 100644
    an answer was tried once. When `session-manager` was restarting or slow at that
    moment, the step ran again: the model answered a second time, billed again, and
 diff --git a/harness/README.md b/harness/README.md
-index 5ac113ba331..2f8a0483eda 100644
+index 8d615d09b79..31793c92d0d 100644
 --- a/harness/README.md
 +++ b/harness/README.md
 @@ -1220,6 +1220,11 @@ began marking, made of the card's own option labels (one `Header: label` line
@@ -22749,7 +23752,7 @@ index 5ac113ba331..2f8a0483eda 100644
  `harness::ask::dismiss { session_id, question_id, by }` clears a question
  the person knows has gone stale, for any class. It closes the entry as
  `dismissed` and delivers nothing: the agent is not told and no turn starts.
-@@ -2252,7 +2257,8 @@ whose parent still exists and already heard it end, gets a new once report on
+@@ -2425,7 +2430,8 @@ whose parent still exists and already heard it end, gets a new once report on
  the parent before the retried turn is seeded, so the parent is notified again when
  it ends; `report_to_parent: false` skips it, and an unfired report already on
  the child reports the retried end itself. Refusals: `nothing_to_retry` (no
@@ -22759,7 +23762,7 @@ index 5ac113ba331..2f8a0483eda 100644
  conversation in another harness is retried by its worker when the harness
  declares `retry`: a new turn with `retry: true` and no message, on the failed
  turn's model, provider, effort and folder and a newly resolved account,
-@@ -2265,9 +2271,12 @@ ends, so they reach the worker in order. A send or a notification that
+@@ -2438,9 +2444,12 @@ ends, so they reach the worker in order. A send or a notification that
  arrives meanwhile is queued behind it as behind a running turn (the send
  answers `queued`), and the harness starts that retry itself, once per new
  message: refused again, the queue stays held and the new message stays
@@ -22775,7 +23778,7 @@ index 5ac113ba331..2f8a0483eda 100644
  
  **Claude Code accounts in another harness.** A harness that declares
  `capabilities.accounts` (provider-claude-code's `claude-code`, the Claude
-@@ -2867,7 +2876,8 @@ transcript and ends the turn with `harness::turn::report`. A send without
+@@ -3040,7 +3049,8 @@ transcript and ends the turn with `harness::turn::report`. A send without
  either, in `default_filesystem_root`, as an iii chat does. A session such a
  send creates stores its folder there.
  
@@ -22812,10 +23815,10 @@ index 621c40b1639..37c92f93c16 100644
  #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
  pub struct RetryRequest {
 diff --git a/harness/src/ask_store.rs b/harness/src/ask_store.rs
-index c67a721f94b..d8dc12e21a3 100644
+index df07adbca95..7c8668dfddf 100644
 --- a/harness/src/ask_store.rs
 +++ b/harness/src/ask_store.rs
-@@ -1101,7 +1101,7 @@ fn watch_relay(deps: &Deps, entry: &Entry) {
+@@ -1159,7 +1159,7 @@ fn watch_relay(deps: &Deps, entry: &Entry) {
      let worker = deps.clone();
      let (session, question) = (entry.session_id.clone(), entry.question_id.clone());
      deps.ask_timers
@@ -22837,7 +23840,7 @@ index fbc31b4002a..21de56d97ad 100644
          limits,
          person: false,
 diff --git a/harness/src/functions/ext_turn.rs b/harness/src/functions/ext_turn.rs
-index 7f6a2ef6f86..5172d811ede 100644
+index 5a2cd40b08a..4371c73f047 100644
 --- a/harness/src/functions/ext_turn.rs
 +++ b/harness/src/functions/ext_turn.rs
 @@ -89,6 +89,10 @@ pub struct TurnOpts {
@@ -22871,7 +23874,7 @@ index 7f6a2ef6f86..5172d811ede 100644
              instructions: self.instructions.clone(),
              limits: self.limits.clone(),
              person: false,
-@@ -649,8 +659,8 @@ pub(crate) async fn swap_record(
+@@ -649,9 +659,10 @@ pub(crate) async fn swap_record(
  
  /// `harness::send` for a harness another worker runs (6.3 steps 1 to 5).
  /// Of the send's options only `thinking_level`, `require_existing_session`,
@@ -22880,17 +23883,19 @@ index 7f6a2ef6f86..5172d811ede 100644
 +/// `drop_if_refused`, `metadata.fs_scope.root`, `system_prompt` where the harness
 +/// declares `instructions`, and a `functions` that asks the person apply; the rest
  /// belong to iii's loop. `person`: a person wrote it.
++#[allow(clippy::too_many_arguments)]
  pub async fn send(
      deps: &Deps,
-@@ -659,6 +669,7 @@ pub async fn send(
-     stored: Option<StoredSession>,
+     req: SendRequest,
+@@ -660,6 +671,7 @@ pub async fn send(
      person: bool,
+     asked_by: Option<&str>,
      sender: Option<Sender>,
 +    mut guard: Option<crate::locks::LockGuard>,
  ) -> Result<SendResponse, HarnessError> {
      let options = req.options.clone().unwrap_or_default();
      if options.require_existing_session && (req.session_id.is_none() || stored.is_none()) {
-@@ -672,10 +683,11 @@ pub async fn send(
+@@ -673,10 +685,11 @@ pub async fn send(
      let cfg = deps.cfg().await;
      // Taken before the idempotency read, so a retried send waits for the
      // first one's answer instead of racing it.
@@ -22906,7 +23911,7 @@ index 7f6a2ef6f86..5172d811ede 100644
      if let Some(key) = &req.idempotency_key
          && let Some(first) = known_send(deps, key, req.session_id.as_deref()).await?
      {
-@@ -732,6 +744,7 @@ pub async fn send(
+@@ -733,6 +746,7 @@ pub async fn send(
          thinking_level: options.thinking_level,
          cwd: cwd.clone(),
          parent_session_id: None,
@@ -22914,7 +23919,7 @@ index 7f6a2ef6f86..5172d811ede 100644
          instructions: instructions(&target, options.system_prompt.as_deref())?,
          limits: options.functions.filter(FunctionPolicy::asks),
          person,
-@@ -917,6 +930,7 @@ pub async fn send(
+@@ -927,6 +941,7 @@ pub async fn send(
              }
              let mut response = accepted(session_id.clone(), live_turn_id);
              response.queued = Some(true);
@@ -22922,7 +23927,7 @@ index 7f6a2ef6f86..5172d811ede 100644
              (response, row.entry_id)
          }
          (None, _) => {
-@@ -1265,11 +1279,7 @@ fn accepted(session_id: String, turn_id: String) -> SendResponse {
+@@ -1309,11 +1324,7 @@ fn accepted(session_id: String, turn_id: String) -> SendResponse {
          session_id,
          turn_id,
          accepted: true,
@@ -22935,7 +23940,7 @@ index 7f6a2ef6f86..5172d811ede 100644
      }
  }
  
-@@ -1364,6 +1374,7 @@ pub(crate) async fn start_turn_locked(
+@@ -1410,6 +1421,7 @@ pub(crate) async fn start_turn_locked(
          target,
          session_id,
          Some((&message, &entry_id, marks.sender)),
@@ -22943,7 +23948,7 @@ index 7f6a2ef6f86..5172d811ede 100644
          opts,
      )
      .await?;
-@@ -1411,11 +1422,17 @@ async fn append_user(
+@@ -1500,11 +1512,17 @@ fn append_later(
  /// `skip_permissions {on, source}` (claude-code-skip-permissions §3). A turn
  /// the worker did not take, or that has no account it can run on, comes
  /// back with how it ends.
@@ -22961,7 +23966,7 @@ index 7f6a2ef6f86..5172d811ede 100644
      opts: TurnOpts,
  ) -> Result<(String, Option<TurnEnd>), HarnessError> {
      let turn_id = ids::new_turn_id();
-@@ -1426,6 +1443,8 @@ async fn launch(
+@@ -1515,6 +1533,8 @@ async fn launch(
      if let Some(previous) = &previous {
          opts.keep(previous);
      }
@@ -22970,7 +23975,7 @@ index 7f6a2ef6f86..5172d811ede 100644
      let user_entry_id = message
          .map(|(_, entry_id, _)| entry_id.to_string())
          .or_else(|| previous.as_ref().and_then(|p| p.user_entry_id.clone()));
-@@ -1474,6 +1493,7 @@ async fn launch(
+@@ -1563,6 +1583,7 @@ async fn launch(
          failure: None,
          // Until the worker takes the turn; its end decides whether it stays.
          undelivered_entry_id: message.map(|(_, entry_id, _)| entry_id.to_string()),
@@ -22978,7 +23983,7 @@ index 7f6a2ef6f86..5172d811ede 100644
          parent_session_id: opts.parent_session_id.clone(),
          user_entry_id,
          ended_at: None,
-@@ -1493,6 +1513,25 @@ async fn launch(
+@@ -1582,6 +1603,25 @@ async fn launch(
              "the turn record of session {session_id} changed while a turn started"
          )));
      }
@@ -23004,7 +24009,7 @@ index 7f6a2ef6f86..5172d811ede 100644
      // Only Claude Code's folders are removed through the harness: another
      // family's owner refuses a removal while its CLI runs there.
      if refused.is_none()
-@@ -1949,15 +1988,13 @@ pub(crate) async fn finalize_locked(
+@@ -2038,15 +2078,13 @@ pub(crate) async fn finalize_locked(
      turn_id: &str,
      end: TurnEnd,
  ) -> Result<bool, HarnessError> {
@@ -23022,7 +24027,7 @@ index 7f6a2ef6f86..5172d811ede 100644
          // Appended before the row goes, so a failed append keeps the message.
          append_user(
              deps,
-@@ -1970,13 +2007,13 @@ pub(crate) async fn finalize_locked(
+@@ -2060,13 +2098,13 @@ pub(crate) async fn finalize_locked(
              },
          )
          .await?;
@@ -23037,7 +24042,7 @@ index 7f6a2ef6f86..5172d811ede 100644
              opts,
          )
          .await?;
-@@ -1984,26 +2021,50 @@ pub(crate) async fn finalize_locked(
+@@ -2074,26 +2112,50 @@ pub(crate) async fn finalize_locked(
              mark_launched(deps, session_id, &row.entry_id, &next).await;
          }
          let Some(end) = failed else { break };
@@ -23095,7 +24100,7 @@ index 7f6a2ef6f86..5172d811ede 100644
      let Some(live) = get_record(deps, session_id)
          .await?
          .filter(|r| r.turn_id == turn_id && r.status == TurnStatus::Running)
-@@ -2024,6 +2085,7 @@ async fn settle(
+@@ -2114,6 +2176,7 @@ async fn settle(
      }
      if !end.undelivered || end.status != TurnStatus::Failed {
          done.undelivered_entry_id = None;
@@ -23103,7 +24108,7 @@ index 7f6a2ef6f86..5172d811ede 100644
      }
      if end.status != TurnStatus::Cancelled {
          done.stopped_by = None;
-@@ -2075,16 +2137,16 @@ async fn settle(
+@@ -2165,16 +2228,16 @@ async fn settle(
          withdraw_worker_cards(deps, session_id, turn_id, withdraw_reason(&end)).await;
      }
      let timeout = deps.cfg().await.session_timeout_ms;
@@ -23124,7 +24129,7 @@ index 7f6a2ef6f86..5172d811ede 100644
              })
      };
      let open_asks = crate::ask_store::open_count(deps, session_id)
-@@ -2103,7 +2165,7 @@ async fn settle(
+@@ -2193,7 +2256,7 @@ async fn settle(
      };
      // Nothing continues it: no queued message starts now, and its own
      // message is not held for a retry ([`holds_queue`]).
@@ -23133,7 +24138,7 @@ index 7f6a2ef6f86..5172d811ede 100644
      deps.events
          .emit_completed(
              session_id,
-@@ -2124,7 +2186,7 @@ async fn settle(
+@@ -2214,7 +2277,7 @@ async fn settle(
      // A sub-agent's end for good notifies its parent (chat-harnesses H32); a
      // failure held for its retry notifies it when the retry ends.
      crate::child_report::on_foreign_completed(deps, &done, terminal);
@@ -23142,7 +24147,7 @@ index 7f6a2ef6f86..5172d811ede 100644
  }
  
  /// A turn that failed with a classified failure (an account it could not
-@@ -2136,14 +2198,24 @@ async fn settle(
+@@ -2226,14 +2289,24 @@ async fn settle(
  /// reference to the refused message; new work waits behind it too
  /// ([`wait_behind`]). A failure with no class (a start the worker did not
  /// take, say) goes on with the queue, as before: the Chat offers a retry
@@ -23170,7 +24175,7 @@ index 7f6a2ef6f86..5172d811ede 100644
  }
  
  /// The turn new work queues behind, under the session lock: the running
-@@ -2232,7 +2304,7 @@ async fn relaunch_locked(
+@@ -2322,7 +2395,7 @@ async fn relaunch_locked(
          person: failed.person,
          ..failed.opts()
      };
@@ -23179,7 +24184,7 @@ index 7f6a2ef6f86..5172d811ede 100644
      if let Some(end) = refused {
          finalize_locked(deps, session_id, &turn_id, end).await?;
      }
-@@ -2782,6 +2854,18 @@ pub async fn retry(deps: &Deps, session_id: &str) -> Result<Option<String>, Harn
+@@ -2872,6 +2945,18 @@ pub async fn retry(deps: &Deps, session_id: &str) -> Result<Option<String>, Harn
          Some(record) if record.status == TurnStatus::Failed => record,
          _ => return Err(crate::accounts::nothing_to_retry(session_id)),
      };
@@ -23234,20 +24239,34 @@ index 1b09570488a..4ea7318e67b 100644
  #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
  async fn a_turn_says_which_message_it_runs() {
 diff --git a/harness/src/functions/ext_turn_sender_tests.rs b/harness/src/functions/ext_turn_sender_tests.rs
-index d3c9064ca91..9e97a5743ec 100644
+index 0f6942777da..ba24bf56f31 100644
 --- a/harness/src/functions/ext_turn_sender_tests.rs
 +++ b/harness/src/functions/ext_turn_sender_tests.rs
-@@ -15,7 +15,7 @@ async fn send_as_other(stack: &Stack, text: &str) -> SendResponse {
+@@ -15,9 +15,19 @@ async fn send_as_other(stack: &Stack, text: &str) -> SendResponse {
      let (crate::functions::harnesses::Route::Foreign(target), stored) = route.unwrap() else {
          panic!("s1 runs in another harness");
      };
--    crate::functions::ext_turn::send(&stack.deps, req, target, stored, false, Some(other()))
-+    crate::functions::ext_turn::send(&stack.deps, req, target, stored, false, Some(other()), None)
-         .await
-         .unwrap()
+-    crate::functions::ext_turn::send(&stack.deps, req, target, stored, false, None, Some(other()))
+-        .await
+-        .unwrap()
++    let send = crate::functions::ext_turn::send;
++    send(
++        &stack.deps,
++        req,
++        target,
++        stored,
++        false,
++        None,
++        Some(other()),
++        None,
++    )
++    .await
++    .unwrap()
  }
+ 
+ fn sender_of(stack: &Stack, text: &str) -> Value {
 diff --git a/harness/src/functions/ext_turn_steer_tests.rs b/harness/src/functions/ext_turn_steer_tests.rs
-index df8c2f41af2..747283b366c 100644
+index 472733af677..6489095a02f 100644
 --- a/harness/src/functions/ext_turn_steer_tests.rs
 +++ b/harness/src/functions/ext_turn_steer_tests.rs
 @@ -314,3 +314,13 @@ async fn a_send_from_the_harness_s_own_worker_is_not_steered() {
@@ -23265,10 +24284,10 @@ index df8c2f41af2..747283b366c 100644
 +    assert_eq!(send_text(&stack, "more", "mine").await.merged, Some(true));
 +}
 diff --git a/harness/src/functions/ext_turn_tests.rs b/harness/src/functions/ext_turn_tests.rs
-index 8f48793de71..90187b22867 100644
+index 344da1155ab..e2642340fa4 100644
 --- a/harness/src/functions/ext_turn_tests.rs
 +++ b/harness/src/functions/ext_turn_tests.rs
-@@ -44,6 +44,8 @@ pub(crate) struct Data {
+@@ -48,6 +48,8 @@ pub(crate) struct Data {
      pub(crate) fail_ask_list: bool,
      /// Listing the queued messages answers an error.
      pub(crate) fail_queue_list: bool,
@@ -23277,7 +24296,7 @@ index 8f48793de71..90187b22867 100644
      /// Describe answers by namespace, in place of the built-in ones.
      pub(crate) describe: BTreeMap<String, Value>,
      /// What `*::harness::release` answers; unset, `{"status":"released"}`.
-@@ -150,6 +152,9 @@ impl Data {
+@@ -163,6 +165,9 @@ impl Data {
                      .insert((scope.into(), key.into()), p["value"].clone());
                  Ok(json!({}))
              }
@@ -23287,7 +24306,7 @@ index 8f48793de71..90187b22867 100644
              "state::delete" => {
                  self.state.remove(&(scope.into(), key.into()));
                  Ok(json!({}))
-@@ -786,6 +791,7 @@ async fn a_send_while_a_turn_runs_is_queued_not_appended() {
+@@ -811,6 +816,7 @@ async fn a_send_while_a_turn_runs_is_queued_not_appended() {
          Some(crate::functions::send::DeliveryChannel::Direct)
      );
      assert_eq!(rows[0].entry_id, ids::queued_entry_id(&rows[0].id));
@@ -23295,15 +24314,15 @@ index 8f48793de71..90187b22867 100644
      assert_eq!(
          rows[0].turn_opts.as_ref().and_then(|o| o.model.as_deref()),
          Some("m2")
-@@ -1015,6 +1021,7 @@ async fn a_require_existing_session_send_that_loses_the_race_starts_no_turn() {
-             Some(read_before.clone()),
+@@ -1041,6 +1047,7 @@ async fn a_require_existing_session_send_that_loses_the_race_starts_no_turn() {
              true,
+             None,
              None,
 +            None,
          )
      };
  
-@@ -1071,6 +1078,7 @@ async fn a_send_to_a_session_whose_worker_is_gone_is_unavailable() {
+@@ -1097,6 +1104,7 @@ async fn a_send_to_a_session_whose_worker_is_gone_is_unavailable() {
          skip_permissions: None,
          failure: None,
          undelivered_entry_id: None,
@@ -23311,7 +24330,7 @@ index 8f48793de71..90187b22867 100644
          parent_session_id: None,
          user_entry_id: None,
          ended_at: None,
-@@ -1210,6 +1218,7 @@ fn the_foreign_context_meter_never_goes_below_zero() {
+@@ -1236,6 +1244,7 @@ fn the_foreign_context_meter_never_goes_below_zero() {
          skip_permissions: None,
          failure: None,
          undelivered_entry_id: None,
@@ -23319,7 +24338,7 @@ index 8f48793de71..90187b22867 100644
          parent_session_id: None,
          user_entry_id: None,
          ended_at: None,
-@@ -2040,6 +2049,7 @@ fn running(turn_id: &str) -> ExtTurnRecord {
+@@ -2066,6 +2075,7 @@ fn running(turn_id: &str) -> ExtTurnRecord {
          skip_permissions: None,
          failure: None,
          undelivered_entry_id: None,
@@ -23327,7 +24346,7 @@ index 8f48793de71..90187b22867 100644
          parent_session_id: None,
          user_entry_id: None,
          ended_at: None,
-@@ -4483,6 +4493,280 @@ async fn a_held_turn_whose_message_is_gone_lets_a_send_start() {
+@@ -4509,6 +4519,280 @@ async fn a_held_turn_whose_message_is_gone_lets_a_send_start() {
      assert_eq!(turns[0]["message"]["content"][0]["text"], "hello");
  }
  
@@ -23608,7 +24627,7 @@ index 8f48793de71..90187b22867 100644
  // ── Skipping Claude Code's permission prompts (claude-code-skip-permissions §3) ──
  
  /// provider-claude-code's harness, `claude-code`, which runs session `s1`
-@@ -5216,3 +5500,85 @@ mod steer;
+@@ -5242,3 +5526,85 @@ mod steer;
  
  #[path = "ext_turn_sender_tests.rs"]
  mod sender;
@@ -23695,7 +24714,7 @@ index 8f48793de71..90187b22867 100644
 +    still_busy(&stack, "morning", 0).await;
 +}
 diff --git a/harness/src/functions/mod.rs b/harness/src/functions/mod.rs
-index ba44b3ca19d..1dcf1b8474e 100644
+index b36b6b5a224..dd2c2688d96 100644
 --- a/harness/src/functions/mod.rs
 +++ b/harness/src/functions/mod.rs
 @@ -51,7 +51,8 @@ use crate::error::HarnessError;
@@ -23718,10 +24737,10 @@ index ba44b3ca19d..1dcf1b8474e 100644
  pub const EDIT_QUEUED_ID: &str = "harness::edit_queued";
  pub const EDIT_QUEUED_DESC: &str = "Internal control-plane: edit a still-parked queued message in place by entry_id, preserving its queue position.";
 diff --git a/harness/src/functions/send.rs b/harness/src/functions/send.rs
-index 6cad4469789..9e9e0c13b10 100644
+index e9cf0a4ef1f..bdf6d467617 100644
 --- a/harness/src/functions/send.rs
 +++ b/harness/src/functions/send.rs
-@@ -68,10 +68,20 @@ impl From<String> for MessageInput {
+@@ -69,10 +69,20 @@ impl From<String> for MessageInput {
  /// Per-send options frozen onto the turn record (harness.md § `harness::send`).
  #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
  pub struct SendOptions {
@@ -23742,7 +24761,7 @@ index 6cad4469789..9e9e0c13b10 100644
      /// Explicit continuation of a user entry on this session's active path.
      /// Resolved and bounded by Harness; never inferred from message text.
      #[serde(default, skip_serializing_if = "Option::is_none")]
-@@ -302,11 +312,16 @@ fn apply_resolved_reasoning(
+@@ -303,11 +313,16 @@ fn apply_resolved_reasoning(
      options.provider_options = (!map.is_empty()).then_some(map);
  }
  
@@ -23760,7 +24779,7 @@ index 6cad4469789..9e9e0c13b10 100644
      /// True when folded into an in-flight turn (steering).
      #[serde(default, skip_serializing_if = "Option::is_none")]
      pub merged: Option<bool>,
-@@ -314,6 +329,11 @@ pub struct SendResponse {
+@@ -315,6 +330,11 @@ pub struct SendResponse {
      /// in the transcript when the stream ends.
      #[serde(default, skip_serializing_if = "Option::is_none")]
      pub queued: Option<bool>,
@@ -23792,8 +24811,8 @@ index 6cad4469789..9e9e0c13b10 100644
 +        && !req.options.as_ref().is_some_and(|o| o.when_free)
  }
  
- /// The text of a person's message that may answer a card, `None` when it has
-@@ -540,6 +563,56 @@ pub(crate) async fn handle_from_invoke(
+ /// What a person writes with. The engine says who calls, and a caller that is
+@@ -570,6 +593,56 @@ pub(crate) async fn handle_from_invoke(
      .await
  }
  
@@ -23847,10 +24866,10 @@ index 6cad4469789..9e9e0c13b10 100644
 +    }
 +}
 +
+ /// `asked_by`: the conversation whose agent sends, where the caller knows it.
+ #[allow(clippy::too_many_arguments)]
  async fn handle_with_delivery_lock(
-     deps: &Deps,
-     req: SendRequest,
-@@ -575,9 +648,20 @@ async fn handle_with_delivery_lock(
+@@ -622,9 +695,20 @@ async fn handle_with_delivery_lock(
              Value::Null,
          ));
      }
@@ -23871,13 +24890,14 @@ index 6cad4469789..9e9e0c13b10 100644
      if let super::harnesses::Route::Foreign(target) = route {
          // A harness that takes `/compact` gets it as its turn's message: its
          // agent compacts its own conversation.
-@@ -604,16 +688,18 @@ async fn handle_with_delivery_lock(
-         let person = channel == DeliveryChannel::Direct
+@@ -652,18 +736,19 @@ async fn handle_with_delivery_lock(
              && !spoken(&req)
              && written_by_a_person(iii_sdk::current_invocation().as_ref(), &req);
--        return boxed(|| super::ext_turn::send(deps, req, target, stored, person, sender)).await;
-+        return boxed(|| super::ext_turn::send(deps, req, target, stored, person, sender, guard))
-+            .await;
+         return boxed(|| {
+-            super::ext_turn::send(deps, req, target, stored, person, asked_by, sender)
++            super::ext_turn::send(deps, req, target, stored, person, asked_by, sender, guard)
+         })
+         .await;
      }
      if let Some(command) = command_of(&req) {
          return boxed(|| start_compaction(deps, req, command)).await;
@@ -23891,9 +24911,9 @@ index 6cad4469789..9e9e0c13b10 100644
 -            caller_holds_target_session_lock,
 +            holds_target_session_lock,
              channel,
+             asked_by,
              written_at,
-             sender.as_ref(),
-@@ -626,9 +712,10 @@ async fn handle_with_delivery_lock(
+@@ -677,9 +762,10 @@ async fn handle_with_delivery_lock(
          accepted: true,
          merged: out.merged.then_some(true),
          queued: out.queued.then_some(true),
@@ -23905,7 +24925,7 @@ index 6cad4469789..9e9e0c13b10 100644
      })
  }
  
-@@ -740,11 +827,8 @@ async fn start_compaction(
+@@ -854,11 +940,8 @@ async fn start_compaction(
              session_id: existing.session_id,
              turn_id: existing.turn_id,
              accepted: true,
@@ -23918,7 +24938,7 @@ index 6cad4469789..9e9e0c13b10 100644
          });
      }
      let (model, provider) = resolve_model_route(
-@@ -787,11 +871,8 @@ async fn start_compaction(
+@@ -901,11 +984,8 @@ async fn start_compaction(
              session_id,
              turn_id,
              accepted: true,
@@ -23931,7 +24951,7 @@ index 6cad4469789..9e9e0c13b10 100644
          });
      }
      let request = crate::compaction::Request {
-@@ -840,6 +921,9 @@ async fn start_compaction(
+@@ -954,6 +1034,9 @@ async fn start_compaction(
                  crate::compaction::run_claimed(&background, request, id, running).await;
              });
          }
@@ -23941,7 +24961,7 @@ index 6cad4469789..9e9e0c13b10 100644
          None => {
              remember_compact_send(deps, &req, &session_id, &turn_id, &entry_id).await;
              let request = crate::compaction::Request {
-@@ -855,14 +939,11 @@ async fn start_compaction(
+@@ -969,14 +1052,11 @@ async fn start_compaction(
          session_id,
          turn_id,
          accepted: true,
@@ -23957,12 +24977,12 @@ index 6cad4469789..9e9e0c13b10 100644
      })
  }
  
-@@ -893,9 +974,12 @@ async fn remember_compact_send(
- 
+@@ -1008,9 +1088,12 @@ async fn remember_compact_send(
  /// Ensure the session, persist the message, and seed/merge the turn.
  pub async fn start(deps: &Deps, req: SendRequest) -> Result<StartOutcome, HarnessError> {
--    boxed(|| start_with_delivery_lock(deps, req, false, DeliveryChannel::Direct, None, None)).await
-+    boxed(|| start_with_delivery_lock(deps, req, false, DeliveryChannel::Direct, None, None))
+     let direct = DeliveryChannel::Direct;
+-    boxed(|| start_with_delivery_lock(deps, req, false, direct, None, None, None)).await
++    boxed(|| start_with_delivery_lock(deps, req, false, direct, None, None, None))
 +        .await
 +        .map(|(outcome, _)| outcome)
  }
@@ -23971,8 +24991,8 @@ index 6cad4469789..9e9e0c13b10 100644
  async fn start_with_delivery_lock(
      deps: &Deps,
      req: SendRequest,
-@@ -903,7 +987,7 @@ async fn start_with_delivery_lock(
-     channel: DeliveryChannel,
+@@ -1019,7 +1102,7 @@ async fn start_with_delivery_lock(
+     asked_by: Option<&str>,
      written_at: Option<i64>,
      sender: Option<&Sender>,
 -) -> Result<StartOutcome, HarnessError> {
@@ -23980,7 +25000,7 @@ index 6cad4469789..9e9e0c13b10 100644
      // Only the workflow worker's own direct send joins a run ledger: an
      // agent's send is dispatched by the harness, so it cannot escape its cap.
      if req
-@@ -984,7 +1068,7 @@ async fn start_with_delivery_lock(
+@@ -1100,7 +1183,7 @@ async fn start_with_delivery_lock(
              .as_ref()
              .is_some_and(|options| options.skills.is_some()),
      )? {
@@ -23989,7 +25009,7 @@ index 6cad4469789..9e9e0c13b10 100644
      }
      let voice = req
          .options
-@@ -1466,10 +1550,12 @@ async fn start_with_delivery_lock(
+@@ -1588,10 +1671,12 @@ async fn start_with_delivery_lock(
          crate::side_chat::after_send(deps, &session_id, prepared).await;
      }
  
@@ -24004,7 +25024,7 @@ index 6cad4469789..9e9e0c13b10 100644
  }
  
  /// Label the send's own root span with the message preview. The turn step
-@@ -1675,12 +1761,15 @@ async fn claim_parked(
+@@ -1817,12 +1902,15 @@ async fn claim_parked(
      entry_id: &str,
      timeout_ms: u64,
  ) -> Result<Option<(crate::state::QueuedMessage, crate::locks::LockGuard)>, HarnessError> {
@@ -24026,7 +25046,7 @@ index 6cad4469789..9e9e0c13b10 100644
      };
      let session = deps.session().await;
      if session.entry(session_id, entry_id).await?.is_some() {
-@@ -1696,11 +1785,35 @@ async fn claim_parked(
+@@ -1838,11 +1926,35 @@ async fn claim_parked(
  /// delete by the row's own id.
  pub async fn unqueue(deps: &Deps, req: UnqueueRequest) -> Result<UnqueueResponse, HarnessError> {
      let timeout = deps.cfg().await.session_timeout_ms;
@@ -24066,7 +25086,7 @@ index 6cad4469789..9e9e0c13b10 100644
  }
  
 diff --git a/harness/src/functions/send_delivery_tests.rs b/harness/src/functions/send_delivery_tests.rs
-index abc0ef72780..e801cd0dbe6 100644
+index 7a995eaa975..3f8b97b701a 100644
 --- a/harness/src/functions/send_delivery_tests.rs
 +++ b/harness/src/functions/send_delivery_tests.rs
 @@ -693,6 +693,7 @@ async fn queued_delivery_drain_and_subsequent_send_keep_distinct_stable_ids() {
@@ -24412,10 +25432,10 @@ index 36271de8af9..a3a88f84ef0 100644
      async fn work_that_cancels_its_own_id_still_runs_to_completion() {
          // Expiry's work deletes the binding, and the delete cancels the
 diff --git a/harness/src/turn_loop/stack_tests.rs b/harness/src/turn_loop/stack_tests.rs
-index ba91bd37535..d2a6e3a3712 100644
+index 62d72d21c5c..3219ec22482 100644
 --- a/harness/src/turn_loop/stack_tests.rs
 +++ b/harness/src/turn_loop/stack_tests.rs
-@@ -7025,3 +7025,33 @@ async fn an_extend_whose_profile_does_not_resolve_is_refused_and_the_turn_goes_o
+@@ -7030,3 +7030,33 @@ async fn an_extend_whose_profile_does_not_resolve_is_refused_and_the_turn_goes_o
      let counts: Vec<u32> = record.failed_calls.values().map(|f| f.count).collect();
      assert_eq!(counts, [crate::call::REPEATED_FAILURE_LIMIT]);
  }
@@ -24540,7 +25560,7 @@ index 7410cbba3bb..475dd15591e 100644
              "description": "`options.system_prompt`, for a harness that declares `instructions`: what its agent is told beside its own system prompt. The conversation's later turns keep it until a send brings another (chat-harnesses H47).",
              "type": [
 diff --git a/harness/tests/integration/README.md b/harness/tests/integration/README.md
-index e0149a92ad7..3043049c0d5 100644
+index d1cb6de115a..5c9119e56ca 100644
 --- a/harness/tests/integration/README.md
 +++ b/harness/tests/integration/README.md
 @@ -67,9 +67,12 @@ No provider key or network access is required.
@@ -26179,10 +27199,10 @@ index 00000000000..73e6a9e5010
 +    })
 +}
 diff --git a/iii-permissions.yaml b/iii-permissions.yaml
-index 261e2bb3146..de869134807 100644
+index 03eb200c009..07bba404026 100644
 --- a/iii-permissions.yaml
 +++ b/iii-permissions.yaml
-@@ -856,6 +856,7 @@ rules:
+@@ -881,6 +881,7 @@ rules:
    # cron: the saved schedules and their runs as the state worker keeps them
    # are cron's own: cron::schedules::* and cron::runs::list speak of them.
    - '!cron::state::*'
