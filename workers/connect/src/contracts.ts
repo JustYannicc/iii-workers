@@ -407,6 +407,12 @@ const ApiKey = Schema.Struct({
       description: "Put before the key, such as 'Bearer ' with its space.",
     })
   ),
+  user_is_secret: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Only for basic: the user belongs to the secret, as a technical user's name may. Connect then blanks it wherever it stands in an answer, as it always blanks the key. Leave it out where the user is a person's email, which ordinary answers hold.",
+    })
+  ),
   type: Schema.Literal("api_key"),
 });
 

@@ -700,6 +700,25 @@ const crossesSecretDoor = (service: Service, at: URL, next: URL): boolean => {
   );
 };
 
+/**
+ * The user a key is sent with, where the service's description says it belongs to the secret
+ * (auth.user_is_secret). None elsewhere: a person's email stands in ordinary answers.
+ */
+export const secretUser = (
+  { auth }: Service,
+  token: Redacted.Redacted
+): readonly Redacted.Redacted[] => {
+  if (
+    auth.type !== "api_key" ||
+    auth.in !== "basic" ||
+    auth.user_is_secret !== true
+  ) {
+    return [];
+  }
+  const both = Redacted.value(token);
+  return [Redacted.make(both.slice(0, both.indexOf(":")))];
+};
+
 const WITHHELD = "[withheld]";
 
 /**
@@ -1202,9 +1221,26 @@ const blanked = (bytes: Buffer, forms: readonly string[]): Buffer => {
 };
 
 /**
+ * What basic auth makes of user:key for its header, in every form formsOf names, and with the + as
+ * some JSON writers escape it: as base64 and as base64url, each with and without the = at its end.
+ * Longest first, so no = stays behind a blank.
+ */
+const basicForms = (pair: string): readonly string[] => {
+  const header = Buffer.from(pair, "utf-8").toString("base64");
+  return [header, header.replaceAll("+", "-").replaceAll("/", "_")]
+    .flatMap((form) => [form, form.replaceAll("=", "")])
+    .flatMap((form) => [
+      ...formsOf(form),
+      form.replaceAll("+", String.raw`\u002b`),
+      form.replaceAll("+", String.raw`\u002B`),
+    ])
+    .toSorted((a, b) => b.length - a.length);
+};
+
+/**
  * An answer with the credential blanked out wherever the service echoed it, in any form formsOf
- * names. Done on the bytes, so it holds for a file as much as for text: latin1 maps every byte to
- * one character and back.
+ * names, and a user:key pair as its header carries it too (basicForms). Done on the bytes, so it
+ * holds for a file as much as for text: latin1 maps every byte to one character and back.
  */
 const scrubBytes = (bytes: Buffer, token: Redacted.Redacted): Buffer => {
   const value = Redacted.value(token);
@@ -1213,12 +1249,14 @@ const scrubBytes = (bytes: Buffer, token: Redacted.Redacted): Buffer => {
     // Too short to be told from ordinary bytes; no real credential is.
     (part) => part.length >= 8
   );
-  return blanked(bytes, parts.flatMap(formsOf));
+  const header = value.includes(":") ? basicForms(value) : [];
+  return blanked(bytes, [...header, ...parts.flatMap(formsOf)]);
 };
 
 /**
  * Every one of these credentials blanked, each as scrubBytes blanks one, and every input a person
- * gave blanked whatever its length: a short password is still theirs. An empty one holds nothing.
+ * gave, and a user that is a secret, blanked whatever its length: a short password is still theirs.
+ * An empty one holds nothing.
  */
 export const scrubAll = (
   bytes: Buffer,
@@ -1649,6 +1687,7 @@ export const send = Effect.fn("connect.send")(function* send(
   leaving: Effect.Effect<void, RequestRefused> = Effect.void
 ) {
   const secrets = [token];
+  const blank = [...filled, ...secretUser(service, token)];
   const client = yield* HttpClient.HttpClient;
   const url = yield* urlOf(service, request);
   const sent = yield* protocolHeaders(service, request);
@@ -1708,7 +1747,7 @@ export const send = Effect.fn("connect.send")(function* send(
     if (from !== "request" && !direct) {
       return yield* untrustedAnswer(service);
     }
-    const headers = passedOn(service, response.headers, secrets, filled);
+    const headers = passedOn(service, response.headers, secrets, blank);
     const within = toldWithin(request, carried, () =>
       redirectTold(service, at, request, response.status, headers.location)
     );
@@ -1720,7 +1759,7 @@ export const send = Effect.fn("connect.send")(function* send(
       return yield* tooLarge(announced);
     }
     const came = yield* readCapped(response, most, tooLarge);
-    const bytes = scrubAll(came, secrets, filled);
+    const bytes = scrubAll(came, secrets, blank);
     const read = answerOf(
       service,
       [sentPath, `${at.pathname}${at.search}`],
