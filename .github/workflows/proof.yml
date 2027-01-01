@@ -5,8 +5,8 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: cc07d7ba6d7375f0aaa3c8fe819eeaa018d2da7e
-  BASE: 917b1145c21dfe740ee927ead9560b1cd3853e0b
+  COMMIT: e82b1823570ca319588317e9ded5382136278d7c
+  BASE: 0118d0929807d85cb07ee7b64b9c3ad09a8fa290
   III_TELEMETRY_ENABLED: "false"
 jobs:
   web:
