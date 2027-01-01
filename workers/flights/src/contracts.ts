@@ -140,7 +140,7 @@ export const search = defineFunction({
     googleFlightsUrl: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "For a person to open. The format is undocumented and may open without the trip filled in.",
+          "For a person to open. The format is undocumented and may open without the trip filled in, so ask them to check the dates there.",
       })
     ),
     source: Schema.Literal("Kiwi.com"),
