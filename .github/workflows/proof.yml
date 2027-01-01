@@ -5,49 +5,46 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: c4dc603f16c1518f784cf32b665851e6be5ec509
-  BASE: 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
+  COMMIT: 02f74eada2722fd4c78b335cea499ee369005ea6
+  BASE: b9439bc108dcfa4b3e1744af5a5a14d22cb89887
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  gate:
-    name: the gate, schemas, whole suite with an engine, Clippy, fp, home's lines
+  harness:
+    name: the harness, schemas and whole suite with an engine, Clippy, neighbours
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" approval-gate fp home
-      - name: Engine and state worker
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness code-runner home
+      - name: Engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
           rustup show active-toolchain || rustup toolchain install
-          cargo build --locked --manifest-path state/Cargo.toml; echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"; echo "III_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
       - name: The schema files as the code has them
-        working-directory: approval-gate
+        working-directory: harness
         run: |
           UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas
           git diff --exit-code -- tests/golden || { echo "the schema files above have to be committed"; exit 1; }
-      - name: The whole suite
-        if: always()
-        working-directory: approval-gate
-        run: RUST_TEST_THREADS=1 cargo test --locked --all-features --no-fail-fast
-      - name: Clippy and format
-        if: always()
-        working-directory: approval-gate
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
-      - name: fp builds with it
-        if: always()
-        working-directory: fp
-        run: cargo check --locked --all-targets
-      - name: home's lines
-        if: always()
-        working-directory: home
-        run: cargo test --locked every_function_of_the_repository_has_its_line_written_down
+      - { name: The whole suite, if: "always()", working-directory: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+      - { name: Clippy and format, if: "always()", working-directory: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check" }
+      - { name: What code may call, if: "always()", working-directory: code-runner, run: "cargo test --locked --all-features --test agent_dispatch" }
+      - { name: The lines of home, if: "always()", working-directory: home, run: "cargo test --locked every_function_of_the_repository_has_its_line_written_down" }
+  policy:
+    name: the tests that read iii-permissions.yaml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: (rustup show active-toolchain || rustup toolchain install) && curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash "$RUNNER_TEMP/policy.sh"
   page:
     name: the console's tests, types and style
     runs-on: ubuntu-24.04
@@ -58,7 +55,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
-      - { working-directory: ade/web, run: "pnpm exec vitest run src/hooks/use-approval src/components/permissions src/lib/backend src/lib/errors.test.ts src/components/chat/ChatView src/components/chat/Composer src/pages/Configuration" }
+      - { working-directory: ade/web, run: "pnpm exec vitest run src/components/chat src/lib/chat-capabilities.test.ts src/lib/sessions src/lib/backend" }
       - { working-directory: ade/web, if: "always()", run: "pnpm exec tsc -p tsconfig.app.json --noEmit" }
       - { working-directory: ade/web, if: "always()", run: "git diff --name-only --diff-filter=d --relative \"$BASE\" HEAD -- . | xargs -r pnpm exec biome check" }
       - { if: "always()", run: "pnpm --filter chat-app lint:design" }
