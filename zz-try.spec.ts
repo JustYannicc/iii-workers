@@ -914,6 +914,11 @@ test('row: one row, its keys, its menu and a new page', async ({ page, stack }) 
 })
 
 test('rowide: beside the IDE, and closing', async ({ page, stack }) => {
+  // Cmd+P is the IDE's own key on a Mac only. Elsewhere it is Alt+P, the console's, from anywhere.
+  await page.addInitScript(() => {
+    const agent = navigator.userAgent.replace(/\([^)]*\)/, '(Macintosh; Intel Mac OS X 10_15_7)')
+    Object.defineProperty(navigator, 'userAgent', { get: () => agent })
+  })
   const { root, step, shot, all, tab, end } = await rowOf(page, stack, 'rowide', ['Pears', 'Quinces'])
   await stack.invoke('ade::workspace::open', { screen: 'ext:ide', conversation_id: root })
   const quickOpen = page.locator('.shui-quick-open:visible')
@@ -925,16 +930,16 @@ test('rowide: beside the IDE, and closing', async ({ page, stack }) => {
     await expect(page.locator('.br-ui-browser:visible')).toHaveCount(1)
     await shot('1-beside-the-ide')
   })
-  await step("2 the IDE's file search opens from the IDE's tab only", async () => {
+  await step("2 Cmd+P opens the IDE's file search in the IDE only", async () => {
+    expect(await page.evaluate(() => navigator.userAgent)).toContain('Mac')
     await tab('Pears').focus()
-    await page.keyboard.press('Control+p')
+    await page.keyboard.press('Meta+p')
     await page.waitForTimeout(600)
     await expect(quickOpen).toHaveCount(0)
     await tab('IDE').click()
     await expect(tab('IDE')).toHaveAttribute('aria-selected', 'true')
-    await page.waitForTimeout(500)
-    await tab('IDE').focus()
-    await page.keyboard.press('Control+p')
+    await page.getByRole('button', { name: /Go to file/ }).first().focus()
+    await page.keyboard.press('Meta+p')
     await expect(quickOpen).toHaveCount(1, { timeout: 4_000 })
     await page.keyboard.press('Escape')
     await expect(quickOpen).toHaveCount(0)
@@ -962,13 +967,15 @@ test('rowphone: at the width of a phone, and after a reload', async ({ page, sta
   const { step, shot, all, end } = await rowOf(page, stack, 'rowphone', ['Pears', 'Quinces'])
   await step('1 after a reload', async () => {
     await page.reload()
+    await openSession(page, stack)
     await expect(all).toHaveCount(2, { timeout: 20_000 })
     await expect(page.locator('.br-ui-tab')).toHaveCount(0)
   })
   await step('2 on a phone', async () => {
     await page.setViewportSize({ width: 412, height: 860 })
     await page.waitForTimeout(800)
-    await page.evaluate(() => document.querySelector('[data-workspace-panel="1"]')?.scrollIntoView({ inline: 'start' }))
+    await page.getByRole('button', { name: 'show panel 2', exact: true }).click()
+    await expect(all.first()).toBeInViewport({ timeout: 8_000 })
     await page.waitForTimeout(800)
     await expect(all).toHaveCount(2)
     await shot('1-phone')

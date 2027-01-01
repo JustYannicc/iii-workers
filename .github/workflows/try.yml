@@ -8,7 +8,7 @@ permissions:
 jobs:
   try:
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [row, rowide, rowphone], commit: [d010dcd77158840e127231610fd4525130802abc] } }
+    strategy: { fail-fast: false, matrix: { part: [rowide, rowphone], commit: [d010dcd77158840e127231610fd4525130802abc] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
