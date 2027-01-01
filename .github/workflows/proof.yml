@@ -1,0 +1,48 @@
+name: From Full back to Manual with OpenCode 1.19.6, twenty times
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SOURCE: 2982cb57c197d63030394b0dfe1c96d11173b5c9
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  again:
+    name: five times, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Only this program and this test, five times, with patience
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          python3 - <<'P'
+          import re
+          p = 'tests/real-agents.sh'; s = open(p).read()
+          row = '  "opencode-1.19|opencode|1|opencode-ai@1.19.6"\n'
+          assert row in s
+          rows = ''.join(row.replace('opencode-1.19|', f'opencode-1.19-{i}|') for i in range(5))
+          s = re.sub(r'pinned=\(\n.*?\n\)', lambda m: 'pinned=(\n' + rows + ')', s, count=1, flags=re.S)
+          assert 'ACP_TEST_PATIENCE_S=90' in s and '--test real_agents -- --ignored' in s
+          s = s.replace('ACP_TEST_PATIENCE_S=90', 'ACP_TEST_PATIENCE_S=300').replace('--test real_agents -- --ignored', '--test real_agents the_real_agent_asks_by_the_chats_mode -- --ignored')
+          open(p, 'w').write(s)
+          P
+          bash tests/real-agents.sh pinned 2>&1 | while IFS= read -r line; do printf '%s %s\n' "$(date +%T)" "$line"; done
+          exit "${PIPESTATUS[0]}"
