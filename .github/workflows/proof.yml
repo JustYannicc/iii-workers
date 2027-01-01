@@ -1,11 +1,11 @@
-name: "#2914 with #2742, iii's newest main, and Pin and Snooze for the whole group"
+name: "#2861 with #3325 and the Schedules tick"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 875fefc494c5440727850e2e0d2f60ec69d98c7a
+  COMMIT: f06d229c567b0e2a943ae9cbda7e7f904a84ddc3
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
@@ -17,7 +17,7 @@ jobs:
           - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
           - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
           - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { what: "style", run: "pnpm exec biome check src/components/sidebar/groups/use-list-groups.tsx src/components/sidebar/ConversationSidebar.groups.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.group-settle.test.tsx" }
+          - { what: "style", run: "pnpm exec biome check src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/thread-row/SidebarThreadRow.tsx src/lib/conversation-view.test.ts src/lib/conversation-view.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx" }
     name: "web: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -38,6 +38,7 @@ jobs:
           - { what: "harness: all other tests", page: "harness", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && cd harness && cargo test --locked --all-features --tests" }
           - { what: "harness: clippy", page: "harness", run: "cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { what: "ide: tests and clippy", page: ide, run: "cd ide && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
+          - { what: "ade: tests and clippy", page: "ade", run: "cd ade && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
           - { what: "home: all tests", page: "", run: "cd home && cargo test --locked" }
           - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
     name: "rust: ${{ matrix.what }}"
@@ -52,7 +53,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 875fefc494c5440727850e2e0d2f60ec69d98c7a && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f06d229c567b0e2a943ae9cbda7e7f904a84ddc3 && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
