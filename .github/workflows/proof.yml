@@ -11,9 +11,9 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { name: "typed text 4 tests 1", commit: 14b77cb62d712ff7ae8f8a60b8889ce6278ec938, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "typed text 4 tests 2", commit: 14b77cb62d712ff7ae8f8a60b8889ce6278ec938, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "typed text 4 types, style and its pages", commit: 14b77cb62d712ff7ae8f8a60b8889ce6278ec938, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 13082aae3ff5d5a6d49b526edb1d199632ea1070 && node --test packages/console-ui/*.test.mjs && touched 13082aae3ff5d5a6d49b526edb1d199632ea1070" }
+          - { name: "own look 3 tests 1", commit: 98091ebeaf9a56c78731791b751d821dd39cdd43, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "own look 3 tests 2", commit: 98091ebeaf9a56c78731791b751d821dd39cdd43, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "own look 3 types and style", commit: 98091ebeaf9a56c78731791b751d821dd39cdd43, run: "pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && changed 71ee96f2fe1d4ffe6a25a067efa7eb78982cc6db" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
