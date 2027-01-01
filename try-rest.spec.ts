@@ -33,13 +33,17 @@ const archived = async (stack: HarnessStack, id: string) => {
 
 test.describe('sweep', () => {
   test.skip(WHAT !== 'sweep')
-  const button = (page: Page, id: string) => row(page, id).getByRole('button', { name: /^archive/i })
+  const settled = async (stack: HarnessStack, id: string) => {
+    const got = (await stack.invoke('session::get', { session_id: id })) as { meta: { metadata?: Record<string, unknown> } }
+    return got.meta.metadata?.settled !== undefined
+  }
+  const button = (page: Page, id: string) => row(page, id).getByRole('button', { name: /^settle /i })
   const middle = async (page: Page, id: string) => {
     const box = await row(page, id).boundingBox()
     if (!box) throw new Error(`no row ${id}`)
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   }
-  test('one drag down from an archive button takes the chats below along', async ({ page, stack }) => {
+  test('one drag down from a settle button takes the chats below along', async ({ page, stack }) => {
     const list = await chats(page, stack)
     await row(page, list[0]).click()
     await at(page, list[0], 'the first')
@@ -59,12 +63,12 @@ test.describe('sweep', () => {
     await page.mouse.move(to.x, to.y, { steps: 4 })
     await expect.poll(taken).toEqual([list[1], list[2], list[3]])
     await page.mouse.up()
-    await expect(page.getByText('3 chats archived', { exact: true })).toBeVisible()
-    for (const id of list.slice(1, 4)) await expect.poll(() => archived(stack, id)).toBe(true)
+    await expect(page.getByText('3 chats settled', { exact: true })).toBeVisible()
+    for (const id of list.slice(1, 4)) await expect.poll(() => settled(stack, id)).toBe(true)
     await at(page, list[0], 'the open one stays')
-    await picture(page, 'sweep-archived')
+    await picture(page, 'sweep-settled')
     await page.getByRole('button', { name: 'Undo' }).click()
-    for (const id of list.slice(1, 4)) await expect.poll(() => archived(stack, id)).toBe(false)
+    for (const id of list.slice(1, 4)) await expect.poll(() => settled(stack, id)).toBe(false)
   })
   test('let go outside, or a plain press, is what it was', async ({ page, stack }) => {
     const list = await chats(page, stack)
@@ -78,11 +82,21 @@ test.describe('sweep', () => {
     await page.mouse.move(900, to.y, { steps: 4 })
     await page.mouse.up()
     await page.waitForTimeout(500)
-    expect([await archived(stack, list[1]), await archived(stack, list[2])]).toEqual([false, false])
+    expect([await settled(stack, list[1]), await settled(stack, list[2])]).toEqual([false, false])
     await row(page, list[1]).hover()
     await button(page, list[1]).click()
-    await expect.poll(() => archived(stack, list[1])).toBe(true)
-    expect(await archived(stack, list[2])).toBe(false)
+    await expect.poll(() => settled(stack, list[1])).toBe(true)
+    expect(await settled(stack, list[2])).toBe(false)
+  })
+  test('settling the open chat opens the next one', async ({ page, stack }) => {
+    const list = await chats(page, stack)
+    await row(page, list[1]).click()
+    await at(page, list[1], 'the second')
+    await row(page, list[1]).hover()
+    await button(page, list[1]).click()
+    await at(page, list[2], 'the next one is open')
+    await expect.poll(() => settled(stack, list[1])).toBe(true)
+    await picture(page, 'settled-goes-on')
   })
   test('several are deleted after one question', async ({ page, stack }) => {
     const list = await chats(page, stack)
