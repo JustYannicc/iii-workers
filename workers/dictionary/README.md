@@ -27,6 +27,8 @@ Nothing to configure. The list lives in iii's state worker; the **Dictionary** p
 
 ## Functions
 
+When `uses_unavailable` is true, the dictionary is still readable. Active words have `uses: null` because their counts could not be read. A zero is a known count.
+
 | Function | Does | Fails with |
 | --- | --- | --- |
 | `dictionary::list` | Every entry, with its status and uses, and the list's version; `since_version` answers `unchanged` when nothing changed; filter by `status` or `language` | `DictionaryRefused` |

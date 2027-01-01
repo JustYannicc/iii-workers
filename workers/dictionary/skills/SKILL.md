@@ -17,6 +17,8 @@ One list of the person's words, shared by dictation, spelling checks and speech.
 
 ## Boundaries
 
+When `uses_unavailable` is true, the dictionary is still readable. Active words have `uses: null` because their counts could not be read. A zero is a known count.
+
 - Only active entries are applied; a suggestion changes nothing until the person approves it on the console page.
 - Approving, removing and importing are the person's, not an agent's.
 - Matching is exact (whole words, any case, longest phrase first); it does not guess at words that merely sound alike.

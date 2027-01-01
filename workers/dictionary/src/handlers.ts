@@ -64,7 +64,7 @@ const LONGEST_TEXT = 100_000;
 const usesOrNone = readUses.pipe(
   Effect.catchTag("DictionaryRefused", ({ reason }) =>
     Effect.logWarning(`use counts could not be read (${reason})`).pipe(
-      Effect.as({})
+      Effect.as(null)
     )
   )
 );
@@ -142,9 +142,16 @@ export const listLive = implement(list, (input) =>
           (input.status === undefined || entry.status === input.status) &&
           forLanguage(entry, input.language)
       )
-      .map((entry) => withUses(entry, uses))
+      .map((entry) =>
+        uses === null && entry.status === "active"
+          ? { ...entry, uses: null }
+          : withUses(entry, uses ?? {})
+      )
       .toSorted((a, b) => a.word.localeCompare(b.word));
-    return { entries, unchanged: false, version: record.version };
+    const answer = { entries, unchanged: false, version: record.version };
+    return uses === null
+      ? { ...answer, uses_unavailable: true as const }
+      : answer;
   })
 );
 
@@ -242,7 +249,7 @@ const startUnused = (words: readonly string[]) =>
 /** An entry and the list's version, as add and approve answer. */
 const answered = (entry: StoredEntry, version: number) =>
   usesOrNone.pipe(
-    Effect.map((uses) => ({ entry: withUses(entry, uses), version }))
+    Effect.map((uses) => ({ entry: withUses(entry, uses ?? {}), version }))
   );
 
 export const addLive = implement(add, (input) =>
@@ -351,7 +358,7 @@ export const removeLive = implement(remove, (input) =>
     });
     // Read before the counts go, so what is handed back is the entries whole.
     const uses = yield* usesOrNone;
-    const entries = result.entries.map((entry) => withUses(entry, uses));
+    const entries = result.entries.map((entry) => withUses(entry, uses ?? {}));
     yield* announce(result.before, {
       added: result.gone ? [] : result.words,
       removed: result.gone ? result.words : [],
