@@ -51,10 +51,12 @@ test('a finger marks and copies', async ({ page }) => {
   await touch('touchEnd')
   expect(await mark()).toBe('and more words')
   await page.screenshot({ path: `${pics}/2-words.png` })
-  // A tap takes the mark away and starts typing.
+  // A tap takes the mark away and nothing else: no keyboard. The next one starts typing.
   await page.touchscreen.tap(at(3, 0).x, at(3, 0).y)
   expect(await mark()).toBe('')
   await expect(copy).toHaveCount(0)
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('TEXTAREA')
+  await page.touchscreen.tap(at(3, 0).x, at(3, 0).y)
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA')
   console.log('OK words, tap')
   // In a program that follows the mouse: it marks, and the tap that ends it is not the program's.

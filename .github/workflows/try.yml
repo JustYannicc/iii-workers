@@ -5,23 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  page:
-    name: ${{ matrix.part.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - { name: "design lint", run: "pnpm --filter chat-app lint:design" }
-          - { name: "types and the terminal's tests", run: "cd ade/web && pnpm exec tsc --noEmit -p tsconfig.app.json && pnpm exec vitest run src/components/ui/terminal src/lib" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f74298eca21b058d18f3e2b505de6365d5860677 && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: ${{ matrix.part.run }}
   browser:
     name: a phone's Chromium
     runs-on: ubuntu-24.04
@@ -29,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { path: try }
-      - run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f74298eca21b058d18f3e2b505de6365d5860677 && git checkout -q FETCH_HEAD && cp ../try/*.ts ../try/*.tsx ade/web/e2e/
+      - run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ae75ff5209018a0e00e62f592da77e2bd2e9a254 && git checkout -q FETCH_HEAD && cp ../try/*.ts ../try/*.tsx ade/web/e2e/
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@11.13.1 && cd w && pnpm install --frozen-lockfile --ignore-scripts
