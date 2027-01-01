@@ -6,6 +6,7 @@ on:
 permissions:
   contents: read
 env:
+  III_RELEASE_TAG: "iii/v0.27.0"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -17,7 +18,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 12ffe1d71161749e1d48f890b985af16416d953b && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -26,26 +27,38 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" secrets http oauth
-      - name: Get the engine
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.27.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Build secrets and http
-        run: |
-          for w in secrets http; do cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w" --target-dir "$RUNNER_TEMP/workers"; done
       - name: Tests, clippy, format
         working-directory: oauth
-        env:
-          III_E2E_REQUIRE: "1"
         run: |
-          export III_WORKERS_BIN="$RUNNER_TEMP/workers/debug"
           cargo test --locked --no-fail-fast
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo fmt -- --check
+      # From here on iii's own CI steps for oauth, word for word.
+      - name: Install pinned iii engine and build secrets and http (oauth)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: oauth
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          engine_bin=$(command -v iii)
+          [[ -x "$engine_bin" ]] || { echo "::error::iii engine is not executable"; exit 3; }
+          iii --version
+          for worker in secrets http; do
+            cargo build --locked --manifest-path "../$worker/Cargo.toml" --bin "$worker" --target-dir "$RUNNER_TEMP/workers"
+          done
+          {
+            echo "III_ENGINE_BIN=$engine_bin"
+            echo "III_WORKERS_BIN=$RUNNER_TEMP/workers/debug"
+          } >> "$GITHUB_ENV"
+
+      - name: End to end (oauth)
+        env:
+          III_E2E_REQUIRE: '1'
+        working-directory: oauth
+        run: cargo test --locked --test on_an_engine --test end_to_end
   repository:
     name: "3360 oauth: the repository's tests"
     runs-on: ubuntu-latest
@@ -53,7 +66,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 12ffe1d71161749e1d48f890b985af16416d953b && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
@@ -67,7 +80,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 12ffe1d71161749e1d48f890b985af16416d953b && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 00ef73999ba8027f3f3dddea338768ba40ab3d78 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
