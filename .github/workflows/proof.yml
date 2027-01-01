@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         run:
-          - python3 "$RUNNER_TEMP/log.py" && go test -v -count=1 -timeout 120s -run 'TestEachObserver' . 2>&1 | tail -120
+          - test -z "$(gofmt -l .)" && go vet . && go test -race -v -count=10 -timeout 300s -run 'TestEachObserver|TestConfigurationTells' . 2>&1 | tail -60
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -57,17 +57,10 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
-      - name: Write the log line into the test
+      - name: Apply the repair of the test
         run: |
-          cat > "$RUNNER_TEMP/log.py" <<'PY'
-          p = "cloud_secrets_test.go"
-          s = open(p).read()
-          i = s.index("func TestEachObserverIsToldOnceWhenItIsAccepted")
-          a = "\t\tvar function string\n"
-          k = s.index(a, i)
-          s = s[:k] + "\t\tif whole, _ := json.Marshal(msg); string(msg[\"type\"]) != `\"registerfunction\"` {\n\t\t\tt.Logf(\"FRAME %.600s\", whole)\n\t\t}\n" + s[k:]
-          open(p, "w").write(s)
-          PY
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/wa-test.diff" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/pictures/wa-test.diff"
+          git apply "$RUNNER_TEMP/wa-test.diff" && git diff --stat
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         shell: bash

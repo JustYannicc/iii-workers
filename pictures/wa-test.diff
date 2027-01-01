@@ -1,0 +1,15 @@
+diff --git a/whatsapp/cloud_secrets_test.go b/whatsapp/cloud_secrets_test.go
+index 588d82ad2da..21439440b2b 100644
+--- a/whatsapp/cloud_secrets_test.go
++++ b/whatsapp/cloud_secrets_test.go
+@@ -408,6 +408,10 @@ func TestEachObserverIsToldOnceWhenItIsAccepted(t *testing.T) {
+ 			}
+ 			return nil
+ 		}
++		// The SDK takes observers only once the engine has confirmed the function.
++		if string(msg["type"]) == `"registerfunction"` && string(msg["id"]) == `"`+onConfigAppliedFn+`"` {
++			return map[string]any{"type": "functionregistered", "id": onConfigAppliedFn, "namespace": "default", "revision": 0, "local_dispatch": false, "observers": []any{}}
++		}
+ 		if string(msg["type"]) != `"invokefunction"` {
+ 			return nil
+ 		}
