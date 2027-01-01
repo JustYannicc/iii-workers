@@ -1,5 +1,5 @@
 const INSIDE_GUARD = "/tmp/guard";
-// The volume both containers share: the guard's anonymous one, gone with its container.
+// The tools see the same socket in a job volume or a read-only folder of the host.
 export const SHARED = "/run/guard";
 export const SOCKET = `${SHARED}/proxy.sock`;
 // Outside the folder copied in, so no file that came with it can say a program listens.
@@ -24,6 +24,8 @@ export interface RunPlan {
   readonly seconds: number;
   /** Validated arguments for the guard's network. */
   readonly guardNetwork: readonly string[];
+  /** A guard already listening on the host, instead of a container of the job's own. */
+  readonly guardSocketDir?: string | undefined;
 }
 
 export const guardName = (name: string) => `${name}-guard`;
@@ -90,14 +92,17 @@ const guardRunArgv = (worker: string, plan: RunPlan): string[] => [
   "infinity",
 ];
 
-/**
- * The tools' container: no network, the job's limits, and its own guard's volume, unless the job
- * needs no guard (a stored file, copied in: nothing in it has a site to reach).
- */
+// Mount the folder so a new socket at the same path is visible after a guard restart.
+const guardMount = (plan: RunPlan) =>
+  plan.guardSocketDir === undefined
+    ? ["--volumes-from", guardName(plan.name)]
+    : ["--volume", `${plan.guardSocketDir}:${SHARED}:ro`];
+
+/** Stored files are copied in and get no guard mount. */
 const runArgv = (worker: string, plan: RunPlan, guarded = true): string[] => [
   ...common(worker, plan.name, "job", plan.seconds + TOOLS_GRACE),
   "--network=none",
-  ...(guarded ? ["--volumes-from", guardName(plan.name)] : []),
+  ...(guarded ? guardMount(plan) : []),
   "--memory",
   `${plan.memoryGb}g`,
   "--cpus",

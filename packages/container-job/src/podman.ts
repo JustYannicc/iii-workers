@@ -1,18 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { Deferred, Effect, Semaphore } from "effect";
+import { Effect, Semaphore } from "effect";
 
-import {
-  commands,
-  guardName,
-  probeArgv,
-  removeArgv,
-  START_SECONDS,
-} from "./argv.ts";
+import { commands, probeArgv, removeArgv, START_SECONDS } from "./argv.ts";
 import type { GuardFiles } from "./argv.ts";
 import { execute, overTime } from "./execute.ts";
 import type { Executor, Ran, RunOptions } from "./execute.ts";
-import { leftoversIn } from "./leftovers.ts";
+import { cleanupIn } from "./leftovers.ts";
 import { guardNetwork } from "./network.ts";
 
 export type { Executor, Ran, RunOptions } from "./execute.ts";
@@ -36,7 +30,7 @@ export interface Session {
 }
 
 /**
- * What a job's tools may reach: through a guard of the job's own, which refuses private addresses
+ * What a job's tools may reach: through a link guard, which refuses private addresses
  * unless `allowPrivate` (the host allows them, and the job is not strict); or nothing at all, for a
  * job whose file is copied in.
  */
@@ -58,7 +52,14 @@ interface Podman {
   readonly dataDir: string;
   readonly concurrency: number;
   readonly limits: Effect.Effect<Limits>;
-  readonly guard?: GuardFiles & { readonly network: readonly string[] };
+  readonly guard?: GuardFiles &
+    (
+      | { readonly network: readonly string[] }
+      | {
+          readonly socketDir: string;
+          readonly check: Effect.Effect<void, string>;
+        }
+    );
 }
 
 const KILLED = 137;
@@ -69,41 +70,20 @@ export const makeRunner = (host: Podman, run: Executor = execute) =>
     const prefix = worker.toUpperCase();
     const { execArgv, forwardArgv, guardArgv, guardRunArgv, runArgv } =
       commands(worker, guard ?? { directory: "", proxyUrl: "" });
-    const network = guardNetwork(worker, guard?.network ?? []);
+    const external =
+      guard !== undefined && "socketDir" in guard ? guard : undefined;
+    const network = guardNetwork(
+      worker,
+      guard !== undefined && "network" in guard ? guard.network : []
+    );
     const stoppingMessage = `it was cut short because the ${worker} worker is being stopped. Call again: the job starts over`;
     // Each job may use `cpus` cores for minutes; more at once only slows all of them.
     const slots = yield* Semaphore.make(host.concurrency);
     const command = host.containerCommand;
-    const leftovers = leftoversIn(host.dataDir, worker);
-    const removeBoth = (name: string) =>
-      Effect.gen(function* removeJob() {
-        // The tools' container first: it holds the guard's volume until it goes.
-        const tools = yield* run(command, removeArgv(name), { seconds: 30 });
-        const removedGuard = yield* run(command, removeArgv(guardName(name)), {
-          seconds: 30,
-        });
-        if (tools.ok && removedGuard.ok) {
-          yield* leftovers.drop(name);
-        }
-        return tools.ok && removedGuard.ok;
-      });
-    // What a worker that died left, removed as it starts, beside whatever comes next. The notes
-    // are read now, before any job of this worker can write one, so no live job is taken for a
-    // dead one's; only the removals run on beside the jobs.
-    const left = yield* leftovers.left;
-    const swept = yield* Deferred.make<undefined>();
-    yield* Effect.forkScoped(
-      Effect.gen(function* sweep() {
-        for (const name of left) {
-          const gone = yield* removeBoth(name);
-          if (!gone) {
-            yield* Effect.logWarning(
-              `${worker}: what job ${name} left could not be removed; it is tried again at the next start`
-            );
-          }
-        }
-        yield* Deferred.succeed(swept, undefined);
-      })
+    const cleanup = yield* cleanupIn(host.dataDir, worker, (name) =>
+      run(command, removeArgv(name), { seconds: 30 }).pipe(
+        Effect.map((result) => result.ok)
+      )
     );
 
     // Whoever stops the worker stops the programs it started, in the same moment: a program
@@ -150,9 +130,16 @@ export const makeRunner = (host: Podman, run: Executor = execute) =>
     });
 
     const check = Effect.gen(function* checkTools() {
-      return network.ok
-        ? yield* programReady
-        : { note: network.why, ready: false };
+      if (!network.ok) {
+        return { note: network.why, ready: false };
+      }
+      if (external !== undefined) {
+        const result = yield* Effect.result(external.check);
+        if (result._tag === "Failure") {
+          return { note: result.failure, ready: false };
+        }
+      }
+      return yield* programReady;
     });
 
     // Runs a program's three steps (copy it in, start it, wait until it says it listens), stopping
@@ -195,22 +182,23 @@ export const makeRunner = (host: Podman, run: Executor = execute) =>
         }
         // Waiting for a slot can be interrupted: a job that runs out of time while queued ends.
         yield* Semaphore.takeScoped(slots, 1);
+        if (guarded && external !== undefined) {
+          // The guard may have changed while this job waited for a slot.
+          yield* external.check;
+        }
         const current = yield* host.limits;
         const name = `${worker}-${randomUUID().slice(0, 12)}`;
         const plan = {
           cpus: current.cpus,
           guardNetwork: network.ok ? network.value : [],
+          guardSocketDir: external?.socketDir,
           image: host.image,
           memoryGb: current.memoryGb,
           name,
           seconds: current.seconds,
         };
-        // Noted before any container exists, and registered for removal before each starts, so
-        // one that started as the job was interrupted is removed too, the tools' first, then the
-        // guard's with its volume; a worker that dies first leaves the note for its next start.
-        yield* leftovers.note(name);
-        yield* Effect.addFinalizer(() => removeBoth(name));
-        if (guarded) {
+        yield* cleanup.track({ name, toolsOnly: external !== undefined });
+        if (guarded && external === undefined) {
           const guardStarted = yield* run(command, guardRunArgv(plan), {
             seconds: START_SECONDS.run,
           });
@@ -290,5 +278,5 @@ export const makeRunner = (host: Podman, run: Executor = execute) =>
         return inside;
       });
 
-    return { check, session, swept: Deferred.await(swept) };
+    return { check, session, swept: cleanup.swept };
   });
