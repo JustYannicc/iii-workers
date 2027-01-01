@@ -16,11 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: 7373c11c94464b3d1deaaaf2c02c03653b5dfe8b, pages: harness, run: "cd harness && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness Clippy and format", commit: 7373c11c94464b3d1deaaaf2c02c03653b5dfe8b, pages: harness, run: "cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "build this commit", commit: 7373c11c94464b3d1deaaaf2c02c03653b5dfe8b, pages: harness, run: "cd harness && cargo build --locked --bin harness && mkdir -p ../out && cp target/debug/harness ../out/", keep: this }
-          - { name: "build main", commit: d5ff1f19809adc1ca01dfaf672cd4ac95ac2cd1e, pages: harness, run: "cd harness && cargo build --locked --bin harness && mkdir -p ../out && cp target/debug/harness ../out/", keep: main }
-          - { name: "build secrets", commit: d5ff1f19809adc1ca01dfaf672cd4ac95ac2cd1e, pages: secrets, run: "cd secrets && cargo build --locked --bin secrets && mkdir -p ../out && cp target/debug/secrets ../out/", keep: secrets }
+          - { name: "harness tests", commit: 2e49464b2d71e18aa7dd33328690a0a04f141709, pages: harness, run: "cd harness && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness Clippy and format", commit: 2e49464b2d71e18aa7dd33328690a0a04f141709, pages: harness, run: "cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
@@ -48,6 +45,3 @@ jobs:
         run: bash "$RUNNER_TEMP/pages.sh" "${{ matrix.pages }}"
       - name: Run it
         run: ${{ matrix.run }}
-      - if: matrix.keep
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with: { name: "${{ matrix.keep }}", path: out, retention-days: 2 }
