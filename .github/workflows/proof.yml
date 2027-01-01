@@ -1,29 +1,15 @@
-name: Keep questions loud, as a setting
+name: A proof for one switch of the notifications
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 4e0f9996de8215c82e8349b4fb1ab256943b9c67
+  COMMIT: 9e4f61bfff17df24d08078ab12cf1b075af1ce08
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  forms:
-    name: "Settings: the workers' forms"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-      - run: sudo apt-get install -y -q ripgrep >/dev/null
-      - run: bash scripts/check-terminology.sh $(git ls-files notifications ade/ui/src/configuration-forms)
-      - run: pnpm test && pnpm run build
-        working-directory: ade/ui
   rust:
     name: "${{ matrix.what }}"
     runs-on: ubuntu-24.04
@@ -32,10 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "the worker, with a real engine and state", pages: "state", run: "(cd state && cargo build --locked --bin state && mkdir -p $RUNNER_TEMP/bins && cp target/debug/state $RUNNER_TEMP/bins/) && cd notifications && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && III_E2E_REQUIRE=1 III_STATE_BIN=$RUNNER_TEMP/bins/state cargo test --locked --all-features --no-fail-fast" }
-          - { what: "harness: its list for agents, and Clippy", pages: "harness", run: "cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && RUST_MIN_STACK=16777216 cargo test --locked --all-features --lib observe" }
-          - { what: "code-runner: what a script may not call", pages: "code-runner", run: "cd code-runner && cargo test --locked --all-features --test agent_dispatch" }
-          - { what: "who reads iii-permissions.yaml", pages: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
+          - { what: "the worker, with a real engine and state", pages: "state", run: "(cd crates/console-token && cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked) && (cd state && cargo build --locked --bin state && mkdir -p $RUNNER_TEMP/bins && cp target/debug/state $RUNNER_TEMP/bins/) && cd notifications && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && III_E2E_REQUIRE=1 III_STATE_BIN=$RUNNER_TEMP/bins/state cargo test --locked --all-features --no-fail-fast" }
+          - { what: "the console's server", pages: "ade", run: "cd ade && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast -- --test-threads=1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v5
@@ -49,4 +33,4 @@ jobs:
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
           rustup show active-toolchain || rustup toolchain install
       - run: ${{ matrix.run }}
-        env: { SKIP_UI_BUILD: "1", III_TEST_ENGINE_PORT: any, GITHUB_TOKEN: "${{ github.token }}" }
+        env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", III_TEST_ENGINE_PORT: any, GITHUB_TOKEN: "${{ github.token }}" }
