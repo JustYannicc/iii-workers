@@ -21,13 +21,35 @@ export const Comment = Schema.Struct({
   text: Schema.String,
 });
 
+/** What a list adds to the first comment of a thread: its replies, whether to it or to one another. */
+const threadUnder = (children: string) => ({
+  replies: Schema.Array(
+    Schema.Struct({
+      ...Comment.fields,
+      in_reply_to: Schema.String.annotate({
+        description:
+          "The comment it answers: the thread's first one, or another reply.",
+      }),
+    })
+  ).annotate({ description: "Every reply in its thread, oldest first." }),
+  replies_complete: Schema.Boolean.annotate({
+    description: `false when there may be more replies than these: one call looks for replies to 100 comments at most. Ask for fewer comments with limit, or for those of one with ${children}.`,
+  }),
+});
+
 export const listComments = defineFunction({
-  description: "Lists the footer comments on a Confluence page, as text.",
+  description:
+    "Lists the footer comments on a Confluence page, as text, each with the replies in its thread.",
   error: Failure,
   id: "confluence::comments::list",
   input: Schema.Struct({ account, cursor, id: ContentId, limit, site }),
   output: Schema.Struct({
-    comments: Schema.Array(Comment),
+    comments: Schema.Array(
+      Schema.Struct({
+        ...Comment.fields,
+        ...threadUnder("confluence::api::get-footer-comment-children"),
+      })
+    ),
     next_cursor: NextCursor,
   }),
   readOnly: true,
@@ -64,7 +86,7 @@ export const InlineComment = Schema.Struct({
 
 export const listInlineComments = defineFunction({
   description:
-    "Lists the inline comments on a Confluence page, each with the passage it highlights and whether it is resolved, as text.",
+    "Lists the inline comments on a Confluence page, each with the passage it highlights, whether it is resolved and the replies in its thread, as text.",
   error: Failure,
   id: "confluence::inline-comments::list",
   input: Schema.Struct({
@@ -80,7 +102,12 @@ export const listInlineComments = defineFunction({
     site,
   }),
   output: Schema.Struct({
-    comments: Schema.Array(InlineComment),
+    comments: Schema.Array(
+      Schema.Struct({
+        ...InlineComment.fields,
+        ...threadUnder("confluence::api::get-inline-comment-children"),
+      })
+    ),
     next_cursor: NextCursor,
   }),
   readOnly: true,

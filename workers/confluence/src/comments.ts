@@ -20,6 +20,8 @@ import {
   resolveInlineCommentAsked,
 } from "./contracts/asked.ts";
 import { formattingOf } from "./formatting.ts";
+import { threadsUnder } from "./replies.ts";
+import type { Thread } from "./replies.ts";
 import { service } from "./service.ts";
 import { below, cursorOf, pageOf, siteOf } from "./site.ts";
 import type { Where } from "./site.ts";
@@ -63,6 +65,16 @@ const commentOf = (comment: typeof RawComment.Type) => ({
   text: storageToText(comment.body?.storage?.value ?? ""),
 });
 
+/** A thread as its first comment says it: every reply, oldest first. */
+const threadOf = ({ complete, replies }: Thread<typeof RawComment.Type>) => ({
+  replies: replies
+    .map(({ comment, to }) => ({ ...commentOf(comment), in_reply_to: to }))
+    .toSorted((one, other) =>
+      (one.created ?? "").localeCompare(other.created ?? "")
+    ),
+  replies_complete: complete,
+});
+
 const inlineOf = (comment: typeof RawInline.Type) => ({
   ...commentOf(comment),
   resolution: comment.resolutionStatus ?? null,
@@ -85,9 +97,18 @@ export const listCommentsLive = implement(listComments, (input) =>
         },
       })
       .pipe(service.as(listOf(RawComment)));
+    const under = yield* threadsUnder(
+      at,
+      "footer-comments",
+      RawComment,
+      found.results.map(({ id }) => id)
+    );
     log.set({ confluence: { comments: found.results.length } });
     return {
-      comments: found.results.map(commentOf),
+      comments: found.results.map((comment) => ({
+        ...commentOf(comment),
+        ...threadOf(under(comment.id)),
+      })),
       next_cursor: cursorOf(found._links?.next),
     };
   })
@@ -130,9 +151,18 @@ export const listInlineCommentsLive = implement(listInlineComments, (input) =>
         },
       })
       .pipe(service.as(listOf(RawInline)));
+    const under = yield* threadsUnder(
+      at,
+      "inline-comments",
+      RawComment,
+      found.results.map(({ id }) => id)
+    );
     log.set({ confluence: { comments: found.results.length } });
     return {
-      comments: found.results.map(inlineOf),
+      comments: found.results.map((comment) => ({
+        ...inlineOf(comment),
+        ...threadOf(under(comment.id)),
+      })),
       next_cursor: cursorOf(found._links?.next),
     };
   })
