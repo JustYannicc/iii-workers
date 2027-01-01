@@ -93,6 +93,8 @@ test("a cursor skips withheld cards within and across pages without losing a rea
       ["/videos/first"]
     );
     assert.equal(result.success.next_cursor, "1:3");
+    assert.equal(result.success.incomplete?.code, "unavailable");
+    assert.match(result.success.incomplete.reason, /are missing.*: 2$/u);
     const more = await h.run(
       call(watchingListItems, {
         list,
@@ -136,6 +138,7 @@ test("a long title of whole words and numbers in a link is read like any other",
       answer.success.entries.map(({ item }) => item.url),
       [storefront + path]
     );
+    assert.equal(answer.success.incomplete, undefined);
   } finally {
     await h.close();
   }

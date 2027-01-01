@@ -36,6 +36,7 @@ import {
 import { libraryBook, libraryPage, positionsOf } from "./library.ts";
 import { membershipIn } from "./membership.ts";
 import { isUnknownThere, reached } from "./reach.ts";
+import type { LeftOut } from "./reach.ts";
 import { MARKETPLACES, note, service, STORES } from "./service.ts";
 import type { Marketplace } from "./service.ts";
 import { putOnWishlist, takeOffWishlist, wishlistPage } from "./store.ts";
@@ -125,36 +126,79 @@ const itemOf = (
   return item;
 };
 
-/** The account a call is for, with the marketplaces it reaches. */
+/**
+ * What is missing, for the layer's answer: stores that refused to be looked at, and, when reading
+ * goes on, stores that were not among those it began with.
+ */
+const missingOf = (
+  leftOut: readonly LeftOut[],
+  late: readonly Marketplace[] = []
+) => {
+  const reasons: string[] = [];
+  if (leftOut.length > 0) {
+    const stores = leftOut.map(
+      ({ marketplace, refused }) => `${marketplace} (${refused.status})`
+    );
+    reasons.push(
+      `what is in these Audible stores is missing, since they refused to be read: ${stores.join(", ")}`
+    );
+  }
+  if (late.length > 0) {
+    reasons.push(
+      `these Audible stores were not among those this reading began with, so read again from the start for what is in them: ${late.join(", ")}`
+    );
+  }
+  return reasons.length === 0
+    ? {}
+    : { incomplete: { code: "refused", reason: reasons.join("; ") } };
+};
+
+/** The account a call is for, with the marketplaces it reaches and the stores left out. */
 const whose = (account: string | undefined) =>
   Effect.gen(function* finding() {
     const found = yield* service.find(account);
-    // The layer's answers have no place for a store left out: it is on the wide event.
-    const { marketplaces } = yield* reached(found);
+    const { leftOut, marketplaces } = yield* reached(found);
     return {
       account: found.account,
+      leftOut,
       markets: marketplaces,
       // Its name can change, and its id does not.
       owner: found.account_id ?? found.account,
     };
   });
 
-/** Where reading goes on: a marketplace, a page there, and how much of it was given already. */
+/**
+ * Where reading goes on: a marketplace, a page there, and the last title on it that is done with.
+ * A title and no count: one added or taken away between two calls moves every other.
+ */
 interface Place {
+  readonly after: string | undefined;
   readonly market: Marketplace;
   readonly page: number;
-  readonly skip: number;
 }
-const placeOf = (cursor: string) => {
-  const [market, ...numbers] = cursor.split(":");
-  const [page = Number.NaN, skip = Number.NaN] = numbers.map(Number);
+
+/** One reading: the marketplaces it began with, which its cursor keeps, and where it stands. */
+interface Reading {
+  readonly markets: readonly Marketplace[];
+  readonly place: Place | undefined;
+}
+const notOfThese = () =>
+  failed("unexpected", "cursor is not a next_cursor of these");
+
+/** The reading a cursor goes on with: which stores are reached can change between two calls. */
+const readingOf = (cursor: string) => {
+  const [market, number, after = "", began = ""] = cursor.split(":");
+  const page = Number(number);
+  const markets = began.split(",").filter(isMarketplace);
   return isMarketplace(market) &&
+    markets.includes(market) &&
     Number.isSafeInteger(page) &&
-    Number.isSafeInteger(skip) &&
-    page > 0 &&
-    skip >= 0
-    ? Effect.succeed<Place>({ market, page, skip })
-    : Effect.fail(failed("unexpected", "cursor is not a next_cursor of these"));
+    page > 0
+    ? Effect.succeed<Reading>({
+        markets,
+        place: { after: after === "" ? undefined : after, market, page },
+      })
+    : Effect.fail(notOfThese());
 };
 
 const PAGE = 50;
@@ -163,59 +207,118 @@ const READING_MS = 8000;
 
 /** A marketplace from its first page on. */
 const firstOf = (market: Marketplace | undefined): Place | undefined =>
-  market === undefined ? undefined : { market, page: 1, skip: 0 };
+  market === undefined ? undefined : { after: undefined, market, page: 1 };
+
+/** A reading of every store the account reaches, or the one a cursor goes on with. */
+const readingAcross = (
+  { leftOut, markets }: Effect.Success<ReturnType<typeof whose>>,
+  cursor: string | undefined
+) =>
+  cursor === undefined
+    ? Effect.succeed({
+        missing: missingOf(leftOut),
+        reading: { markets, place: firstOf(markets[0]) },
+      })
+    : Effect.map(readingOf(cursor), (reading) => ({
+        missing: missingOf(
+          leftOut.filter(
+            ({ marketplace }) => !reading.markets.includes(marketplace)
+          ),
+          markets.filter((market) => !reading.markets.includes(market))
+        ),
+        reading,
+      }));
+
+/** A title on a page as it is read: what it gives, or that it was not asked for or has no time. */
+interface Row<A> {
+  readonly asin: string;
+  readonly gives: A | "other" | "undated";
+}
+
+/** The rows of a page that come after the last one done with, which has to be there still. */
+const rowsAfter = <A>(rows: readonly Row<A>[], after: string | undefined) => {
+  if (after === undefined) {
+    return Effect.succeed(rows);
+  }
+  const last = rows.findIndex(({ asin }) => asin === after);
+  return last === -1
+    ? Effect.fail(
+        failed(
+          "unexpected",
+          "the titles at Audible changed while they were read, so start again without a cursor"
+        )
+      )
+    : Effect.succeed(rows.slice(last + 1));
+};
 
 /**
  * Reads page after page, one marketplace after the other, until `limit` things were found or the
  * time is up. The cursor says where to read on, also in the middle of a page.
  */
-const walk = <A, E, R>(
-  markets: readonly Marketplace[],
+const walk = <A extends object, E, R>(
+  { markets, place: from }: Reading,
   {
-    cursor,
     limit = PAGE,
     size,
   }: {
-    readonly cursor?: string | undefined;
     readonly limit?: number | undefined;
     readonly size: number;
   },
   read: (
     market: Marketplace,
     page: number
-  ) => Effect.Effect<
-    { readonly held: number; readonly kept: readonly A[] },
-    E,
-    R
-  >
+  ) => Effect.Effect<readonly Row<A>[], E, R>
 ) =>
   Effect.gen(function* walking() {
     const startMs = yield* Clock.currentTimeMillis;
-    let place =
-      cursor === undefined ? firstOf(markets[0]) : yield* placeOf(cursor);
+    let place = from;
+    // Where the next call goes on: on the page last read, whose end is known by its last title.
+    let goesOn = from;
+    let isMoved = false;
     const found: A[] = [];
+    let undated = 0;
     while (place !== undefined && found.length < limit) {
-      const { market, page, skip }: Place = place;
-      const { held, kept } = yield* read(market, page);
-      const more = kept.slice(skip, skip + limit - found.length);
-      found.push(...more);
-      if (skip + more.length < kept.length) {
-        place = { market, page, skip: skip + more.length };
-      } else if (held === size) {
-        place = { market, page: page + 1, skip: 0 };
+      const { after, market, page }: Place = place;
+      const rows = yield* read(market, page);
+      const left = yield* rowsAfter(rows, after);
+      let last = after;
+      let done = 0;
+      for (const { asin, gives } of left) {
+        if (gives === "undated") {
+          undated += 1;
+        } else if (gives !== "other") {
+          if (found.length === limit) {
+            break;
+          }
+          found.push(gives);
+        }
+        last = asin;
+        done += 1;
+      }
+      if (done < left.length) {
+        place = { after: last, market, page };
+        goesOn = place;
+      } else if (rows.length === size) {
+        place = { after: undefined, market, page: page + 1 };
+        goesOn = { after: last, market, page };
       } else {
         place = firstOf(markets[markets.indexOf(market) + 1]);
+        goesOn = place;
+        isMoved = true;
       }
-      if ((yield* Clock.currentTimeMillis) - startMs > READING_MS) {
+      isMoved ||= done > 0;
+      // Never the place it was given: a page that held nothing more is no step.
+      if (isMoved && (yield* Clock.currentTimeMillis) - startMs > READING_MS) {
         break;
       }
     }
     return {
       found,
       next_cursor:
-        place === undefined
+        goesOn === undefined
           ? null
-          : `${place.market}:${place.page}:${place.skip}`,
+          : `${goesOn.market}:${goesOn.page}:${goesOn.after ?? ""}:${markets.join(",")}`,
+      undated,
     };
   });
 
@@ -228,7 +331,7 @@ const isBegun = ({ finished, percent_complete: percent = 0 }: LibraryItem) =>
 const listsLive = implement(watchingLists, ({ account }) =>
   failures(
     Effect.gen(function* listing() {
-      const { account: used, markets } = yield* whose(account);
+      const { account: used, leftOut, markets } = yield* whose(account);
       const wishlists = markets.map((market): List => ({
         account: used,
         editable: true,
@@ -249,7 +352,12 @@ const listsLive = implement(watchingLists, ({ account }) =>
         name: "Books begun",
         service: audible,
       };
-      return { account: used, lists: [...wishlists, begun], next_cursor: null };
+      return {
+        ...missingOf(leftOut),
+        account: used,
+        lists: [...wishlists, begun],
+        next_cursor: null,
+      };
     })
   )
 );
@@ -272,34 +380,44 @@ const listItemsLive = implement(
     failures(
       Effect.gen(function* listing() {
         yield* note({ list });
-        const reading = { cursor, limit, size: PAGE };
         if (list === BEGUN) {
-          const { account: used, markets } = yield* whose(account);
+          const who = yield* whose(account);
+          const { account: used } = who;
+          const { missing, reading } = yield* readingAcross(who, cursor);
           const { found, next_cursor } = yield* walk(
-            markets,
             reading,
+            { limit, size: PAGE },
             (market, page) =>
-              Effect.map(libraryPage(used, market, PAGE, page), (books) => ({
-                held: books.length,
-                kept: books.filter(isBegun),
-              }))
+              Effect.map(libraryPage(used, market, PAGE, page), (books) =>
+                books.map((book): Row<LibraryItem> => ({
+                  asin: book.asin,
+                  gives: isBegun(book) ? book : "other",
+                }))
+              )
           );
           return {
+            ...missing,
             account: used,
             entries: found.map((book) => ({ item: itemOf(book, used) })),
             next_cursor,
           };
         }
         const market = yield* wishlistOf(list);
+        const reading =
+          cursor === undefined
+            ? { markets: [market], place: firstOf(market) }
+            : yield* readingOf(cursor);
+        if (reading.markets.join(",") !== market) {
+          return yield* notOfThese();
+        }
         const { account: used } = yield* service.find(account);
         const { found, next_cursor } = yield* walk(
-          [market],
           reading,
+          { limit, size: PAGE },
           (_, page) =>
-            Effect.map(wishlistPage(used, market, PAGE, page), ({ items }) => ({
-              held: items.length,
-              kept: items,
-            }))
+            Effect.map(wishlistPage(used, market, PAGE, page), ({ items }) =>
+              items.map((book) => ({ asin: book.asin, gives: book }))
+            )
         );
         return {
           account: used,
@@ -364,7 +482,7 @@ const planIn = (account: string, market: Marketplace) =>
 const subscriptionsLive = implement(watchingSubscriptions, ({ account }) =>
   failures(
     Effect.gen(function* listing() {
-      const { account: used, markets } = yield* whose(account);
+      const { account: used, leftOut, markets } = yield* whose(account);
       const plans = yield* Effect.forEach(
         markets,
         (market) =>
@@ -388,6 +506,7 @@ const subscriptionsLive = implement(watchingSubscriptions, ({ account }) =>
         { concurrency: MARKETS_AT_ONCE }
       );
       return {
+        ...missingOf(leftOut),
         account: used,
         next_cursor: null,
         subscriptions: plans.flat(),
@@ -501,6 +620,8 @@ const progressLive = implement(watchingProgress, ({ account, item_ids: ids }) =>
   )
 );
 
+const isHeard = (book: LibraryItem) => book.finished || isBegun(book);
+
 /** One page of the library as plays: Audible asks for the positions of 25 books at most. */
 const playsOf = (
   { account, owner }: { readonly account: string; readonly owner: string },
@@ -510,17 +631,22 @@ const playsOf = (
 ) =>
   Effect.gen(function* reading() {
     const books = yield* libraryPage(account, market, POSITIONS, page);
-    const heard = books.filter((book) => book.finished || isBegun(book));
     const stopped = yield* stoppedIn(
       account,
       market,
-      heard.map(({ asin }) => asin)
+      books.filter(isHeard).map(({ asin }) => asin)
     );
-    const plays = heard.flatMap((book): Play[] => {
+    const givenBy = (book: LibraryItem): Row<Play>["gives"] => {
+      if (!isHeard(book)) {
+        return "other";
+      }
       const last = stopped.get(book.asin);
       // Without a time nobody can say when it was heard.
-      if (last?.at === undefined || Date.parse(last.at) < sinceMs) {
-        return [];
+      if (last?.at === undefined) {
+        return "undated";
+      }
+      if (Date.parse(last.at) < sinceMs) {
+        return "other";
       }
       const play: Play = {
         at: last.at,
@@ -533,36 +659,37 @@ const playsOf = (
         // Two accounts that hear one book are two listeners, and their plays never become one.
         viewer: owner,
       };
-      return [play];
-    });
-    const undated = heard.filter(
-      ({ asin }) => stopped.get(asin)?.at === undefined
-    ).length;
-    return { held: books.length, kept: plays, undated };
+      return play;
+    };
+    return books.map((book): Row<Play> => ({
+      asin: book.asin,
+      gives: givenBy(book),
+    }));
   });
 
 const historyLive = implement(
   watchingHistory,
   ({ account, cursor, limit, since }) =>
     failures(
-      Effect.gen(function* reading() {
-        const { account: used, markets, owner } = yield* whose(account);
+      Effect.gen(function* playsRead() {
+        const who = yield* whose(account);
+        const { account: used, owner } = who;
+        const { missing, reading } = yield* readingAcross(who, cursor);
         const sinceMs = since === undefined ? 0 : Date.parse(since);
-        let undated = 0;
-        const { found, next_cursor } = yield* walk(
-          markets,
-          { cursor, limit, size: POSITIONS },
+        const { found, next_cursor, undated } = yield* walk(
+          reading,
+          { limit, size: POSITIONS },
           (market, page) =>
-            Effect.map(
-              playsOf({ account: used, owner }, market, page, sinceMs),
-              (read) => {
-                undated += read.undated;
-                return read;
-              }
-            )
+            playsOf({ account: used, owner }, market, page, sinceMs)
         );
         yield* note({ undated });
-        return { account: used, next_cursor, plays: found };
+        return {
+          ...missing,
+          account: used,
+          next_cursor,
+          plays: found,
+          skipped: undated,
+        };
       })
     )
 );

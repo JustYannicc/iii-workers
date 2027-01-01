@@ -21,11 +21,15 @@ import {
   record,
 } from "./contracts.ts";
 import type { WatchChange } from "./contracts.ts";
+import { incompleteProblems } from "./fan-out.ts";
+import type { Source } from "./fan-out.ts";
 import { forgetting } from "./history.contracts.ts";
 import { providerContracts } from "./provider.ts";
+import type { ProviderContracts } from "./provider.ts";
 import { recordPlay } from "./record.ts";
 import { settings } from "./settings.ts";
 import { ServiceFailed } from "./shapes.ts";
+import type { Problem } from "./shapes.ts";
 import {
   correctPlay,
   forgetPlay,
@@ -200,9 +204,61 @@ export const describeForgetLive = implementDescription(
   forgetting.line
 );
 
+/** What a service could not give of its history, gathered over the pages of one import. */
+const gapsOf = (source: Source) => {
+  // By what they say: a part that cannot be read is missing from every page.
+  const parts = new Map<string, Problem>();
+  let skipped = 0;
+  return {
+    add: (
+      page: Pick<
+        ProviderContracts["history"]["output"]["Type"],
+        "incomplete" | "skipped"
+      >
+    ) => {
+      for (const part of incompleteProblems(source, page.incomplete)) {
+        parts.set(part.message, part);
+      }
+      skipped += page.skipped ?? 0;
+    },
+    said: (): Problem[] =>
+      skipped === 0
+        ? [...parts.values()]
+        : [
+            ...parts.values(),
+            {
+              ...source,
+              code: "skipped",
+              message: `${source.service} gives too little to keep these plays, such as no time, so they were left out: ${skipped}`,
+            },
+          ],
+  };
+};
+
+/**
+ * Where one import goes on, the place it was given included: a service that names a place twice
+ * would have it read forever. Places of earlier calls are not known here.
+ */
+const placesOf = (service: string, from: string | undefined) => {
+  const given = new Set<string | null>([from ?? null]);
+  return (next: string | null) => {
+    if (next !== null && given.has(next)) {
+      return Effect.fail(
+        new ServiceFailed({
+          code: "unexpected",
+          reason: `${service} gave a place to read on from twice, so what is left cannot be read; the plays read so far are kept.`,
+          service,
+        })
+      );
+    }
+    given.add(next);
+    return Effect.succeed(next ?? undefined);
+  };
+};
+
 export const importHistoryLive = implement(
   importHistory,
-  ({ account, most, service, since }) =>
+  ({ account, cursor: from, most, service, since }) =>
     Effect.gen(function* importHandler() {
       const log = yield* EvlogLogger;
       const { finished_fraction, merge_minutes } = yield* settings.get;
@@ -230,7 +286,11 @@ export const importHistoryLive = implement(
       }
       const limit = most ?? 1000;
       const counts = { forgotten: 0, read: 0, recorded: 0, updated: 0 };
-      let cursor: string | undefined;
+      const gaps = gapsOf(
+        account === undefined ? { service } : { account, service }
+      );
+      const goingOn = placesOf(service, from);
+      let cursor = from;
       do {
         const page = yield* call(contract, {
           ...(account === undefined ? {} : { account }),
@@ -295,10 +355,19 @@ export const importHistoryLive = implement(
             });
           }
         }
-        cursor = page.next_cursor ?? undefined;
+        gaps.add(page);
+        cursor = yield* goingOn(page.next_cursor);
       } while (cursor !== undefined && counts.read < limit);
-      log.set({ watching: { import: counts, service } });
-      return counts;
+      const problems = gaps.said();
+      log.set({
+        watching: {
+          import: counts,
+          more: cursor !== undefined,
+          problems: problems.map(({ code }) => code),
+          service,
+        },
+      });
+      return { ...counts, next_cursor: cursor ?? null, problems };
     })
 );
 

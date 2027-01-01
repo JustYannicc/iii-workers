@@ -63,7 +63,7 @@ export const asProblem = (source: Source, failure: unknown): Problem => {
   };
 };
 
-/** What a source left out of its lists, as a problem beside those it gave. */
+/** What a source left out of its answer, as a problem beside what it gave. */
 export const incompleteProblems = (
   source: Source,
   incomplete: Pick<ServiceFailed, "code" | "reason"> | undefined

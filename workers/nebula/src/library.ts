@@ -175,6 +175,16 @@ const slice = <T>(
     }
     const end = start + limit;
     return {
+      // What the page holds besides, so it is said with every part of it.
+      missing:
+        omitted === 0
+          ? {}
+          : {
+              incomplete: {
+                code: "unavailable",
+                reason: `items whose link web-sessions withheld are missing, and Nebula itself shows them: ${omitted}`,
+              },
+            },
       next_cursor: end < rows.length ? String(end) : null,
       values: rows.slice(start, end),
     };
@@ -217,7 +227,7 @@ export const listItemsLive = implement(watchingListItems, (input) =>
       });
     }
     const cards = yield* readCards(selected, page);
-    const { values, next_cursor } = yield* slice(
+    const { missing, values, next_cursor } = yield* slice(
       cards.items,
       input,
       cards.omitted
@@ -225,7 +235,7 @@ export const listItemsLive = implement(watchingListItems, (input) =>
     const entries = values.map(({ name, ...card }) => ({
       item: { ...card, kind: page.kind, plays_in: "Nebula", title: name },
     }));
-    return { account: selected.account, entries, next_cursor };
+    return { ...missing, account: selected.account, entries, next_cursor };
   })
 );
 
@@ -243,11 +253,16 @@ export const subscriptionsLive = implement(watchingSubscriptions, (input) =>
       })),
       ...shows.items.map((card): Subscription => ({ ...card, kind: "show" })),
     ];
-    const { values, next_cursor } = yield* slice(
+    const { missing, values, next_cursor } = yield* slice(
       rows,
       input,
       followed.omitted + shows.omitted
     );
-    return { account: selected.account, subscriptions: values, next_cursor };
+    return {
+      ...missing,
+      account: selected.account,
+      next_cursor,
+      subscriptions: values,
+    };
   })
 );

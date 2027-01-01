@@ -326,7 +326,10 @@ test("an import on a shared server reads the account's own history page by page,
 });
 
 /** plex.tv's answer with one film at each of these dates, and more to come. */
-const filmsAt = (dates: readonly string[]) => {
+const filmsAt = (
+  dates: readonly string[],
+  endCursor: string | null = "next"
+) => {
   const [, film] = PAGE.data.user.watchHistory.nodes;
   return {
     data: {
@@ -337,7 +340,7 @@ const filmsAt = (dates: readonly string[]) => {
             date,
             id: `activity-${index + 1}`,
           })),
-          pageInfo: { endCursor: "next", hasNextPage: true },
+          pageInfo: { endCursor, hasNextPage: true },
         },
       },
     },
@@ -365,6 +368,10 @@ test("a date that does not read fails the look and the import, never as the end 
   await bothFailOn("import-c", filmsAt([hoursAgo(1), "1766600000"]));
 });
 
+test("a history that goes on without saying where fails, never as its end", async () => {
+  await bothFailOn("import-f", filmsAt([hoursAgo(1)], null));
+});
+
 test("a query plex.tv refuses fails without plex.tv's own words", async () => {
   const reason = await bothFailOn("import-d", {
     errors: [{ message: "no history for person-uuid" }],
@@ -388,12 +395,20 @@ test("one play out of order is left out and does not end the reading", async () 
 
 test("an import while watch state sync is off is refused with what to turn on, never an empty history", async () => {
   const { run, sent } = onSharedServer(plexTvAnswers(false));
-  const result = await run(call(history, { account: "import-b" }));
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof ServiceFailed,
-    JSON.stringify(result)
+  // Also when it was switched off after the first page.
+  const results = await Promise.all(
+    [{}, { cursor: "3" }].map(
+      async (input) =>
+        await run(call(history, { account: "import-b", ...input }))
+    )
   );
-  assert.match(result.failure.reason, /Sync My Watch State and Ratings/u);
+  for (const result of results) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof ServiceFailed,
+      JSON.stringify(result)
+    );
+    assert.match(result.failure.reason, /Sync My Watch State and Ratings/u);
+  }
   assert.equal(
     sent.some(({ service }) => service === "plex-community"),
     false

@@ -225,6 +225,18 @@ const mustSync = (account: string | undefined) =>
         )
   );
 
+/** Where plex.tv's next page starts; one it says is there and does not name is no end of the history. */
+const nextPage = (cursor: string | null) =>
+  cursor === null
+    ? Effect.fail(
+        new UnexpectedAnswer({
+          reason:
+            "plex.tv said that the watch history (GetWatchHistoryHub) goes on, and not where",
+          service: community.id,
+        })
+      )
+    : Effect.succeed(cursor);
+
 /** The plays of one page at or after `since`, and where the next page starts, null after the last. */
 const playsOf = (
   account: string | undefined,
@@ -239,22 +251,21 @@ const playsOf = (
     readonly size?: number;
   }
 ) =>
-  Effect.map(
-    historyPage(account, uuid, cursor, size),
-    ({ nodes, pageInfo }) => {
-      const from =
-        since === undefined ? Number.NEGATIVE_INFINITY : Date.parse(since);
-      const isFresh = ({ date }: Entry) => Date.parse(date) >= from;
-      // Newest first: a page that ends before `since`, or holds nothing, is the last.
-      const oldest = nodes.at(-1);
-      const goesOn =
-        pageInfo.hasNextPage && oldest !== undefined && isFresh(oldest);
-      return {
-        next_cursor: goesOn ? pageInfo.endCursor : null,
-        plays: nodes.filter(isFresh).map(playOf),
-      };
-    }
-  );
+  Effect.gen(function* freshOnes() {
+    const { nodes, pageInfo } = yield* historyPage(account, uuid, cursor, size);
+    const from =
+      since === undefined ? Number.NEGATIVE_INFINITY : Date.parse(since);
+    const isFresh = ({ date }: Entry) => Date.parse(date) >= from;
+    // Newest first: a page that ends before `since`, or holds nothing, is the last.
+    const oldest = nodes.at(-1);
+    const goesOn =
+      pageInfo.hasNextPage && oldest !== undefined && isFresh(oldest);
+    const plays = nodes.filter(isFresh).map(playOf);
+    return {
+      next_cursor: goesOn ? yield* nextPage(pageInfo.endCursor) : null,
+      plays,
+    };
+  });
 
 /** One page of the account's plays, newest first, for watching::history::import. */
 export const accountPlaysPage = (
@@ -266,9 +277,8 @@ export const accountPlaysPage = (
   }
 ) =>
   Effect.gen(function* playsPage() {
-    if (page.cursor === undefined) {
-      yield* mustSync(account);
-    }
+    // Asked for every page: it can be switched off between two calls, and then reads as the end.
+    yield* mustSync(account);
     const uuid = yield* uuidOf(account);
     return yield* playsOf(account, uuid, {
       cursor: page.cursor,

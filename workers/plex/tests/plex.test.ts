@@ -352,6 +352,7 @@ test("a sign-in that ended reaches the layer as sign_in_required with its link",
 });
 
 test("the server's history comes back as finished plays of the owner only, keyed by history entry", async () => {
+  const { ratingKey: _gone, ...nameless } = film;
   const { run } = standIn(
     plexAnswers({
       "/status/sessions/history/all": {
@@ -369,20 +370,41 @@ test("the server's history comes back as finished plays of the owner only, keyed
               historyKey: "/status/sessions/history/8",
               viewedAt: 1_765_470_000,
             },
+            // The owner's, without a time and without an item; then another's without a time.
+            { ...film, accountID: 1, historyKey: "/h/3" },
+            {
+              ...nameless,
+              accountID: 1,
+              historyKey: "/h/4",
+              viewedAt: 1_765_460_000,
+            },
+            { ...film, accountID: 5, historyKey: "/h/5" },
           ],
-          totalSize: 2,
+          totalSize: 5,
         },
       },
     })
   );
   const result = await run(call(plex.history, {}));
-  assert.ok(result._tag === "Success");
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.skipped, 2);
   assert.deepEqual(
     result.success.plays.map(
       ({ finished, item, key }) => `${item.id}:${finished}:${key}`
     ),
     ["101:true:history:/status/sessions/history/7"]
   );
+});
+
+test("a cursor that is none of the server's history is refused, and never reads it from the start", async () => {
+  const { run, sent } = standIn(plexAnswers({}));
+  const result = await run(call(plex.history, { cursor: "cursor-2" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceFailed,
+    JSON.stringify(result)
+  );
+  assert.equal(result.failure.code, "refused");
+  assert.ok(sent.every(({ path }) => !path.includes("history")));
 });
 
 test("following plays: one key per play across looks, a stop raised when it leaves, finished plays from history", async () => {

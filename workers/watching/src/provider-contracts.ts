@@ -100,6 +100,10 @@ export const howLooked = {
   }),
 } as const;
 
+/** Why a part of what was asked for is missing, when the service gave the rest. */
+const incomplete = (what: string) =>
+  optional(Schema.Struct({ code: ProblemCode, reason: Schema.String }), what);
+
 const make = (service: string) => {
   const id = (operation: Operation) => `${service}::watching::${operation}`;
   const shared = { error: ProviderFailure, internal: true } as const;
@@ -119,7 +123,7 @@ const make = (service: string) => {
     }),
     history: defineFunction({
       ...shared,
-      description: `The plays ${service} remembers for the person, newest first, for watching::history::import.`,
+      description: `The plays ${service} remembers for the person, for watching::history::import.`,
       id: id("history::list"),
       input: Schema.Struct({
         account,
@@ -129,8 +133,15 @@ const make = (service: string) => {
       }),
       output: Schema.Struct({
         account: used,
+        incomplete: incomplete(
+          "Why some of the person's plays are missing from this answer, when only a part of the service could be read."
+        ),
         next_cursor: NextCursor,
         plays: Schema.Array(Play),
+        skipped: optional(
+          Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+          "Plays left out of this answer because the service gives too little to keep them, such as no time."
+        ),
       }),
       readOnly: true,
     }),
@@ -142,6 +153,9 @@ const make = (service: string) => {
       output: Schema.Struct({
         account: used,
         entries: Schema.Array(Entry),
+        incomplete: incomplete(
+          "Why some of the list's items are missing from this answer, when only a part of it could be read."
+        ),
         next_cursor: NextCursor,
       }),
       readOnly: true,
@@ -153,8 +167,7 @@ const make = (service: string) => {
       input: Schema.Struct({ account, cursor, limit }),
       output: Schema.Struct({
         account: used,
-        incomplete: optional(
-          Schema.Struct({ code: ProblemCode, reason: Schema.String }),
+        incomplete: incomplete(
           "Why some of the person's lists are missing from this answer, when only a part of the service could be read."
         ),
         lists: Schema.Array(List),
@@ -269,6 +282,9 @@ const make = (service: string) => {
       input: Schema.Struct({ account, cursor, limit }),
       output: Schema.Struct({
         account: used,
+        incomplete: incomplete(
+          "Why some of the subscriptions are missing from this answer, when only a part of the service could be read."
+        ),
         next_cursor: NextCursor,
         subscriptions: Schema.Array(Subscription),
       }),

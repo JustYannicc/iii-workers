@@ -90,6 +90,8 @@ test("only direct links count towards pages, even as same-title cards move or di
   assert.ok(initial._tag === "Success");
   assert.equal(initial.success.next_cursor, "1");
   assert.equal(initial.success.entries[0]?.item.id, "videos/valid");
+  assert.equal(initial.success.incomplete?.code, "unavailable");
+  assert.match(initial.success.incomplete.reason, /are missing.*: 2$/u);
   cards = two + first + second;
   const next = await h.run(
     call(watchingListItems, { list, cursor: "1", limit: 1 })
@@ -125,6 +127,7 @@ test("a long title of words and short numbers keeps its link", async ({
     result.success.entries.map(({ item }) => [item.id, item.url]),
     [[id, `${home}/${id}`]]
   );
+  assert.equal(result.success.incomplete, undefined);
 });
 
 test("a Library with only withheld links still offers its lists and never looks empty", async ({
@@ -162,6 +165,7 @@ test("subscriptions combine readable links before deciding whether all were with
     mixed.success.subscriptions.map(({ id }) => id),
     ["show"]
   );
+  assert.match(mixed.success.incomplete?.reason ?? "", /are missing.*: 1$/u);
   const none = await h.run(call(watchingSubscriptions, { account: "work" }));
   assert.ok(none._tag === "Failure" && none.failure instanceof ServiceFailed);
   assert.equal(none.failure.code, "unavailable");

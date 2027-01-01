@@ -78,12 +78,14 @@ export const historyPage = (
       query,
     }).pipe(server.as(Page));
     const found = metadataOf(page);
-    const plays: Play[] = found
+    const theirs = found.filter((metadata) =>
+      viewers.includes(String(metadata.accountID ?? "1"))
+    );
+    const plays: Play[] = theirs
       .filter(
         (metadata) =>
           metadata.viewedAt !== undefined && metadata.ratingKey !== undefined
       )
-      .filter((metadata) => viewers.includes(String(metadata.accountID ?? "1")))
       .map((metadata) => ({
         at: iso(metadata.viewedAt) ?? "",
         finished: true,
@@ -99,5 +101,7 @@ export const historyPage = (
         page.MediaContainer.totalSize
       ),
       plays,
+      // Without a time or an item there is no play to keep.
+      skipped: theirs.length - plays.length,
     };
   });

@@ -170,7 +170,12 @@ export const listSubscriptionsLive = implement(
       );
       return {
         next_cursors,
-        problems,
+        problems: [
+          ...problems,
+          ...results.flatMap(({ source, value }) =>
+            incompleteProblems(source, value.incomplete)
+          ),
+        ],
         subscriptions: results.flatMap(({ source, value }) =>
           stamped(source.account ?? value.account, value.subscriptions)
         ),
@@ -239,7 +244,7 @@ export const listListItemsLive = implement(
         false,
         call(contractsOf(service).listItems, rest)
       ),
-      ({ account, entries, next_cursor }) => ({
+      ({ account, entries, incomplete, next_cursor }) => ({
         account,
         entries: entries.map((entry) => ({
           ...entry,
@@ -250,6 +255,12 @@ export const listListItemsLive = implement(
               : entry.item,
         })),
         next_cursor,
+        problems: incompleteProblems(
+          rest.account === undefined
+            ? { service }
+            : { account: rest.account, service },
+          incomplete
+        ),
       })
     )
 );
