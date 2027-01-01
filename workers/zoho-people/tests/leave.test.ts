@@ -169,3 +169,12 @@ test("holidays come with each day's share", async () => {
     },
   ]);
 });
+
+test("a balance counts leave types it could not read", async () => {
+  const { run } = standIn((request: Sent) =>
+    request.path.includes("forms") ? zoho(EMPLOYEE) : zoho({ leavetypes: [{}] })
+  );
+  const read = await run(call(leaveBalance, {}));
+  assert.ok(read._tag === "Success");
+  assert.deepEqual(read.success, { balances: [], left_out: 1 });
+});

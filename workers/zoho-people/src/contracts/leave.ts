@@ -14,6 +14,7 @@ import {
   limit,
   offset,
   optional,
+  leftOutField,
   reads,
   text,
 } from "../shapes.ts";
@@ -76,7 +77,11 @@ export const listLeave = defineFunction({
       "Whose requests: the person's own unless given; reportees for a manager's team."
     ),
   }),
-  output: Schema.Struct({ leave: Schema.Array(Leave), more: Schema.Boolean }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    leave: Schema.Array(Leave),
+    more: Schema.Boolean,
+  }),
 });
 
 export const Balance = Schema.Struct({
@@ -102,7 +107,10 @@ export const leaveBalance = defineFunction({
       "Count up to this day; the end of the leave year unless given."
     ),
   }),
-  output: Schema.Struct({ balances: Schema.Array(Balance) }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    balances: Schema.Array(Balance),
+  }),
 });
 
 export const Holiday = Schema.Struct({
@@ -133,6 +141,7 @@ export const listHolidays = defineFunction({
   id: "zoho-people::holidays::list",
   input: Schema.Struct({ account, from: Day, limit, offset, to: Day }),
   output: Schema.Struct({
+    left_out: leftOutField,
     holidays: Schema.Array(Holiday),
     more: Schema.Boolean,
   }),

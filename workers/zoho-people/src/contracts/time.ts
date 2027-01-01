@@ -16,6 +16,7 @@ import {
   limit,
   offset,
   optional,
+  leftOutField,
   reads,
   text,
 } from "../shapes.ts";
@@ -51,6 +52,13 @@ export const TimeLog = Schema.Struct({
   work_item: text("The work item, a short label within the job."),
 });
 export type TimeLog = typeof TimeLog.Type;
+
+export const ListedTimeLog = Schema.Struct({
+  ...TimeLog.fields,
+  hours: Schema.NullOr(Hours).annotate({
+    description: "Decimal hours, or null when neither duration could be read.",
+  }),
+});
 
 export const listTimeLogs = defineFunction({
   ...reads,
@@ -91,11 +99,12 @@ export const listTimeLogs = defineFunction({
     })
   ),
   output: Schema.Struct({
+    left_out: leftOutField,
     more: Schema.Boolean.annotate({
       description:
-        "Whether there are more: ask again with offset raised by what came back.",
+        "Whether there are more: ask again with offset raised by the number of time logs plus left_out.",
     }),
-    time_logs: Schema.Array(TimeLog),
+    time_logs: Schema.Array(ListedTimeLog),
   }),
 });
 
@@ -260,7 +269,11 @@ export const listJobs = defineFunction({
     search,
     status,
   }),
-  output: Schema.Struct({ jobs: Schema.Array(Job), more: Schema.Boolean }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    jobs: Schema.Array(Job),
+    more: Schema.Boolean,
+  }),
 });
 
 export const Project = Schema.Struct({
@@ -278,6 +291,7 @@ export const listProjects = defineFunction({
   id: "zoho-people::projects::list",
   input: Schema.Struct({ account, employee, limit, offset, search, status }),
   output: Schema.Struct({
+    left_out: leftOutField,
     more: Schema.Boolean,
     projects: Schema.Array(Project),
   }),
@@ -289,7 +303,11 @@ export const listClients = defineFunction({
   error: Failure,
   id: "zoho-people::clients::list",
   input: Schema.Struct({ account, limit, offset, search }),
-  output: Schema.Struct({ clients: Schema.Array(Named), more: Schema.Boolean }),
+  output: Schema.Struct({
+    left_out: leftOutField,
+    clients: Schema.Array(Named),
+    more: Schema.Boolean,
+  }),
 });
 
 export const Timesheet = Schema.Struct({
@@ -324,6 +342,7 @@ export const listTimesheets = defineFunction({
     to: optional(Day, "Only timesheets up to this day."),
   }),
   output: Schema.Struct({
+    left_out: leftOutField,
     more: Schema.Boolean,
     timesheets: Schema.Array(Timesheet),
   }),
