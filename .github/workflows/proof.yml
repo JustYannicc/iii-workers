@@ -1,11 +1,11 @@
-name: "A group's Pin and Snooze take all its open chats (#2914)"
+name: "#2914 with #2742, iii's newest main, and Pin and Snooze for the whole group"
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 962979dcd34c3a94fea44be803f5e60f05d61ff1
+  COMMIT: bd27650612ac1ea14e4ecab9c02b5d2089cefdc9
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
 jobs:
@@ -28,4 +28,34 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - working-directory: ade/web
+        run: ${{ matrix.run }}
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "harness: all library tests", page: "harness", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && cd harness && cargo test --locked --all-features --lib" }
+          - { what: "harness: all other tests", page: "harness", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && cd harness && cargo test --locked --all-features --tests" }
+          - { what: "harness: clippy", page: "harness", run: "cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "ide: tests and clippy", page: ide, run: "cd ide && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
+          - { what: "home: all tests", page: "", run: "cd home && cargo test --locked" }
+          - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
+    name: "rust: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_URL: ws://127.0.0.1:9
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git bd27650612ac1ea14e4ecab9c02b5d2089cefdc9 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
+      - name: The worker's page
+        if: matrix.page != ''
+        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.page }}
+      - name: Run it
         run: ${{ matrix.run }}
