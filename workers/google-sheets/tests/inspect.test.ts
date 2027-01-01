@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
+import { bytesOf, MOST_BYTES } from "google-suite/answer-size";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -219,9 +220,16 @@ test("a range of 200,000 rows answers under the cap instead of crashing", async 
     call(getCells, { range: "Big", spreadsheet_id: ID })
   );
   assert.ok(read._tag === "Success", JSON.stringify(read).slice(0, 300));
-  assert.equal(read.success.rows.length, 10_000);
+  const kept = read.success.rows.length;
+  assert.ok(kept > 0 && kept < 10_000);
   assert.equal(read.success.truncated, true);
-  assert.equal(read.success.rest_range, "'Big'!A10001:A");
+  assert.equal(read.success.rest_range, `'Big'!A${kept + 1}:A`);
+  const size = bytesOf(JSON.stringify(read.success));
+  assert.ok(size <= MOST_BYTES);
+  // A further row of these same cells would put the answer over the byte limit.
+  assert.ok(
+    size + bytesOf(JSON.stringify(read.success.rows.at(-1))) + 1 > MOST_BYTES
+  );
 
   const values = withConnect(functions(), {
     body: {

@@ -14,6 +14,7 @@ import {
   DataFilters,
   edited_spreadsheet_id,
   Failure,
+  ReadFailure,
   Range,
   Rows,
   spreadsheet_id,
@@ -27,7 +28,7 @@ export const getSpreadsheet = defineFunction({
   ...reads,
   description:
     "Reads what a spreadsheet is: its title, locale, time zone, tabs with their sizes, and named ranges. Not its cells.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-sheets::spreadsheets::get",
   input: Schema.Struct({ account, spreadsheet_id }),
   output: About,
@@ -37,7 +38,7 @@ export const readSpreadsheet = defineFunction({
   ...reads,
   description:
     "Reads a spreadsheet: its tabs (title, sheet id, size) and, given range, the values there as shown in the sheet. Without account, finds the connected Google accounts that can open it and reads it as the first of them.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-sheets::spreadsheets::read",
   input: Schema.Struct({
     account,
@@ -74,7 +75,7 @@ export const getSpreadsheetByDataFilter = defineFunction({
   ...reads,
   description:
     "Reads the parts of a spreadsheet that data filters select: its title, locale, time zone and named ranges, the tabs the filters touch (not the others), and the cells each filter selects as shown in the sheet. The cell cap is shared by all of them; to read on past it, use google-sheets::values::batch-get-by-data-filter, which names the rest.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-sheets::spreadsheets::get-by-data-filter",
   input: takesOnly(
     Schema.Struct({ account, data_filters: DataFilters, spreadsheet_id })
@@ -91,7 +92,7 @@ export const getSpreadsheetByDataFilter = defineFunction({
         start_row: Schema.Int.annotate({ description: "Counted from 0." }),
         truncated: Schema.Boolean.annotate({
           description:
-            "Over the worker's maxCells setting: whole rows were kept up to it.",
+            "The answer reached its cell or byte limit. Only whole rows were kept.",
         }),
       })
     ),
@@ -104,7 +105,7 @@ export const getStructure = defineFunction({
   ...reads,
   description:
     "Reads how a spreadsheet is built, as Google describes it: its settings (locale, recalculation, theme, default format), named ranges, data sources and their refresh schedules, developer metadata on the whole spreadsheet, and per tab its properties (frozen rows and columns, gridlines, color, hidden), merged cells, conditional formatting, filter and filter views, protected ranges, charts, alternating colors, row and column groups, slicers, tables and developer metadata. No cell values.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-sheets::spreadsheets::structure",
   input: Schema.Struct({ account, spreadsheet_id }),
   output: Schema.Struct({

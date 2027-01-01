@@ -1,4 +1,5 @@
 import { given, ServiceRefused, UnexpectedAnswer } from "connect/service";
+import { byRoute, onItsWay, Route } from "connect/tools";
 // The handlers of google-sheets::spreadsheets::* but batch-update: what a spreadsheet is, the read that
 // asks every account, the read by data filter, and making one. The wide event gets the
 // spreadsheet's id and counts, never a title or a cell.
@@ -27,8 +28,10 @@ import {
 } from "./google-spreadsheet.ts";
 import type { GridData } from "./google-spreadsheet.ts";
 import { SPREADSHEET, ValueRange, VALUES } from "./google.ts";
+import { readPart } from "./read-part.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { aboutByTools, gridByTools, oneRange, valuesByTools } from "./tools.ts";
 
 const tabsOf = (spreadsheet: Spreadsheet) =>
   (spreadsheet.sheets ?? []).map((each) => tabOf(each.properties));
@@ -40,10 +43,17 @@ const note = Effect.fn("google-sheets.note")(function* note(
   log.set(fields);
 });
 
+const readAbout = (account: string | undefined, id: string) =>
+  byRoute({
+    api: () => fetchSpreadsheet(account, id),
+    tools: () => aboutByTools(account, id),
+  });
+
 export const getSpreadsheetLive = implement(
   getSpreadsheet,
   ({ account, spreadsheet_id }) =>
-    fetchSpreadsheet(account, spreadsheet_id).pipe(
+    readAbout(account, spreadsheet_id).pipe(
+      onItsWay(service, account),
       Effect.map(aboutOf),
       Effect.tap((about) => note({ spreadsheet_id, tabs: about.tabs.length }))
     )
@@ -168,20 +178,29 @@ export const getSpreadsheetByDataFilterLive = implement(
   getSpreadsheetByDataFilter,
   (input) =>
     Effect.gen(function* byFilter() {
-      const spreadsheet = yield* service
-        .send({
-          account: input.account,
-          body: {
-            dataFilters: input.data_filters.map(filterOf),
-            includeGridData: true,
-          },
-          method: "POST",
-          params: { spreadsheetId: input.spreadsheet_id },
-          path: `${SPREADSHEET}:getByDataFilter`,
-          reads: true,
-          query: { fields: GRID_FIELDS },
-        })
-        .pipe(service.as(Spreadsheet));
+      const spreadsheet = yield* byRoute({
+        api: () =>
+          service
+            .send({
+              account: input.account,
+              body: {
+                dataFilters: input.data_filters.map(filterOf),
+                includeGridData: true,
+              },
+              method: "POST",
+              params: { spreadsheetId: input.spreadsheet_id },
+              path: `${SPREADSHEET}:getByDataFilter`,
+              reads: true,
+              query: { fields: GRID_FIELDS },
+            })
+            .pipe(service.as(Spreadsheet)),
+        tools: () =>
+          oneRange(input.data_filters).pipe(
+            Effect.flatMap((range) =>
+              gridByTools(input.account, input.spreadsheet_id, range)
+            )
+          ),
+      }).pipe(onItsWay(service, input.account));
       const { maxCells } = yield* settings.get;
       let left = maxCells;
       let returned = 0;
@@ -202,15 +221,20 @@ export const getSpreadsheetByDataFilterLive = implement(
         })
       );
       yield* note({
-        cells: {
-          returned,
-          total,
-          truncated: grids.some((each) => each.truncated),
-        },
         filters: input.data_filters.length,
         spreadsheet_id: input.spreadsheet_id,
       });
-      return { ...aboutOf(spreadsheet), grids };
+      const about = aboutOf(spreadsheet);
+      return yield* readPart(
+        grids,
+        total,
+        (grid, lines) => ({
+          ...grid,
+          rows: grid.rows.slice(0, lines),
+          truncated: true,
+        }),
+        (kept) => ({ ...about, grids: kept })
+      );
     })
 );
 
@@ -222,12 +246,12 @@ export const readSpreadsheetLive = implement(readSpreadsheet, (input) =>
     const { missed, results } = yield* everyAccount(
       service.id,
       input.account,
-      // The name asked with travels along: none when connect listed no account and the
-      // default one answered.
+      // Keep this account's choice for the value read after the other accounts answer.
       (account) =>
-        fetchSpreadsheet(account, input.spreadsheet_id).pipe(
-          Effect.map((spreadsheet) => ({ asked: account, spreadsheet }))
-        )
+        Effect.gen(function* open() {
+          const spreadsheet = yield* readAbout(account, input.spreadsheet_id);
+          return { asked: account, route: yield* Route, spreadsheet };
+        }).pipe(onItsWay(service, account))
     );
     const log = yield* EvlogLogger;
     log.set({ spreadsheet_id: input.spreadsheet_id });
@@ -235,35 +259,36 @@ export const readSpreadsheetLive = implement(readSpreadsheet, (input) =>
     if (first === undefined) {
       return { missed, spreadsheet: null };
     }
-    const values =
-      input.range === undefined
-        ? null
-        : yield* service
-            .send({
-              account: first.value.asked,
-              method: "GET",
-              params: {
-                range: input.range,
-                spreadsheetId: input.spreadsheet_id,
-              },
-              path: VALUES,
-            })
-            .pipe(
-              service.as(ValueRange),
-              Effect.flatMap((answer) =>
-                cappedAll(input.spreadsheet_id, [answer])
-              ),
-              Effect.map(([one]) => one ?? null)
-            );
-    return {
-      missed,
-      spreadsheet: {
-        account: first.account,
-        accounts: results.map((each) => each.account),
-        tabs: tabsOf(first.value.spreadsheet),
-        title: first.value.spreadsheet.properties.title,
-        values,
-      },
+    const { asked, route, spreadsheet } = first.value;
+    const about = {
+      account: first.account,
+      accounts: results.map((each) => each.account),
+      tabs: tabsOf(spreadsheet),
+      title: spreadsheet.properties.title,
     };
+    const { range, spreadsheet_id } = input;
+    if (range === undefined) {
+      return { missed, spreadsheet: { ...about, values: null } };
+    }
+    const answer = yield* byRoute({
+      api: () =>
+        service
+          .send({
+            account: asked,
+            method: "GET",
+            params: { range, spreadsheetId: spreadsheet_id },
+            path: VALUES,
+          })
+          .pipe(service.as(ValueRange)),
+      tools: () =>
+        valuesByTools(
+          { spreadsheet_id, ...(asked !== undefined && { account: asked }) },
+          range
+        ),
+    }).pipe(Effect.provideService(Route, route));
+    return yield* cappedAll(spreadsheet_id, [answer], ([values]) => ({
+      missed,
+      spreadsheet: { ...about, values: values ?? null },
+    }));
   })
 );

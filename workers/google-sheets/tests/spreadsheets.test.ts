@@ -2,7 +2,7 @@
 // account, with connect's request and account list standing in.
 import assert from "node:assert/strict";
 
-import { listAccounts, request } from "connect/contracts";
+import { getAccount, listAccounts, request } from "connect/contracts";
 import type { Account } from "connect/contracts";
 import { asSent, withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
@@ -137,6 +137,9 @@ const fanOut = async (answer: (sent: Sent) => Answer, range?: string) => {
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
   const connect = serve(
+    implement(getAccount, (given) =>
+      Effect.succeed(account(given.account ?? "personal"))
+    ),
     implement(request, (given) =>
       Effect.sync(() => {
         const input = asSent(given);
