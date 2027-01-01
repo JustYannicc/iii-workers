@@ -7,7 +7,8 @@ mkdirSync(OUT, { recursive: true })
 const call = (f, d) => JSON.parse(execFileSync(process.env.III, ['call', '--engine', E, f, '--json', JSON.stringify(d)], { encoding: 'utf8', timeout: 30000 }) || 'null')
 // The released ADE worker doesn't have the entry yet: the same one as parts.rs.
 call('configuration::ensure', { id: ENTRY, name: 'Empty chat', description: 'Which look is drawn', initial_value: null, metadata: { iii_console: 'part' }, schema: { type: ['string', 'null'], pattern: '^(ade:|[^\\s/:]+/)[a-z][a-z0-9-]*$', maxLength: 200, default: null } })
-const start = () => spawn('node', ['worker.mjs'], { env: { ...process.env, III_URL: E }, stdio: 'ignore' })
+let heard = ''
+const start = () => { heard = ''; const one = spawn('node', ['worker.mjs'], { env: { ...process.env, III_URL: E }, stdio: ['ignore', 'pipe', 'pipe'] }); for (const from of [one.stdout, one.stderr]) from.on('data', (d) => { heard += d }); return one }
 let worker = start(); process.on('exit', () => worker.kill('SIGINT'))
 const failed = []
 const is = (what, ok, more = '') => { console.log(ok ? 'ok    ' : 'FAILED', what, more); if (!ok) failed.push(what) }
@@ -43,32 +44,30 @@ const tell = async (page, when) => {
 }
 // Does the released ADE worker serve the files again, whatever the page does?
 const served = async () => Object.fromEntries(await Promise.all(['page.js', 'harbour.js'].map(async (f) => [f, await fetch(`http://127.0.0.1:27631/ui/look-try/${f}`).then((r) => r.status, String)])))
-// The worker leaves while the page is still loading, and comes back.
+// The first run's own order, several times.
 try {
+  for (let round = 0; round < 8; round++) {
   const page = await open(SIZES[0])
-  page.on('console', (m) => { if (!/vite|DevTools/.test(m.text())) said.push(`${m.type()}: ${m.text().slice(0, 300)}`) })
-  const missing = new Set()
-  page.on('response', (r) => { if (r.url().includes('/ui/look-try/') && r.status() !== 200) missing.add(`${r.status()} ${new URL(r.url()).pathname}${new URL(r.url()).search}`) })
+  page.on('console', (m) => { if (!/vite|DevTools/.test(m.text())) said.push(`${Date.now()} ${m.type()}: ${m.text().slice(0, 300)}`) })
+  call('configuration::set', { id: ENTRY, value: null })
+  // Words that stand there already stay, whatever is chosen meanwhile.
+  await box(page).click(); await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.press('Delete'); await page.keyboard.insertText('half a sentence')
+  for (const value of ['ade:question', 'look-try/harbour', 'ade:own']) { call('configuration::set', { id: ENTRY, value }); await page.waitForTimeout(1500); is(`${value}: typed words stay`, (await box(page).innerText()).trim() === 'half a sentence') }
+  await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.press('Delete')
+  await pick(page, /^Broken/)
+  await gone('a look that breaks says so', page.getByText('Broken stopped working.').last().waitFor())
+  is("and the console's own stands in both places", await heading(page).isVisible() && await page.getByText('See what iii can do').isVisible() && await page.locator('[data-broken]').count() === 0)
+  await page.screenshot({ path: `${OUT}/broken.png` })
   await pick(page, /^Harbour/)
-  const area = page.locator('[data-harbour]')
-  await area.waitFor()
-  for (const [n, wait] of [0, 100, 200, 300, 400, 500, 650, 800, 1000, 0, 200, 400].entries()) {
-    said.length = 0; missing.clear()
-    await page.goto('about:blank'); await page.goto(U, { waitUntil: 'commit' })
-    await page.waitForTimeout(wait)
-    const drawn = await area.count()
-    worker.kill('SIGINT')
-    await page.getByText(/isn't running\.|couldn't be loaded\./).last().waitFor({ timeout: 30000 })
-    const why = await page.locator('[role=status]').allInnerTexts()
-    worker = start()
-    const back = await area.waitFor({ timeout: 12000 }).then(() => true, () => false)
-    console.log(`${back ? 'back' : 'NOT BACK'}: round ${n}, left ${wait} ms after the page came, drawn then: ${drawn}; ${why.filter(Boolean).join(' | ')}; not served: ${[...missing].join(', ')}`)
-    if (!back) {
-      const now = (await page.locator('[role=status]').allInnerTexts()).filter(Boolean).join(' | ')
-      console.log(`   says: ${now}; served now: ${JSON.stringify(await served())}\n   ${said.slice(-6).join('\n   ')}`)
-      await page.reload()
-      console.log(`   after a reload: ${await area.waitFor({ timeout: 12000 }).then(() => 'back', () => 'NOT BACK')}`)
-    }
+  worker.kill('SIGINT')
+  await gone('a worker that leaves is missed', page.getByText(/isn't running\./).last().waitFor({ timeout: 30000 }))
+  is('the question is still there', await heading(page).isVisible())
+  await page.screenshot({ path: `${OUT}/worker-gone.png` })
+  worker = start()
+  const back = await page.locator('[data-harbour]').waitFor({ timeout: 20000 }).then(() => true, () => false)
+  is(`round ${round}: its look comes back`, back, `served: ${JSON.stringify(await served())}; worker says: ${heard.slice(-400)}; exit: ${worker.exitCode}`)
+  if (!back) { await tell(page, `round ${round}`); await page.screenshot({ path: `${OUT}/round-${round}.png` }) }
+  await page.context().close()
   }
 } catch (e) { failed.push(e.message); console.log(e) }
 await browser.close()

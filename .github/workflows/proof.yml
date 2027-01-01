@@ -44,7 +44,7 @@ jobs:
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:27633/ && exit 0; sleep 1; done; tail -40 "$RUNNER_TEMP/vite.log"; exit 1
       - name: Look
         working-directory: ade/web
-        run: timeout 900 node look.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/model.log"; tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+        run: timeout 1200 node look.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/model.log"; tail -20 "$RUNNER_TEMP/vite.log"; tail -20 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
