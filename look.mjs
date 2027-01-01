@@ -43,29 +43,31 @@ const tell = async (page, when) => {
 }
 // Does the released ADE worker serve the files again, whatever the page does?
 const served = async () => Object.fromEntries(await Promise.all(['page.js', 'harbour.js'].map(async (f) => [f, await fetch(`http://127.0.0.1:27631/ui/look-try/${f}`).then((r) => r.status, String)])))
+// The worker leaves while the page is still loading, and comes back.
 try {
   const page = await open(SIZES[0])
   page.on('console', (m) => { if (!/vite|DevTools/.test(m.text())) said.push(`${m.type()}: ${m.text().slice(0, 300)}`) })
-  await pick(page, /^Broken/); await page.getByText('Broken stopped working.').last().waitFor()
+  const missing = new Set()
+  page.on('response', (r) => { if (r.url().includes('/ui/look-try/') && r.status() !== 200) missing.add(`${r.status()} ${new URL(r.url()).pathname}${new URL(r.url()).search}`) })
   await pick(page, /^Harbour/)
   const area = page.locator('[data-harbour]')
   await area.waitFor()
-  for (const [n, wait] of [0, 0, 50, 100, 200, 300, 500, 800, 1200, 2000, 0, 0].entries()) {
-    const old = worker, over = new Promise((done) => old.once('exit', done))
-    old.kill('SIGINT')
-    await page.getByText(/isn't running\./).last().waitFor({ timeout: 30000 })
-    const still = old.exitCode === null && old.signalCode === null
-    await page.waitForTimeout(wait); said.length = 0
+  for (const [n, wait] of [0, 100, 200, 300, 400, 500, 650, 800, 1000, 0, 200, 400].entries()) {
+    said.length = 0; missing.clear()
+    await page.goto('about:blank'); await page.goto(U, { waitUntil: 'commit' })
+    await page.waitForTimeout(wait)
+    const drawn = await area.count()
+    worker.kill('SIGINT')
+    await page.getByText(/isn't running\.|couldn't be loaded\./).last().waitFor({ timeout: 30000 })
+    const why = await page.locator('[role=status]').allInnerTexts()
     worker = start()
     const back = await area.waitFor({ timeout: 12000 }).then(() => true, () => false)
-    is(`round ${n}, ${wait} ms later: its look is back`, back, `old one still there at the restart: ${still}; served: ${JSON.stringify(await served())}`)
+    console.log(`${back ? 'back' : 'NOT BACK'}: round ${n}, left ${wait} ms after the page came, drawn then: ${drawn}; ${why.filter(Boolean).join(' | ')}; not served: ${[...missing].join(', ')}`)
     if (!back) {
-      await tell(page, `round ${n}`); await page.screenshot({ path: `${OUT}/round-${n}.png` })
-      await over; await page.reload(); await page.waitForTimeout(5000)
-      console.log(`after a reload: ${await area.count()} areas, served: ${JSON.stringify(await served())}`)
-      worker.kill('SIGINT'); await page.waitForTimeout(3000); worker = start(); await page.waitForTimeout(5000)
-      console.log(`after another restart: ${await area.count()} areas, served: ${JSON.stringify(await served())}`)
-      if (!await area.count()) break
+      const now = (await page.locator('[role=status]').allInnerTexts()).filter(Boolean).join(' | ')
+      console.log(`   says: ${now}; served now: ${JSON.stringify(await served())}\n   ${said.slice(-6).join('\n   ')}`)
+      await page.reload()
+      console.log(`   after a reload: ${await area.waitFor({ timeout: 12000 }).then(() => 'back', () => 'NOT BACK')}`)
     }
   }
 } catch (e) { failed.push(e.message); console.log(e) }
