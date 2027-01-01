@@ -147,7 +147,7 @@ test("a forward made here is plain, with and without HTML, whatever it forwards"
       assert.equal(sendable.formatted, false, what);
       assert.equal(sendable.other_plain_text, false, what);
       assert.match(
-        sendable.starts_with,
+        sendable.text,
         /---------- Forwarded message ---------\s+From: Ada <ada@example\.com>/u,
         what
       );

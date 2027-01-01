@@ -9,11 +9,18 @@ import { APP, UNREADABLE } from "google-suite/link-places";
 
 import { addressOf, isCountable } from "./people.ts";
 import { service } from "./service.ts";
-import { addressed, beginning, whole } from "./words.ts";
+import { addressed, beginning, startOf, whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
-/** How much of the text a call carries: enough to know the mail by, and never cut by the gate. */
-export const ENOUGH = 200;
+/** A mail written in one call and a draft must both fit where the person reads the call. */
+export const MOST_TEXT = 50_000;
+
+/** Keep the same excerpt in both draft lines. Only the line shortens the text. */
+const ENOUGH = 200;
+export const draftStart = (text: string) => {
+  const start = startOf(text, ENOUGH);
+  return { more: text.length - start.length, start };
+};
 
 const Addresses = (what: string) =>
   Schema.Array(Schema.String).annotate({
@@ -54,16 +61,13 @@ export const Sendable = Schema.Struct({
   message_id: Id.annotate({
     description: "The draft's message now; it is another after every change.",
   }),
-  more_characters: Schema.Int.annotate({
-    description: "How many characters of the text come after starts_with.",
-  }),
   other_headers: Schema.Array(Schema.String).annotate({
     description:
       "Every other header that is not the technical kind each mail has, such as a request for a read receipt.",
   }),
   other_plain_text: Schema.Boolean.annotate({
     description:
-      "Whether mail programs that show no HTML would show other words than starts_with is from. Compared only for a mail that is not formatted; false for one that is.",
+      "Whether mail programs without HTML show different words from text. Always false for a formatted mail, where the two are not compared.",
   }),
   pictures: Schema.Int.annotate({
     description:
@@ -72,10 +76,14 @@ export const Sendable = Schema.Struct({
   reply_to: Addresses(
     "Where answers go when not to from; empty when the draft sets none, and Gmail does not say whether it then adds the one of the send-as setting"
   ),
-  starts_with: Schema.String.annotate({
-    description: `The first ${ENOUGH} characters or so of the text, links with their addresses. In a formatted mail some of it may not be seen by whoever gets it.`,
-  }),
   subject: Schema.NullOr(Schema.String),
+  text: Schema.String.check(
+    Schema.isMaxLength(MOST_TEXT, {
+      message: `The text is longer than ${MOST_TEXT} characters. Send this draft in Gmail.`,
+    })
+  ).annotate({
+    description: `The whole text as read from the draft, up to ${MOST_TEXT} characters, with links and their addresses. For a formatted mail the person also opens the draft in Gmail because some of this text may be hidden.`,
+  }),
   to: Addresses("Recipients"),
 });
 export type Sendable = typeof Sendable.Type;
@@ -87,15 +95,15 @@ export const NotSendable = Schema.NullOr(
     "has_hidden_parts",
     "repeated_header",
     "text_left_out",
+    "text_too_long",
   ])
 ).annotate({
-  description:
-    "Why nothing here can send it, so that the person sends it in Gmail: file_unclear, Gmail does not say what is in a file made of several parts; has_hidden_parts, it has parts only some mail programs show, which hidden_parts names: take them out with gmail::drafts::update, or the person sends it in Gmail; repeated_header, it has a header such as Bcc twice, and programs differ in which counts; text_left_out, Gmail does not give all of its text. null when it can be sent.",
+  description: `Why you need to send the draft in Gmail, or null if you can send it here. With text_too_long the text exceeds ${MOST_TEXT} characters. With text_left_out Gmail left part of the text out. With file_unclear Gmail did not say what a file made of several parts holds. With repeated_header a header such as Bcc appears twice and programs disagree on which counts. With has_hidden_parts only some programs show the parts named in hidden_parts. You can remove them with gmail::drafts::update.`,
 });
 export type NotSendable = typeof NotSendable.Type;
 
 const READ =
-  "Everything beside account and id is the sendable that gmail::drafts::get gives: the person reads it when approving, and nothing is sent when the draft has it otherwise.";
+  "Give every field of sendable from gmail::drafts::get, including the whole text. The person reads it when approving. Nothing is sent if the draft differs.";
 
 /** The draft a send names: its id, and what the person knows it by. */
 export const ofDraft = {
@@ -199,14 +207,17 @@ export const OTHER = {
 const LEAST = 10;
 
 /** How the text begins; of a formatted mail nobody here can say that it has none. */
-const textSaid = (mail: Sendable, most: number) => {
-  if (mail.formatted && most <= LEAST) {
-    return "it";
-  }
-  if (mail.starts_with !== "") {
-    return beginning(mail.starts_with, mail.more_characters, most);
-  }
-  return mail.formatted ? "a mail with no text found" : "a mail WITHOUT TEXT";
+const textSaid = ({ formatted, text }: Sendable) => {
+  const { start, more } = draftStart(text);
+  return (most: number) => {
+    if (formatted && most <= LEAST) {
+      return "it";
+    }
+    if (start !== "") {
+      return beginning(start, more, most);
+    }
+    return formatted ? "a mail with no text found" : "a mail WITHOUT TEXT";
+  };
 };
 
 const answersUnset = (isAmple: boolean) =>
@@ -227,34 +238,37 @@ export const mailLine = (
   verb: string,
   mail: Sendable & { readonly account?: string | undefined },
   when: (tight: number) => string = () => ""
-): Line => ({
-  account: mail.account,
-  bare: everyone(mail, byAddress),
-  people: everyone(mail, addressed),
-  refused:
-    mail.to.length + mail.cc.length + mail.bcc.length === 0
-      ? "the mail goes to nobody"
-      : undefined,
-  says: ({ isAmple, most, people, tight }) =>
-    [
-      `${formattedSaid(mail, tight)}${verb} ${textSaid(mail, most)} to ${people}${when(tight)}`,
-      mail.subject === null
-        ? "no subject"
-        : `${tight >= 1 ? "re" : "subject"} ${beginning(mail.subject, 0, most)}`,
-      mail.from === null ? undefined : `from ${person(mail.from, tight)}`,
-      mail.is_answer ? "as an answer" : undefined,
-      linksSaid(mail, tight),
-      mail.reply_to.length === 0
-        ? answersUnset(isAmple)
-        : `ANSWERS GO TO ${mail.reply_to.map((each) => person(each, tight)).join(", ")}`,
-      picturesSaid(mail, tight),
-      mail.other_plain_text ? OTHER[isAmple ? "ample" : "short"] : undefined,
-      listed("with", mail.files),
-      listed("header", mail.other_headers),
-    ]
-      .filter((each) => each !== undefined)
-      .join(", "),
-  tooLong: isCountable(mail)
-    ? "too much for one line: send this draft in Gmail"
-    : "it holds a recipient that cannot be read as one address: send this draft in Gmail",
-});
+): Line => {
+  const text = textSaid(mail);
+  return {
+    account: mail.account,
+    bare: everyone(mail, byAddress),
+    people: everyone(mail, addressed),
+    refused:
+      mail.to.length + mail.cc.length + mail.bcc.length === 0
+        ? "the mail goes to nobody"
+        : undefined,
+    says: ({ isAmple, most, people, tight }) =>
+      [
+        `${formattedSaid(mail, tight)}${verb} ${text(most)} to ${people}${when(tight)}`,
+        mail.subject === null
+          ? "no subject"
+          : `${tight >= 1 ? "re" : "subject"} ${beginning(mail.subject, 0, most)}`,
+        mail.from === null ? undefined : `from ${person(mail.from, tight)}`,
+        mail.is_answer ? "as an answer" : undefined,
+        linksSaid(mail, tight),
+        mail.reply_to.length === 0
+          ? answersUnset(isAmple)
+          : `ANSWERS GO TO ${mail.reply_to.map((each) => person(each, tight)).join(", ")}`,
+        picturesSaid(mail, tight),
+        mail.other_plain_text ? OTHER[isAmple ? "ample" : "short"] : undefined,
+        listed("with", mail.files),
+        listed("header", mail.other_headers),
+      ]
+        .filter((each) => each !== undefined)
+        .join(", "),
+    tooLong: isCountable(mail)
+      ? "too much for one line: send this draft in Gmail"
+      : "it holds a recipient that cannot be read as one address: send this draft in Gmail",
+  };
+};

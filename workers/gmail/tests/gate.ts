@@ -11,7 +11,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
 import { onTestFinished } from "vitest";
 
-import { sendDraft, sendMessage } from "../src/contracts.ts";
+import { createScheduled, sendDraft, sendMessage } from "../src/contracts.ts";
 
 export const gate = new GateStandIn();
 export const gated = serve(gate.consume);
@@ -44,8 +44,12 @@ export const once = <I, O, E>(contract: FunctionSpec<I, O, E>, input: I) =>
   Effect.suspend(() => {
     gate.clear();
     signingGate();
-    // The line of a mail may only count whom it goes to.
-    if (contract.id === sendDraft.id || contract.id === sendMessage.id) {
+    // Even a short mail to one person needs the whole call shown.
+    if (
+      contract.id === sendDraft.id ||
+      contract.id === sendMessage.id ||
+      contract.id === createScheduled.id
+    ) {
       gate.allowShownWhole(contract, input, SESSION);
     } else {
       gate.allow(contract, input, SESSION);

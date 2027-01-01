@@ -46,9 +46,16 @@ export const summaryOf = (message: GmailMessage): Message => {
   };
 };
 
-/** A message as a person reads it, its text cut at `most` characters. */
-export const readOf = (message: GmailMessage, most: number): ReadMessage => {
+/** A message as a person reads it, its text cut at maxBodyChars or earlier if already given. */
+export const readOf = (
+  message: GmailMessage,
+  maxBodyChars: number,
+  alreadyGiven?: string
+): ReadMessage => {
   const { attachments, text } = bodyOf(message.payload);
+  // A draft can have a different plain text. Shorten only an exact copy of sendable.text.
+  const most =
+    text === alreadyGiven ? Math.min(500, maxBodyChars) : maxBodyChars;
   const headers = message.payload?.headers ?? [];
   return {
     ...summaryOf(message),

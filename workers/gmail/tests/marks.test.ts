@@ -555,10 +555,9 @@ test("a draft that is not what the person read is not sent", async () => {
     { other_headers: ["Sender: x"] },
     { pictures: 1 },
     { message_id: "m8" },
-    { more_characters: 1 },
     { other_plain_text: true },
     { reply_to: ["cy@example.com"] },
-    { starts_with: "Happy" },
+    { text: "Happy" },
   ]) {
     // oxlint-disable-next-line no-await-in-loop -- one call after the other.
     const { changes, failure } = await allowed(
@@ -611,7 +610,7 @@ test("a draft says what an HTML program shows, every file, and whoever cannot be
   assert.ok(result._tag === "Success", JSON.stringify(result));
   const { sendable } = result.success;
   assert.ok(sendable !== null);
-  assert.equal(sendable.starts_with, "Pay here (https://example.com/x)");
+  assert.equal(sendable.text, "Pay here (https://example.com/x)");
   assert.equal(sendable.other_plain_text, true);
   assert.deepEqual(sendable.files, [
     "plan.pdf (9 bytes)",

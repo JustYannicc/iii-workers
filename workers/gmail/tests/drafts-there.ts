@@ -35,12 +35,11 @@ export const SENDABLE = {
   links_shown_as: [],
   links_to: [],
   message_id: "m9",
-  more_characters: 0,
   other_headers: [],
   other_plain_text: false,
   pictures: 0,
   reply_to: [],
-  starts_with: "Happy holidays",
+  text: "Happy holidays",
   subject: "Hi",
   to: ["Ada <ada@example.com>"],
 };

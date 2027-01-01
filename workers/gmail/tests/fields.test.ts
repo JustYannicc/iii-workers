@@ -110,12 +110,11 @@ const mail = {
   links_shown_as: [],
   links_to: [],
   message_id: "m9",
-  more_characters: 0,
   other_headers: [],
   other_plain_text: false,
   pictures: 0,
   reply_to: [],
-  starts_with: "Hello",
+  text: "Hello",
   subject: "Hi",
   to: ["ada@example.com"],
 };
@@ -140,20 +139,18 @@ const mailFields = {
     { links_to: ["pay.example.com", "example.com"] },
   ],
   message_id: KNOWN_BY_WHAT_IS_IN_IT,
-  more_characters: [{ more_characters: 40 }],
   other_headers: [
     { other_headers: ["Disposition-Notification-To: bo@example.com"] },
   ],
   other_plain_text: [{ other_plain_text: true }],
   pictures: [{ pictures: 1 }, { pictures: 2 }],
   reply_to: [{ reply_to: ["cy@example.com"] }],
-  starts_with: [{ starts_with: "Goodbye" }],
+  text: [{ text: "Goodbye" }],
   subject: [{ subject: "Bye" }, { subject: null }],
   to: [{ to: ["cy@example.com"] }],
 };
 const crowdedMail = {
-  more_characters: 900,
-  starts_with: TEXT.slice(0, 200),
+  text: TEXT.repeat(4).slice(0, 1100),
   subject: TEXT,
 };
 const PAIR = { encryptionKeyPairId: "k1", signingKeyPairId: "k2" };

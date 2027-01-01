@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
-import { askedWithTotals } from "person-approval/line";
+import { askedWithTotals, leavesNamesOut } from "person-approval/line";
 
 import { ASKS, NotShownWhole, SendFailure, showsWhole } from "./asks.ts";
 import { DraftNotFound, MessageSent } from "./compose-contracts.ts";
@@ -87,9 +87,10 @@ export const createScheduled = defineFunction({
   ...writes,
   ...SCHEDULE,
   approvalDescribe: describeId(SCHEDULE),
-  description: `Sends a draft of a Gmail account at a time. ${ASKS} Make the draft with gmail::drafts::create, read it with gmail::drafts::get and give its sendable with the id. The draft stays in Gmail until then. When it is changed before the time, it is not sent, the send is listed as changed and the person is told: schedule it again. When it is sent or deleted first, nothing is sent.`,
+  description: `Sends a draft of a Gmail account at a time. ${ASKS} Make the draft with gmail::drafts::create, read it with gmail::drafts::get and give its sendable with the id. The person must see the whole call, including the whole text, before they allow it. The draft stays in Gmail until then. When it is changed before the time, it is not sent, the send is listed as changed and the person is told: schedule it again. When it is sent or deleted first, nothing is sent.`,
   error: Schema.Union([SendFailure, DraftNotFound, NotShownWhole, InvalidTime]),
-  input: ScheduleInput.check(showsWhole(scheduleLine)),
+  // The line can shorten the text even when every field fits on the gate's card.
+  input: ScheduleInput.check(showsWhole(scheduleLine).annotate(leavesNamesOut)),
   onBehalf: "sends",
   output: Scheduled,
 });

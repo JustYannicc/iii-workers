@@ -319,7 +319,7 @@ test("a reply with a quote and a signature is one to open in Gmail", async () =>
       "Yes, *noon* works. See the menu <https://example.com/menu>.\r\n\r\n   - Soup\r\n   - Bread\r\n\r\n\r\n-- \r\nBo\r\n\r\n\r\nOn Thu, 24 Dec 2026 at 09:00, Ada <ada@example.com> wrote:\r\n\r\n> Lunch at noon?\r\n",
   });
   assert.equal(sendable?.formatted, true);
-  assert.match(sendable.starts_with, /^Yes, noon works/u);
+  assert.match(sendable.text, /^Yes, noon works/u);
   assert.equal(sendable.pictures, 0);
 });
 
@@ -394,7 +394,7 @@ test("text the standard shows is said, wherever the mail puts it", async () => {
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one mail after the other.
     const { sendable } = await saidOf(CHANGES[what]);
-    assert.match(sendable?.starts_with ?? "", /Pay 900 today/u, what);
+    assert.match(sendable?.text ?? "", /Pay 900 today/u, what);
   }
 });
 
@@ -415,16 +415,12 @@ test("a text is never cut inside a character, wherever the cut falls", async () 
       const { line, sendable } = await saidOf(
         both(`${"a".repeat(before)}${character}${"b".repeat(40)}`)
       );
-      const starts = sendable?.starts_with ?? "";
-      assert.ok(starts.isWellFormed() && line.isWellFormed(), character);
-      assert.ok(
-        starts.length <= before || starts.includes(character),
-        `${character} at ${before}`
-      );
       assert.equal(
-        starts.length + (sendable?.more_characters ?? 0),
-        before + character.length + 40
+        sendable?.text,
+        `${"a".repeat(before)}${character}${"b".repeat(40)}`
       );
+      assert.ok(line.isWellFormed(), character);
+      assert.ok(line.includes(`(${before + character.length + 40}`), line);
     }
   }
 });

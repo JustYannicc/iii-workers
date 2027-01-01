@@ -3,6 +3,7 @@
 // "gone" from a refusal.
 import { onItsWay } from "connect/tools";
 import { Effect } from "effect";
+import { bytesOf, fitting, MOST_BYTES } from "google-suite/answer-size";
 import { readHtml } from "google-suite/html-text";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
@@ -31,6 +32,7 @@ import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { takesAll } from "./takes.ts";
 import { messageRequest } from "./upload.ts";
+import { startOf } from "./words.ts";
 
 export const DRAFT = `${ME}/drafts/{id}`;
 
@@ -154,6 +156,33 @@ export const describeSendDraftLive = implementDescription(
   describeSendDraft.line
 );
 
+/** Keep the approval whole, then the editable HTML if it fits, then as much message text as fits. */
+const fitDraft = (draft: typeof getDraft.output.Type) => {
+  const { html, message } = draft;
+  const withoutText = {
+    ...draft,
+    html: null,
+    message: { ...message, text: "" },
+  };
+  const room = MOST_BYTES - bytesOf(JSON.stringify(withoutText));
+  const extra = bytesOf(JSON.stringify(html)) - bytesOf("null");
+  const omit = html !== null && extra > room;
+  const most = fitting(
+    message.text,
+    message.text.length,
+    room - (omit ? 0 : extra) + bytesOf('""')
+  );
+  return {
+    ...draft,
+    html: omit ? null : html,
+    html_left_out: omit || draft.html_left_out,
+    message:
+      most < message.text.length
+        ? { ...message, text: startOf(message.text, most), truncated: true }
+        : message,
+  };
+};
+
 export const getDraftLive = implement(getDraft, ({ account, id }) =>
   Effect.gen(function* get() {
     const { maxBodyChars } = yield* settings.get;
@@ -172,16 +201,16 @@ export const getDraftLive = implement(getDraft, ({ account, id }) =>
     const isLeftOut =
       html !== null &&
       (html.length > maxBodyChars || !isReadWhole(draft.message.payload));
-    return {
+    return fitDraft({
       deletable: deletableOf(draft.message),
       files: filesHeld(draft.message.payload),
       html: isLeftOut ? null : html,
       html_left_out: isLeftOut,
       hidden_parts: "hidden" in said ? (said.hidden ?? []) : [],
       id: draft.id,
-      message: readOf(draft.message, maxBodyChars),
+      message: readOf(draft.message, maxBodyChars, said.sendable?.text),
       not_sendable: said.why_not,
       sendable: said.sendable,
-    };
+    });
   })
 );

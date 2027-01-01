@@ -294,7 +294,9 @@ test("a long exchange of answers and a long newsletter are not nested too deep",
   ]) {
     // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
     const answer = await got(textPart("text/html", html));
-    assert.notEqual(answer.sendable, null);
+    // The newsletter's text is too long to send from here, which is no finding about its parts.
+    assert.deepEqual(answer.hidden_parts, []);
+    assert.notEqual(answer.not_sendable, "has_hidden_parts");
   }
 });
 

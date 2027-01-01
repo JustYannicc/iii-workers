@@ -23,10 +23,9 @@ import { Draft, ME } from "./google.ts";
 import type { Header, Message, Part } from "./google.ts";
 import { hiddenIn, otherTextsIn, TOO_MUCH } from "./hidden-parts.ts";
 import { writtenIn } from "./mime.ts";
-import { ENOUGH, Sendable } from "./sendable.ts";
+import { MOST_TEXT, Sendable } from "./sendable.ts";
 import type { NotSendable } from "./sendable.ts";
 import { service } from "./service.ts";
-import { startOf } from "./words.ts";
 
 /** Headers a mail may have once: with two, programs differ in which they follow. */
 const ONCE = new Set([
@@ -193,7 +192,9 @@ export const sendableOf = (
   if (isTooMuch) {
     return { hidden: [TOO_MUCH], sendable: null, why_not: "has_hidden_parts" };
   }
-  const starts_with = startOf(text, ENOUGH);
+  if (text.length > MOST_TEXT) {
+    return { sendable: null, why_not: "text_too_long" };
+  }
   return {
     sendable: {
       bcc: all("bcc"),
@@ -206,7 +207,6 @@ export const sendableOf = (
       links_shown_as,
       links_to,
       message_id: message.id,
-      more_characters: text.length - starts_with.length,
       other_headers: headers.flatMap((each) =>
         SAID_OR_TECHNICAL.has(nameOf(each)) || GMAILS_OWN.test(nameOf(each))
           ? []
@@ -215,8 +215,8 @@ export const sendableOf = (
       other_plain_text,
       pictures,
       reply_to: all("reply-to"),
-      starts_with,
       subject: value("subject"),
+      text,
       to: all("to"),
     },
     why_not: null,
