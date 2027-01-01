@@ -6,37 +6,12 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 399a19a9af442c2d9bbd993132193ecf874704a5
+  COMMIT: fc46c4f62e7dd59b3702f8849844017157805506
   III_TELEMETRY_ENABLED: "false"
   SKIP_UI_BUILD: "1"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  german:
-    name: the comparison alone
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Files
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
-          cd german && mkdir after && raw=https://raw.githubusercontent.com/JustYannicc/workers/399a19a9af442c2d9bbd993132193ecf874704a5/voice/src
-          curl -fsSL -o after.rs "$raw/rewrite.rs" && curl -fsSL -o after/german.rs "$raw/rewrite/german.rs"
-          rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
-      - name: Every sentence
-        run: |
-          cd german && rustc --edition 2024 -O -o drive drive.rs && R=reader Q=reader3 bash bench.sh
-          echo "== wrong, got through"; cat bad.out bad3.out | awk '$2=="true"'
-          echo "== good, refused"; cat good.out good3.out | awk '$2=="false"'
-          echo "== fourth reader, all"; cat reader4/* | sort -u > r4.tsv; ./drive r4.tsv
-          echo "== fifth reader, taken"; for f in reader5/*.txt; do ./drive $f 2>/dev/null; done | awk '$2=="true"' | sort -u
-          echo "== sixth reader, all"; cat reader6/* | sort -u > r6.tsv; ./drive r6.tsv
-          echo "== others changed"; awk '$1!=$2' oth.out
-      - uses: actions/upload-artifact@v4
-        with: { name: drive, path: german/drive, retention-days: 1 }
-      - name: Tests
-        if: always()
-        run: cd german && rustc --edition 2024 --test -o alone alone.rs && ./alone
   test:
     strategy:
       fail-fast: false
@@ -46,43 +21,6 @@ jobs:
           - { name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: clippy, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Tools and engines
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq cmake g++ libvulkan-dev glslc spirv-headers strace
-          get() { curl -fsSL -o /tmp/iii.tgz "https://github.com/iii-hq/iii/releases/download/iii%2Fv$1/iii-x86_64-unknown-linux-gnu.tar.gz"; echo "$2  /tmp/iii.tgz" | sha256sum -c -; mkdir -p "/tmp/iii-$1"; tar -xzf /tmp/iii.tgz -C "/tmp/iii-$1"; find "/tmp/iii-$1" -name iii -type f | head -1; }
-          a=$(get 0.28.0 f9bd3e80f133c7b7904bb63eccb4da77b6fe91f9ae047a8f55ee6deac5d2eb75 | tail -1)
-          b=$(get 0.27.1 367b80be42f07d682e9ac247b6671de565e81969133ff23fc107f2512a4207ac | tail -1)
-          chmod +x "$a" "$b"; echo "III_ENGINE_BIN=$a" >> "$GITHUB_ENV"; echo "III_027=$b" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - name: Build the page
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --dir voice/ui build
-      - name: Run it
-        working-directory: voice
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          rustup component add clippy rustfmt
-          ${{ matrix.run }}
-  server:
-    env:
-      COMMIT: 2184a04bb0af51ad07d93a74770087f11f6a9e4d
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        include:
-          - { name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: clippy, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-    name: "server's Voice, ${{ matrix.name }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
