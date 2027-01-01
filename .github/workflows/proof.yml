@@ -18,31 +18,31 @@ jobs:
       matrix:
         include:
           - name: "#2943: ide, format, Clippy, every test"
-            commit: b32907a46fc708b2bb22f69e03bc34f52f5aaf8d
+            commit: 3ea270c0d415b3aeba69231d308fe7bf9fc878f1
             dir: ide
             run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
           - name: "#2943: harness, format, Clippy, every test"
-            commit: b32907a46fc708b2bb22f69e03bc34f52f5aaf8d
+            commit: 3ea270c0d415b3aeba69231d308fe7bf9fc878f1
             dir: harness
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
           - name: "#2943: tmux, format, Clippy, every test"
-            commit: b32907a46fc708b2bb22f69e03bc34f52f5aaf8d
+            commit: 3ea270c0d415b3aeba69231d308fe7bf9fc878f1
             dir: tmux
             run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
           - name: "#2943: processes and calling-chat, format, Clippy, every test, the scan"
-            commit: b32907a46fc708b2bb22f69e03bc34f52f5aaf8d
+            commit: 3ea270c0d415b3aeba69231d308fe7bf9fc878f1
             dir: crates/processes
             run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && cargo run --locked --release --example scan && cd ../calling-chat && cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
           - name: "#2943: code-runner, format, Clippy, every test"
-            commit: b32907a46fc708b2bb22f69e03bc34f52f5aaf8d
+            commit: 3ea270c0d415b3aeba69231d308fe7bf9fc878f1
             dir: code-runner
             run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
           - name: "#2943: home, every test"
-            commit: b32907a46fc708b2bb22f69e03bc34f52f5aaf8d
+            commit: 3ea270c0d415b3aeba69231d308fe7bf9fc878f1
             dir: home
             run: cargo test --locked --all-features --no-fail-fast
           - name: "#2943: permissions: fp, approval-gate, workflow, opengantry; retired words"
-            commit: b32907a46fc708b2bb22f69e03bc34f52f5aaf8d
+            commit: 3ea270c0d415b3aeba69231d308fe7bf9fc878f1
             dir: .
             run: policy
     runs-on: ubuntu-24.04
@@ -83,7 +83,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" b32907a46fc708b2bb22f69e03bc34f52f5aaf8d && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" 3ea270c0d415b3aeba69231d308fe7bf9fc878f1 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Tools some tests start
         if: runner.os == 'Linux'
