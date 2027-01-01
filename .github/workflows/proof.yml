@@ -1,12 +1,30 @@
-name: Pages, settings, writing help and covered details with iii's main
+name: A folder's remotes, and the pages, with iii's main
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
   actions: read
-env: { WRITING: 0a8cd90a9b9a72febeadcff0330d4cee4bf5d231 }
 jobs:
+  ide:
+    name: ide, every remote of a folder
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 0d7421cdf2bb908dacdfedfdf97a5bf5e69f6fbc && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
+      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt --no-self-update && rustup default 1.97.1
+      - run: cargo fmt --all -- --check
+        working-directory: ide
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        working-directory: ide
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features --no-fail-fast
+        working-directory: ide
   page:
     name: page, ${{ matrix.half }}
     runs-on: ubuntu-24.04
@@ -15,10 +33,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { half: reading, sha: 5a37b93a1cec362cc9150fb581c829d2a6a1bf90 }
-          - { half: doing, sha: a4d2e8318ad111fa17ad4b47ab3f9d4719baa9ff }
-          - { half: settings, sha: 60d8c128a885cb568b2461966bde64924bf9af6a }
-          - { half: writing help, sha: 0a8cd90a9b9a72febeadcff0330d4cee4bf5d231 }
+          - { half: reading, sha: d5404420f7e17351744fd8d9d07bbaf65632e88a }
+          - { half: doing, sha: 5621bb92e25b53a04dfaec29b6669519391a10fa }
+          - { half: diffs, sha: 5aa4a9e076f32c97a7a5750c46c7dbc84f0c7c19 }
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
