@@ -70,6 +70,8 @@ For a few pages of a site that does not fight back, `browser::crawl` is the chea
 
 ## Functions
 
+A full search may have more matches. Check `more.web` and `more.news` separately. A map sets `more` when its link limit is reached.
+
 Every function takes `account`, the name of a connected Firecrawl account, and uses the default account without it.
 
 | Function | Does | Changes |

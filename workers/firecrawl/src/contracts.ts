@@ -87,7 +87,7 @@ export const Since = Schema.Literals(["hour", "day", "week", "month", "year"]);
 
 export const search = defineFunction({
   description:
-    "Searches the web through Firecrawl and returns the results, with each page's text as Markdown when `read` is true. For a link already known, read it with web::fetch (format markdown, offset 0), or reader::read as the reader's skill says.",
+    "Searches the web through Firecrawl and returns the results, with each page's text as Markdown when `read` is true. A full result set may have more matches, indicated separately by more.web and more.news. For a link already known, read it with web::fetch (format markdown, offset 0), or reader::read as the reader's skill says.",
   error: Costly,
   id: "firecrawl::search",
   input: Schema.Struct({
@@ -127,6 +127,7 @@ export const search = defineFunction({
   }),
   output: Schema.Struct({
     credits_used: Schema.NullOr(Schema.Int),
+    more: Schema.Struct({ news: Schema.Boolean, web: Schema.Boolean }),
     news: Schema.Array(NewsResult),
     web: Schema.Array(WebResult),
   }),
@@ -185,7 +186,7 @@ export const Sitemap = Schema.Literals(["include", "skip", "only"]);
 
 export const map = defineFunction({
   description:
-    "Lists the addresses of a site, from its sitemap and its links, without reading the pages. Fast and cheap; use it to choose what to read or crawl.",
+    "Lists the addresses of a site, from its sitemap and its links, without reading the pages. When more is true, the site may have further links. Fast and cheap; use it to choose what to read or crawl.",
   error: Costly,
   id: "firecrawl::map",
   input: Schema.Struct({
@@ -212,7 +213,10 @@ export const map = defineFunction({
     ),
     url: Link,
   }),
-  output: Schema.Struct({ links: Schema.Array(SiteLink) }),
+  output: Schema.Struct({
+    links: Schema.Array(SiteLink),
+    more: Schema.Boolean,
+  }),
   readOnly: true,
 });
 
