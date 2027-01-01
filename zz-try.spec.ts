@@ -967,7 +967,13 @@ test('rowphone: at the width of a phone, and after a reload', async ({ page, sta
   const { step, shot, all, end } = await rowOf(page, stack, 'rowphone', ['Pears', 'Quinces'])
   await step('1 after a reload', async () => {
     await page.reload()
-    await openSession(page, stack)
+    await expect(page.locator('[data-chat-session-id]')).toHaveCount(1, { timeout: 20_000 })
+    // Not `openSession`: with three panels the chat list folds away after the click.
+    await page
+      .getByRole('button', { name: `open ${stack.ready.session.title}`, exact: true })
+      .getByText(stack.ready.session.title, { exact: true })
+      .click({ position: { x: 4, y: 4 } })
+    await expect(page.locator(`[data-chat-session-id="${stack.ready.session.id}"]`)).toBeVisible()
     await expect(all).toHaveCount(2, { timeout: 20_000 })
     await expect(page.locator('.br-ui-tab')).toHaveCount(0)
   })
