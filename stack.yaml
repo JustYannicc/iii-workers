@@ -1,0 +1,12 @@
+namespace: default
+startup_timeout: 180s
+stop_timeout: 10s
+engine: { url: "ws://127.0.0.1:27630" }
+containers:
+  state: { worker: "package://state", version: "0.24.6" }
+  ade:
+    worker: package://ade
+    version: "1.18.3"
+    start_after: [state]
+    config_override: { http_host: 127.0.0.1, http_port: 27631, http_port_up_to: 27631 }
+    environment: { III_CONSOLE_ONBOARDING_AUTO_OPEN: "false", III_TELEMETRY_ENABLED: "false" }

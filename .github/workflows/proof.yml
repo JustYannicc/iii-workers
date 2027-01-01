@@ -1,0 +1,41 @@
+# Checks 2fbbb25cd0b7eed0fdd806a05afd8dab7342a0d8, with the program built from it in run 53140137736
+name: The Usage page in a running console
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  look:
+    name: "accounts that change while the page is open"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - name: The worker, iii's engine and its released workers
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack" "$RUNNER_TEMP/look" "$RUNNER_TEMP/usage"
+          gh run download 53140137736 -R "$GITHUB_REPOSITORY" -n usage -D "$RUNNER_TEMP/usage" && chmod +x "$RUNNER_TEMP/usage/usage"
+          cp stack.yaml "$RUNNER_TEMP/stack/worker-compose.yaml"; cp look.mjs "$RUNNER_TEMP/look/"
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          III=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1); $III --version
+          cd "$RUNNER_TEMP/stack" && nohup $III compose --up -f worker-compose.yaml > compose.log 2>&1 &
+      - name: A browser
+        run: |
+          cd "$RUNNER_TEMP/look" && npm init -y > /dev/null && npm install --no-audit --no-fund iii-sdk@0.27.0 playwright-core@1.61.1
+          npx playwright-core install --with-deps chromium
+      - name: Look
+        run: |
+          for i in $(seq 120); do curl -fs -o /dev/null http://127.0.0.1:27631/ && break; sleep 1; done
+          curl -fs -o /dev/null http://127.0.0.1:27631/ || { tail -60 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+          nohup "$RUNNER_TEMP/usage/usage" --url ws://127.0.0.1:27630 > "$RUNNER_TEMP/usage.log" 2>&1 &
+          cd "$RUNNER_TEMP/look" && timeout 240 node look.mjs "$RUNNER_TEMP/pictures" || { tail -20 "$RUNNER_TEMP/usage.log"; tail -40 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ !cancelled() }}
+        with: { name: pictures, path: "${{ runner.temp }}/pictures", retention-days: 3 }
