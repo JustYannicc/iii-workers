@@ -225,21 +225,20 @@ export const quoted = (value: string) =>
  * with fullText terms"; https://developers.google.com/workspace/drive/api/guides/handle-errors)
  * and answers it by relevance, so such a search is sent without an order.
  */
-const sortable = (q: string | undefined) =>
+export const sortable = (q: string | undefined) =>
   q === undefined ||
   // A value in quotes, such as name contains 'fullText notes', is not a term.
   !/\bfullText\b/u.test(q.replaceAll(/'(?:[^'\\]|\\.)*'/gu, "''"));
 
+export interface Page {
+  readonly q?: string | undefined;
+  readonly size: number;
+  readonly token?: string | undefined;
+  readonly order?: string | undefined;
+}
+
 /** One page of files matching `q`, in My Drive and every shared drive the account can see. */
-export const listPage = (
-  account: string | undefined,
-  page: {
-    q?: string | undefined;
-    size: number;
-    token?: string | undefined;
-    order?: string | undefined;
-  }
-) =>
+export const listPage = (account: string | undefined, page: Page) =>
   service
     .send({
       account,

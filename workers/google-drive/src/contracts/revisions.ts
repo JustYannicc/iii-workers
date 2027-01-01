@@ -10,6 +10,7 @@ import {
   account,
   Deleted,
   Failure,
+  ReadFailure,
   FileId,
   Id,
   NextPage,
@@ -41,7 +42,7 @@ export const listRevisions = defineFunction({
   ...reads,
   description:
     "Lists the versions of a file of a Google Drive account, oldest first. Their content is bytes and is not read here.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::revisions::list",
   input: Schema.Struct({ account, file_id: FileId, ...PageInput(1000, "200") }),
   output: Schema.Struct({
@@ -53,7 +54,7 @@ export const listRevisions = defineFunction({
 export const getRevision = defineFunction({
   ...reads,
   description: "Reads what is known about one version of a file.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::revisions::get",
   input: Schema.Struct({ account, file_id: FileId, id: Id }),
   output: Revision,

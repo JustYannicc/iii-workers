@@ -1,6 +1,7 @@
 // How Google Drive signs people in and where its API lives. Drive is one service of the Google
 // suite: one Google sign-in serves Gmail, Drive and any other Google service a person turns on.
 import { defineService, suites } from "connect/service";
+import { googleTools } from "google-suite";
 
 import { WITHOUT_TOOL } from "./without-tool.ts";
 
@@ -43,11 +44,28 @@ const google = suites.google({
   withhold: [{ fields: ["jwt"], path: "/drive/v3/files/generateCseToken" }],
 });
 
+export const TOOL_MARKS = {
+  get_file_metadata: "reads",
+  get_file_permissions: "reads",
+  get_shared_drive_metadata: "reads",
+  list_file_revisions: "reads",
+  list_shared_drives: "reads",
+  read_file_content: "reads",
+  search_files: "reads",
+} as const;
+
 export const service = defineService(
   {
     ...google,
     api: {
       ...google.api,
+      // https://developers.google.com/workspace/guides/configure-mcp-servers
+      // Drive counts each tool as one request (drive/api/guides/limits).
+      tools: googleTools({
+        names: Object.keys(TOOL_MARKS),
+        scopes: ["https://www.googleapis.com/auth/drive.readonly"],
+        url: "https://drivemcp.googleapis.com/mcp/v1",
+      }),
       // Part of a file: a request may ask for a byte range, and the answer says which bytes it is.
       // date: Google's own time, from which the file event tells new files from old ones.
       pass_headers: ["content-range", "date"],

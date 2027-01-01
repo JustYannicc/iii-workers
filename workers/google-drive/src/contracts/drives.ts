@@ -14,9 +14,11 @@ import {
   Id,
   NextPage,
   PageInput,
+  ReadFailure,
+  whenKnown,
 } from "./common.ts";
 
-export const SharedDrive = Schema.Struct({
+export const ApiSharedDrive = Schema.Struct({
   color: Schema.NullOr(Schema.String).annotate({ description: "As #RRGGBB." }),
   created_at: Schema.NullOr(Schema.String),
   hidden: Schema.Boolean,
@@ -41,6 +43,37 @@ export const SharedDrive = Schema.Struct({
   }),
 });
 
+// Writes still answer ApiSharedDrive, including the restrictions read before a change.
+export const SharedDrive = Schema.Struct({
+  id: whenKnown(Schema.String, "The shared drive's id."),
+  name: whenKnown(Schema.String, "The shared drive's name."),
+  color: whenKnown(Schema.String, "The colour as #RRGGBB."),
+  created_at: whenKnown(Schema.String, "When the drive was created."),
+  hidden: whenKnown(Schema.Boolean, "Hidden from the default view."),
+  restrictions: Schema.Struct({
+    admin_managed: whenKnown(
+      Schema.Boolean,
+      "Only administrators change these restrictions."
+    ),
+    copy_requires_writer: whenKnown(
+      Schema.Boolean,
+      "Commenters and viewers cannot download, print or copy."
+    ),
+    domain_users_only: whenKnown(
+      Schema.Boolean,
+      "Only people of the Workspace domain may be given access."
+    ),
+    members_only: whenKnown(
+      Schema.Boolean,
+      "Only members of the shared drive may reach its files."
+    ),
+    sharing_folders_requires_organizer: whenKnown(
+      Schema.Boolean,
+      "Only organizers share folders."
+    ),
+  }),
+});
+
 const AsAdmin = Schema.optionalKey(
   Schema.Boolean.annotate({
     description:
@@ -54,7 +87,7 @@ export const listDrives = defineFunction({
   ...reads,
   description:
     "Lists the shared drives a Google account can see, optionally matching Drive's shared-drive search, such as name contains 'team'.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::drives::list",
   input: Schema.Struct({
     account,
@@ -71,7 +104,7 @@ export const listDrives = defineFunction({
 export const getDrive = defineFunction({
   ...reads,
   description: "Reads one shared drive.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::drives::get",
   input: Schema.Struct({ account, as_admin: AsAdmin, id: DriveId }),
   output: SharedDrive,
@@ -91,7 +124,7 @@ export const createDrive = change({
       })
     ),
   }),
-  output: SharedDrive,
+  output: ApiSharedDrive,
 });
 
 const color = Schema.optionalKey(
@@ -113,7 +146,7 @@ export const updateDrive = change({
     )
   ),
   output: Schema.Struct({
-    ...SharedDrive.fields,
+    ...ApiSharedDrive.fields,
     before: Schema.Struct({
       color: Schema.optionalKey(Schema.NullOr(Schema.String)),
       name,
@@ -223,7 +256,7 @@ export const { contract: updateAnyDrive, describe: describeUpdateAnyDrive } =
         { account: input.account }
       );
     },
-    output: SharedDrive,
+    output: ApiSharedDrive,
   });
 
 /** Drive wants it empty but for the bin, and says nothing of what is there. */
@@ -285,7 +318,7 @@ export const hideDrive = change({
   error: Failure,
   id: "google-drive::drives::hide",
   input: Schema.Struct({ account, id: DriveId }),
-  output: SharedDrive,
+  output: ApiSharedDrive,
 });
 
 export const unhideDrive = change({
@@ -294,5 +327,5 @@ export const unhideDrive = change({
   error: Failure,
   id: "google-drive::drives::unhide",
   input: Schema.Struct({ account, id: DriveId }),
-  output: SharedDrive,
+  output: ApiSharedDrive,
 });

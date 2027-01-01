@@ -5,9 +5,10 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { searchFiles, ServiceRefused } from "./contracts.ts";
 import type { FileType } from "./contracts.ts";
-import { listPage, quoted, refuse, shaped } from "./drive.ts";
+import { quoted, refuse, shaped } from "./drive.ts";
 import { searchPage } from "./search-page.ts";
 import { service } from "./service.ts";
+import { filesPage } from "./tool-search.ts";
 
 // https://developers.google.com/workspace/drive/api/guides/search-files
 const TYPES: Readonly<Record<typeof FileType.Type, string>> = {
@@ -61,7 +62,7 @@ export const searchFilesLive = implement(searchFiles, (input) =>
       ? page
       : (page?.start_page_token ?? undefined);
     const found = yield* everyAccount(service.id, input.account, (account) =>
-      listPage(account, { q, size: limit, token })
+      filesPage(account, { q, size: limit, token }, input)
     );
     const files = found.results
       .flatMap(({ account, value }) =>

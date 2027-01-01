@@ -21,6 +21,8 @@ import {
 import { inBin } from "./deletions.ts";
 import { ask, at, note } from "./drive.ts";
 import type { At } from "./drive.ts";
+import { listDrivesByTools, getDriveByTools } from "./tool-drives.ts";
+import { onDrive } from "./tools.ts";
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/drives#Drive
 // themeId is write-only: a drive answers its color, not the theme it came from.
@@ -97,15 +99,17 @@ export const listDrivesLive = implement(listDrives, (input) =>
         useDomainAdminAccess: input.as_admin,
       },
     }
-  ).pipe(
-    Effect.tap((page) =>
-      note({ shared_drives: { count: page.drives?.length ?? 0 } })
-    ),
-    Effect.map((page) => ({
-      drives: (page.drives ?? []).map(shared),
-      next_page_token: page.nextPageToken ?? null,
-    }))
   )
+    .pipe(
+      Effect.tap((page) =>
+        note({ shared_drives: { count: page.drives?.length ?? 0 } })
+      ),
+      Effect.map((page) => ({
+        drives: (page.drives ?? []).map(shared),
+        next_page_token: page.nextPageToken ?? null,
+      }))
+    )
+    .pipe(onDrive(input.account, () => listDrivesByTools(input)))
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/drives/get
@@ -114,7 +118,7 @@ export const getDriveLive = implement(getDrive, (input) =>
     method: "GET",
     ...at("drives/{id}", { id: input.id }),
     query: { useDomainAdminAccess: input.as_admin },
-  })
+  }).pipe(onDrive(input.account, () => getDriveByTools(input)))
 );
 
 // https://developers.google.com/workspace/drive/api/reference/rest/v3/drives/create

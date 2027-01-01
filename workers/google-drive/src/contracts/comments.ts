@@ -16,13 +16,15 @@ import {
   Id,
   NextPage,
   PageInput,
+  ReadFailure,
+  whenKnown,
   Person,
   RFC3339,
 } from "./common.ts";
 
 const Action = Schema.Literals(["resolve", "reopen"]);
 
-export const Reply = Schema.Struct({
+export const ApiReply = Schema.Struct({
   action: Schema.NullOr(Action).annotate({
     description: "When the reply resolved or reopened the comment.",
   }),
@@ -34,7 +36,7 @@ export const Reply = Schema.Struct({
   modified_at: Schema.String,
 });
 
-export const Comment = Schema.Struct({
+export const ApiComment = Schema.Struct({
   author: Person,
   content: Schema.String,
   created_at: Schema.String,
@@ -44,8 +46,36 @@ export const Comment = Schema.Struct({
   quoted: Schema.NullOr(Schema.String).annotate({
     description: "The part of the file the comment is about, as text.",
   }),
-  replies: Schema.Array(Reply),
+  replies: Schema.Array(ApiReply),
   resolved: Schema.Boolean,
+});
+
+// Google identifies the author of a post only by name. Approval checks and
+// writes keep using the API's stricter author, dates and deletion status.
+const post = {
+  author: Schema.Struct({
+    email: whenKnown(Schema.String, "The author's email address."),
+    me: whenKnown(Schema.Boolean, "The author is the account's owner."),
+    name: whenKnown(Schema.String, "The author's display name."),
+  }),
+  content: whenKnown(Schema.String, "The text of the post."),
+  created_at: whenKnown(Schema.String, "When the post was created."),
+  deleted: whenKnown(Schema.Boolean, "The post was deleted."),
+  id: whenKnown(Schema.String, "The post's id."),
+  modified_at: whenKnown(Schema.String, "When the post last changed."),
+};
+export const Reply = Schema.Struct({
+  ...post,
+  action: whenKnown(Action, "When the reply resolved or reopened the comment."),
+});
+export const Comment = Schema.Struct({
+  ...post,
+  quoted: whenKnown(
+    Schema.String,
+    "The part of the file the comment is about, as text."
+  ),
+  replies: whenKnown(Schema.Array(Reply), "The replies in this thread."),
+  resolved: whenKnown(Schema.Boolean, "The thread is resolved."),
 });
 
 const IncludeDeleted = Schema.optionalKey(
@@ -58,7 +88,7 @@ export const listComments = defineFunction({
   ...reads,
   description:
     "Lists the comments on a file of a Google Drive account, with their replies.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::comments::list",
   input: Schema.Struct({
     account,
@@ -78,7 +108,7 @@ export const listComments = defineFunction({
 export const getComment = defineFunction({
   ...reads,
   description: "Reads one comment on a file, with its replies.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::comments::get",
   input: Schema.Struct({
     account,
@@ -116,7 +146,7 @@ export const { contract: createComment, describe: describeCreateComment } =
         line`Comment ${cut(input.content)}${naming(input.content)} on ${input.quoted === undefined ? nothing : line`${cut(input.quoted)} in `}${fileOf(input)}. ${TOLD}`,
         { account: input.account }
       ),
-    output: Comment,
+    output: ApiComment,
   });
 
 const contentNow = start("What it says now");
@@ -137,7 +167,7 @@ export const { contract: updateComment, describe: describeUpdateComment } =
         line`Change the account's own comment ${cut(input.content_now)} on ${fileOf(input)} to say ${cut(input.content)}${naming(input.content)}. ${TOLD}`,
         { account: input.account }
       ),
-    output: Comment,
+    output: ApiComment,
   });
 
 export const { contract: deleteComment, describe: describeDeleteComment } =
@@ -170,7 +200,7 @@ const OnComment = { account, comment_id: Id, file_id: FileId };
 export const listReplies = defineFunction({
   ...reads,
   description: "Lists the replies to a comment on a file.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::replies::list",
   input: Schema.Struct({
     ...OnComment,
@@ -186,7 +216,7 @@ export const listReplies = defineFunction({
 export const getReply = defineFunction({
   ...reads,
   description: "Reads one reply to a comment on a file.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-drive::replies::get",
   input: Schema.Struct({
     ...OnComment,
@@ -239,7 +269,7 @@ export const { contract: createReply, describe: describeCreateReply } = asking({
       { account: input.account }
     );
   },
-  output: Reply,
+  output: ApiReply,
 });
 
 export const { contract: updateReply, describe: describeUpdateReply } = asking({
@@ -258,7 +288,7 @@ export const { contract: updateReply, describe: describeUpdateReply } = asking({
       line`Change the account's own reply ${cut(input.content_now)} on ${fileOf(input)} to say ${cut(input.content)}${naming(input.content)}. ${TOLD}`,
       { account: input.account }
     ),
-  output: Reply,
+  output: ApiReply,
 });
 
 export const { contract: deleteReply, describe: describeDeleteReply } = asking({
