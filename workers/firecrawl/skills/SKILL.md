@@ -21,6 +21,8 @@ Each function acts as one Firecrawl account that a person connected through `con
 
 ## Boundaries
 
+A full search may have more matches. Check `more.web` and `more.news` separately. A map sets `more` when its link limit is reached.
+
 - Reading one known link belongs to `web::fetch` with `format: "markdown"` and `offset: 0` (the reader's skill says when `reader::read` reads it instead), which runs on the engine for free; rendering a page and acting on it belongs to `browser`.
 - It cannot connect an account. A person links a key on the Connections page in iii's console. Never ask anyone to paste a key into a chat.
 - A crawl is limited by the worker's `crawl_pages_most` setting, a search with `read` by `search_read_most` and a map by `map_links_most`; asking more fails with `TooManyPages` and spends nothing. Starting a crawl needs a person's approval; cancelling one does not.

@@ -109,6 +109,7 @@ test("a search sends the query with Firecrawl's names, and nulls what Firecrawl 
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     credits_used: 2,
+    more: { news: false, web: false },
     news: [
       {
         date: null,
@@ -138,7 +139,12 @@ test("a plain search asks for web results only and reads no pages", async () => 
     timeout: 25_000,
   });
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { credits_used: null, news: [], web: [] });
+  assert.deepEqual(result.success, {
+    credits_used: null,
+    more: { news: false, web: false },
+    news: [],
+    web: [],
+  });
 });
 
 test("extracting asks Firecrawl's model for JSON from the page and returns it with the final address", async () => {
@@ -213,6 +219,7 @@ test("a map without a limit takes the map_links setting", async () => {
   });
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
+    more: false,
     links: [{ description: null, title: null, url: "https://example.org/a" }],
   });
 });
@@ -391,4 +398,18 @@ test("reading a crawl hands out crawl_read_pages pages and asks Firecrawl from a
   );
   assert.equal(result.success.next_after, 6);
   assert.equal(result.success.completed, null);
+});
+
+test("search counts each source separately and map uses the configured limit", async () => {
+  const link = { url: "https://example.org/a" };
+  const found = await withConnect(
+    ok({ data: { news: [link], web: [] }, success: true })
+  ).run(call(search, { limit: 1, news: true, query: "launch" }));
+  assert.ok(found._tag === "Success");
+  assert.deepEqual(found.success.more, { news: true, web: false });
+  const mapped = await withConnect(ok({ links: [link], success: true }), {
+    map_links: 1,
+  }).run(call(map, { url: link.url }));
+  assert.ok(mapped._tag === "Success");
+  assert.equal(mapped.success.more, true);
 });

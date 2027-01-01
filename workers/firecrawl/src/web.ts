@@ -33,12 +33,10 @@ const SEARCH_RESULTS = 10;
 export const searchLive = implement(search, (input) =>
   Effect.gen(function* searchHandler() {
     const log = yield* EvlogLogger;
+    const limit = input.limit ?? SEARCH_RESULTS;
     if (input.read === true) {
       const kinds = input.news === true ? 2 : 1;
-      yield* atMost(
-        (input.limit ?? SEARCH_RESULTS) * kinds,
-        "search_read_most"
-      );
+      yield* atMost(limit * kinds, "search_read_most");
     }
     const answer = yield* service
       .send({
@@ -79,7 +77,12 @@ export const searchLive = implement(search, (input) =>
     log.set({
       firecrawl: { credits_used: credits, news: news.length, web: web.length },
     });
-    return { credits_used: credits, news, web };
+    return {
+      credits_used: credits,
+      more: { news: news.length >= limit, web: web.length >= limit },
+      news,
+      web,
+    };
   })
 );
 
@@ -144,7 +147,7 @@ export const mapLive = implement(map, (input) =>
       url: link.url,
     }));
     log.set({ firecrawl: { links: links.length } });
-    return { links };
+    return { links, more: links.length >= limit };
   })
 );
 
