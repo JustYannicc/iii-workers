@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 60
     env: { CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 4b556a615434b8f58aca74b86f20617273155748 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9f15f95df3f63c6f36a662951d88dcf602832d5b && git checkout -q FETCH_HEAD
       - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           rustup show active-toolchain || rustup toolchain install
@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 90
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 4b556a615434b8f58aca74b86f20617273155748 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9f15f95df3f63c6f36a662951d88dcf602832d5b && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: rustup toolchain install 1.97.1 --profile minimal --no-self-update && rustup default 1.97.1
@@ -39,7 +39,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { half: reading, sha: 4b556a615434b8f58aca74b86f20617273155748 }
+          - { half: reading, sha: 9f15f95df3f63c6f36a662951d88dcf602832d5b }
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.sha }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
