@@ -1,0 +1,48 @@
+name: Calls drawn as a log, or as a worker describes it
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: 8ea61d70042f02ba666b7d3783ed59cdb4f06276
+  BASE: 3f296e1f4f98ef0b0a54911e1cfb40913dbe8723
+  III_ENGINE_WS_URL: "ws://127.0.0.1:9"
+  III_URL: "ws://127.0.0.1:9"
+  III_ENGINE_URL: "http://127.0.0.1:9"
+  III_CONSOLE_URL: "http://127.0.0.1:9"
+jobs:
+  console:
+    name: "the console, ${{ matrix.part.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: tests 1 of 3, run: "pnpm exec vitest run --shard=1/3" }
+          - { name: tests 2 of 3, run: "pnpm exec vitest run --shard=2/3" }
+          - { name: tests 3 of 3, run: "pnpm exec vitest run --shard=3/3" }
+          - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: design rules, run: "pnpm lint:design" }
+          - { name: format, run: "pnpm exec biome check $(git diff --name-only --diff-filter=d --relative $BASE HEAD -- . | grep -E '[.]tsx?$')" }
+          - { name: in Chromium, run: "pnpm exec playwright install --with-deps chromium > /dev/null && pnpm exec playwright test e2e/calls-look.spec.ts --workers=1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $BASE && git checkout -q $COMMIT
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
+        env: { CONSOLE_E2E_ARTIFACTS_DIR: "${{ github.workspace }}/target/console-e2e" }
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.part.name == 'in Chromium'
+        with: { name: pictures, path: target/console-e2e, retention-days: 5 }
+  words:
+    name: iii's own check of the words
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q $COMMIT
+      - run: sudo apt-get install -y ripgrep >/dev/null && scripts/check-terminology.sh
