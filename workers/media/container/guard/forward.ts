@@ -1,6 +1,6 @@
 // The tools' only way out. Their container has no network: this listens where every program in it
 // is told the proxy is (127.0.0.1:3128) and hands each connection, unread, to the guard's socket,
-// which the guard serves from a container of its own. A program that does not use the proxy
+// served on the host or in a separate container. A program that does not use the proxy
 // reaches nothing at all.
 import { connect, createServer } from "node:net";
 import type { Server } from "node:net";

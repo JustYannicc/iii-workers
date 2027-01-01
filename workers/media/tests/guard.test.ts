@@ -286,7 +286,7 @@ test("a site that resets mid-answer, or a client that does, ends that connection
   assert.equal(next.status, 200);
 });
 
-test("an error no handler took is written down, and nothing ends", () => {
+test("an unexpected error reveals no address or link and the guard keeps serving", () => {
   const handlers: ((failure: Error) => void)[] = [];
   const written: string[] = [];
   keepServing(
@@ -301,8 +301,10 @@ test("an error no handler took is written down, and nothing ends", () => {
     }
   );
   assert.equal(handlers.length, 1);
-  handlers[0]?.(new Error("one connection broke"));
-  assert.deepEqual(written, ["guard: Error: one connection broke\n"]);
+  handlers[0]?.(new Error("connection to http://127.0.0.1:9/private failed"));
+  assert.deepEqual(written, [
+    "guard: unexpected error while serving a connection\n",
+  ]);
 });
 
 test("an answer the proxy cannot pass on is cut, and the proxy goes on", async (t) => {
@@ -454,6 +456,30 @@ test("the forwarder hands the tools' requests and tunnels to the guard's socket,
   const local = await viaProxy(port, `http://127.0.0.1:${target.port}/v`);
   assert.equal(local.status, 403);
   assert.deepEqual(target.asked, []);
+});
+
+test("the same forwarder reaches a replacement guard at the same path", async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "guard-"));
+  t.onTestFinished(() => {
+    rmSync(folder, { force: true, recursive: true });
+  });
+  const socket = path.join(folder, "proxy.sock");
+  const port = await listeningRaw(t, forwarder(socket));
+  const first = guardProxy({ allowPrivate: false }).listen(socket);
+  await once(first, "listening");
+  const ask = async () => await tunnelTo(port, "127.0.0.1:9");
+  try {
+    assert.equal(await ask(), "HTTP/1.1 403 Blocked Address");
+  } finally {
+    first.close();
+    await once(first, "close");
+  }
+  const next = guardProxy({ allowPrivate: false }).listen(socket);
+  t.onTestFinished(() => {
+    next.close();
+  });
+  await once(next, "listening");
+  assert.equal(await ask(), "HTTP/1.1 403 Blocked Address");
 });
 
 test("a forwarder whose guard is gone ends each connection, and goes on", async (t) => {

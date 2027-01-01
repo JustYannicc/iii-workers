@@ -5,7 +5,7 @@
 // ends here. Every connection, redirect hops included, goes through the same check, and nothing is
 // resolved twice.
 //
-// It runs on Node alone (serve.ts) in a container of the job's own, on a Unix socket the tools'
+// It runs on Node alone (serve.ts) on the host or in a job container, on a Unix socket the tools'
 // container reaches through its forwarder (forward.ts).
 import { lookup as dnsLookup } from "node:dns/promises";
 import { STATUS_CODES, createServer, request } from "node:http";
@@ -48,6 +48,7 @@ export interface GuardOptions {
   readonly allowPrivate: boolean;
   /** How names are resolved; the system's resolver unless a test says otherwise. */
   readonly lookup?: Lookup;
+  readonly connections?: number;
 }
 
 const systemLookup: Lookup = async (host) => {
@@ -262,8 +263,8 @@ export const keepServing = (
   process: Uncaught,
   write: (line: string) => void
 ) => {
-  process.on("uncaughtException", (failure) => {
-    write(`guard: ${String(failure)}\n`);
+  process.on("uncaughtException", () => {
+    write("guard: unexpected error while serving a connection\n");
   });
 };
 
@@ -274,7 +275,7 @@ export const guardProxy = (options: GuardOptions): Server => {
       refuse(response, 502, "the address could not be checked");
     });
   });
-  server.maxConnections = MOST_CONNECTIONS;
+  server.maxConnections = options.connections ?? MOST_CONNECTIONS;
   // A client that sends what is not HTTP is cut, without an answer and without ending the proxy.
   server.on("clientError", (_failure, socket: Duplex) => {
     socket.destroy();
