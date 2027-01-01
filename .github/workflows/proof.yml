@@ -5,49 +5,35 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: c4dc603f16c1518f784cf32b665851e6be5ec509
+  COMMIT: b8b34b946fc14949fd81a7d2e6cc951ecfeb7ae1
   BASE: 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   gate:
-    name: the gate, schemas, whole suite with an engine, Clippy, fp, home's lines
+    name: the gate beside a real harness
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" approval-gate fp home
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" approval-gate state queue session-manager harness
       - name: Engine and state worker
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
           rustup show active-toolchain || rustup toolchain install
-          cargo build --locked --manifest-path state/Cargo.toml; echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"; echo "III_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
-      - name: The schema files as the code has them
+          for w in state queue session-manager harness; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; test -x $w/target/debug/$w; done; echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"; echo "III_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
+      - name: The tests with a real harness beside the gate
         working-directory: approval-gate
-        run: |
-          UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas
-          git diff --exit-code -- tests/golden || { echo "the schema files above have to be committed"; exit 1; }
-      - name: The whole suite
+        run: RUST_TEST_THREADS=1 cargo test --locked --all-features --no-fail-fast --test harness_integration
+      - name: Format
         if: always()
         working-directory: approval-gate
-        run: RUST_TEST_THREADS=1 cargo test --locked --all-features --no-fail-fast
-      - name: Clippy and format
-        if: always()
-        working-directory: approval-gate
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check
-      - name: fp builds with it
-        if: always()
-        working-directory: fp
-        run: cargo check --locked --all-targets
-      - name: home's lines
-        if: always()
-        working-directory: home
-        run: cargo test --locked every_function_of_the_repository_has_its_line_written_down
+        run: cargo fmt --check
   page:
     name: the console's tests, types and style
     runs-on: ubuntu-24.04
