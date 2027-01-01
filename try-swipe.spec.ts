@@ -13,18 +13,19 @@ const archived = async (stack: HarnessStack, id: string) => {
   const got = (await stack.invoke('session::get', { session_id: id })) as { meta: { metadata?: Record<string, unknown> } }
   return typeof got.meta.metadata?.archived_at === 'number'
 }
-/** A real finger: from near the row's right end to the left, `far` of its width; `hold` before it lets go. */
+/** A real finger: from 40 px beside the row's right end, clear of the handle for the list's width, to the left, `far` px; `hold` before it lets go. */
 async function swipe(page: Page, id: string, far: number, hold?: () => Promise<unknown>) {
   const box = await row(page, id).boundingBox()
   if (!box) throw new Error(`no row ${id}`)
   const cdp = await page.context().newCDPSession(page)
   const y = box.y + box.height * 0.7
-  const from = box.x + box.width * 0.97
+  const from = box.x + box.width - 40
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
   await send('touchStart', from)
-  for (let i = 1; i <= 14; i++) { await send('touchMove', from - (box.width * far * i) / 14); await page.waitForTimeout(16) }
+  for (let i = 1; i <= 14; i++) { await send('touchMove', from - (far * i) / 14); await page.waitForTimeout(16) }
   await page.waitForTimeout(250)
   await hold?.()
+  console.log('TRY swipe', id, far, 'row', Math.round(box.width), 'before letting go', JSON.stringify(await row(page, id).evaluate((e) => { const r = e.closest<HTMLElement>('.row-swipe'); return r && [r.style.getPropertyValue('--row-swiped'), r.dataset.armed ?? ''] })))
   await send('touchEnd')
   await page.waitForTimeout(700)
   await cdp.detach()
@@ -43,7 +44,7 @@ test('a swipe does what the key and the menu do', async ({ page, stack }) => {
   const [first, second, third, fourth] = list
 
   // Short: two buttons stay, nothing is done. Snooze asks how long.
-  await swipe(page, third, 0.5)
+  await swipe(page, third, 90)
   await expect(page.getByRole('button', { name: /^archive /i }).first()).toBeVisible()
   await picture(page, 'swipe-1-short')
   expect(await archived(stack, third)).toBe(false)
@@ -53,7 +54,7 @@ test('a swipe does what the key and the menu do', async ({ page, stack }) => {
   await page.keyboard.press('Escape')
 
   // Long: archived in the engine, and Undo brings it back.
-  await swipe(page, second, 0.95, () => picture(page, 'swipe-3-long'))
+  await swipe(page, second, 190, () => picture(page, 'swipe-3-long'))
   await expect.poll(() => archived(stack, second)).toBe(true)
   await picture(page, 'swipe-4-archived')
   await page.getByRole('button', { name: /^undo/i }).first().tap()
@@ -62,7 +63,7 @@ test('a swipe does what the key and the menu do', async ({ page, stack }) => {
   // The open chat: on to the next one, as with the key.
   await row(page, first).tap({ position: { x: 24, y: 12 } })
   await expect.poll(() => open(page)).toBe(first)
-  await swipe(page, first, 0.95)
+  await swipe(page, first, 190)
   await expect.poll(() => archived(stack, first)).toBe(true)
   await expect.poll(() => open(page)).not.toBe(first)
   const next = await open(page)
@@ -70,4 +71,16 @@ test('a swipe does what the key and the menu do', async ({ page, stack }) => {
   expect(list).toContain(next)
   await picture(page, 'swipe-5-next')
   expect(await archived(stack, fourth)).toBe(false)
+
+  // The list as narrow as it gets: a long swipe is still one.
+  const handle = await page.getByRole('separator', { name: 'resize Chats' }).boundingBox()
+  if (!handle) throw new Error('no handle')
+  await page.mouse.move(handle.x + 4, handle.y + 300)
+  await page.mouse.down()
+  await page.mouse.move(handle.x - 200, handle.y + 300, { steps: 6 })
+  await page.mouse.up()
+  await expect.poll(async () => (await row(page, fourth).boundingBox())?.width ?? 999).toBeLessThan(150)
+  await swipe(page, fourth, 135)
+  await expect.poll(() => archived(stack, fourth)).toBe(true)
+  await picture(page, 'swipe-6-narrow')
 })

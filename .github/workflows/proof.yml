@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1ea286fa960d88ffd84bec43723e34e8b759f374 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c5f6f90380cfdecc883f1dc9ae62eca3bff0ef92 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.folder }}
@@ -49,14 +49,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: away, run: types, commit: ed80543aa93b332953f1010de0e08eac2b7242f2 }
-          - { part: away, run: rest, commit: ed80543aa93b332953f1010de0e08eac2b7242f2 }
-          - { part: away, run: tests-1, commit: ed80543aa93b332953f1010de0e08eac2b7242f2 }
-          - { part: away, run: tests-2, commit: ed80543aa93b332953f1010de0e08eac2b7242f2 }
-          - { part: devices, run: types, commit: 1ea286fa960d88ffd84bec43723e34e8b759f374 }
-          - { part: devices, run: rest, commit: 1ea286fa960d88ffd84bec43723e34e8b759f374 }
-          - { part: devices, run: tests-1, commit: 1ea286fa960d88ffd84bec43723e34e8b759f374 }
-          - { part: devices, run: tests-2, commit: 1ea286fa960d88ffd84bec43723e34e8b759f374 }
+          - { part: away, run: types, commit: 29a2fbf961ed8cef3ecc4e1f02aba17291531411 }
+          - { part: away, run: rest, commit: 29a2fbf961ed8cef3ecc4e1f02aba17291531411 }
+          - { part: away, run: tests-1, commit: 29a2fbf961ed8cef3ecc4e1f02aba17291531411 }
+          - { part: away, run: tests-2, commit: 29a2fbf961ed8cef3ecc4e1f02aba17291531411 }
+          - { part: devices, run: types, commit: c5f6f90380cfdecc883f1dc9ae62eca3bff0ef92 }
+          - { part: devices, run: rest, commit: c5f6f90380cfdecc883f1dc9ae62eca3bff0ef92 }
+          - { part: devices, run: tests-1, commit: c5f6f90380cfdecc883f1dc9ae62eca3bff0ef92 }
+          - { part: devices, run: tests-2, commit: c5f6f90380cfdecc883f1dc9ae62eca3bff0ef92 }
     name: web (${{ matrix.part }}, ${{ matrix.run }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -89,8 +89,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest swipe:swipe", commit: ed80543aa93b332953f1010de0e08eac2b7242f2 }
-          - { part: devices, whats: "pinkeys:keys sweep:rest swipe:swipe pins:pins reads:reads", commit: 1ea286fa960d88ffd84bec43723e34e8b759f374 }
+          - { part: away, whats: "archive:keys several:keys twice:keys sweep:rest swipe:swipe", commit: 29a2fbf961ed8cef3ecc4e1f02aba17291531411 }
+          - { part: devices, whats: "pinkeys:keys sweep:rest swipe:swipe pins:pins reads:reads", commit: c5f6f90380cfdecc883f1dc9ae62eca3bff0ef92 }
     name: try (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
