@@ -10,7 +10,7 @@ jobs:
     name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { worker: [harness, session-manager, acp-client, harness-tui] }
+      matrix: { worker: [harness, session-manager, acp-client, harness-tui, provider-claude-code] }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
