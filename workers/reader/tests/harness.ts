@@ -354,10 +354,12 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
   test.onTestFinished(stop);
   const askEffect = (input: typeof read.input.Type) =>
     Effect.result(
-      readLive.handler(input).pipe(
-        Effect.provideService(EvlogLogger, createLogger()),
-        Effect.provide(context)
-      )
+      readLive
+        .handler(input)
+        .pipe(
+          Effect.provideService(EvlogLogger, createLogger()),
+          Effect.provide(context)
+        )
     );
   const ask = async (input: typeof read.input.Type) =>
     await Effect.runPromise(askEffect(input));
