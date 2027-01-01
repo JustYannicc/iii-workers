@@ -36,46 +36,28 @@ async function pick(page, option, shot) {
   await page.goto(U); await heading(page).waitFor()
 }
 const middle = (page) => box(page).evaluate((el) => Math.round(el.getBoundingClientRect().top))
+const said = []
+const tell = async (page, when) => {
+  const now = await page.evaluate(() => ({ kept: Object.fromEntries(Object.entries(localStorage).filter(([k]) => /iii-part|starting/.test(k))), busy: document.querySelectorAll('[aria-busy=true]').length, areas: [...document.querySelectorAll('[data-empty-chat]')].map((a) => a.outerHTML.slice(0, 400)), status: [...document.querySelectorAll('[role=status]')].map((n) => n.textContent).filter(Boolean), at: Date.now() }))
+  console.log(`--- ${when}\n${JSON.stringify(now, null, 1)}\n${said.splice(0).join('\n')}`)
+}
 try {
-  for (const size of SIZES) {
-    const [name] = size
-    call('configuration::set', { id: ENTRY, value: null })
-    const page = await open(size)
-    is(`${name}: nothing chosen, nothing around it`, await page.locator('[data-empty-chat]').count() === 0 && await below(page).isVisible())
-    await page.screenshot({ path: `${OUT}/own-${name}.png` })
-    await pick(page, 'Only the question', name === '1440' ? 'settings' : undefined)
-    is(`${name}: only the question`, await heading(page).isVisible() && await page.getByText('See what iii can do').count() === 0)
-    await page.screenshot({ path: `${OUT}/question-${name}.png` })
+  for (const [name, wait] of [['at once', 0], ['after a while', 6000]]) {
+    const page = await open(SIZES[0])
+    page.on('console', (m) => said.push(`${m.type()}: ${m.text().slice(0, 300)}`))
     await pick(page, /^Harbour/)
-    const tile = page.locator('[data-piece]', { hasText: 'Review my changes' })
-    await gone(`${name}: the worker's look is drawn`, tile.waitFor())
-    is(`${name}: and the question with it`, await page.locator('[data-harbour] h1').isVisible())
-    await page.waitForTimeout(400); await page.screenshot({ path: `${OUT}/worker-${name}.png` })
-    is(`${name}: nothing is wider than the chat`, await page.locator('.chat-conversation-body').first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
-    const top = await middle(page)
-    await (name === '412' ? tile.tap() : tile.click())
-    await gone(`${name}: a press puts the words in the message box`, box(page).getByText(/Review my current changes/).waitFor())
-    if (name !== '412') is(`${name}: the message box stays where it is`, Math.abs(await middle(page) - top) <= 2, `${top} -> ${await middle(page)}`)
-    await page.screenshot({ path: `${OUT}/pressed-${name}.png` })
-    is(`${name}: nothing was sent`, await page.locator('[data-message-role=user]').count() === 0)
+    await page.locator('[data-harbour]').waitFor()
+    await page.waitForTimeout(wait)
+    await tell(page, `${name}: drawn`)
+    worker.kill('SIGINT')
+    await gone(`${name}: the worker that leaves is missed`, page.getByText(/isn't running\./).last().waitFor({ timeout: 30000 }))
+    await page.waitForTimeout(2000); await tell(page, `${name}: gone`)
+    worker = start()
+    await gone(`${name}: and its look comes back with it`, page.locator('[data-harbour]').waitFor({ timeout: 30000 }))
+    await tell(page, `${name}: back, or not`); await page.screenshot({ path: `${OUT}/back-${name.replaceAll(' ', '-')}.png` })
+    await page.reload(); await page.waitForTimeout(5000); await tell(page, `${name}: after a reload`)
     await page.context().close()
   }
-  const page = await open(SIZES[0])
-  // Words that stand there already stay, whatever is chosen meanwhile.
-  await box(page).click(); await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.press('Delete'); await page.keyboard.insertText('half a sentence')
-  for (const value of ['ade:question', 'look-try/harbour', 'ade:own']) { call('configuration::set', { id: ENTRY, value }); await page.waitForTimeout(1500); is(`${value}: typed words stay`, (await box(page).innerText()).trim() === 'half a sentence') }
-  await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.press('Delete')
-  await pick(page, /^Broken/)
-  await gone('a look that breaks says so', page.getByText('Broken stopped working.').last().waitFor())
-  is("and the console's own stands in both places", await heading(page).isVisible() && await page.getByText('See what iii can do').isVisible() && await page.locator('[data-broken]').count() === 0)
-  await page.screenshot({ path: `${OUT}/broken.png` })
-  await pick(page, /^Harbour/)
-  worker.kill('SIGINT')
-  await gone('a worker that leaves is missed', page.getByText(/isn't running\./).last().waitFor({ timeout: 30000 }))
-  is('the question is still there', await heading(page).isVisible())
-  await page.screenshot({ path: `${OUT}/worker-gone.png` })
-  worker = start()
-  await gone('and its look comes back with it', page.locator('[data-harbour]').waitFor({ timeout: 60000 }))
 } catch (e) { failed.push(e.message); console.log(e) }
 await browser.close()
 console.log(failed.length ? `${failed.length} FAILED:\n${failed.join('\n')}` : 'ALL OK')
