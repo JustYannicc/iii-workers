@@ -172,7 +172,7 @@ export const listLists = defineFunction({
 
 export const listCards = defineFunction({
   description:
-    "Lists the cards of one Trello board or of one list. Give exactly one of board_id and list_id.",
+    "Lists the cards of one Trello board or of one list. Give exactly one of board_id and list_id. At 1,000 cards there may be more (more).",
   error: Failure,
   id: "trello::cards::list",
   input: Schema.Struct({
@@ -196,7 +196,7 @@ export const listCards = defineFunction({
         : true;
     })
   ),
-  output: Schema.Struct({ cards: Schema.Array(Card) }),
+  output: Schema.Struct({ cards: Schema.Array(Card), more: Schema.Boolean }),
   readOnly: true,
 });
 

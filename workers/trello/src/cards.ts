@@ -68,7 +68,7 @@ export const listCardsLive = implement(
       ),
       service.as(Schema.Array(Card)),
       Effect.tap((cards) => note({ cards: cards.length })),
-      Effect.map((cards) => ({ cards }))
+      Effect.map((cards) => ({ cards, more: cards.length >= 1000 }))
     )
 );
 

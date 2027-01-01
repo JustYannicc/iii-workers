@@ -122,7 +122,7 @@ test("cards come from a board, by filter, or from a list", async () => {
     ]
   );
   assert.ok(ofBoard._tag === "Success");
-  assert.deepEqual(ofBoard.success, { cards: [keptCard] });
+  assert.deepEqual(ofBoard.success, { cards: [keptCard], more: false });
 });
 
 test("cards of neither or both a board and a list are refused before anything is sent", async () => {
@@ -201,4 +201,14 @@ test("an answer that is not a card is an unexpected answer, not a card", async (
   assert.ok(
     result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
   );
+});
+
+test("a board at Trello's card limit may have more", async () => {
+  const { run } = withConnect(functions, {
+    body: Array.from({ length: 1000 }, () => CARD),
+    status: 200,
+  });
+  const result = await run(call(listCards, { board_id: BOARD_ID }));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.more, true);
 });

@@ -89,6 +89,11 @@ export const listCommentsLive = implement(
       Effect.andThen(commentsOn(account, card_id, page)),
       Effect.tap((comments) => note({ comments: comments.length })),
       Effect.map((actions) => ({
+        more: actions.length >= PAGE,
+        next_page:
+          actions.length >= PAGE && (page ?? 0) < LAST_PAGE
+            ? (page ?? 0) + 1
+            : null,
         comments: actions.map((action) => {
           const by = action.memberCreator ?? undefined;
           const comment = {
