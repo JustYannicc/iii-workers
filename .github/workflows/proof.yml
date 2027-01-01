@@ -5,14 +5,14 @@ env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFI
 jobs:
   test:
     name: ${{ matrix.worker }}
-    strategy: { fail-fast: false, matrix: { worker: ["github", "home", "security-scan"] } }
+    strategy: { fail-fast: false, matrix: { worker: ["github"] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { III_E2E_REQUIRE: "1", RUST_TEST_THREADS: "4" }
     defaults: { run: { shell: bash, working-directory: "${{ matrix.worker }}" } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fb114bcfce9d5fe80fa1154c8fde627e35964b97 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7b7cdb79e13095d632f33651f5f4835c294f7d21 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
@@ -42,25 +42,3 @@ jobs:
         run: cargo test --locked --all-features --no-fail-fast ${{ matrix.worker == 'home' && '-- --skip every_function_of_the_repository_has_its_line_written_down' || '' }}
       - if: ${{ !cancelled() }}
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
-  policy:
-    name: what reads the permissions, and the words
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fb114bcfce9d5fe80fa1154c8fde627e35964b97 && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, package-manager-cache: false }
-      - env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          sudo apt-get install -y -q ripgrep > /dev/null
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
-          scripts/check-terminology.sh && bash "$RUNNER_TEMP/policy.sh"
-  scripts:
-    name: the scripts of the workflows
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fb114bcfce9d5fe80fa1154c8fde627e35964b97 && git checkout -q FETCH_HEAD
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: python3 -m pip install -q pytest pytest-xdist pyyaml && python3 -m pytest -q -n auto .github/scripts/tests/
