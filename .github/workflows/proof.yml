@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 9256a6c8b390060c3dac3712db7c0faa11d21cf3
+  SOURCE: 3e7d9b8c86370c073436d0c32793611a05f8be9a
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -35,6 +35,15 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
           git log --oneline -1
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.of.dir }}
+      - name: An engine for the tests that start one
+        if: matrix.of.dir == 'provider-claude-code'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
+          engine=$(ls "$HOME/.local/bin/iii" "$HOME/.iii/bin/iii" 2>/dev/null | head -1)
+          "$engine" --version
+          echo "III_ENGINE_BIN=$engine" >> "$GITHUB_ENV"
       - name: Format, lint, test
         working-directory: ${{ matrix.of.dir }}
         run: |
