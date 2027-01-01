@@ -62,6 +62,9 @@ const Merge = Schema.Struct({
     "There while the service merges it by itself once nothing is missing."
   ),
   name: optional(Schema.String, "The service's own word for it."),
+  queue: Schema.optionalKey(
+    Schema.Struct({ position: Schema.Int, state: Schema.String })
+  ),
   state: Schema.Literals([
     "ready",
     "conflict",
@@ -141,8 +144,63 @@ export const Item = Schema.Struct({
   }),
   updated_at: Schema.String,
   url: Schema.String,
+  waits_for: Schema.NullOr(
+    Schema.Literals([
+      "conflict", "failed_checks", "changes_requested", "draft", "my_review",
+      "running_checks", "review", "behind", "queue", "checks", "ready", "blocked",
+    ])
+  ).annotate({
+    description:
+      "For row text and sorting. A merge always uses its own fresh read and never this word.",
+  }),
 });
 export type Item = typeof Item.Type;
+
+type Standing = Pick<Item, "kind" | "state" | "checks" | "review" | "merge">;
+
+/** The first reason to show, even when other parts of the row are still being read. */
+export const waitsFor = (
+  { kind, state, checks, review, merge }: Standing,
+  behind = false
+): Item["waits_for"] => {
+  if (kind !== "pull_request" || (state.category !== "open" && state.category !== "draft")) {
+    return null;
+  }
+  if (merge?.state === "conflict") {
+    return "conflict";
+  }
+  if ((checks?.failed ?? 0) > 0) {
+    return "failed_checks";
+  }
+  if (review?.state === "changes_requested") {
+    return "changes_requested";
+  }
+  if (state.category === "draft") {
+    return "draft";
+  }
+  if (review?.wants_me === true) {
+    return "my_review";
+  }
+  if ((checks?.running ?? 0) > 0) {
+    return "running_checks";
+  }
+  if (review?.state === "waiting") {
+    return "review";
+  }
+  if (behind) {
+    return "behind";
+  }
+  if (merge?.queue !== undefined) {
+    return "queue";
+  }
+  if (merge?.state === "waiting") {
+    return "checks";
+  }
+  if (merge === undefined && review?.state === "approved" && (checks?.passed ?? 0) > 0) {
+    return "ready";
+  }
+  return merge?.state === "ready" || merge?.state === "blocked" ? merge.state : null;
+};
 
 export const ProblemCode = Schema.Literals([
   "not_signed_in",

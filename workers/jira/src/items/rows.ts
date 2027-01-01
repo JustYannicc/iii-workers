@@ -125,6 +125,7 @@ export const rowOf = (
     title: titleOf(key, fields.summary),
     updated_at: fields.updated,
     url: browse(host, key),
+    waits_for: null,
   };
 };
 

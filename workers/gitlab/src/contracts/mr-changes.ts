@@ -444,6 +444,10 @@ export const {
       Schema.Boolean,
       "Set it to merge by itself once the pipeline passes."
     ),
+    without_agent_credits: optional(
+      Schema.Boolean,
+      "Remove whole agent credit lines from merge and squash commit messages. Left out: the person's own setting, where iii has one; the question before the merge then still shows the message with those lines, and agent_credits_removed in the answer says that they went. Otherwise keep the messages. Never changes the author."
+    ),
   }),
   line: ({
     account: as,
@@ -457,6 +461,7 @@ export const {
     sha,
     squash,
     when_pipeline_succeeds,
+    without_agent_credits,
     ...which
   }) => {
     const closing = closes("It", merge_commit_message);
@@ -477,6 +482,7 @@ export const {
           say(checksSaid(checks, when_pipeline_succeeds)),
           may_rebase === true && say(MAY_REBASE),
           say(squashed(squash)),
+          without_agent_credits === true && "without agent credit lines in commit messages",
           merge_commit_message !== undefined &&
             `with the message ${quoted(merge_commit_message, most, quotedText)}`
         )}${ending(say, closing, followsMerge(merges, most, room), tells)}`,
@@ -486,6 +492,10 @@ export const {
   output: Schema.Struct({
     ...MergeRequest.fields,
     ...toldOnly,
+    agent_credits_removed: optional(
+      Schema.Literal(true),
+      "Only present when the worker removed credit lines from a message sent to GitLab, including for a later merge."
+    ),
     merged: Schema.Boolean.annotate({
       description:
         "Whether it is merged now. False when GitLab only set it to merge later.",

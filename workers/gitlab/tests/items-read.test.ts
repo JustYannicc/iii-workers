@@ -118,6 +118,11 @@ const readAs = async (there: There, id = ID) => {
   assert.ok(result._tag === "Success", JSON.stringify(result));
   return { ...made, whole: result.success };
 };
+test("a single read names the rebase GitLab requires", async () => {
+  const { whole } = await readAs({ mr: detail({ detailedMergeStatus: "NEED_REBASE" }) });
+  assert.equal(whole.item.waits_for, "behind");
+});
+
 const find = (can: readonly Action[], action: string) =>
   can.find((one) => one.action === action);
 

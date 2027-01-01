@@ -123,6 +123,7 @@ test("jobs: one allowed to fail passed, one that waits for a person has its own 
 
 test("while GitLab still works it out it is unknown, never a conflict", async () => {
   const states = [
+    ["NEED_REBASE", "blocked"],
     ["CHECKING", "unknown"],
     ["UNCHECKED", "unknown"],
     ["CONFLICT", "conflict"],
@@ -133,7 +134,7 @@ test("while GitLab still works it out it is unknown, never a conflict", async ()
   const there = world(() =>
     mine(
       states.map(([detailedMergeStatus], index) =>
-        mrNode(index + 1, { detailedMergeStatus, updatedAt: at(30 - index) })
+        mrNode(index + 1, { conflicts: detailedMergeStatus === "CHECKING", detailedMergeStatus, updatedAt: at(30 - index) })
       )
     )
   );
@@ -142,6 +143,8 @@ test("while GitLab still works it out it is unknown, never a conflict", async ()
     items.map(({ merge }) => merge?.state),
     states.map(([, state]) => state)
   );
+  assert.equal(items[0]?.waits_for, "behind");
+  assert.equal(items[1]?.waits_for, null);
 });
 
 const twoHosts = [as("home", "gitlab.com"), as("work", "git.example.com")];
@@ -480,6 +483,7 @@ test("issues: opened by the account and assigned to it, without those of a group
     ["issue:gitlab.com/acme/shop#7", "issue:gitlab.com/acme/shop#8"]
   );
   assert.equal(items[0]?.label, "#7");
+  assert.equal(items[0]?.waits_for, null);
   assert.equal(items[0]?.private, true);
   assert.deepEqual(items[1]?.fields, [
     { name: "Milestone", value: "v2" },

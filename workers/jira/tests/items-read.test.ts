@@ -55,6 +55,7 @@ test("a text and a comment are Jira's own documents, as they are", async () => {
   );
   assert.deepEqual([answer.unread, answer.problems], [[], []]);
   assert.equal(answer.item.key, "PROJ-1");
+  assert.equal(answer.item.waits_for, null);
   // One for the issue, then its comments, what may be done, its web links, its moves and whether what
   // they demand is empty.
   assert.deepEqual(askedFor(sent).toSorted(), [
