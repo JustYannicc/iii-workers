@@ -1,4 +1,4 @@
-name: Signed requests start a saved schedule
+name: "Cron looks at a chat when something happens in it"
 on:
   push:
     branches: ["proof/**"]
@@ -10,7 +10,7 @@ jobs:
     name: ${{ matrix.worker }}
     strategy:
       fail-fast: false
-      matrix: { worker: [cron, fp] }
+      matrix: { worker: [cron, harness] }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -18,7 +18,7 @@ jobs:
         name: The base and the patch
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/run.patch" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/run.patch"
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0118d0929807d85cb07ee7b64b9c3ad09a8fa290 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 91143707ca724fd89de964b437851dacb845c218 && git checkout -q FETCH_HEAD
           git apply --index "$RUNNER_TEMP/run.patch" && git diff --cached --stat
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
@@ -29,6 +29,7 @@ jobs:
           bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
       - name: An engine for the harness's tests
         if: matrix.worker == 'harness'
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/iii.sh" https://install.iii.dev/iii/main/install.sh && sh "$RUNNER_TEMP/iii.sh"
           echo "III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1)" >> "$GITHUB_ENV"
@@ -47,34 +48,17 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
           bash "$RUNNER_TEMP/pages.sh" cron
-      - name: Types, tests, style of the changed files (not page/index.tsx and page/panel-context.ts, unformatted on iii's main)
+      - name: Types, tests, style of the changed files (not four of cron/ui that are unformatted on iii's main)
         run: |
           R=$PWD; BIOME=$R/ade/web/node_modules/.bin/biome; bad=0
           for P in cron/ui cron/native-ui; do
-            F=$(git diff --cached --name-only --diff-filter=d -- "$P" | grep -E '\.(ts|tsx|css|mjs)$' | grep -v '\.d\.' | grep -vE 'src/page/(index\.tsx|panel-context\.ts)$' | sed "s#^$P/##" || true)
+            F=$(git diff --cached --name-only --diff-filter=d -- "$P" | grep -E '\.(ts|tsx|css|mjs)$' | grep -v '\.d\.' | grep -vE 'src/(page/(index\.tsx|panel-context\.ts)|lib/api(\.test)?\.ts)$' | sed "s#^$P/##" || true)
             cd "$R/$P"
             [ -z "$F" ] || $BIOME check $F || { echo "::error::biome $P"; bad=1; }
             $R/ade/web/node_modules/.bin/tsc $([ -f tsconfig.app.json ] && echo -b || echo -p .) --noEmit || { echo "::error::types $P"; bad=1; }
             node node_modules/vitest/vitest.mjs run || { echo "::error::tests $P"; bad=1; }
           done
           exit $bad
-  policy:
-    name: permissions
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - *code
-      - *node
-      - name: The tests that read the permissions (twice at most, one of workflow's is random on iii's main)
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && { bash "$RUNNER_TEMP/policy.sh" || bash "$RUNNER_TEMP/policy.sh"; }
-      - name: What a script may call
-        if: always()
-        run: |
-          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" code-runner
-          cd code-runner && cargo test --locked --test agent_dispatch
   engine:
     name: cron with a real engine and state
     runs-on: ubuntu-24.04
@@ -95,4 +79,4 @@ jobs:
       - name: Saved schedules over a real engine
         run: |
           cd cron && III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast --test e2e_saved
-# The commit in this run: be9b3a01af935231c5452fc37b7553efa12cc7db
+# The commit in this run: 12368e27194e172e3b1f30ba43696bcaf1681f15
