@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 42bc81b2bc75b8176260e94c64e7ca726d090302
+  COMMIT: be469a7ebde7b7c9da55fd6e453f7067209c09fb
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -14,16 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: harness }
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: llm-router }
-          - { commit: 42bc81b2bc75b8176260e94c64e7ca726d090302, workers: harness-tui }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: llm-router }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-openai }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-claude-code provider-command-code provider-kimi }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-openai-codex provider-gemini provider-zai }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-opencode-go provider-openrouter provider-github-copilot }
-          - { commit: eae07aac094d980f33a1d9fefe07e6ba81d7f3ae, workers: provider-anthropic provider-xai }
+          - { commit: be469a7ebde7b7c9da55fd6e453f7067209c09fb, workers: harness }
+          - { commit: be469a7ebde7b7c9da55fd6e453f7067209c09fb, workers: llm-router }
+          - { commit: be469a7ebde7b7c9da55fd6e453f7067209c09fb, workers: harness-tui }
+          - { commit: be469a7ebde7b7c9da55fd6e453f7067209c09fb, workers: voice }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -42,6 +36,9 @@ jobs:
       - &node
         uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
+      - name: What Voice needs to build
+        if: matrix.workers == 'voice'
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
       - name: Build the pages the worker embeds
         run: |
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
