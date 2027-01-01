@@ -1140,7 +1140,7 @@
     "workers/zendesk/live/fake-zendesk.ts": 1,
     "workers/zendesk/tests/harness.ts": 1,
     "workers/zoho-people/live/oauth.ts": 1,
-    "workers/zoho-people/src/requests.ts": 2,
+    "workers/zoho-people/src/requests.ts": 1,
     "workers/zoho-people/src/time.ts": 1,
     "workers/zoho-people/src/timers.ts": 1
   },
