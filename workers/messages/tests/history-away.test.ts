@@ -33,7 +33,7 @@ import {
   search,
 } from "../src/contracts.ts";
 import { deliverLive, onMessageLive } from "../src/events.ts";
-import { GAPS } from "../src/gaps.ts";
+import { GAPS, gapsWaiting, settleGap } from "../src/gaps.ts";
 import {
   historyLayer,
   historyReady,
@@ -349,6 +349,24 @@ test("without its database the hub serves: status says why, list and get read th
   );
 });
 
+test("a gap a delivery was merged into meanwhile is not cleared by the reading before it", async () => {
+  const { run } = setup({});
+  await run(
+    Effect.gen(function* racing() {
+      yield* call(deliver, handed("new", "a", "a1", 1));
+      const [read] = yield* gapsWaiting;
+      assert.ok(read !== undefined);
+      // Newer, so neither the time nor anything else of the gap is another.
+      yield* call(deliver, handed("new", "a", "a2", 2));
+      assert.equal(yield* settleGap(read, undefined), false);
+      const [still] = yield* gapsWaiting;
+      assert.ok(still !== undefined);
+      assert.equal(yield* settleGap(still, undefined), true);
+      assert.deepEqual(yield* gapsWaiting, []);
+    })
+  );
+});
+
 test("the gaps are bounded: chats past historyGaps and deletions past historyGapDeletions are not raised, so their backend hands them over again", async () => {
   const { run } = setup({}, { historyGapDeletions: 1, historyGaps: 2 });
   await run(
@@ -361,6 +379,7 @@ test("the gaps are bounded: chats past historyGaps and deletions past historyGap
         chat: "alpha:a",
         deleted: [],
         from_ms: Date.UTC(2026, 11, 1, 10, 1),
+        merged: 1,
       });
       const third = yield* Effect.result(
         call(deliver, handed("new", "c", "c1", 1))
@@ -374,6 +393,7 @@ test("the gaps are bounded: chats past historyGaps and deletions past historyGap
         chat: "alpha:a",
         deleted: ["a1"],
         from_ms: Date.UTC(2026, 11, 1, 10, 1),
+        merged: 2,
       });
       const another = yield* Effect.result(
         call(deliver, handed("deleted", "a", "a2", 2))

@@ -139,15 +139,16 @@ const fillGap = (gap: Gap, budget: number, oldest: number) =>
     return { done: false, pages };
   });
 
-/** What waits, begun `share` further on at each run, so that in time each comes first. */
-export const inTurn = <A>(
-  waiting: readonly A[],
-  share: number,
-  now: number
-) => {
+/**
+ * How a run of the backfill goes at its gaps: how many may fail before it leaves the rest, half its
+ * pages, and which comes first, further on at each run so that every one is tried in time. A run of
+ * one page cannot be halved: every second one leaves the gaps alone.
+ */
+export const gapTurn = (pages: number, waiting: number, now: number) => {
   const run = Math.floor(now / EVERY_MS);
-  const first = waiting.length === 0 ? 0 : (run * share) % waiting.length;
-  return [...waiting.slice(first), ...waiting.slice(0, first)];
+  const mayFail = pages === 1 ? run % 2 : Math.ceil(pages / 2);
+  const turn = pages === 1 ? Math.floor(run / 2) : run * mayFail;
+  return { first: waiting === 0 ? 0 : turn % waiting, mayFail };
 };
 
 /** One run of the backfill, within backfillPages backend pages; paused while the history is away. */
@@ -176,11 +177,10 @@ export const backfillHistory = Effect.gen(function* backfilling() {
     sayingChanges("the history's gaps, for the backfill", { say: "kind" }),
     Effect.orElseSucceed((): Gap[] => [])
   );
-  // Gaps of a network that stays silent cost half the pages at most, and each run begins further
-  // on, so they keep neither the other gaps nor the rest of the backfill waiting.
-  const mayFail = Math.ceil(backfillPages / 2);
+  // Gaps of a network that stays silent keep neither the other gaps nor the rest waiting.
   const now = yield* Clock.currentTimeMillis;
-  for (const gap of inTurn(gaps, mayFail, now)) {
+  const { first, mayFail } = gapTurn(backfillPages, gaps.length, now);
+  for (const gap of [...gaps.slice(first), ...gaps.slice(0, first)]) {
     if (budget === 0 || tally.failed === mayFail) {
       break;
     }
