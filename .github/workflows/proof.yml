@@ -1,17 +1,12 @@
-name: Chat links and running servers
+name: Picture tests beside main
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 
-# Unchanged from main plus #2693 and #2943, already tested at these commits.
-# #2693 204d6902724eb262671fcb0d7d2686f81ed5eedf (ADE, IDE page and calling-chat)
-# https://github.com/JustYannicc/iii-workers/actions/runs/53122878534
-# #2943 5638f26941a82744caf057ee785999f47f335464 (IDE, tmux, harness, code-runner,
-# processes, calling-chat and policy.sh including fp and approval-gate)
-# https://github.com/JustYannicc/iii-workers/actions/runs/53119188823
 env:
+  MAIN: 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
   COMMIT: 513fdb9132aea6addab12413af186fb1dc138c2c
   III_TELEMETRY_ENABLED: "false"
   III_NATIVE_UI_BUDGET_SCALE: "4"
@@ -20,9 +15,14 @@ env:
 
 jobs:
   browser:
-    name: Browser worker with iii, Chromium and ffmpeg
+    name: ${{ matrix.who }}, waits x${{ matrix.longer }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        who: [these changes, main]
+        longer: ["1", "20"]
     env:
       SKIP_UI_BUILD: "1"
       BROWSER_TEST_REQUIRE_ENGINE: "1"
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: JustYannicc/workers
-          ref: ${{ env.COMMIT }}
+          ref: ${{ matrix.who == 'main' && env.MAIN || env.COMMIT }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
@@ -62,72 +62,18 @@ jobs:
           done
           sudo apt-get install -yq --no-install-recommends ffmpeg
           ffmpeg -version
-      - name: Check formatting and Clippy
+      # A picture and a click a few ms apart, over a frame of another site. The worker gives
+      # the page 500 ms to settle (pose.rs). On a busy runner that isn't always enough.
+      - name: The two picture tests, five rounds
         working-directory: browser
+        env:
+          BROWSER_TEST_WAITS_LONGER: ${{ matrix.longer }}
         run: |
-          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update
-          cargo +1.97.1 fmt --all -- --check
-          cargo +1.97.1 clippy --locked --all-targets -- -D warnings
-      # As in the standard browser build. The certified scrapling-compat
-      # artifacts belong to browser-scrapling-e2e.yml.
-      - name: Run every browser test target
-        working-directory: browser
-        run: cargo +1.97.1 test --locked --no-fail-fast
-
-  pages:
-    name: ${{ matrix.page }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        page: [browser/ui, ade/web]
-    env:
-      III_ENGINE_URL: "ws://127.0.0.1:9"
-      III_ENGINE_WS_URL: "ws://127.0.0.1:9"
-      III_URL: "ws://127.0.0.1:9"
-      III_CONSOLE_URL: "http://127.0.0.1:9"
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          repository: JustYannicc/workers
-          ref: ${{ env.COMMIT }}
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - name: Install the locked workspace
-        run: |
-          npm install -g pnpm@11.13.1
-          pnpm install --frozen-lockfile --ignore-scripts
-      - name: Build the browser page
-        if: matrix.page == 'browser/ui'
-        run: pnpm --dir browser/ui build
-      - name: Check the console with TypeScript 6
-        if: matrix.page == 'ade/web'
-        run: pnpm --dir ade/web typecheck
-      - name: Biome and design lint on the console files changed by this topic
-        if: matrix.page == 'ade/web'
-        working-directory: ade/web
-        run: |
-          files=(
-            src/components/chat/ChatContextPanel.tsx
-            src/components/chat/mentions/MentionPreviewCard.tsx
-            src/components/chat/mentions/WorkerMentionPill.tsx
-            src/components/chat/mentions/open-mention.ts
-            src/components/shadcn/dropdown-menu.tsx
-            src/hooks/use-web-link.tsx
-            src/lib/markdown.tsx
-            src/lib/open-link.test.tsx
-            src/lib/open-link.ts
-            src/pages/Configuration/lib/general-settings-index.ts
-            src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
-            src/pages/Configuration/tabs/LinkBrowserRow.tsx
-          )
-          pnpm exec biome check "${files[@]}"
-          # lint:design is eslint src. Limit it to the same files as Biome.
-          pnpm exec eslint "${files[@]}"
-      - name: Run all page tests
-        if: "!cancelled()"
-        run: pnpm --dir "${{ matrix.page }}" test
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update
+          cargo +1.97.1 test --locked --test native_viewer --no-run
+          red=0
+          for round in 1 2 3 4 5; do
+            echo "round $round"
+            cargo +1.97.1 test --locked --test native_viewer -- a_picture_leaves || red=1
+          done
+          exit $red
