@@ -37,6 +37,32 @@ Set `GATEWAY_INSTANCES` in the worker's environment to a JSON object keyed by in
 }
 ```
 
+**A proxy behind Unix sockets.** When something of yours stands in front of the proxy and is reached by Unix sockets, name them beside the origins:
+
+```json
+{
+  "main": {
+    "management": {
+      "origin": "http://proxy.example.com",
+      "secrets": ["CLIPROXY_MANAGEMENT_KEY"],
+      "socket": "/run/model-proxy/admin.sock",
+      "socketSecret": "MODEL_PROXY_DOOR_KEY"
+    },
+    "trafficOrigin": "http://proxy.example.com",
+    "trafficSocket": "/run/model-proxy/traffic.sock",
+    "trafficSecret": "MODEL_PROXY_DOOR_KEY",
+    "socketsOffFile": "/var/lib/model-proxy/off"
+  }
+}
+```
+
+- **The origin is then a name only,** unless you use `socketsOffFile`. It has to match the instance's `url`, it is the `Host` the proxy sees, and nobody looks it up. It starts with `http://`, since a local socket carries plain HTTP.
+- **Nothing goes around a socket.** If it isn't there, the request fails; the gateway never tries the address instead.
+- **`trafficSecret`** names a secrets entry with a key that whatever stands there knows the gateway by. Give it `gateway` as its only reader. Each model request and WebSocket carries it as `x-model-proxy-door`; a caller's own header of that name is dropped. The gateway reads it at start and asks again every five seconds until it is there; until then model requests get HTTP 503. A new value counts after a restart.
+- **`socketSecret`** names the key for the management socket, when it is another one than the instance's `managementKey`.
+- **`socketsOffFile` is the way back.** While that file exists, whatever is in it, the gateway leaves the sockets alone and asks the origins, with `managementKey`, from the next request on. Requests on their way end where they began. So the origin stays a real address as long as you want to go back to it.
+- Usage history has no socket: `history` always goes to its origin.
+
 The gateway bundle targets Node.js 24. It loads built-in SQLite only when the history store starts. For usage history, set `GATEWAY_HISTORY_ID_SECRET` to the name of a secrets entry containing a random 32-byte key encoded as 64 hexadecimal characters. The key never leaves the gateway, so list that name in no instance's `secrets` in `GATEWAY_INSTANCES`: the gateway refuses to resolve a history key that some destination may receive, and never sends it as a management or history key whatever the lists say. Give the secrets entry `gateway` as its only reader, beside `gateway-history` when you [fetch the history once](#fetching-it-once). Keep the key stable across restarts and restores so imports match retained rows. The older `GATEWAY_HISTORY_ID_KEY` environment variable still works when `GATEWAY_HISTORY_ID_SECRET` is unset; the secrets-backed value takes precedence when both are set. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. During the first sync, the gateway rekeys older rows and removes old refusal fingerprints. Set `GATEWAY_PRICES_URL` in the worker's environment to override the price catalogue at `https://models.dev/api.json`.
 
 The balancer always permits `gateway::balance::shares`. Set `GATEWAY_BALANCE_RULES` to a comma-separated list of additional function IDs the balancer may call.

@@ -2,6 +2,7 @@
 // (enable, disable, remove, sign in, use a limit reset), each one explicit at its call site.
 import { createHash } from "node:crypto";
 
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import {
   Clock,
   Context,
@@ -17,7 +18,12 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
-import { findInstance, requireKeyDestination } from "./destinations.ts";
+import {
+  AllowedDestinations,
+  findInstance,
+  requireKeyDestination,
+  socketsOf,
+} from "./destinations.ts";
 import { enteredKeysCounter } from "./entered-keys.ts";
 import {
   InstanceUnreachable,
@@ -208,7 +214,23 @@ export const connect = (name: string | undefined) =>
     );
     const keys = yield* ManagementKeys;
     const client = yield* HttpClient.HttpClient;
-    const key = yield* resolveSecret(instance.managementKey).pipe(
+    const { socket: socketPath, socketSecret } =
+      socketsOf(yield* AllowedDestinations, instance.name).management ?? {};
+    /** One whole exchange, by the worker's own client or through a door's Unix socket alone. */
+    const reach = <A, E>(
+      whole: Effect.Effect<A, E, HttpClient.HttpClient>
+    ): Effect.Effect<A, E> =>
+      socketPath === undefined
+        ? Effect.provideService(whole, HttpClient.HttpClient, client)
+        : Effect.provide(
+            whole,
+            NodeHttpClient.layerUndiciOptions({ connect: { socketPath } })
+          );
+    const key = yield* resolveSecret(
+      socketPath === undefined || socketSecret === undefined
+        ? instance.managementKey
+        : `secret://${socketSecret}`
+    ).pipe(
       Effect.mapError(({ code }) =>
         NO_KEY.has(code)
           ? new KeyUnavailable({ code, instance: instance.name })
@@ -222,6 +244,14 @@ export const connect = (name: string | undefined) =>
         instance: instance.name,
       });
     }
+    // What a door refuses says nothing about the keys of the proxy behind the address.
+    const guarded = {
+      instance: instance.name,
+      url:
+        socketPath === undefined
+          ? instance.url
+          : `http://socket${encodeURI(socketPath)}`,
+    };
     const unreachable = (reason: string) =>
       new InstanceUnreachable({ instance: instance.name, reason });
 
@@ -238,41 +268,40 @@ export const connect = (name: string | undefined) =>
         response: HttpClientResponse.HttpClientResponse
       ) => Effect.Effect<A, HttpClientError.HttpClientError>
     ) =>
-      client
-        .execute(
-          HttpClientRequest.make(method)(
-            `${managementBase(instance.url, api)}${path}`
-          ).pipe(
-            HttpClientRequest.bearerToken(value),
-            HttpClientRequest.setUrlParams(
-              Object.fromEntries(
-                Object.entries(query).map(([param, v]) => [
-                  param,
-                  Redacted.make(v),
-                ])
-              )
-            ),
-            (request) =>
-              body === undefined
-                ? request
-                : HttpClientRequest.bodyJsonUnsafe(request, body)
-          )
+      HttpClient.execute(
+        HttpClientRequest.make(method)(
+          `${managementBase(instance.url, api)}${path}`
+        ).pipe(
+          HttpClientRequest.bearerToken(value),
+          HttpClientRequest.setUrlParams(
+            Object.fromEntries(
+              Object.entries(query).map(([param, v]) => [
+                param,
+                Redacted.make(v),
+              ])
+            )
+          ),
+          (request) =>
+            body === undefined
+              ? request
+              : HttpClientRequest.bodyJsonUnsafe(request, body)
         )
-        .pipe(
-          Effect.provideService(FetchHttpClient.RequestInit, {
-            redirect: "error",
-          }),
-          // One limit for the whole answer: the headers and the body.
-          Effect.flatMap(take),
-          Effect.timeoutOrElse({
-            duration: Duration.seconds(seconds),
-            orElse: () =>
-              Effect.fail(unreachable(`no answer within ${seconds} seconds`)),
-          }),
-          Effect.catchTag("HttpClientError", (failure) =>
-            Effect.fail(unreachable(transportReason(failure.reason)))
-          )
-        );
+      ).pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, {
+          redirect: "error",
+        }),
+        // One limit for the whole answer: the headers and the body.
+        Effect.flatMap(take),
+        reach,
+        Effect.timeoutOrElse({
+          duration: Duration.seconds(seconds),
+          orElse: () =>
+            Effect.fail(unreachable(`no answer within ${seconds} seconds`)),
+        }),
+        Effect.catchTag("HttpClientError", (failure) =>
+          Effect.fail(unreachable(transportReason(failure.reason)))
+        )
+      );
 
     const send = (method: Method, path: string, options: RequestOptions) =>
       exchange(method, path, options, (response) =>
@@ -293,7 +322,7 @@ export const connect = (name: string | undefined) =>
     ) =>
       Effect.gen(function* requestManagement() {
         const { headers, status, text } = yield* keys.guard(
-          { instance: instance.name, url: instance.url },
+          guarded,
           value,
           send(method, path, options)
         );
@@ -350,7 +379,7 @@ export const connect = (name: string | undefined) =>
      */
     const enteredKeys = keys
       .guard(
-        { instance: instance.name, url: instance.url },
+        guarded,
         value,
         exchange("GET", "api-key-usage", {}, ({ status, stream }) => {
           const counter = enteredKeysCounter();

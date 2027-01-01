@@ -12,7 +12,12 @@ import { BalanceTriggers } from "./balance-triggers.ts";
 import { capDoor } from "./cap-door.ts";
 import { cleanupDoor } from "./cleanup-door.ts";
 import { DestinationNotAllowed } from "./destination-error.ts";
-import { AllowedDestinations, checkTrafficOrigin } from "./destinations.ts";
+import {
+  AllowedDestinations,
+  checkTrafficOrigin,
+  socketsOf,
+} from "./destinations.ts";
+import { doorKeys } from "./door-keys.ts";
 import { listenUnix } from "./door-listener.ts";
 import { LIMITS_TIMING, limitsDoor } from "./limits-door.ts";
 import type { LimitsTiming } from "./limits-door.ts";
@@ -46,11 +51,23 @@ import { framingOf } from "./upstream-request.ts";
 
 type Current = typeof settings.schema.Type;
 
+/** A door stands in front of the proxy, and its key isn't there yet. */
+class DoorKeyMissing {
+  readonly message =
+    "the key of the door in front of the proxy can't be read yet";
+}
+type Refusal = DestinationNotAllowed | DoorKeyMissing;
+type Aim = Target | Refusal | undefined;
+const isRefusal = (aim: Aim): aim is Refusal | undefined =>
+  aim === undefined ||
+  aim instanceof DestinationNotAllowed ||
+  aim instanceof DoorKeyMissing;
+
 /** Where the first instance takes traffic, and the limits, from the current settings. */
 const targetOf = (
   current: Current,
   allowed: Effect.Success<typeof AllowedDestinations>
-): Target | DestinationNotAllowed | undefined => {
+): Aim => {
   const instance: Instance | undefined = current.instances[0];
   if (instance === undefined) {
     return undefined;
@@ -59,7 +76,9 @@ const targetOf = (
   if (url instanceof DestinationNotAllowed) {
     return url;
   }
+  const path = allowed.get(instance.name)?.trafficSocket;
   return {
+    ...(path !== undefined && { door: { key: undefined, path } }),
     connectMs: current.connectSeconds * 1000,
     idleMs: current.streamIdleSeconds * 1000,
     instance: instance.name,
@@ -68,10 +87,12 @@ const targetOf = (
   };
 };
 
-const refusalBody = (failure: DestinationNotAllowed | undefined) =>
+const refusalBody = (failure: Refusal | undefined) =>
   JSON.stringify(
-    failure === undefined
-      ? { error: "front door: no instance is configured" }
+    failure === undefined || failure instanceof DoorKeyMissing
+      ? {
+          error: `front door: ${failure?.message ?? "no instance is configured"}`,
+        }
       : {
           error: {
             _tag: failure._tag,
@@ -82,10 +103,7 @@ const refusalBody = (failure: DestinationNotAllowed | undefined) =>
         }
   );
 
-const refuse = (
-  res: ServerResponse,
-  failure: DestinationNotAllowed | undefined
-) => {
+const refuse = (res: ServerResponse, failure: Refusal | undefined) => {
   res.writeHead(503, { "content-type": "application/json" });
   res.end(refusalBody(failure));
 };
@@ -108,7 +126,22 @@ export const frontDoorWith = (
       );
       const allowed = yield* AllowedDestinations;
       const initial = yield* settings.get;
-      let target = targetOf(initial, allowed);
+      let configured = targetOf(initial, allowed);
+      const keys = yield* doorKeys(allowed);
+      /** Where a request goes now: the configured target, with its door's key once that is there. */
+      const aim = (): Aim => {
+        if (isRefusal(configured) || configured.door === undefined) {
+          return configured;
+        }
+        const { door, ...straight } = configured;
+        const { instance } = straight;
+        if (socketsOf(allowed, instance).traffic === undefined) {
+          return straight;
+        }
+        return keys.waiting(instance)
+          ? new DoorKeyMissing()
+          : { ...configured, door: { ...door, key: keys.of(instance) } };
+      };
 
       // A turn's record must never hold up or break the relay: it is sent after the answer, and a
       // failure to record is logged, not passed on. A model turn brings the account's new limit
@@ -168,9 +201,8 @@ export const frontDoorWith = (
         next.on("request", (req, res) => {
           // The gateway's own segment is answered here, before anything is relayed.
           if (isReservedRoute(req.url)) {
-            const live =
-              target instanceof DestinationNotAllowed ? undefined : target;
-            poolLimits.answer(req, res, live);
+            const live = aim();
+            poolLimits.answer(req, res, isRefusal(live) ? undefined : live);
             return;
           }
           if (!isModelRoute(req.url)) {
@@ -178,8 +210,9 @@ export const frontDoorWith = (
             res.end(NOT_A_MODEL_ROUTE);
             return;
           }
-          if (target === undefined || target instanceof DestinationNotAllowed) {
-            refuse(res, target);
+          const live = aim();
+          if (isRefusal(live)) {
+            refuse(res, live);
             return;
           }
           const framing = framingOf(req);
@@ -193,7 +226,6 @@ export const frontDoorWith = (
             );
             return;
           }
-          const live = target;
           cleanup.route(req, res, live, () => {
             capped.relay(req, res, (done, body) => {
               arrived(live.instance);
@@ -211,15 +243,11 @@ export const frontDoorWith = (
             refuseSocket(socket, "400 Bad Request", NOT_A_WEBSOCKET);
             return;
           }
-          if (target === undefined || target instanceof DestinationNotAllowed) {
-            refuseSocket(
-              socket,
-              "503 Service Unavailable",
-              refusalBody(target)
-            );
+          const live = aim();
+          if (isRefusal(live)) {
+            refuseSocket(socket, "503 Service Unavailable", refusalBody(live));
             return;
           }
-          const live = target;
           capped.relay(req, socket, (done) => {
             arrived(live.instance);
             relayUpgrade(
@@ -251,7 +279,7 @@ export const frontDoorWith = (
         limits,
         shutdownGraceMs,
         (next) => {
-          target = targetOf(next, allowed);
+          configured = targetOf(next, allowed);
           capped.configure(next.caps);
           cleanup.configure(next.dictationCleanup === true);
           hider = hiderOf(next.notForChat ?? NOT_FOR_CHAT);

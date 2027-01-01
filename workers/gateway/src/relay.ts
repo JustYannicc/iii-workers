@@ -7,6 +7,7 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 import { answerCopy } from "./answer-copy.ts";
+import { dial, doorHeaders } from "./dial.ts";
 import { present } from "./fields.ts";
 import type { ModelLists } from "./model-list.ts";
 import { wasInterrupted } from "./personal-drain.ts";
@@ -23,6 +24,11 @@ export { relayUpgrade } from "./relay-upgrade.ts";
 export interface Target {
   readonly instance: string;
   readonly url: URL;
+  /** The door in front of the proxy: its Unix socket, and the key it knows the gateway by. */
+  readonly door?: {
+    readonly path: string;
+    readonly key: string | undefined;
+  };
   readonly connectMs: number;
   readonly idleMs: number;
   readonly totalMs: number;
@@ -119,12 +125,12 @@ export const relayHttp = (
     agent: false,
     headers: [
       ...upstreamHeaders(req.rawHeaders, target.url.host),
+      ...doorHeaders(target),
       ...framingHeaders(framing),
     ],
-    hostname: target.url.hostname,
+    ...dial(target),
     method: req.method === "POST" ? "POST" : "GET",
     path: req.url,
-    port: target.url.port === "" ? undefined : Number(target.url.port),
   });
 
   const cut = (outcome: TurnFacts["outcome"]) => {
