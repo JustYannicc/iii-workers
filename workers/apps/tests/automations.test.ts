@@ -1195,6 +1195,7 @@ test("times of a schedule that passed while it was away start one run, for the l
     Effect.gen(function* missingTimes() {
       const { id } = yield* call(saveAutomation, {
         ...invoices,
+        mostRunsPerHour: 12,
         steps: invoices.steps.map((step) => ({
           ...step,
           with: { id: "{{event.date}}" },
