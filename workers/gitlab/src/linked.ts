@@ -216,13 +216,22 @@ export const categoryOf = (
   return draft ? "draft" : "open";
 };
 
-const standingOf = (mr: typeof Mr.Type) => {
+/** Whether a pipeline has, or may have, jobs that were not counted. */
+const isUncounted = ({ headPipeline }: typeof Mr.Type, withJobs: boolean) =>
+  !withJobs || (Boolean(headPipeline) && headPipeline?.jobs?.count !== 0);
+
+const standingOf = (mr: typeof Mr.Type, withJobs: boolean) => {
   const checks = checksOf(mr.headPipeline?.jobs);
   const standing = {
     state: { category: categoryOf(mr.state, mr.draft === true) },
     title: titleLine(mr.title),
   };
-  return checks === undefined ? standing : { ...standing, checks };
+  if (checks !== undefined) {
+    return { ...standing, checks };
+  }
+  return isUncounted(mr, withJobs)
+    ? { ...standing, checks_unread: true as const }
+    : standing;
 };
 
 // ── read ──
@@ -280,7 +289,7 @@ const readAs = (
     const mrs = new Map<string, Omit<LinkedAnswer, "id">>();
     for (const [place, mr] of (project?.mergeRequests?.nodes ?? []).entries()) {
       if (mr !== null) {
-        const standing = standingOf(mr);
+        const standing = standingOf(mr, withJobs);
         if ("checks" in standing || !inDoubt(place)) {
           mrs.set(mr.iid, standing);
         }
@@ -381,8 +390,8 @@ export const readLinkedItemsLive = implement(readLinkedItems, ({ items }) =>
 // ── find ──
 
 const foundIn = (fields: string) => `
-    open: mergeRequests(sourceBranches: $branch, state: opened, sort: CREATED_DESC, first: 20) { ${fields} }
-    ended: mergeRequests(sourceBranches: $branch, sort: CREATED_DESC, first: 20) { ${fields} }`;
+    open: mergeRequests(sourceBranches: $branch, state: opened, sort: CREATED_DESC, first: 20) { pageInfo { hasNextPage } ${fields} }
+    ended: mergeRequests(sourceBranches: $branch, sort: CREATED_DESC, first: 20) { pageInfo { hasNextPage } ${fields} }`;
 const FIND = (
   fields: string
 ) => `query($project: ID!, $parent: ID!, $fork: Boolean!, $branch: [String!]) {
@@ -391,7 +400,13 @@ const FIND = (
   parent: project(fullPath: $parent) @include(if: $fork) {${foundIn(fields)}
   }
 }`;
-const FoundIn = maybe(Schema.Struct({ ended: listOf(Mr), open: listOf(Mr) }));
+const FoundList = maybe(
+  Schema.Struct({
+    nodes: maybe(Schema.Array(Schema.NullOr(Mr))),
+    pageInfo: maybe(Schema.Struct({ hasNextPage: maybe(Schema.Boolean) })),
+  })
+);
+const FoundIn = maybe(Schema.Struct({ ended: FoundList, open: FoundList }));
 const FindAnswer = Schema.Struct({ own: FoundIn, parent: FoundIn });
 
 const Project = Schema.Struct({
@@ -404,17 +419,21 @@ const Project = Schema.Struct({
 
 const isBranch = Schema.is(Ref);
 
-/** The merge requests of a branch, as one account sees them. */
+/** The merge requests of a branch, as one account sees them, and whether there may be more. */
 const findAs = (account: string, scope: string, branch: string) =>
   Effect.gen(function* findOne() {
     // Refused when the account may not see it: that is no branch without merge requests.
     const project = yield* get(account, projectAt(scope), Project);
     if (project.default_branch === branch) {
-      return [];
+      return { items: [], more: false };
     }
     const own = project.path_with_namespace;
     const parent = project.forked_from_project?.path_with_namespace;
-    const { data: found, errors } = yield* ask(
+    const {
+      data: found,
+      errors,
+      withJobs,
+    } = yield* ask(
       account,
       FIND,
       {
@@ -444,12 +463,21 @@ const findAs = (account: string, scope: string, branch: string) =>
     for (const mr of mrs) {
       const head = mr.diffHeadSha ?? undefined;
       const url = mr.webUrl ?? undefined;
-      if (url !== undefined && !items.has(url) && items.size < FOUND) {
-        const item = { ...standingOf(mr), url };
+      if (url !== undefined && !items.has(url)) {
+        const item = { ...standingOf(mr, withJobs), url };
         items.set(url, head === undefined ? item : { ...item, head });
       }
     }
-    return [...items.values()];
+    return {
+      items: [...items.values()].slice(0, FOUND),
+      more:
+        items.size > FOUND ||
+        lists.some(
+          (list) =>
+            list?.open?.pageInfo?.hasNextPage === true ||
+            list?.ended?.pageInfo?.hasNextPage === true
+        ),
+    };
   });
 
 export const findLinkedItemsLive = implement(
@@ -459,12 +487,13 @@ export const findLinkedItemsLive = implement(
       if (!isPath(scope) || !isBranch(branch)) {
         return { items: [] };
       }
-      const items = yield* firstAnswer({
+      const found = yield* firstAnswer({
         accounts: accountsOn.pipe(Effect.map((on) => on(host))),
         ask: (account) => findAs(account, scope, branch),
         late,
       });
-      yield* note({ found: items?.length ?? 0 });
-      return { items: items ?? [] };
+      const { items, more } = found ?? { items: [], more: false };
+      yield* note({ found: items.length });
+      return more ? { items, more: true as const } : { items };
     })
 );

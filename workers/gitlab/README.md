@@ -126,8 +126,8 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All run in the person's own |
 | `gitlab::file::download` | One file by its `kind`: from a package, an upload, an LFS file, an avatar, or one report of a job ([below](#downloading-a-file)) |
 | `gitlab::export::download` | The finished export of a project or a group: the whole of it as one archive ([below](#an-export)) |
-| `gitlab::linked-items::read` | How up to 50 merge requests and issues stand at once: title, state, check counts |
-| `gitlab::linked-items::find` | The merge requests of a branch, for what works on it to link to |
+| `gitlab::linked-items::read` | How up to 50 merge requests and issues stand at once: title, state, check counts; `checks_unread` where a pipeline's jobs could not be counted |
+| `gitlab::linked-items::find` | The merge requests of a branch, for what works on it to link to: 5 at most, and `more` when there may be others |
 | `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there. Asks |
 | `gitlab::pipeline::list`, `gitlab::pipeline::view` | A project's or merge request's pipelines; one with all its jobs |
 | `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` | Start one on a ref with variables; retry its failed jobs; cancel it. All ask |
