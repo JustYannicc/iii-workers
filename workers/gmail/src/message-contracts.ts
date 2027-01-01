@@ -15,6 +15,7 @@ import { service } from "./service.ts";
 /** What any Gmail function can fail with. The first two say what a person has to do. */
 export const { Failure } = service;
 const { account } = service;
+const ReadFailure = Schema.Union([Failure, ...toolFailures]);
 
 const NextPage = Schema.NullOr(Schema.String).annotate({
   description:
@@ -34,13 +35,14 @@ export const MessageRef = Schema.Struct({
 /** One message as a person would scan it in a list: who, what, when, and a few words of it. */
 export const Message = Schema.Struct({
   date: Schema.NullOr(Schema.String).annotate({
-    description: "The Date header as the sender wrote it.",
+    description: "The Date header, or its time in UTC through Google's tools.",
   }),
   from: Schema.NullOr(Schema.String),
   id: Schema.String,
   label_ids: Schema.Array(Schema.String),
   received_at: Schema.String.annotate({
-    description: "When Gmail received it, as an ISO time.",
+    description:
+      "When Gmail received it, as an ISO time. Through Google's tools the message date stands in when Gmail does not give its own time.",
   }),
   snippet: Schema.String.annotate({
     description: "The start of the text, as Gmail shows it in a list.",
@@ -66,18 +68,36 @@ export const Attachment = Schema.Struct({
 export const ReadMessage = Schema.Struct({
   ...Message.fields,
   attachments: Schema.Array(Attachment),
+  attachments_without_size: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        filename: Schema.NullOr(Schema.String),
+        mime_type: Schema.NullOr(Schema.String),
+        part_id: Schema.NullOr(Schema.String),
+      })
+    ).annotate({
+      description:
+        "Files reported by Google's tools without a byte count or an id known to work with gmail::attachments::get. These are in addition to attachments.",
+    })
+  ),
   cc: Schema.NullOr(Schema.String),
   reply_to: Schema.NullOr(Schema.String).annotate({
     description:
-      "Where the sender wants answers, as the mail writes it, several with commas between them; null when it names nobody, and answers go to from.",
+      "Where the sender wants answers, as the mail writes it, several with commas between them; null when it names nobody, or when reply_to_unknown is true.",
   }),
+  reply_to_unknown: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Google's tools do not show where the sender wants answers, which may be another address than from. Have the person check it in Gmail before an answer goes out.",
+    })
+  ),
   text: Schema.String.annotate({
     description:
       "The message's text: its plain-text part, or its HTML turned into text when it has none.",
   }),
   truncated: Schema.Boolean.annotate({
     description:
-      "The text was cut at maxBodyChars or earlier to fit a draft answer. When message.text repeats sendable.text, it shows at most 500 characters.",
+      "The worker cut the text at maxBodyChars or earlier to fit a draft answer, or could not obtain all of it. When message.text repeats sendable.text, it shows at most 500 characters.",
   }),
 });
 export type ReadMessage = typeof ReadMessage.Type;
@@ -113,7 +133,7 @@ export const getMessage = defineFunction({
   ...reads,
   description:
     "Reads one message of a Gmail account: sender, recipients, subject, date, labels and its first words. For the whole text and the attachments, gmail::messages::read.",
-  error: Failure,
+  error: ReadFailure,
   id: "gmail::messages::get",
   input: Schema.Struct({ account, id: Id }),
   output: Message,
@@ -132,11 +152,23 @@ export const LeftOutReason = Schema.Literals([
 ]);
 export type LeftOutReason = typeof LeftOutReason.Type;
 
+export const LeftOut = Schema.optionalKey(
+  Schema.Array(
+    Schema.Struct({
+      count: Schema.NullOr(Schema.Int),
+      reason: LeftOutReason,
+    })
+  ).annotate({
+    description:
+      "What Google left out of this page. Counts are lower bounds, or null if unknown.",
+  })
+);
+
 export const searchMessages = defineFunction({
   ...reads,
   description:
     "Searches Gmail with Gmail's own search language, such as from:ada is:unread newer_than:7d, in every connected Google account unless one is named. Answers each message's account, sender, recipients, subject, date, labels and first words, newest first.",
-  error: Schema.Union([Failure, ...toolFailures]),
+  error: ReadFailure,
   id: "gmail::messages::search",
   input: Schema.Struct({
     account: Schema.optionalKey(
@@ -190,7 +222,7 @@ export const readMessage = defineFunction({
   ...reads,
   description:
     "Reads one message of a Gmail account as text: headers, the body (HTML turned into text when there is no plain text) and the list of attachments.",
-  error: Failure,
+  error: ReadFailure,
   id: "gmail::messages::read",
   input: Schema.Struct({ account, id: Id }),
   output: ReadMessage,
@@ -200,12 +232,19 @@ export const readThread = defineFunction({
   ...reads,
   description:
     "Reads a whole Gmail conversation as text, oldest message first: each message's headers, body and attachments.",
-  error: Failure,
+  error: ReadFailure,
   id: "gmail::threads::read",
   input: Schema.Struct({ account, id: Id }),
   output: Schema.Struct({
     id: Schema.String,
     messages: Schema.Array(ReadMessage),
+    drafts_excluded: Schema.optionalKey(Schema.Literal(true)),
+    messages_left_out: Schema.optionalKey(
+      Schema.Int.annotate({
+        description:
+          "How many fewer messages Google showed than it counted in Gmail.",
+      })
+    ),
   }),
 });
 
@@ -253,7 +292,7 @@ export const listLabels = defineFunction({
   ...reads,
   description:
     "Lists the labels of every connected Google account, or of one: the system ones such as INBOX and the person's own, with how many messages each has and how many are unread when counts is true.",
-  error: Failure,
+  error: ReadFailure,
   id: "gmail::labels::list",
   input: Schema.Struct({
     account: Schema.optionalKey(
@@ -265,7 +304,7 @@ export const listLabels = defineFunction({
     counts: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Also count each label's messages and unread messages: one more request per label.",
+          "Also count each label's messages and unread messages: one more request per label through the API. Google's tools include counts where available.",
       })
     ),
   }),
@@ -277,14 +316,14 @@ export const listLabels = defineFunction({
 
 const deletable = Schema.NullOr(Deletable).annotate({
   description:
-    "What gmail::drafts::delete takes beside the id; null when Gmail gives the draft without its headers.",
+    "What gmail::drafts::delete takes beside the id; null when Gmail gives the draft without its headers, including through Google's tools.",
 });
 
 export const listDrafts = defineFunction({
   ...reads,
   description:
     "Lists the drafts of a Gmail account, newest first, with each one's recipients, subject and first words.",
-  error: Failure,
+  error: ReadFailure,
   id: "gmail::drafts::list",
   input: Schema.Struct({
     account,
@@ -297,6 +336,7 @@ export const listDrafts = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    left_out: LeftOut,
     drafts: Schema.Array(
       Schema.Struct({
         id: Schema.String.annotate({
@@ -314,7 +354,7 @@ export const getDraft = defineFunction({
   ...reads,
   description:
     "Reads a draft of a Gmail account: its message's headers, text and attachments, and its HTML when it fits. A sendable draft includes the whole text for approval even when message.text is cut. Fails with DraftNotFound when it is gone.",
-  error: Schema.Union([Failure, DraftNotFound]),
+  error: Schema.Union([ReadFailure, DraftNotFound]),
   id: "gmail::drafts::get",
   input: Schema.Struct({ account, id: Id }),
   output: Schema.Struct({

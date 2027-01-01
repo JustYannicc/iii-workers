@@ -1,4 +1,5 @@
 import { given } from "connect/service";
+import { byRoute, onItsWay } from "connect/tools";
 // Labels: each account's, with counts when asked, and a label named by id or by name resolved to
 // its id for changing messages.
 import { Effect, Schema } from "effect";
@@ -11,6 +12,7 @@ import { createLabel, updateLabel } from "./label-contracts.ts";
 import { LabelNotFound } from "./label-failures.ts";
 import { service } from "./service.ts";
 import { replacing, thinWrite } from "./thin.ts";
+import { listAnswer, gmailTools } from "./tools.ts";
 
 /** The labels of one account, as labels.list answers: no counts. */
 export const labelsOf = (account: string | undefined) =>
@@ -41,6 +43,44 @@ const counted = (account: string | undefined, id: string) =>
     })
     .pipe(service.as(Label));
 
+// Google includes counts in the list itself. An unknown type cannot safely be called a user label.
+const ToolLabels = listAnswer({
+  labels: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        labelId: Schema.NonEmptyString,
+        labelType: Schema.Literals(["SYSTEM", "USER"]),
+        messagesTotal: Schema.optionalKey(Schema.Int),
+        messagesUnread: Schema.optionalKey(Schema.Int),
+        name: Schema.String,
+      })
+    )
+  ),
+});
+
+const labelsByTools = (account: string | undefined, counts: boolean) =>
+  gmailTools
+    .callTool("list_labels", { account, arguments: {} }, ToolLabels)
+    .pipe(
+      Effect.map(({ labels = [] }) =>
+        labels.map(
+          ({
+            labelId,
+            labelType,
+            name,
+            messagesTotal,
+            messagesUnread,
+          }): Label => ({
+            id: labelId,
+            name,
+            type: labelType === "SYSTEM" ? "system" : "user",
+            ...(counts && messagesTotal !== undefined && { messagesTotal }),
+            ...(counts && messagesUnread !== undefined && { messagesUnread }),
+          })
+        )
+      )
+    );
+
 export const listLabelsLive = implement(listLabels, (input) =>
   Effect.gen(function* list() {
     const log = yield* EvlogLogger;
@@ -48,15 +88,23 @@ export const listLabelsLive = implement(listLabels, (input) =>
       service.id,
       input.account,
       (account) =>
-        labelsOf(account).pipe(
-          Effect.flatMap((labels) =>
-            input.counts === true
-              ? Effect.forEach(labels, (each) => counted(account, each.id), {
-                  concurrency: AT_ONCE,
-                })
-              : Effect.succeed(labels)
-          )
-        )
+        byRoute({
+          api: () =>
+            labelsOf(account).pipe(
+              Effect.flatMap((labels) =>
+                input.counts === true
+                  ? Effect.forEach(
+                      labels,
+                      (each) => counted(account, each.id),
+                      {
+                        concurrency: AT_ONCE,
+                      }
+                    )
+                  : Effect.succeed(labels)
+              )
+            ),
+          tools: () => labelsByTools(account, input.counts === true),
+        }).pipe(onItsWay(service, account))
     );
     const labels = results.flatMap(({ account, value }) =>
       value.map((label) => ({

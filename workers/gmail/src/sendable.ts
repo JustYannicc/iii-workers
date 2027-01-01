@@ -96,9 +96,10 @@ export const NotSendable = Schema.NullOr(
     "repeated_header",
     "text_left_out",
     "text_too_long",
+    "not_shown_whole",
   ])
 ).annotate({
-  description: `Why you need to send the draft in Gmail, or null if you can send it here. With text_too_long the text exceeds ${MOST_TEXT} characters. With text_left_out Gmail left part of the text out. With file_unclear Gmail did not say what a file made of several parts holds. With repeated_header a header such as Bcc appears twice and programs disagree on which counts. With has_hidden_parts only some programs show the parts named in hidden_parts. You can remove them with gmail::drafts::update.`,
+  description: `Why you need to send the draft in Gmail, or null if you can send it here. With text_too_long the text exceeds ${MOST_TEXT} characters. With text_left_out Gmail left part of the text out. With file_unclear Gmail did not say what a file made of several parts holds. With repeated_header a header such as Bcc appears twice and programs disagree on which counts. With has_hidden_parts only some programs show the parts named in hidden_parts. You can remove them with gmail::drafts::update. With not_shown_whole Google's tools do not show every header or file, so the person checks the draft in Gmail.`,
 });
 export type NotSendable = typeof NotSendable.Type;
 

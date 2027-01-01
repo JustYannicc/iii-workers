@@ -25,9 +25,15 @@ import {
   PartBody,
   Thread,
 } from "./google.ts";
+import {
+  checkedSummary,
+  messageByTools,
+  readMail,
+  threadByTools,
+} from "./read-by-tools.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
-import { searchByTools } from "./tools.ts";
+import { cannot, searchByTools } from "./tools.ts";
 import { startOf } from "./words.ts";
 
 /** A message as a person scans it in a list. */
@@ -98,24 +104,40 @@ const list = (
     .pipe(service.as(MessageList));
 
 export const listMessagesLive = implement(listMessages, (input) =>
-  list(input.account, {
-    labelIds: input.label_id,
-    maxResults: input.limit ?? 20,
-    pageToken: input.page_token,
-    q: input.query,
-  }).pipe(
-    Effect.map((found) => ({
-      messages: (found.messages ?? []).map((message) => ({
-        id: message.id,
-        thread_id: message.threadId,
-      })),
-      next_page_token: found.nextPageToken ?? null,
-    }))
-  )
+  byRoute({
+    api: () =>
+      list(input.account, {
+        labelIds: input.label_id,
+        maxResults: input.limit ?? 20,
+        pageToken: input.page_token,
+        q: input.query,
+      }).pipe(
+        Effect.map((found) => ({
+          messages: (found.messages ?? []).map((message) => ({
+            id: message.id,
+            thread_id: message.threadId,
+          })),
+          next_page_token: found.nextPageToken ?? null,
+        }))
+      ),
+    tools: () =>
+      Effect.fail(
+        cannot(
+          "Google lists matching conversations with up to five related messages each. It cannot list just the matching messages. Use gmail::threads::list or gmail::messages::search."
+        )
+      ),
+  }).pipe(onItsWay(service, input.account))
 );
 
 export const getMessageLive = implement(getMessage, ({ account, id }) =>
-  fetchMessage(account, id, "metadata").pipe(Effect.map(summaryOf))
+  byRoute({
+    api: () =>
+      fetchMessage(account, id, "metadata").pipe(Effect.map(summaryOf)),
+    tools: () =>
+      messageByTools(account, id, "MINIMAL").pipe(
+        Effect.flatMap((mail) => checkedSummary(mail))
+      ),
+  }).pipe(onItsWay(service, account))
 );
 
 /** The messages a search finds in one account. */
@@ -179,12 +201,22 @@ export const searchMessagesLive = implement(searchMessages, (input) =>
 export const readMessageLive = implement(readMessage, ({ account, id }) =>
   Effect.gen(function* read() {
     const { maxBodyChars } = yield* settings.get;
-    const message = yield* fetchMessage(account, id, "full");
-    const shaped = readOf(message, maxBodyChars);
+    const shaped = yield* byRoute({
+      api: () =>
+        fetchMessage(account, id, "full").pipe(
+          Effect.map((mail) => readOf(mail, maxBodyChars))
+        ),
+      tools: () =>
+        messageByTools(account, id, "PLAIN_TEXT").pipe(
+          Effect.flatMap((mail) => readMail(mail, maxBodyChars))
+        ),
+    }).pipe(onItsWay(service, account));
     const log = yield* EvlogLogger;
     log.set({
       gmail: {
-        attachments: shaped.attachments.length,
+        attachments:
+          shaped.attachments.length +
+          (shaped.attachments_without_size?.length ?? 0),
         truncated: shaped.truncated,
       },
     });
@@ -195,22 +227,30 @@ export const readMessageLive = implement(readMessage, ({ account, id }) =>
 export const readThreadLive = implement(readThread, ({ account, id }) =>
   Effect.gen(function* read() {
     const { maxBodyChars } = yield* settings.get;
-    const thread = yield* service
-      .send({
-        account,
-        method: "GET",
-        params: { id },
-        path: `${ME}/threads/{id}`,
-        query: { format: "full" },
-      })
-      .pipe(service.as(Thread));
-    // Gmail lists a thread's messages oldest first.
-    const messages = (thread.messages ?? []).map((each) =>
-      readOf(each, maxBodyChars)
-    );
+    const thread = yield* byRoute({
+      api: () =>
+        service
+          .send({
+            account,
+            method: "GET",
+            params: { id },
+            path: `${ME}/threads/{id}`,
+            query: { format: "full" },
+          })
+          .pipe(
+            service.as(Thread),
+            Effect.map((found) => ({
+              id: found.id,
+              messages: (found.messages ?? []).map((each) =>
+                readOf(each, maxBodyChars)
+              ),
+            }))
+          ),
+      tools: () => threadByTools(account, id, maxBodyChars),
+    }).pipe(onItsWay(service, account));
     const log = yield* EvlogLogger;
-    log.set({ gmail: { messages: messages.length } });
-    return { id: thread.id, messages };
+    log.set({ gmail: { messages: thread.messages.length } });
+    return thread;
   })
 );
 

@@ -1,4 +1,4 @@
-// The two functions that can go through Google's own tools: what they send, held to the schemas
+// Functions that can go through Google's own tools: what they send, held to the schemas
 // Google publishes, that a search answers as through the API, that asking in the middle does nothing
 // twice, and that a refusal never leads to the API. Sending itself is in send-by-tools.test.ts.
 import "iii-effect/private";
@@ -10,12 +10,25 @@ import { Result } from "effect";
 import {
   gmailTools as published,
   googleBlocked,
+  googleDeclined,
 } from "google-suite/testing/tools";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import { NotShownWhole } from "../src/asks.ts";
-import { searchMessages, sendDraft } from "../src/contracts.ts";
+import {
+  getDraft,
+  getMessage,
+  listDrafts,
+  listFilters,
+  listLabels,
+  listMessages,
+  listThreads,
+  readMessage,
+  readThread,
+  searchMessages,
+  sendDraft,
+} from "../src/contracts.ts";
 import { gmailTools as tools } from "../src/tools.ts";
 import { DRAFT, SENDABLE } from "./drafts-there.ts";
 import { once } from "./gate.ts";
@@ -279,3 +292,116 @@ test("each function may be asked at every step without doing anything twice", as
     0
   );
 });
+
+const MAIL = { account: "work", id: "m1" };
+const THREAD = { account: "work", id: "t1" };
+const DRAFT_ID = { account: "work", id: "d1" };
+const WORK = { account: "work" };
+const readAnswer = ({ tool, arguments: { pageToken } }: ToolSent) => {
+  switch (tool) {
+    case "get_message": {
+      return toolReply.answers(
+        message("m1", 10, { threadId: "t1", plaintextBody: "Lunch" })
+      );
+    }
+    case "get_thread": {
+      return toolReply.answers({ id: "t1", messages: [message("m1", 10)] });
+    }
+    case "get_draft": {
+      return toolReply.answers({
+        id: "d1",
+        messageId: "m1",
+        threadId: "t1",
+        date: "2026-12-24T09:10:00Z",
+      });
+    }
+    case "list_drafts": {
+      return toolReply.answers({ drafts: [{ id: "d1" }] });
+    }
+    case "list_filters": {
+      return toolReply.answers(
+        pageToken === undefined
+          ? { nextPageToken: "next" }
+          : { filters: [{ id: "f1" }] }
+      );
+    }
+    case "list_labels": {
+      return toolReply.answers({
+        labels: [{ labelId: "INBOX", name: "INBOX", labelType: "SYSTEM" }],
+      });
+    }
+    default: {
+      return toolReply.answers({ threads: [{ id: "t1" }] });
+    }
+  }
+};
+
+test("each read can resume at every question, including later pages and other accounts", async () => {
+  const options = {
+    answer: readAnswer,
+    published,
+    tools,
+    world: (door: ReturnType<typeof toolStandIn>["door"]) =>
+      gmail(() => DRAFT, {
+        accounts: [account("personal"), account("work")],
+        door,
+        isDoorAll: true,
+        route: "tools",
+      }),
+  };
+  assert.equal(await askedAtEveryStep(getMessage, MAIL, options), 1);
+  assert.equal(await askedAtEveryStep(readMessage, MAIL, options), 1);
+  assert.equal(await askedAtEveryStep(readThread, THREAD, options), 1);
+  assert.equal(await askedAtEveryStep(listThreads, WORK, options), 1);
+  assert.equal(
+    await askedAtEveryStep(listLabels, { counts: true }, options),
+    2
+  );
+  assert.equal(await askedAtEveryStep(listDrafts, WORK, options), 2);
+  assert.equal(await askedAtEveryStep(getDraft, DRAFT_ID, options), 1);
+  assert.equal(await askedAtEveryStep(listFilters, WORK, options), 2);
+  assert.equal(
+    await askedAtEveryStep(listMessages, WORK, {
+      ...options,
+      refuses: (why) =>
+        why._tag === "ServiceUnavailable" &&
+        why.message.includes("matching messages"),
+    }),
+    0
+  );
+});
+
+const reads = [
+  call(getMessage, MAIL),
+  call(readMessage, MAIL),
+  call(readThread, THREAD),
+  call(listThreads, WORK),
+  call(listLabels, WORK),
+  call(listDrafts, WORK),
+  call(getDraft, DRAFT_ID),
+  call(listFilters, WORK),
+] as const;
+
+test.each([
+  ["a person's no", googleDeclined, "ToolRefused"],
+  ["an administrator's no", googleBlocked, "ToolRefused"],
+  ["a limit", toolReply.http(429), "ToolRefused"],
+  ["a lost answer", toolReply.breaks, "ServiceUnavailable"],
+] as const)(
+  "each read stops at %s without asking the API",
+  async (_, reply, tag) => {
+    const stand = byTools(() => reply);
+    await Promise.all(
+      reads.map(async (read) => {
+        const result = await stand.run<unknown, { readonly _tag: string }>(
+          read
+        );
+        assert.ok(Result.isFailure(result), String(result));
+        assert.equal(result.failure._tag, tag);
+        assert.ok(!("may_have_run" in result.failure));
+      })
+    );
+    assert.equal(stand.sent.length, reads.length);
+    assert.deepEqual([...stand.toApi, ...stand.faults], []);
+  }
+);

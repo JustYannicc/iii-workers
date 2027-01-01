@@ -22,7 +22,10 @@ import { settings } from "./settings.ts";
 const invalid = (reason: string) => new InvalidMessage({ reason });
 
 /** Everyone a call names: one address to an entry, since of several only the last would get the mail. */
-const addresses = (field: string, written: readonly string[] | undefined) =>
+export const addresses = (
+  field: string,
+  written: readonly string[] | undefined
+) =>
   Effect.all(
     (written ?? []).map((each, index) => {
       const address = surelyOne(each);
