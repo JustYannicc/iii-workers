@@ -1,8 +1,8 @@
 // The one kind of answer the front door changes. Anthropic's `GET /v1/models`, whose models get the
-// `capabilities` Anthropic's own API states and the proxy leaves out, as far as the proxy knows
-// them. Clients read a model's effort levels there. The fields are written into the proxy's own
-// text, so every other byte of the list stays as it was, and a list the door cannot read or knows
-// nothing about goes out untouched. In OpenAI's format it only adds its own model, when that is on,
+// `capabilities` Anthropic's own API states and the proxy leaves out, as far as they are known here.
+// Clients read there whether a model takes pictures and which effort levels it has. The fields are
+// written into the proxy's own text, so every other byte of the list stays as it was, and a list the
+// door cannot read or knows nothing about goes out untouched. In OpenAI's format it only adds its own model, when that is on,
 // and in Codex's it hides the models that are not for chatting (not-for-chat.ts).
 import { isUtf8 } from "node:buffer";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -93,13 +93,16 @@ const listOf = (body: Buffer) => {
   return { open, text };
 };
 
+/** Claude up to generation 3, all retired: what those take is left unsaid. */
+const isOldClaude = (id: string) =>
+  /^claude-(?:instant|v?[1-3])(?!\d)/iu.test(id);
+
 /**
  * What the proxy's levels say in Anthropic's words; undefined when they say nothing there. The
  * proxy's list of levels is complete, so one it leaves out is not supported. It sends a model that
- * has levels `thinking: {"type": "adaptive"}`. What it does not tell (the other thinking types,
- * images, batches, …) is left out, which readers take as unknown.
+ * has levels `thinking: {"type": "adaptive"}`.
  */
-const capabilitiesOf = (levels: readonly string[] | undefined) => {
+const effortsIn = (levels: readonly string[] | undefined) => {
   if (levels === undefined || !LEVELS.some((level) => levels.includes(level))) {
     return;
   }
@@ -110,6 +113,22 @@ const capabilitiesOf = (levels: readonly string[] | undefined) => {
     effort: { supported: true, ...Object.fromEntries(effort) },
     thinking: { supported: true, types: { adaptive: { supported: true } } },
   };
+};
+
+/**
+ * What is known of a Claude model; undefined for nothing. Pictures come from Anthropic's own pages,
+ * by which every model since generation 4 takes them, and not from the proxy, which does not say:
+ * a client that takes a missing field for a no leaves pictures out. What nobody tells here (the other
+ * thinking types, PDFs, batches, …) is left out, which readers take as unknown.
+ */
+const capabilitiesOf = (
+  id: string,
+  levels: readonly string[] | undefined
+): object | undefined => {
+  const efforts = effortsIn(levels);
+  return isOldClaude(id)
+    ? efforts
+    : { ...efforts, image_input: { supported: true } };
 };
 
 /** Headers that describe the exact bytes of a body, which a changed one no longer has. */
@@ -177,7 +196,7 @@ export const modelLists = (
     let text = "";
     let from = 0;
     for (const { end, id } of list.open) {
-      const capabilities = capabilitiesOf(efforts?.get(id));
+      const capabilities = capabilitiesOf(id, efforts?.get(id));
       if (capabilities !== undefined) {
         text += `${list.text.slice(from, end)},"capabilities":${JSON.stringify(capabilities)}`;
         from = end;
