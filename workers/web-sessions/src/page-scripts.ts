@@ -7,6 +7,10 @@ import type { CodeFrom } from "./site-shape.ts";
 const withArgs = (args: unknown, body: string): string =>
   `const args = ${JSON.stringify(args)};\n${body}`;
 
+// browser::navigate only takes allowed schemes. This leaves the document without
+// requesting a page from the site or closing the tab that owns sessionStorage.
+export const leave = 'location.replace("about:blank"); return true;';
+
 // Finds the first visible element for a target: a CSS selector, or a control whose text,
 // value or label is the given text (exact first, then contained), case and spacing aside.
 const FIND = `
@@ -361,11 +365,12 @@ return { ...await request({ ...args.token, url: to.href }, timed), final_url: nu
  */
 export const probe = (
   checks: Readonly<Record<string, readonly string[]>>,
-  mode?: "document" | "indicator"
+  mode?: "document" | "indicator" | "view"
 ): string =>
   withArgs(
     {
       checks,
+      view: mode === "view",
       inspectDocument: mode === "document",
       waitForIndicator: mode === "indicator",
     },
@@ -385,6 +390,7 @@ const sample = () => Object.entries(args.checks)
   .filter(([, list]) => list.some((css) => { try { return find({ css }) !== null; } catch { return false; } }))
   .map(([name]) => name);
 let matched = sample();
+if (args.view) return { address: location.href, started: performance.timeOrigin, complete: document.readyState === "complete", matched };
 // A header can render after load. Recheck visibility and all trouble markers together.
 // A payment prompt alone says nothing about whether the account menu has appeared.
 if (args.waitForIndicator) {

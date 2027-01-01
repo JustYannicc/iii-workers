@@ -21,6 +21,7 @@ import type {
   Target,
   TooFast,
 } from "./contracts.ts";
+import { openFragment } from "./fragment.ts";
 import { json } from "./json-step.ts";
 import { Pace } from "./pace.ts";
 import { atPreview } from "./preview.ts";
@@ -117,13 +118,13 @@ type Result =
 
 export type StepOf<K extends Step["do"]> = Extract<Step, { readonly do: K }>;
 
-const go = (r: Run, step: StepOf<"go">) =>
+const go = (r: Run, step: StepOf<"go">, requirePage = false) =>
   Effect.gen(function* goStep() {
     const url = yield* pageUrl(r.site, step.path);
     yield* r.take;
     yield* r.tab.go(url);
     // Where it landed is checked before what it shows: inspect refuses another site.
-    yield* inspect(r.tab, r.site, r.account, r.visitor);
+    yield* inspect(r.tab, r.site, r.account, r.visitor, requirePage);
   });
 
 /**
@@ -183,6 +184,17 @@ const stillOnSite = (r: Run) =>
           )
     )
   );
+
+/** A first fragment, like a first go, can start on a cookie-only session's blank tab. */
+const openHomeIfNeeded = (r: Run, start: Step | undefined) => {
+  if (start === undefined || start.do === "go" || start.do === "json") {
+    return Effect.void;
+  }
+  const home = { do: "go", path: "/" } as const;
+  return start.do === "fragment"
+    ? go(r, home, true)
+    : stillOnSite(r).pipe(Effect.andThen(go(r, home)));
+};
 
 const fill = (r: Run, step: StepOf<"fill">, index: number) =>
   Effect.gen(function* fillStep() {
@@ -326,6 +338,9 @@ const runStep = (
   switch (step.do) {
     case "go": {
       return Effect.as(go(r, step), undefined);
+    }
+    case "fragment": {
+      return Effect.as(openFragment(r, step.fragment), undefined);
     }
     case "click": {
       return Effect.as(click(r, step, index), undefined);
@@ -531,12 +546,7 @@ export const runSteps = (
       tab,
       take: pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs),
     };
-    // A first DOM step needs the app. A JSON step only needs its origin.
-    const [start] = steps;
-    if (start !== undefined && start.do !== "go" && start.do !== "json") {
-      yield* stillOnSite(r);
-      yield* go(r, { do: "go", path: "/" });
-    }
+    yield* openHomeIfNeeded(r, steps[0]);
     const [commit] = commitsAt(steps);
     const acting: Acting = { acted: false, steps: [] };
     // A preview without an approval stops the run before its committing step, after every
@@ -549,7 +559,7 @@ export const runSteps = (
       if (waiting.stop && index === commit) {
         return { results, stopped: true };
       }
-      if (step.do !== "go") {
+      if (step.do !== "go" && step.do !== "fragment") {
         yield* stillOnSite(r).pipe(
           Effect.catch((error) =>
             asCommitted(site.id, commit, index, acting, error)

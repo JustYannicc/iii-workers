@@ -92,7 +92,7 @@ const isCredentialKey = (key: string, value: unknown): boolean => {
 };
 
 /** Query and fragment parameters that carry a credential in a link. */
-const isCredentialParam = (name: string): boolean => {
+export const isCredentialParam = (name: string): boolean => {
   const words = wordsOf(name);
   return (
     !words.some((w) => NOT_CREDENTIAL.has(w)) &&

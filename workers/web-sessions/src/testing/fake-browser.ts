@@ -271,6 +271,7 @@ export const fakeBrowser = (
     const requested: Requested[] = [];
     const storage = new Map<string, Record<string, string>>();
     let url = "about:blank";
+    let started = 0;
     let status = 0;
     let doc: Doc | undefined;
     let reads = 0;
@@ -379,6 +380,7 @@ export const fakeBrowser = (
     ) => {
       const out = await request(method, target, body, type);
       ({ url } = out);
+      started += 1;
       ({ status } = out.res);
       doc = parse(out.text);
       handles.length = 0;
@@ -658,6 +660,23 @@ export const fakeBrowser = (
           return { ...traded, endedAt: "token" as const };
         }),
       go: (target) => run("go", async () => await load("GET", target)),
+      view: (checks) =>
+        tab.probe(checks).pipe(
+          Effect.map(({ matched }) => ({
+            address: url,
+            started,
+            complete: true,
+            matched,
+          }))
+        ),
+      leave: Effect.sync(() => {
+        url = "about:blank";
+        started += 1;
+        status = 0;
+        doc = undefined;
+        handles.length = 0;
+        focused = undefined;
+      }),
       handoff: (instructions, timeoutMs) =>
         Effect.gen(function* handingOff() {
           if (!tabs.has(id)) {

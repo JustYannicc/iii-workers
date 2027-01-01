@@ -45,8 +45,15 @@ const commitRefusal = (steps: readonly Step[]): string | undefined => {
   if (unread !== undefined) {
     return `step ${unread + 1} sends a request nothing compares with what the person is to approve: a write commits on the page its preview read, or goes through approvedJson`;
   }
-  if (!steps.slice(0, commit).some((step) => step.do === "preview")) {
+  const firstPreview = steps.findIndex((step) => step.do === "preview");
+  if (firstPreview === -1 || firstPreview >= commit) {
     return `a write run shows the person a preview before the step that commits it (step ${commit + 1})`;
+  }
+  // Every preview contributes facts, even one without named terms. A new page loses them.
+  if (
+    steps.slice(firstPreview + 1, commit).some((step) => step.do === "fragment")
+  ) {
+    return "a fragment opens a fresh page: open it before the first preview of the write";
   }
   const late = steps.findIndex(
     (step, index) => index > commit && step.do === "preview"
@@ -78,6 +85,15 @@ export const stepsRefusal = (
   intent: Intent
 ): string | undefined => {
   const first = steps.findIndex(acts);
+  const lastFragment = steps.findLastIndex((step) => step.do === "fragment");
+  if (
+    lastFragment > 0 &&
+    steps
+      .slice(0, lastFragment)
+      .some((step) => acts(step) || ("prepares" in step && step.prepares))
+  ) {
+    return "open a fragment before the first acting step, including a step that only prepares a write";
+  }
   if (first !== -1 && intent === "read") {
     return `step ${first + 1} (${steps[first]?.do}) acts on the site; a read run only goes to pages, reads, previews, expects, waits and calls GET endpoints`;
   }

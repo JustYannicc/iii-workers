@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import type { BrowserFailed, Tab } from "./browser.ts";
 import { NeedsPerson, NotAllowed } from "./contracts.ts";
 import type { Site, Why } from "./contracts.ts";
+import { declaredPage } from "./rules.ts";
 import type { Saved } from "./store.ts";
 
 export { capture } from "./capture.ts";
@@ -123,41 +124,65 @@ export const needsPerson = (
     ...checkStatus(status),
   });
 
+/** Only a page on this site can tell us the account needs its person. A sign-in page
+ * may be on a declared origin without being a page a service worker can open. */
+export const inspectPage = (
+  seen: {
+    readonly origin: string;
+    readonly path: string;
+    readonly matched: readonly string[];
+  },
+  site: Site,
+  account: string,
+  visitor: boolean,
+  requirePage: boolean
+): Effect.Effect<void, NeedsPerson | NotAllowed> => {
+  if (!site.origins.includes(seen.origin)) {
+    return Effect.fail(
+      new NotAllowed({
+        reason: requirePage
+          ? "the fragment left the site's origins"
+          : `the page went to ${seen.origin}, which is not one of the site's origins; nothing more was done there`,
+        site: site.id,
+      })
+    );
+  }
+  const what = classify(seen.matched);
+  if (what !== "fine" && !(visitor && what === "signed_out")) {
+    return Effect.fail(needsPerson(site, account, what));
+  }
+  const onSignIn =
+    site.sign_in !== undefined &&
+    seen.path === site.sign_in.path.replace(/\/\*\*$/u, "");
+  if (!visitor && onSignIn && !seen.matched.includes("signed_in")) {
+    return Effect.fail(needsPerson(site, account, "signed_out"));
+  }
+  if (requirePage && !declaredPage(site, seen)) {
+    return Effect.fail(
+      new NotAllowed({
+        reason: "the fragment did not open on a declared page",
+        site: site.id,
+      })
+    );
+  }
+  return Effect.void;
+};
+
 /** Fails with NeedsPerson when the page in the tab means a person is needed. */
 export const inspect = (
   tab: Tab,
   site: Site,
   account: string,
-  visitor = false
+  visitor = false,
+  requirePage = false
 ): Effect.Effect<void, NeedsPerson | NotAllowed | BrowserFailed> =>
-  tab.probe(checksFor(site)).pipe(
-    Effect.flatMap((seen): Effect.Effect<void, NeedsPerson | NotAllowed> => {
-      // Off the site first: what another site shows says nothing about this account.
-      if (!site.origins.includes(seen.origin)) {
-        return Effect.fail(
-          new NotAllowed({
-            reason: `the page went to ${seen.origin}, which is not one of the site's origins; nothing more was done there`,
-            site: site.id,
-          })
-        );
-      }
-      const what = classify(seen.matched);
-      // A visitor is signed out by design: a sign-in form on the page is just part of it.
-      if (visitor && (what === "fine" || what === "signed_out")) {
-        return Effect.void;
-      }
-      const onSignIn =
-        site.sign_in !== undefined &&
-        seen.path === site.sign_in.path.replace(/\/\*\*$/u, "");
-      if (what !== "fine") {
-        return Effect.fail(needsPerson(site, account, what));
-      }
-      if (onSignIn && !seen.matched.includes("signed_in")) {
-        return Effect.fail(needsPerson(site, account, "signed_out"));
-      }
-      return Effect.void;
-    })
-  );
+  tab
+    .probe(checksFor(site))
+    .pipe(
+      Effect.flatMap((seen) =>
+        inspectPage(seen, site, account, visitor, requirePage)
+      )
+    );
 
 // ── Restoring and saving ─────────────────────────────────────────────────────────────────────
 

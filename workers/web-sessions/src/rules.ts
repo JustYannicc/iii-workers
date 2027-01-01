@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 
 import { NotAllowed, SiteUnavailable, TooFast } from "./contracts.ts";
-import type { Site } from "./contracts.ts";
+import type { Site, Step } from "./contracts.ts";
 
 /** A direct API check can run only on the app's origin. Page checks can follow a shared sign-in. */
 export const apiSignIn = (site: Site) =>
@@ -146,6 +146,64 @@ export const pageUrl = (site: Site, path: string) =>
           site: site.id,
         })
       );
+
+/** The page a fragment opens, including where the site redirects the tab. */
+export const declaredPage = (
+  site: Site,
+  seen: { readonly origin: string; readonly path: string }
+) =>
+  site.origins.includes(seen.origin) &&
+  plainPath(seen.path) &&
+  site.pages.some((pattern) => pathMatches(pattern, seen.path));
+
+const validFragment = (value: string) =>
+  value.length > 0 &&
+  value.length <= 2048 &&
+  !value.includes("#") &&
+  !holdsControl(value) &&
+  plainPath(value.startsWith("/") ? value : `/${value}`);
+
+export const declaredFragment = (site: Site, value: string) =>
+  validFragment(value) &&
+  (site.fragments ?? []).some((pattern) => pathMatches(pattern, value));
+
+const validFragmentPattern = (value: string) =>
+  validFragment(value) &&
+  !value.includes("?") &&
+  value
+    .split("/")
+    .every(
+      (segment, index, parts) =>
+        !segment.includes("**") ||
+        (segment === "**" && index === parts.length - 1)
+    );
+
+export const checkFragmentPatterns = (site: Site) =>
+  (site.fragments ?? []).every(validFragmentPattern)
+    ? Effect.void
+    : Effect.fail(
+        new NotAllowed({
+          reason:
+            "a fragment pattern takes 1 to 2048 characters without #, ? or control characters, with ** only as the last segment",
+          site: site.id,
+        })
+      );
+
+/** Check the whole run before opening a tab, even when the fragment comes after a go. */
+export const checkFragments = (site: Site, steps: readonly Step[]) => {
+  for (const step of steps) {
+    if (step.do === "fragment" && !declaredFragment(site, step.fragment)) {
+      return Effect.fail(
+        new NotAllowed({
+          reason:
+            "use a declared fragment of 1 to 2048 characters without #, encoded slashes, backslashes, dot segments or control characters",
+          site: site.id,
+        })
+      );
+    }
+  }
+  return Effect.void;
+};
 
 /** A path as a server routes it: no query, no `;parameters`, no trailing slash. */
 const routed = (path: string): string =>
