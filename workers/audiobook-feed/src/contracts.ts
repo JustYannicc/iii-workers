@@ -152,7 +152,8 @@ export const ListedEntry = Schema.Struct({
   ...FeedToken.fields,
   added_at: Schema.optionalKey(
     Schema.String.annotate({
-      description: "When it joined the feeds, ISO 8601, once a copy was ready.",
+      description:
+        "When it joined the feeds, ISO 8601. This, the authors, chapters and length are not there while a copy is under way or has failed.",
     })
   ),
   authors: Schema.optionalKey(Schema.Array(Schema.String)),
