@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: "#2856", at: f0b123a537d06951cac4e86c735c22dd8f491ead, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
-          - { pr: "#2856", at: f0b123a537d06951cac4e86c735c22dd8f491ead, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
-          - { pr: "#2856", at: f0b123a537d06951cac4e86c735c22dd8f491ead, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: "#2856", at: f0b123a537d06951cac4e86c735c22dd8f491ead, what: "style", run: "cd ade/web && pnpm exec biome check src/hooks/use-conversations.ts src/hooks/lib/draft-sync.ts src/hooks/use-draft-catch-up.ts src/hooks/use-conversations.draft-elsewhere.test.tsx" }
+          - { pr: "#2856", at: 072c746706928c9128d2476aee6e54774acdeee6, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { pr: "#2856", at: 072c746706928c9128d2476aee6e54774acdeee6, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { pr: "#2856", at: 072c746706928c9128d2476aee6e54774acdeee6, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: "#2856", at: 072c746706928c9128d2476aee6e54774acdeee6, what: "style", run: "cd ade/web && pnpm exec biome check src/hooks/use-conversations.ts src/hooks/lib/draft-sync.ts src/hooks/use-draft-catch-up.ts src/hooks/use-conversations.draft-elsewhere.test.tsx" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
