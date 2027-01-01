@@ -295,5 +295,10 @@ export const Subscriptions = pageOf(SubscriptionAnswer);
 export const Channels = pageOf(ChannelAnswer);
 export const SubscriptionsRead = answerOf(SubscriptionAnswer);
 export const ChannelsRead = answerOf(ChannelAnswer);
+// A zero count can stand for an omitted empty array, but a missing answer says nothing.
+export const OwnChannels = Schema.Struct({
+  ...ChannelsRead.fields,
+  items: Schema.optionalKey(ChannelsRead.fields.items),
+});
 export const PlaylistItemsRead = answerOf(PlaylistItemAnswer);
 export const VideosRead = answerOf(VideoAnswer);

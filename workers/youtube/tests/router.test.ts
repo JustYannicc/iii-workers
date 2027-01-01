@@ -3,7 +3,7 @@
 // of watching::… sees from YouTube.
 import assert from "node:assert/strict";
 
-import { getAccount, request } from "connect/contracts";
+import { getAccount, listAccounts, request } from "connect/contracts";
 import { Effect } from "effect";
 import { call, implement } from "iii-effect";
 import { test } from "vitest";
@@ -22,6 +22,7 @@ import { withWatching } from "watching/testing";
 import { settings } from "../src/settings.ts";
 import { providers } from "../src/watching.ts";
 import {
+  accountRow,
   entry,
   page,
   playlist,
@@ -62,6 +63,9 @@ const answer = (
 
 // connect::request and connect::accounts::get as connect would answer them.
 const connect = [
+  implement(listAccounts, () =>
+    Effect.succeed({ accounts: [accountRow("work", { default: true })] })
+  ),
   implement(request, (input) =>
     Effect.sync(() => {
       sent.push({ path: input.path, service: input.service });
@@ -104,6 +108,7 @@ test("the layer finds every YouTube operation by id", async () => {
   assert.deepEqual(result.success.services, [
     {
       operations: [
+        "accounts::list",
         "history::list",
         "list-items::add",
         "list-items::list",

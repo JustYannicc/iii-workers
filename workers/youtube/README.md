@@ -2,7 +2,7 @@
 
 A person's own YouTube as functions on the engine: their subscriptions, playlists and Liked videos, what came out since a moment from the channels they follow, events for new uploads and channels going live, search, rating, and changing their playlists and subscriptions, for any Google account connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect). It reads and changes through [YouTube's Data API v3](https://developers.google.com/youtube/v3/docs) and holds no token.
 
-**Where it sits in iii.** iii ships nothing for YouTube or for watching. This worker is one service behind [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching), the layer over every watching service: it serves the ten `youtube::watching::…` functions the layer finds by id, so `watching::lists::list`, `watching::list-items::*`, `watching::subscriptions::list` and `watching::releases::list` answer from YouTube beside Plex and the rest. Its own functions are what the layer has no place for. Captions, transcripts and the video file are [`media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media)'s, from the video's link.
+**Where it sits in iii.** iii ships nothing for YouTube or for watching. This worker is one service behind [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching), the layer over every watching service: it serves the `youtube::watching::…` functions the layer finds by id, so `watching::lists::list`, `watching::list-items::*`, `watching::subscriptions::list` and `watching::releases::list` answer from YouTube beside Plex and the rest. Its own functions are what the layer has no place for. Captions, transcripts and the video file are [`media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media)'s, from the video's link.
 
 **Two services of the Google suite.** `youtube` reads (`youtube.readonly`); `youtube-manage`, shown as YouTube (changes), changes (`youtube.force-ssl`, which also covers comments and captions). For read-only access, leave YouTube (changes) off. A change needs both: it reads first (the account's channel, what is on a playlist) through `youtube`.
 
@@ -57,6 +57,7 @@ This engine counts every request against `daily_units` and `daily_searches` in i
 
 | Call | Units |
 | --- | --- |
+| `youtube::watching::accounts::list` | 1 per account checked for a channel, in addition to the reads below. The worker remembers a channel for a day and its absence for an hour, in memory only, by connected account id |
 | `watching::lists::list` | 1 + 1 per 50 playlists |
 | `watching::list-items::list` | 2 (a playlist: its page and the videos' lengths), 2 (Liked videos) |
 | `youtube::videos::rate` | 1 + 50 (the video's title is checked first) |
@@ -82,7 +83,9 @@ Whoever runs the engine sets up one Google OAuth app ([Connecting the Google sui
 
 A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing. What the functions behind the watching layer take is that layer's to say.
 
-Every function takes `account`, the name of a connected Google account, and uses the default account without it.
+When you ask `watching` for lists, subscriptions or releases without naming YouTube accounts, it reads every connected Google account with YouTube on and a channel, default first. It keeps accounts that need a sign-in or whose channel check failed so their problems show up. If none qualify, it tries the default account so you can see why. Use `accounts` to narrow the read.
+
+A call that takes a single `account` uses the default Google account when you omit it. Pass the list's `account` when you read or change it.
 
 | Function | Does |
 | --- | --- |
@@ -101,7 +104,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `youtube::on-upload`, `youtube::on-live` | Events, raised by the worker; observe them, never call them |
 | `youtube::comments::create::describe`, `youtube::videos::report::describe`, `youtube::memberships::join::describe`, `youtube::live::super-chat::describe`, `youtube::videos::upload::describe`, `youtube::videos::update::describe`, `youtube::videos::delete::describe`, `youtube::videos::rate::describe`, `youtube::subscriptions::create::describe` | What approval-gate shows the person deciding a held call: one line saying what it would do, from which account and for how much. They change nothing |
 
-Behind `watching`, internal: `youtube::watching::lists::list`, `list-items::list`, `list-items::add`, `list-items::remove`, `subscriptions::list`, `releases::list`, `progress::get`, `progress::set`, `watched::set`, `history::list`, and `youtube::watching::version`, the version of the layer's contract they speak. Every read names the account it read through, the default's name included, and pages by `cursor` and `limit`; a cursor this worker did not give is refused (`bad_cursor`), never started over. Liked videos is list `LL`, read as a list; adding to it or removing from it would be liking or taking a like back, an opinion in the person's name that others are shown, so both fail with `NotPossible`, pointing to `youtube::videos::rate`, which runs only on the person's approval. Adding a video already on a playlist leaves it there once, as YouTube's own Save to playlist does. A playlist's items are 50 a page at most.
+The internal `youtube::watching::accounts::list` tells the layer which accounts to read. The other internal functions are `youtube::watching::lists::list`, `list-items::list`, `list-items::add`, `list-items::remove`, `subscriptions::list`, `releases::list`, `progress::get`, `progress::set`, `watched::set`, `history::list`, and `youtube::watching::version`, the version of the layer's contract they speak. Each page names the account it read through, the default's name included, and pages by `cursor` and `limit`; a cursor this worker did not give is refused (`bad_cursor`), never started over. Liked videos is list `LL`, read as a list; adding to it or removing from it would be liking or taking a like back, an opinion in the person's name that others are shown, so both fail with `NotPossible`, pointing to `youtube::videos::rate`, which runs only on the person's approval. Adding a video already on a playlist leaves it there once, as YouTube's own Save to playlist does. A playlist's items are 50 a page at most.
 
 ## Events
 

@@ -41,7 +41,7 @@ export const getAvailability = defineFunction({
   input: Schema.Struct({
     accounts: optional(
       Schema.Record(ServiceId, Schema.Array(Schema.NonEmptyString)),
-      'The accounts to look in, by service, such as {"plex": ["home"]}; each service\'s default account unless given.'
+      'The accounts to look in, by service, such as {"plex": ["home"]}; otherwise the accounts each service suggests, or its default account.'
     ),
     item: Item.annotate({
       description: "The whole item, as a function of its service gave it.",

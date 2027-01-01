@@ -3,7 +3,7 @@
 // each with more stopped, and a problem for each that did not answer or was cut short.
 import { Clock, Duration, Effect } from "effect";
 import type { IIIWorker } from "iii-effect";
-import { EvlogLogger } from "iii-effect";
+import { call, EvlogLogger } from "iii-effect";
 
 import { providerContracts } from "./provider.ts";
 import type { Operation, ProviderContracts } from "./provider.ts";
@@ -77,20 +77,43 @@ export const incompleteProblems = (
         ),
       ];
 
-/** The sources a call asks: each service that serves the operation, once per account named. */
-const sourcesOf = (
-  serving: readonly string[],
-  wanted: readonly string[] | undefined,
-  accounts: Readonly<Record<string, readonly string[]>> | undefined
-): Source[] =>
-  serving
-    .filter((service) => wanted === undefined || wanted.includes(service))
-    .flatMap((service) => {
-      const named = accounts?.[service];
-      return named === undefined
-        ? [{ service }]
-        : [...new Set(named)].map((account) => ({ account, service }));
-    });
+/** One source per distinct account, or a single read through the service's default. */
+const sourcesOf = (service: string, named?: readonly string[]): Source[] =>
+  named === undefined
+    ? [{ service }]
+    : [...new Set(named)].map((account) => ({ account, service }));
+
+/** Leave time to ask without an account if the service cannot say which ones to read. */
+const suggestedSources = (service: string, timeoutMs: number) =>
+  call(providerContracts(service).accounts, {}).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(timeoutMs),
+      orElse: () =>
+        Effect.fail({
+          code: "TIMEOUT",
+          message: `${service} did not list its accounts within ${timeoutMs / 1000} seconds.`,
+        }),
+    }),
+    Effect.match({
+      onFailure: (failure) => {
+        const problem = asProblem({ service }, failure);
+        return {
+          problem: {
+            ...problem,
+            message: `Only the default account was read because account discovery failed. ${problem.message}`,
+          },
+          sources: sourcesOf(service),
+        };
+      },
+      onSuccess: ({ accounts }) => ({
+        problem: undefined,
+        sources: sourcesOf(
+          service,
+          accounts.length === 0 ? undefined : accounts
+        ),
+      }),
+    })
+  );
 
 /** What a page asks of one source: its account and where to read on from. */
 export interface Asked {
@@ -121,8 +144,8 @@ export const fanOut = <A extends { readonly next_cursor: string | null }>(
   Effect.gen(function* fanOutCall() {
     const log = yield* EvlogLogger;
     const { service_timeout_seconds } = yield* settings.get;
-    // One deadline per service covers asking its version and the call itself.
-    const { totalMs, versionMs } = budgets(service_timeout_seconds);
+    // One deadline per service covers its version, account discovery and the reads.
+    const { accountsMs, totalMs, versionMs } = budgets(service_timeout_seconds);
     const byService = yield* offered.pipe(Effect.orDie);
     const serving = [...byService]
       .filter(
@@ -162,7 +185,13 @@ export const fanOut = <A extends { readonly next_cursor: string | null }>(
             });
             return false;
           })
-        : sourcesOf(serving, wanted, input.accounts);
+        : serving
+            .filter(
+              (service) => wanted === undefined || wanted.includes(service)
+            )
+            .flatMap((service) =>
+              sourcesOf(service, input.accounts?.[service])
+            );
     // Each service on its own deadline: its version, then its calls with what is left of it, so a
     // slow service never eats another's time.
     const perService = yield* Effect.forEach(
@@ -177,9 +206,20 @@ export const fanOut = <A extends { readonly next_cursor: string | null }>(
           if (problem !== undefined) {
             return { outcomes: [], problem: { ...problem, service } };
           }
+          const { sources, problem: discovery } =
+            fromCursors.length === 0 &&
+            input.accounts?.[service] === undefined &&
+            byService.get(service)?.has("accounts::list") === true
+              ? yield* suggestedSources(service, accountsMs)
+              : {
+                  problem: undefined,
+                  sources: candidates.filter(
+                    (source) => source.service === service
+                  ),
+                };
           const callMs = yield* leftOf(startMs, totalMs);
           const outcomes = yield* Effect.forEach(
-            candidates.filter((source) => source.service === service),
+            sources,
             (source) => {
               const cursor = input.cursors?.[sourceKey(source)];
               const asked: Asked = {
@@ -205,7 +245,13 @@ export const fanOut = <A extends { readonly next_cursor: string | null }>(
             },
             { concurrency: "unbounded" }
           );
-          return { outcomes, problem: undefined };
+          // If the unnamed read failed too, its own problem explains the missing answer.
+          return {
+            outcomes,
+            problem: outcomes.some((outcome) => "value" in outcome)
+              ? discovery
+              : undefined,
+          };
         }),
       { concurrency: "unbounded" }
     );
@@ -252,7 +298,7 @@ export const fanOut = <A extends { readonly next_cursor: string | null }>(
     }
     log.set({
       watching: {
-        asked: sources.map(sourceKey),
+        asked: sources.map(({ service }) => service),
         operation,
         problems: problems.map(({ code, service }) => `${service}:${code}`),
       },

@@ -1,4 +1,4 @@
-// What a service serves to sit behind the watching layer: up to eleven functions under
+// What a service serves to sit behind the watching layer: up to twelve functions under
 // `<service>::watching::…`, marked internal, which the layer finds by id the way iii's `judge`
 // finds its providers, and `<service>::watching::version`, which says which version of this
 // contract it speaks. A service serves the operations it does, and may serve one it does not,
@@ -84,8 +84,8 @@ export const OPERATIONS = [
   "history::list",
 ] as const;
 
-/** What a service may serve besides: only for one that can look a thing up in what it holds. */
-export const MAY_SERVE = ["items::find"] as const;
+/** Extra operations the layer uses only where a service offers them. */
+export const MAY_SERVE = ["items::find", "accounts::list"] as const;
 export type Operation = (typeof MAY_SERVE | typeof OPERATIONS)[number];
 
 /** How a service looked for a thing, so that finding nothing is not taken for more than it is. */
@@ -108,6 +108,14 @@ const make = (service: string) => {
   const id = (operation: Operation) => `${service}::watching::${operation}`;
   const shared = { error: ProviderFailure, internal: true } as const;
   return {
+    accounts: defineFunction({
+      ...shared,
+      description: `The connected ${service} accounts to read when a call names none, the default first.`,
+      id: id("accounts::list"),
+      input: Schema.Struct({}),
+      output: Schema.Struct({ accounts: Schema.Array(Schema.NonEmptyString) }),
+      readOnly: true,
+    }),
     addToList: defineFunction({
       ...shared,
       description: `Puts an item on one of the person's ${service} lists. The watching layer calls it.`,
@@ -329,6 +337,10 @@ export const parseProviderId = (
  * providerContracts without what a service only may serve (`MAY_SERVE`).
  */
 export const backendContracts = (service: string) => {
-  const { find: _maybe, ...served } = providerContracts(service);
+  const {
+    accounts: _accounts,
+    find: _find,
+    ...served
+  } = providerContracts(service);
   return served;
 };

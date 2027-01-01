@@ -20,6 +20,7 @@ import { stateGet } from "iii-effect/state";
 import { forgetsRemoved, ownedIn, ownerOf } from "removed-accounts";
 import type { Item } from "watching/backend";
 
+import { channelChecks } from "./accounts.ts";
 import { requireChannel, videosById } from "./api.ts";
 import { asLook, untilDayTurns } from "./budget.ts";
 import { onAccountRemoved } from "./contracts.ts";
@@ -294,6 +295,6 @@ export const uploadEvents = changes({
 /** What is kept about an account goes when the person removes it on Connections. */
 export const forgetting = forgetsRemoved({
   contract: onAccountRemoved,
-  kept: [uploadEvents.kept, ownedIn(RELEASES_SCOPE)],
+  kept: [uploadEvents.kept, ownedIn(RELEASES_SCOPE), channelChecks],
   service: service.service,
 });

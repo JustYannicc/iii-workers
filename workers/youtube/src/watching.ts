@@ -1,4 +1,4 @@
-// YouTube behind the watching layer: the ten operations of `backendContracts("youtube")`. Each
+// YouTube behind the watching layer: its accounts and the ten operations on them. Each
 // is one or a few Data API requests through connect; what the API cannot reach fails with
 // NotOffered and the route that reaches it. Liked videos is read as a list; adding to it or
 // removing from it would be liking or taking a like back, an opinion in the person's name, so the
@@ -6,9 +6,10 @@
 // person's approval.
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
-import { versionLive } from "watching/backend";
+import { providerFailures, versionLive } from "watching/backend";
 import type { Entry, List, NotOffered, NotPossible } from "watching/backend";
 
+import { accountsToRead } from "./accounts.ts";
 import {
   accountUsed,
   DEFAULT_LIMIT,
@@ -20,7 +21,7 @@ import {
   requireChannel,
   write,
 } from "./api.ts";
-import { watching } from "./contracts.ts";
+import { watching, watchingAccounts } from "./contracts.ts";
 import {
   forLayer,
   impossible,
@@ -293,9 +294,20 @@ export const historyLive = implement(watching.history, () =>
   refuse(ON_ANOTHER_ROUTE.history)
 );
 
+const accountsLive = implement(watchingAccounts, () =>
+  Effect.gen(function* accountsHandler() {
+    const { accounts, units } = yield* accountsToRead.pipe(
+      providerFailures("youtube")
+    );
+    (yield* EvlogLogger).set({ youtube: { accounts: accounts.length, units } });
+    return { accounts };
+  })
+);
+
 /** Every operation the layer finds by id, and the version of the contract they speak. */
 export const providers = [
   versionLive("youtube"),
+  accountsLive,
   listsLive,
   listItemsLive,
   addToListLive,

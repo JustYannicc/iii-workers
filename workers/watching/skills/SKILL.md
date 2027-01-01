@@ -6,13 +6,13 @@ description: >-
 
 # watching
 
-The watching layer gathers the person's own account on each watching service: not the catalogue, but their lists, subscriptions, progress and plays. Each service is a backend that serves `<service>::watching::…` functions; this layer finds them by id and asks them side by side. A call to several services answers what each gave and a `problems` entry for each that could not, so one service needing a sign-in never hides the rest.
+The watching layer gathers lists, subscriptions, progress and plays across the person's accounts on each watching service. Each service is a backend that serves `<service>::watching::…` functions; this layer finds them by id and asks them side by side. A call to several services answers what each gave and a `problems` entry for each that could not, so one service needing a sign-in never hides the rest.
 
 It also keeps the person's watch history in the engine. Services record plays into it as they happen, `watching::history::import` reads a service's own history into it, and a person corrects or forgets plays here. Each change is raised at most once as `watching::on-watch`.
 
 ## When to Use
 
-- "What's on my lists?" or "what was I watching?": `watching::lists::list`, then `watching::list-items::list` with a list's `service` and `id`.
+- "What's on my lists?" or "what was I watching?": `watching::lists::list`, then `watching::list-items::list` with the list's `service`, `account` and its `id` as `list`. A service may return lists from several accounts even when you named none.
 - A `cut_short` problem means that service had more: pass the answer's `next_cursors` back as `cursors`; that call reads on from those sources only. Empty `next_cursors` mean that no service that answered has more: stop, and never pass them back. An entry with no `cut_short` is a source that did not answer this time: read on from it later or drop it, never in a tight loop. `accounts` asks several accounts of one service (`{"plex": ["home", "parents"]}`).
 - "Anything new from what I follow?": `watching::releases::list` with `since`, newest first across services.
 - "Who or what am I subscribed to?": `watching::subscriptions::list`.
@@ -21,7 +21,7 @@ It also keeps the person's watch history in the engine. Services record plays in
 - "What should I watch now?": `watching::next::list`, with `most_seconds` for the time they have and `item_kinds`; choose from the facts it gives and say why.
 - "Is it out?", "do I have it on Plex?", "did I ask for it?": `watching::availability::get` with the whole item. `release`, `here` and `requests` are three answers, so say them apart. `not_found` is no proof: say where it was looked (`looked_in`), and that it may be there unmatched, more so when `looked_up` is false.
 - They asked somebody for a film or show elsewhere: `watching::requests::record` with `where`, after it was really asked; it asks nobody itself.
-- Put something on Watch Later or a watchlist in the service itself, or take it off: `watching::list-items::add` / `remove` with the list's id.
+- Put something on Watch Later or a watchlist in the service itself, or take it off: `watching::list-items::add` / `remove` with the list's `service`, `account` and its `id` as `list`.
 - "Where was I?" or "mark it watched": `watching::progress::get` / `set`, `watching::watched::set` (these change the service itself). Say it is done only when `check.holds` is `yes`: `no` means the service has it otherwise, `unknown` that it could not be read back.
 - "What did I watch last week?": `watching::history::list` with `since`, `until`, `service`, `finished`.
 - A play is wrong (wrong film, not finished, never happened): `watching::history::correct` or `forget`, which asks the person.
