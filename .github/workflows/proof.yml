@@ -1,0 +1,32 @@
+name: "#3846: the phone's undo, its test in a file of its own"
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+jobs:
+  web:
+    name: "#3846: the chat's tests, types, style, and red without the fix"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 874aa8ca28f9b19c291f6ae61ca573aac00236f8 && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: The chat's tests
+        working-directory: ade/web
+        run: pnpm exec vitest run src/components/chat src/lib/undo-offers
+      - name: Types, design lint, style
+        working-directory: ade/web
+        run: pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec biome check src/components/chat/ChatPanel.tsx src/components/chat/ChatPanel.phone.test.tsx
+      - name: Without the fix the new test fails, at its last line
+        working-directory: ade/web
+        run: |
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 289fb43f53bbd9f3396019b8a3e4a0c3e3be0b92 && git checkout -q FETCH_HEAD -- src/components/chat/ChatPanel.tsx
+          if NO_COLOR=1 pnpm exec vitest run src/components/chat/ChatPanel.phone.test.tsx > log.txt 2>&1; then cat log.txt; exit 1; fi
+          cat log.txt; L=$(grep -n "expect(chat()).toBeNull()" src/components/chat/ChatPanel.phone.test.tsx | tail -1 | cut -d: -f1); grep -q "ChatPanel.phone.test.tsx:$L:" log.txt && grep -q "1 failed (1)" log.txt
