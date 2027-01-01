@@ -51,7 +51,7 @@ jobs:
         run: |
           git init -q code && cd code
           git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-          rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+          rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
       - name: Workers with a page, as the release builds them
