@@ -27,6 +27,7 @@ const voiceCleanup = defineFunction({
   description: "Clean up a dictated text through iii's voice worker.",
   id: "voice::cleanup",
   input: Schema.Struct({
+    cleanup: Schema.Boolean,
     hints: Schema.optionalKey(Schema.Array(Schema.String)),
     text: Schema.String,
   }),
@@ -85,7 +86,9 @@ type Answer = Cleaned | { readonly refused: Refusal };
 
 const ask = (dictation: Dictation): Effect.Effect<Answer, never, IIIWorker> => {
   const { hints, text } = dictation;
-  return call(voiceCleanup, hints.length === 0 ? { text } : { hints, text }, {
+  // The app chose the model for it, so Voice's own switch, which is for its dictations, stays out of it.
+  const asked = { cleanup: true, text };
+  return call(voiceCleanup, hints.length === 0 ? asked : { ...asked, hints }, {
     timeout: CALL_TIMEOUT,
   }).pipe(
     // The failure may repeat the text, so only what kind it was is said.
