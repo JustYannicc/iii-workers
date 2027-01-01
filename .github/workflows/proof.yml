@@ -1,0 +1,174 @@
+name: Egress routes of the tailscale worker
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  worker:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: all tests of the worker
+            run: cargo test --locked --all-features --no-fail-fast
+          - name: the confined routes, none skipped on Linux
+            run: |
+              set -o pipefail
+              cargo test --locked --all-features confine -- --nocapture 2>&1 | tee "$RUNNER_TEMP/confine.log"
+              grep -q "test result: ok. [1-9]" "$RUNNER_TEMP/confine.log"
+              if grep -E "test result: FAILED|error: |skipped:" "$RUNNER_TEMP/confine.log"; then exit 1; fi
+          - name: format and clippy
+            run: |
+              cargo fmt --check
+              cargo clippy --locked --all-targets --all-features -- -D warnings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: e557ee02411abb7ece87a2474f7e0bc29f0ae506
+      FOLDER: tailscale
+      ALSO: secrets
+      SKIP_UI_BUILD: "1"
+      III_E2E_REQUIRE: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  page:
+    name: the page's tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMMIT: e557ee02411abb7ece87a2474f7e0bc29f0ae506
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" tailscale
+      - run: pnpm --dir tailscale/ui test
+  home:
+    name: the lists of functions that only read, in Home and the widgets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: e557ee02411abb7ece87a2474f7e0bc29f0ae506
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" home widgets
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --manifest-path crates/read-functions/Cargo.toml
+      - if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          cargo test --locked --manifest-path home/Cargo.toml lines | tee "$RUNNER_TEMP/home.log"
+          grep -q "every_function_of_the_repository_has_its_line_written_down ... ok" "$RUNNER_TEMP/home.log"
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --manifest-path widgets/Cargo.toml --lib --test broker --test permissions --test schemas
+  policy:
+    name: every test that reads iii-permissions.yaml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: e557ee02411abb7ece87a2474f7e0bc29f0ae506
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/policy.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh
+          bash "$RUNNER_TEMP/policy.sh"
+  mac:
+    name: a confined route stays down on macOS
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      COMMIT: e557ee02411abb7ece87a2474f7e0bc29f0ae506
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/JustYannicc/workers.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" tailscale
+      - working-directory: tailscale
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          set -o pipefail
+          cargo test --locked --test egress a_confined_route_stays_down | tee "$RUNNER_TEMP/mac.log"
+          grep -q "a_confined_route_stays_down_where_nothing_can_confine_it ... ok" "$RUNNER_TEMP/mac.log"
