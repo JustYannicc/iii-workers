@@ -195,6 +195,13 @@ export const editMrAnyLive = implement(editMrAny, (input) =>
   })
 );
 
+const willSquash = (
+  requested: boolean | undefined,
+  onMerge: boolean | null | undefined,
+  project: typeof Merges.Type
+) =>
+  requested === true || onMerge === true || project.squash_option === "always";
+
 const merging = ({
   account,
   checks,
@@ -266,10 +273,7 @@ const merging = ({
       now === checks || now === "passed",
       "other_checks"
     );
-    const squashes =
-      squash === true ||
-      squash_on_merge === true ||
-      there.squash_option === "always";
+    const squashes = willSquash(squash, squash_on_merge, there);
     const writesMessage = there.merge_method !== "ff" || squashes;
     const clean =
       writesMessage &&

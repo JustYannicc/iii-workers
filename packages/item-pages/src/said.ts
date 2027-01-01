@@ -12,6 +12,7 @@ export interface Answer {
     readonly id: string;
     readonly merge?: { readonly state: string } | undefined;
     readonly scope: string;
+    readonly waits_for?: string | null;
   };
   readonly late?: Late | undefined;
   readonly read_at: string;
@@ -27,7 +28,7 @@ export const saidIn = ({
   ...all
 }: Answer): Said => {
   const { can: ____, item, ...others } = all;
-  const { merge, ...row } = item;
+  const { merge, waits_for: _waitsFor, ...row } = item;
   return {
     rest: hashOf(JSON.stringify({ ...others, item: row })),
     // The service works it out anew whenever the target moves: not known is no news.

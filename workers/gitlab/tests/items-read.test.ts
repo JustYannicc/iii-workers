@@ -119,7 +119,9 @@ const readAs = async (there: There, id = ID) => {
   return { ...made, whole: result.success };
 };
 test("a single read names the rebase GitLab requires", async () => {
-  const { whole } = await readAs({ mr: detail({ detailedMergeStatus: "NEED_REBASE" }) });
+  const { whole } = await readAs({
+    mr: detail({ detailedMergeStatus: "NEED_REBASE" }),
+  });
   assert.equal(whole.item.waits_for, "behind");
 });
 

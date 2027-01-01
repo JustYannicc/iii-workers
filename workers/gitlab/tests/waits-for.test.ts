@@ -35,7 +35,8 @@ const rowOf = (example: (typeof cases)[number]) => {
     mergeRequestInteraction: { reviewState: reviews[review.state] },
   };
   const mr = mrNode(1, {
-    detailedMergeStatus: "behind" in example ? "NEED_REBASE" : status[merge.state],
+    detailedMergeStatus:
+      "behind" in example ? "NEED_REBASE" : status[merge.state],
     draft: state.category === "draft",
     headPipeline: { jobs: { count: jobs.length, nodes: jobs } },
     reviewers: review.state === "none" ? nodes() : nodes(reviewer),
@@ -60,7 +61,7 @@ for (const example of cases) {
 }
 
 test("only an open merge request can wait, even with a conflict", () => {
-  const { item } = cases[0];
+  const [{ item }] = cases;
   assert.equal(waitsFor({ ...item, kind: "issue" }), null);
   for (const category of ["closed", "merged"] as const) {
     assert.equal(

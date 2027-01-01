@@ -25,13 +25,25 @@ export const removesCredits = (
 ) => {
   // URL.host drops an explicit default port. Item hosts keep it.
   const url = URL.parse(webUrl);
-  const port = /^https?:\/\/[^/?#]+:(\d+)(?:[/?#]|$)/iu.exec(webUrl)?.[1];
-  const host = url && port ? `${url.hostname}:${port}` : url?.host;
-  if (!host || !repository) {
+  const port = /^https?:\/\/[^/?#]+:(?<port>\d+)(?:[/?#]|$)/iu.exec(webUrl)
+    ?.groups?.port;
+  const host =
+    url !== null && port !== undefined ? `${url.hostname}:${port}` : url?.host;
+  if (
+    host === undefined ||
+    host === "" ||
+    repository === undefined ||
+    repository === null ||
+    repository === ""
+  ) {
     return Effect.succeed(false);
   }
   const limit = "5 seconds";
-  return call(repositorySettings, { host, repository }, { timeout: limit }).pipe(
+  return call(
+    repositorySettings,
+    { host, repository },
+    { timeout: limit }
+  ).pipe(
     withoutCallsAgain,
     Effect.map((answer) => answer.remove_agent_credits),
     Effect.timeout(limit),
