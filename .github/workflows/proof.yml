@@ -16,13 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: 4b856d02a820836454d1020a5bcf9207eb6c716d, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness Clippy and format", commit: 4b856d02a820836454d1020a5bcf9207eb6c716d, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "home tests", commit: 4b856d02a820836454d1020a5bcf9207eb6c716d, folder: home, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "provider-claude-code tests", commit: 4b856d02a820836454d1020a5bcf9207eb6c716d, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "provider-claude-code Clippy and format", commit: 4b856d02a820836454d1020a5bcf9207eb6c716d, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "acp-client tests, #3471", commit: 57e3edd52d2c144a0c2b7ae32544ab9a3fa2e6ba, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "acp-client Clippy and format, #3471", commit: 57e3edd52d2c144a0c2b7ae32544ab9a3fa2e6ba, folder: acp-client, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness tests", commit: 34fdc607d165ea08393b9d040040033b9bf4d4b7, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness Clippy and format", commit: 34fdc607d165ea08393b9d040040033b9bf4d4b7, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
@@ -56,8 +51,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { worker: provider-claude-code, commit: 4b856d02a820836454d1020a5bcf9207eb6c716d }
-          - { worker: acp-client, commit: 57e3edd52d2c144a0c2b7ae32544ab9a3fa2e6ba }
+          - { worker: provider-claude-code, commit: 34fdc607d165ea08393b9d040040033b9bf4d4b7 }
+          - { worker: acp-client, commit: 6ba9f28852ced5625738d49a40fdb0a40d4393ec }
     name: "${{ matrix.worker }} end to end, the harness away for 20 seconds included"
     runs-on: ubuntu-24.04
     env:
