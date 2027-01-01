@@ -63,18 +63,29 @@ const LEVELS = JSON.stringify({
   object: "list",
 });
 
-const capabilities = (levels: readonly string[]) => {
+const effortsOf = (levels: readonly string[]) => {
   const effort = ["low", "medium", "high", "xhigh", "max"].map(
     (level) => `"${level}":{"supported":${levels.includes(level)}}`
   );
-  return `,"capabilities":{"effort":{"supported":true,${effort.join(",")}},"thinking":{"supported":true,"types":{"adaptive":{"supported":true}}}}`;
+  return `"effort":{"supported":true,${effort.join(",")}},"thinking":{"supported":true,"types":{"adaptive":{"supported":true}}}`;
 };
+const PICTURES = '"image_input":{"supported":true}';
+const withCapabilities = (row: string, ...fields: string[]) =>
+  `${row.slice(0, -1)},"capabilities":{${fields.join(",")}}}`;
 const withLevels = (row: string, levels: readonly string[]) =>
-  `${row.slice(0, -1)}${capabilities(levels)}}`;
+  withCapabilities(row, effortsOf(levels), PICTURES);
+/** What a list says when the proxy tells no levels. */
+const WITHOUT_LEVELS = listOf(
+  withCapabilities(OPUS, PICTURES),
+  withCapabilities(SONNET, PICTURES),
+  withCapabilities(HAIKU, PICTURES),
+  STATED,
+  ...OTHERS
+);
 const EDITED = listOf(
   withLevels(OPUS, ["low", "medium", "high", "xhigh", "max"]),
   withLevels(SONNET, ["low", "high"]),
-  HAIKU,
+  withCapabilities(HAIKU, PICTURES),
   STATED,
   ...OTHERS
 );
@@ -173,7 +184,7 @@ const setUp = async (list: Answer, levels: Answer = answerWith(LEVELS)) => {
   };
 };
 
-test("an Anthropic model list states the effort levels the proxy knows, and nothing else in it changes", async () => {
+test("an Anthropic model list states pictures and the effort levels the proxy knows, and nothing else in it changes", async () => {
   const { ask, close, facts, reads } = await setUp(answerWith(LIST));
   try {
     const answer = await ask();
@@ -337,14 +348,14 @@ test.each<{ what: string; levels: Answer }>([
     what: "never ends",
   },
 ])(
-  "the list comes back untouched when the read of the levels $what",
+  "the list still says that Claude takes pictures when the read of the levels $what",
   async ({ levels }) => {
     const { ask, close, facts } = await setUp(answerWith(LIST), levels);
     try {
       const answer = await ask();
-      assert.equal(answer.body.toString(), LIST);
+      assert.equal(answer.body.toString(), WITHOUT_LEVELS);
       assert.equal(answer.status, 200);
-      assert.equal(answer.headers.etag, '"as-sent"');
+      assert.equal(answer.headers.etag, undefined);
       await until("the turn's facts", () => facts.length === 1);
       assert.equal(facts[0]?.outcome, "completed");
     } finally {
@@ -352,6 +363,31 @@ test.each<{ what: string; levels: Answer }>([
     }
   }
 );
+
+test.each([
+  ["claude-opus-5-6", true],
+  ["claude-haiku-4-5-20251001", true],
+  ["claude-opus-4-20250514", true],
+  ["claude-of-a-new-line-6", true],
+  ["claude-30-later", true],
+  ["claude-3-7-sonnet-20250219", false],
+  ["claude-3-5-haiku-20241022", false],
+  ["claude-2.1", false],
+  ["claude-v1", false],
+  ["claude-instant-1.2", false],
+] as const)("%s is said to take pictures: %s", async (id, isSaid) => {
+  const row = JSON.stringify({ id, owned_by: "anthropic" });
+  const { ask, close } = await setUp(answerWith(listOf(row)));
+  try {
+    const answer = await ask();
+    assert.equal(
+      answer.body.toString(),
+      listOf(isSaid ? withCapabilities(row, PICTURES) : row)
+    );
+  } finally {
+    close();
+  }
+});
 
 test("levels are read once for a key and a list, again after a minute or a change, and never for another key", async () => {
   const { answers, ask, close, pass, reads } = await setUp(answerWith(LIST));
@@ -363,7 +399,7 @@ test("levels are read once for a key and a list, again after a minute or a chang
     // Another key gets nothing the first one's read found.
     answers.levels = answerWith(OPENAI_LIST);
     const other = await ask({ ...ANTHROPIC, "x-api-key": "another-key" });
-    assert.equal(other.body.toString(), LIST);
+    assert.equal(other.body.toString(), WITHOUT_LEVELS);
     assert.equal(reads.length, 2);
     assert.equal(reads[1]?.headers["x-api-key"], "another-key");
 
@@ -399,7 +435,7 @@ test.each<{ what: string; levels: Answer }>([
       await ask();
       answers.levels = answerWith(LEVELS);
       const soon = await ask();
-      assert.equal(soon.body.toString(), LIST);
+      assert.equal(soon.body.toString(), WITHOUT_LEVELS);
       assert.equal(reads.length, 1);
       pass(10_000);
       const later = await ask();
