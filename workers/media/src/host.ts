@@ -4,10 +4,11 @@
 // the settings on purpose: a setting can be changed by anyone who may call configuration::set,
 // and these decide what runs on the host.
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 import { Config, Context, Effect, Layer, Schema } from "effect";
 
-import { defaultRouteOf } from "./network.ts";
+import { defaultRouteOf, notHeld } from "./network.ts";
 import type { Route } from "./network.ts";
 
 export class Host extends Context.Service<
@@ -17,6 +18,8 @@ export class Host extends Context.Service<
     readonly containerCommand: string;
     /** MEDIA_CONTAINER_ARGS: the network of each job's guard container (network.ts, guardNetwork). */
     readonly containerArgs: readonly string[];
+    /** The host guard's socket folder, empty for a guard container per job. */
+    readonly guardSocketDir: string;
     /** The host's default route as it is now, read each time it is asked. */
     readonly route: Effect.Effect<Route>;
     /** The image with yt-dlp, ffmpeg and whisper.cpp. */
@@ -35,6 +38,7 @@ export const HOST_DEFAULTS: Host["Service"] = {
   concurrency: 2,
   containerArgs: [],
   containerCommand: "podman",
+  guardSocketDir: "",
   route: Effect.succeed({ known: false }),
   dataDir: "data/media",
   mediaImage: "localhost/media:1",
@@ -48,11 +52,31 @@ const Args = Schema.fromJsonString(Schema.Array(Schema.String));
 export const hostLive = Layer.effect(
   Host,
   Effect.gen(function* readHost() {
-    const args = yield* text("MEDIA_CONTAINER_ARGS", "[]");
+    const guardSocketDir = yield* text("MEDIA_GUARD_SOCKET_DIR", "");
+    const allowPrivateAddresses = yield* Config.Boolean(
+      "MEDIA_ALLOW_PRIVATE_ADDRESSES"
+    ).pipe(Config.withDefault(HOST_DEFAULTS.allowPrivateAddresses));
+    if (guardSocketDir !== "") {
+      if (!path.isAbsolute(guardSocketDir) || guardSocketDir.includes(":")) {
+        return yield* Effect.die(
+          new Error(
+            "MEDIA_GUARD_SOCKET_DIR must be an absolute folder path without a colon."
+          )
+        );
+      }
+      if (allowPrivateAddresses) {
+        return yield* Effect.die(
+          new Error(
+            "MEDIA_GUARD_SOCKET_DIR cannot be used with MEDIA_ALLOW_PRIVATE_ADDRESSES=true because the host's guard always refuses private addresses."
+          )
+        );
+      }
+    }
+    const args =
+      guardSocketDir === "" ? yield* text("MEDIA_CONTAINER_ARGS", "[]") : "[]";
     return {
-      allowPrivateAddresses: yield* Config.Boolean(
-        "MEDIA_ALLOW_PRIVATE_ADDRESSES"
-      ).pipe(Config.withDefault(HOST_DEFAULTS.allowPrivateAddresses)),
+      allowPrivateAddresses,
+      guardSocketDir,
       concurrency: Math.max(
         1,
         yield* Config.Int("MEDIA_CONCURRENCY").pipe(
@@ -86,3 +110,9 @@ export const hostLive = Layer.effect(
     };
   }).pipe(Effect.orDie)
 );
+
+// The host owns a shared guard's network. Its refusal is checked separately for links.
+export const networkProblem = (host: Host["Service"]) =>
+  host.guardSocketDir === ""
+    ? host.route.pipe(Effect.map((route) => notHeld(host.containerArgs, route)))
+    : Effect.succeed(null);

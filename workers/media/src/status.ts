@@ -5,8 +5,7 @@ import { Effect } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 
 import { onJob, status } from "./contracts.ts";
-import { Host } from "./host.ts";
-import { notHeld } from "./network.ts";
+import { Host, networkProblem } from "./host.ts";
 import { webHead } from "./redirects.ts";
 import { settings } from "./settings.ts";
 import { Storage } from "./storage.ts";
@@ -44,7 +43,7 @@ export const statusLive = implement(status, () =>
         : { ...checked, note: web, ready: false };
     // A strict transcript, the one the reader asks for, starts only on a held network.
     const host = yield* Host;
-    const loose = notHeld(host.containerArgs, yield* host.route);
+    const loose = yield* networkProblem(host);
     const stored = yield* storage.check(current.bucket);
     // Files need both: say each one that is missing.
     const missing = [container, stored].filter((each) => !each.ready);

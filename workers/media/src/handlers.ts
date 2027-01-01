@@ -20,12 +20,12 @@ import {
   TranscriptDone,
 } from "./contracts.ts";
 import type { Working } from "./contracts.ts";
-import { Host } from "./host.ts";
+import { checkHostGuard } from "./guard-check.ts";
+import { Host, networkProblem } from "./host.ts";
 import { Jobs } from "./jobs.ts";
 import type { FunctionJobs } from "./jobs.ts";
 import { Store } from "./kept.ts";
 import type { Shelf } from "./kept.ts";
-import { notHeld } from "./network.ts";
 import { Progress } from "./progress.ts";
 import { onLogs } from "./redact.ts";
 import { settings } from "./settings.ts";
@@ -59,7 +59,11 @@ interface Asked<A extends { readonly cached: boolean }, R> {
   readonly jobs: FunctionJobs<A>;
   readonly id: string;
   readonly subject: string;
-  readonly input: { readonly wait_seconds?: number; readonly fresh?: boolean };
+  readonly input: {
+    readonly link?: string;
+    readonly wait_seconds?: number;
+    readonly fresh?: boolean;
+  };
   readonly schema: Schema.Codec<A, unknown>;
   readonly keepHours: number;
   readonly shelf: Shelf;
@@ -114,6 +118,23 @@ const answer = <A extends { readonly cached: boolean }, R>(
       ) {
         log.set({ media: { cached: true, status: "done" } });
         return { ...kept, cached: true };
+      }
+      if (input.link !== undefined) {
+        const { guardSocketDir } = yield* Host;
+        if (guardSocketDir !== "") {
+          // Refuse before registering a job, even when the caller will not wait for it.
+          yield* checkHostGuard(guardSocketDir).pipe(
+            Effect.mapError(
+              (message) =>
+                new MediaFailed({
+                  message,
+                  reason: "unavailable",
+                  steps: [],
+                  subject,
+                })
+            )
+          );
+        }
       }
       ({ job: found, started } = yield* jobs.start<R>({
         function: fn,
@@ -244,10 +265,7 @@ export const transcriptLive = implement(transcript, (input) =>
     const host = yield* Host;
     // yt-dlp follows redirects and opens addresses after the worker's check: a strict read starts
     // only where the guard's network keeps those off this host and its private networks.
-    const loose =
-      input.strict === true
-        ? notHeld(host.containerArgs, yield* host.route)
-        : null;
+    const loose = input.strict === true ? yield* networkProblem(host) : null;
     if (loose !== null) {
       return yield* new MediaFailed({
         message: `A strict transcript starts no job here: ${loose}, so the media guard could reach this host or its private networks. Hold the guard's container to the internet in MEDIA_CONTAINER_ARGS (README, Network).`,
