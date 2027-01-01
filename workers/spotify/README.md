@@ -65,7 +65,7 @@ Every function takes `account`, the name of a connected Spotify account, and use
 | `spotify::playback::shuffle`, `repeat`, `volume` | Shuffle on or off; repeat `off`, `track` or `context`; volume 0 to 100 | yes |
 | `spotify::playback::seek` | Jumps to a place in what plays | yes |
 | `spotify::playback::transfer` | Moves playback to another device | yes |
-| `spotify::queue::get` | What plays now and what comes next |  |
+| `spotify::queue::get` | What plays now and what comes next. `left_out` counts null entries and `missing_positions` gives their positions in the original queue, starting at 0 for the next item. |  |
 | `spotify::queue::add` | Adds a track or episode to the queue | yes |
 | `spotify::library::save` | Saves up to 40 tracks, albums, shows or episodes | yes |
 | `spotify::library::remove` | Takes up to 40 of them out, each with its name; when they were saved is lost (**asks**) | yes |

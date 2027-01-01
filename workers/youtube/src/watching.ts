@@ -35,11 +35,11 @@ import { settings } from "./settings.ts";
 import {
   itemOfEntry,
   itemOfVideo,
+  LikedVideos,
   listOfPlaylist,
   Playlists,
   playlistUrl,
-  Videos,
-  videoIdOf,
+  usableId,
   withDetails,
 } from "./shapes.ts";
 
@@ -139,6 +139,17 @@ export const listsLive = implement(
     }).pipe(forLayer(account))
 );
 
+/** What a page says of the entries that came without a video id; nothing when all had one. */
+const withoutId = (count: number) =>
+  count === 0
+    ? {}
+    : {
+        incomplete: {
+          code: "unreadable",
+          reason: `${count} playlist ${count === 1 ? "entry" : "entries"} on this page came without a video id.`,
+        },
+      };
+
 export const listItemsLive = implement(
   watching.listItems,
   ({ account, cursor, limit, list }) =>
@@ -160,16 +171,24 @@ export const listItemsLive = implement(
             pageToken: cursor,
             part: "snippet,contentDetails",
           },
-          Videos
+          LikedVideos
         );
+        const videos = liked.items.flatMap(({ id, ...rest }) =>
+          id === undefined || id === "" ? [] : [{ ...rest, id }]
+        );
+        const unusable = liked.items.length - videos.length;
         log.set({
-          youtube: { entries: liked.items.length, list: "liked", units: 2 },
+          youtube: {
+            entries: liked.items.length,
+            list: "liked",
+            unusable,
+            units: 2,
+          },
         });
         return {
           account: yield* accountUsed(account),
-          entries: liked.items.map((video): Entry => ({
-            item: itemOfVideo(video),
-          })),
+          entries: videos.map((video): Entry => ({ item: itemOfVideo(video) })),
+          ...withoutId(unusable),
           next_cursor: liked.nextPageToken ?? null,
         };
       }
@@ -178,30 +197,31 @@ export const listItemsLive = implement(
         maxResults,
         pageToken: cursor,
       });
-      const ids = page.items.flatMap((entry) => videoIdOf(entry) ?? []);
+      const readable = page.items.flatMap((entry) => {
+        const id = usableId(entry);
+        return id === undefined ? [] : [{ entry, id }];
+      });
+      const unusable = page.items.length - readable.length;
+      const ids = readable.map(({ id }) => id);
       // Length and live state are not on a playlist's entries: one more unit per 50.
       const details = yield* videosById(account, ids, concurrency);
       log.set({
         youtube: {
           entries: page.items.length,
           list: "playlist",
+          unusable,
           units: 1 + Math.ceil(ids.length / 50),
         },
       });
       return {
         account: yield* accountUsed(account),
-        entries: page.items.flatMap((entry): Entry[] => {
-          const id = videoIdOf(entry);
-          if (id === undefined) {
-            return [];
-          }
+        entries: readable.map(({ entry, id }): Entry => {
           const item = withDetails(itemOfEntry(entry, id), details.get(id));
-          return [
-            entry.snippet.publishedAt === undefined
-              ? { item }
-              : { added_at: entry.snippet.publishedAt, item },
-          ];
+          return entry.snippet.publishedAt === undefined
+            ? { item }
+            : { added_at: entry.snippet.publishedAt, item };
         }),
+        ...withoutId(unusable),
         next_cursor: page.nextPageToken ?? null,
       };
     }).pipe(forLayer(account))

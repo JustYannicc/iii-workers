@@ -28,6 +28,7 @@ import {
   itemOfEntry,
   Subscriptions,
   subscriptionOf,
+  usableId,
   withDetails,
 } from "./shapes.ts";
 import { walkUploads } from "./walk.ts";
@@ -142,12 +143,6 @@ const forget = (name: string) =>
 
 const publishedAt = (entry: PlaylistItemAnswer) =>
   Date.parse(entry.contentDetails?.videoPublishedAt ?? "");
-
-/** An entry's video, by the first place that names one; an empty name is none. */
-const usableId = ({ contentDetails, snippet }: PlaylistItemAnswer) =>
-  [contentDetails?.videoId, snippet.resourceId?.videoId].find(
-    (id) => id !== undefined && id !== ""
-  );
 
 /**
  * An entry that may be of the period, without the id or the time it takes to give it. Only the

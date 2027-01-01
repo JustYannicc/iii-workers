@@ -178,7 +178,7 @@ export const search = defineFunction({
 export const getVideos = defineFunction({
   ...reads,
   description:
-    "Details of up to 50 videos by id: title, channel, length, whether live, and how the person rated each.",
+    "Details of up to 50 videos by id: title, channel, length, whether live, and the person's rating when known.",
   error: Failure,
   id: "youtube::videos::get",
   input: Schema.Struct({
@@ -189,7 +189,19 @@ export const getVideos = defineFunction({
     ),
   }),
   output: Schema.Struct({
-    videos: Schema.Array(Schema.Struct({ item: Item, rating: Rating })),
+    missing_ids: Schema.Array(VideoId).annotate({
+      description:
+        "Requested ids for which YouTube returned no video, in request order.",
+    }),
+    videos: Schema.Array(
+      Schema.Struct({
+        item: Item,
+        rating: optional(
+          Rating,
+          "How the person rated this video, omitted when YouTube gave no answer."
+        ),
+      })
+    ),
   }),
 });
 

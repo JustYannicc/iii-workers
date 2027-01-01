@@ -106,7 +106,9 @@ export const SearchAnswer = Schema.Struct({
 export const RatingAnswer = Schema.Struct({
   items: Schema.Array(
     Schema.Struct({
-      rating: Schema.Literals(["like", "dislike", "none", "unspecified"]),
+      rating: Schema.optionalKey(
+        Schema.Literals(["like", "dislike", "none", "unspecified"])
+      ),
       videoId: Schema.String,
     })
   ).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -191,7 +193,13 @@ export const itemOfVideo = (video: VideoAnswer): Item => {
   };
 };
 
-/** The video on a playlist item; undefined for an entry without one. */
+/** An entry's video, by the first place that names one; an empty name is none. */
+export const usableId = ({ contentDetails, snippet }: PlaylistItemAnswer) =>
+  [contentDetails?.videoId, snippet.resourceId?.videoId].find(
+    (id) => id !== undefined && id !== ""
+  );
+
+/** The upload poll uses the first id present, even when it is empty. */
 export const videoIdOf = (entry: PlaylistItemAnswer) =>
   entry.contentDetails?.videoId ?? entry.snippet.resourceId?.videoId;
 
@@ -288,7 +296,10 @@ export const emptyButNot = (answer: {
   readonly pageInfo?: { readonly totalResults?: number };
 }) => answer.items.length === 0 && (answer.pageInfo?.totalResults ?? 0) > 0;
 
-export const Videos = pageOf(VideoAnswer);
+/** Liked videos. One without an id must not cost the others on its page. */
+export const LikedVideos = pageOf(
+  Schema.Struct({ ...VideoAnswer.fields, id: text })
+);
 export const Playlists = pageOf(PlaylistAnswer);
 export const PlaylistItems = pageOf(PlaylistItemAnswer);
 export const Subscriptions = pageOf(SubscriptionAnswer);

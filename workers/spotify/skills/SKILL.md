@@ -57,7 +57,7 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - `spotify::playback::seek` — jump to a place in what plays.
 - `spotify::playback::shuffle` / `spotify::playback::repeat` / `spotify::playback::volume` — shuffle on or off; repeat off, track or context; a device's volume.
 - `spotify::playback::transfer` — move playback to another device.
-- `spotify::queue::get` / `spotify::queue::add` — what comes next; add a track or episode to it.
+- `spotify::queue::get` / `spotify::queue::add` — read the queue or add a track or episode. When `left_out` is positive, allow for gaps at `missing_positions` when reporting the order (0 is next).
 - `spotify::library::save` / `spotify::library::remove` — save tracks, albums, shows or episodes, or take them out.
 - `spotify::library::check` — which things are saved, and which artists are followed.
 - `spotify::saved-tracks::list` / `spotify::saved-albums::list` / `spotify::saved-shows::list` / `spotify::saved-episodes::list` — what the person saved.
