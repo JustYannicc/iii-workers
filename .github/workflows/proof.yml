@@ -8,7 +8,7 @@ permissions:
 # L0 is main; each layer below is one commit that stands on it, L12 stands on L11.
 env:
   L0: 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
-  L16: 8105413afb8bb72e2d2136bd5bfaeeeb25d58d85
+  L16: c142aa69151b074fdcc9762cc868dc4f81862ea4
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
@@ -31,6 +31,7 @@ jobs:
         include:
           - { name: provider-claude-code, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
           - { name: checks, layers: "16", kind: checks }
+          - { name: with-the-real-claude-code, layers: "16", kind: real }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -207,6 +208,13 @@ jobs:
             done
           }
           linted() { for name in $CRATES; do lint "$name"; done; }
+          real() {
+            npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/cli" @anthropic-ai/claude-code@latest
+            export CLAUDE_CODE_REAL_BIN="$RUNNER_TEMP/cli/node_modules/.bin/claude" III_ENGINE_WS_URL=ws://127.0.0.1:9 III_URL=ws://127.0.0.1:9
+            echo "Claude Code $("$CLAUDE_CODE_REAL_BIN" --version)"
+            step "the stream with the real Claude Code" crate provider-claude-code cargo test --locked --lib cli::link::real_tests:: -- --ignored --test-threads=1
+            if ! grep -Eq '^test result: ok\. 5 passed' "$out"; then echo "RESULT L16 real: FAILED, not all five ran"; failed=1; fi
+          }
           evals() {
             lint eval
             step "eval tests" crate eval cargo test --locked --lib --bins
