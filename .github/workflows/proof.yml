@@ -18,7 +18,7 @@ jobs:
           - { what: what reads the permissions, dir: ".", engine: "no", run: "bash $RUNNER_TEMP/policy.sh && scripts/check-terminology.sh" }
     env: { III_TEST_ENGINE_PORT: any }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5eb06caee58bce98823bac02c2103923b6566f52 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6f7e3783c2e815d06619dc9aea9716f2af536bc0 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the tools, the pages and the engine
