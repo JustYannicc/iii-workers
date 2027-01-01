@@ -1,7 +1,7 @@
-name: The account checks on a real engine
+name: Chats without a project
 on:
   push:
-    branches: ["proof/account-engine-test"]
+    branches: ["proof/**"]
 permissions:
   contents: read
   actions: read
@@ -9,11 +9,13 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 5
       matrix:
         include:
-          - { name: "engine 0.28.0: github", folder: github, commit: 8a9ff25d4bda75c78758032247c7d7ea8f0ff3d9, also: "ide", engine: "0.28.0", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && export III_IDE_BIN=$GITHUB_WORKSPACE/ide/target/debug/ide III_E2E_REQUIRE=1 && cargo test --locked --all-features --no-fail-fast && for n in 1 2 3 4 5; do cargo test --locked --lib relay::engine_tests || exit 1; done" }
-          - { name: "engine 0.27.0: github", folder: github, commit: 8a9ff25d4bda75c78758032247c7d7ea8f0ff3d9, also: "ide", engine: "0.27.0", run: "export III_IDE_BIN=$GITHUB_WORKSPACE/ide/target/debug/ide III_E2E_REQUIRE=1 && for n in 1 2 3; do cargo test --locked --lib relay::engine_tests || exit 1; done" }
+          - { name: "harness: lint", folder: harness, commit: cc5bd0cdeeb6e7a3304cacaf2b719767dbd8d84e, also: "", engine: "0.28.2", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness: tests", folder: harness, commit: cc5bd0cdeeb6e7a3304cacaf2b719767dbd8d84e, also: "", engine: "0.28.2", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "memory", folder: memory, commit: cc5bd0cdeeb6e7a3304cacaf2b719767dbd8d84e, also: "", engine: "0.28.2", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "session-manager", folder: session-manager, commit: cc5bd0cdeeb6e7a3304cacaf2b719767dbd8d84e, also: "", engine: "0.28.2", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -27,6 +29,9 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - run: sudo apt-get install -y ripgrep
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
@@ -59,7 +64,29 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
       - name: Run it
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: style of the changed files, run: "pnpm exec biome check --diagnostic-level=error src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/NewChatDialog.tsx src/components/projects/useTurnIntoProject.test.tsx src/components/projects/useTurnIntoProject.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationRow.tsx src/components/sidebar/ConversationSidebar.chat-projects.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/FolderHoverCard.tsx src/hooks/use-conversations.meta.test.tsx src/hooks/use-conversations.new-draft.test.tsx src/hooks/use-conversations.projects.test.ts src/hooks/use-conversations.test.ts src/hooks/use-conversations.ts src/hooks/use-shared-folders.test.tsx src/hooks/use-shared-folders.ts src/lib/sessions/api.ts src/lib/turn-into-project.test.ts src/lib/turn-into-project.ts src/lib/working-dir.test.ts src/lib/working-dir.ts" }
+          - { name: tests 1, run: "pnpm exec vitest run --shard=1/5" }
+          - { name: tests 2, run: "pnpm exec vitest run --shard=2/5" }
+          - { name: tests 3, run: "pnpm exec vitest run --shard=3/5" }
+          - { name: tests 4, run: "pnpm exec vitest run --shard=4/5" }
+          - { name: tests 5, run: "pnpm exec vitest run --shard=5/5" }
+    name: ${{ matrix.part.name }}
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git cc5bd0cdeeb6e7a3304cacaf2b719767dbd8d84e && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.part.run }}
+        working-directory: ade/web
