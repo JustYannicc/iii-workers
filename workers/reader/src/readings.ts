@@ -2,6 +2,8 @@
 // a caller that stops waiting leaves it running, and the next call for the same link finds it.
 // Each read is one wide event of its own (`reader.read`), in the trace of the call that started
 // it, with every step it took; its session (`reading`, see session.ts) is closed with how it ended.
+import { randomUUID } from "node:crypto";
+
 import { makeJobs, newProgress } from "container-job/jobs";
 import type { Job as RecordOf } from "container-job/jobs";
 import { Context, Duration, Effect, Layer } from "effect";
@@ -99,9 +101,10 @@ export const readingsLive = Layer.effect(
       const progress: ReadingProgress = {
         ...newProgress(),
         kind: options.kind,
+        readId: randomUUID(),
       };
       const fields = (seconds: number) => ({
-        id: options.id,
+        id: progress.readId,
         kind: progress.kind,
         link: onLogs(options.link),
         seconds,
@@ -124,6 +127,7 @@ export const readingsLive = Layer.effect(
             const kept: Kept = {
               link: options.link,
               readAt: new Date().toISOString(),
+              readId: progress.readId,
               reading,
               steps: [...progress.steps],
             };
@@ -144,7 +148,7 @@ export const readingsLive = Layer.effect(
                 warnings: kept.reading.warnings.length,
               },
             });
-            yield* closeSession(options.id, {
+            yield* closeSession(progress.readId, {
               ...ended,
               kind: kept.reading.kind,
               outcome: "success",
@@ -172,7 +176,7 @@ export const readingsLive = Layer.effect(
             });
             const ended = { kind: progress.kind, seconds };
             yield* closeSession(
-              options.id,
+              progress.readId,
               stopped
                 ? { ...ended, outcome: "stopped" }
                 : { ...ended, outcome: "failure", reason: failure.reason }

@@ -105,7 +105,7 @@ const Done = Schema.Struct({
   duration_seconds: Schema.NullOr(Schema.Finite),
   id: Schema.String.annotate({
     description:
-      "Names this read in the worker's logs. Not an input to anything.",
+      "Random id shared by callers of this read. Reading the link anew gives a new id.",
   }),
   kind: Kind.annotate({
     description:
@@ -172,7 +172,7 @@ const Working = Schema.Struct({
   hint: Schema.String.annotate({ description: "What to do next." }),
   id: Schema.String.annotate({
     description:
-      "Names this read in the worker's logs. Not an input to anything.",
+      "Random id shared by callers of this read. Reading the link anew gives a new id.",
   }),
   kind: Schema.NullOr(Kind),
   link: Schema.String,

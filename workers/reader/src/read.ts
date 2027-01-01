@@ -1,5 +1,7 @@
 // reader::read: find or start the read for a link, wait as long as the caller allows, and answer
 // with the part of the text that was asked for, or with what the reader is doing.
+import { randomUUID } from "node:crypto";
+
 import { waitFor, working } from "container-job/jobs";
 import { Deferred, Duration, Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
@@ -25,7 +27,6 @@ const FRESH = Duration.minutes(1);
 const done = (
   kept: Kept,
   input: typeof read.input.Type,
-  id: string,
   cached: boolean,
   current: ReaderSettings
 ): Done => {
@@ -42,7 +43,7 @@ const done = (
     complete: reading.complete,
     description: reading.description,
     duration_seconds: reading.durationSeconds,
-    id,
+    id: kept.readId ?? randomUUID(),
     kind: reading.kind,
     language: reading.language,
     link: input.link,
@@ -74,6 +75,7 @@ const summary = (answer: Done) => ({
   cached: answer.cached,
   chars: answer.text.length,
   complete: answer.complete,
+  id: answer.id,
   kind: answer.kind,
   status: "done",
   total_chars: answer.total_chars,
@@ -101,7 +103,7 @@ export const readLive = implement(read, (input) =>
     const to = route(given, current.mediaSites);
     const id = readingId(subjectOf(to));
     const fresh = input.fresh === true;
-    log.set({ reader: { fresh, id, link: onLogs(input.link), way: to.way } });
+    log.set({ reader: { fresh, link: onLogs(input.link), way: to.way } });
 
     if (fresh) {
       // A failure is tried again only once it is this old: a caller looping on fresh must not
@@ -119,7 +121,7 @@ export const readLive = implement(read, (input) =>
         ? undefined
         : Option.getOrUndefined(yield* store.get(id));
       if (kept !== undefined && stillGood(kept, current)) {
-        const answer = done(kept, input, id, true, current);
+        const answer = done(kept, input, true, current);
         log.set({ reader: summary(answer) });
         return answer;
       }
@@ -137,13 +139,15 @@ export const readLive = implement(read, (input) =>
       }));
     }
     const running = found;
+    const { readId } = running.progress;
+    log.set({ reader: { id: readId } });
     const endedBefore = Deferred.isDoneUnsafe(running.result);
     if (!endedBefore) {
       // This call asked for a read that is under way: it is part of that read's session.
-      yield* readingSession.set(id, {
+      yield* readingSession.set(readId, {
         reader: { link: onLogs(input.link), way: to.way },
       });
-      yield* readingSession.add(id, { reader: { calls: 1 } });
+      yield* readingSession.add(readId, { reader: { calls: 1 } });
     }
     const waited = yield* waitFor(
       running,
@@ -174,6 +178,7 @@ export const readLive = implement(read, (input) =>
     if (Option.isNone(waited)) {
       const answer: Working = {
         ...working(running),
+        id: readId,
         kind: running.progress.kind,
         link: input.link,
         hint: "Still reading. Call reader::read again now with the same link: it waits for this same read and returns the text when it is there. Do not pass fresh.",
@@ -188,7 +193,7 @@ export const readLive = implement(read, (input) =>
       });
       return answer;
     }
-    const answer = done(waited.value, input, id, endedBefore, current);
+    const answer = done(waited.value, input, endedBefore, current);
     log.set({ reader: { ...summary(answer), started, steps: answer.steps } });
     return answer;
   })
