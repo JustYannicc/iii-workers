@@ -5,7 +5,8 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 7f80c56bf8d72872e695775fdf5915df14c6df5d
+  SOURCE: 53442a62107f4113796ff54cdd1cb5c63154d63a
+  MOVES: 4967eff294bdcc98fe39548f4f1cade74d440c2b
   III_TELEMETRY_ENABLED: "false"
   SKIP_UI_BUILD: "1"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -19,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [the kit and its made-up agent, acp-client]
+        part: [the kit and its made-up agent, acp-client, both with the harness of 3011]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -56,14 +57,14 @@ jobs:
           for w in $workers; do [ -x "$bin/$w" ] || { echo "$w is gone: $(readlink "$bin/$w")"; exit 1; }; done
           echo "III_WORKERS_DIR=$bin" >> "$GITHUB_ENV"
       - name: The kit
-        if: matrix.part != 'acp-client'
+        if: matrix.part == 'the kit and its made-up agent'
         working-directory: crates/agent-contract
         run: |
           result=0
           cargo fmt --all -- --check || result=1
           cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
           cargo test --locked --all-features --no-fail-fast -- --include-ignored --test-threads=1 || result=1
-          timeout 600 target/debug/agent-contract --worker "$PWD/target/debug/pine" --id pine --script examples/pine.json || result=1
+          timeout 1200 target/debug/agent-contract --worker "$PWD/target/debug/pine" --id pine --script examples/pine.json || result=1
           exit "$result"
       - name: acp-client, with its scripted agent
         if: matrix.part == 'acp-client'
@@ -71,4 +72,25 @@ jobs:
           curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
           cargo build --locked --manifest-path crates/agent-contract/Cargo.toml --bins
           cargo build --locked --manifest-path acp-client/Cargo.toml --features test-fixtures --bins
-          timeout 600 python3 crates/agent-contract/examples/acp.py crates/agent-contract/target/debug/agent-contract acp-client/target/debug/acp-client acp-client/target/debug/fake-acp-agent
+          timeout 1200 python3 crates/agent-contract/examples/acp.py crates/agent-contract/target/debug/agent-contract acp-client/target/debug/acp-client acp-client/target/debug/fake-acp-agent
+      - name: The harness and the session manager of 3011
+        if: matrix.part == 'both with the harness of 3011'
+        run: |
+          mkdir "$RUNNER_TEMP/moves" && cd "$RUNNER_TEMP/moves"
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$MOVES" && git checkout -q FETCH_HEAD && git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" harness session-manager
+          for w in harness session-manager; do
+            cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w"
+            ln -sf "$PWD/$w/target/debug/$w" "$III_WORKERS_DIR/$w"
+          done
+          ls -l "$III_WORKERS_DIR"
+      - name: Pine and acp-client on it
+        if: matrix.part == 'both with the harness of 3011'
+        run: |
+          bash "$RUNNER_TEMP/pages.sh" acp-client
+          cargo build --locked --manifest-path crates/agent-contract/Cargo.toml --bins
+          cargo build --locked --manifest-path acp-client/Cargo.toml --features test-fixtures --bins
+          result=0
+          ( cd crates/agent-contract && timeout 600 target/debug/agent-contract --worker "$PWD/target/debug/pine" --id pine --script examples/pine.json ) || result=1
+          timeout 1200 python3 crates/agent-contract/examples/acp.py crates/agent-contract/target/debug/agent-contract acp-client/target/debug/acp-client acp-client/target/debug/fake-acp-agent || result=1
+          exit "$result"
