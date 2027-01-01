@@ -1,12 +1,9 @@
-import { request } from "connect/contracts";
-import { asSent, withConnect } from "connect/testing";
+import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 // The worker's functions with connect standing in, answered either by a fixed Google answer or by
 // the in-memory fake of Google Slides (live/fake.ts), which refuses a request Google would refuse.
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
-import { implement, serve, testLayer } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
 
 import fake from "../live/fake.ts";
 import { functions } from "../src/functions.ts";
@@ -25,7 +22,7 @@ export const imageHost = (bytes: Uint8Array) => {
   return { fetched, host };
 };
 
-const served = (
+export const served = (
   limits: Partial<Record<keyof typeof DEFAULTS, number>>,
   images: Layer.Layer<never> = Layer.empty
 ) =>
@@ -52,28 +49,12 @@ export const slides = (
 /** As `slides`, and every wide event the calls wrote. */
 export const watched = (answer: (sent: Sent) => Answer = google) => {
   const events: WideEvent[] = [];
-  const connect = serve(
-    implement(request, (asked) =>
-      Effect.sync(() => {
-        const input = asSent(asked);
-        return { account: input.account ?? "work", ...answer(input) };
-      })
-    )
-  );
-  const layer = Layer.mergeAll(served({}), connect).pipe(
-    Layer.provideMerge(
-      testLayer({
-        onEvent: (event) => {
-          events.push(event);
-        },
-      })
-    )
-  );
   return {
     events,
-    run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
-      await Effect.runPromise(
-        Effect.result(effect).pipe(Effect.provide(layer))
-      ),
+    ...withConnect(served({}), answer, {
+      onEvent: (event) => {
+        events.push(event);
+      },
+    }),
   };
 };

@@ -38,7 +38,7 @@ Changed in iii while the worker runs (the package README of `iii-effect`, "Setti
 | `elementTextLimit` | 200 | Most characters of each element's text in a description, by `google-slides::presentations::get` or `google-slides::pages::get` |
 | `textLimit` | 100,000 | Most characters of text one answer of `google-slides::presentations::read` holds, notes included; the slides after it come with `next_slide` |
 
-Whatever these say, an answer that describes or reads a presentation ends before the slide that would take it past 80 KB of JSON, since many callers drop a larger answer whole. A slide with more text than that by itself is given with less of it; one with several hundred elements is described whole. `truncated` and `slides_truncated` say that something is missing.
+A description or reading of a presentation stays below 80,000 bytes of JSON, including the title and any layouts. A slide that would put it over the limit starts the next part. If the first slide alone is too large, the worker shortens its text. If the presentation details or the slide without text still do not fit, the call fails with `UnexpectedAnswer` because there is no way to continue within a slide.
 
 ### Connect an account
 
@@ -48,7 +48,23 @@ Whoever runs the engine sets up one Google OAuth app once ([connect's README, "S
 pnpm call connect::accounts::sign-in '{"service":"google-slides","account":"work"}'   # the link to open
 ```
 
-The worker asks for one scope besides who signed in: `https://www.googleapis.com/auth/presentations`, to see, edit, create and delete every presentation the person can open. `presentations.readonly` would not cover the changes; `drive.file` would reach only decks this app made or a person picked. Images are fetched by Google from a public address, which needs no Drive scope.
+For the Slides API, the worker asks for one scope besides who signed in: `https://www.googleapis.com/auth/presentations`, to see, edit, create and delete every presentation the person can open. `presentations.readonly` would not cover the changes; `drive.file` would reach only decks this app made or a person picked. Images are fetched by Google from a public address, which needs no Drive scope.
+
+### Google's own tools
+
+For an account whose agents use [Google's own tools](https://developers.google.com/workspace/slides/api/reference/mcp), enable the Google Slides MCP service (`slidesmcp.googleapis.com`) in the Cloud project. The separate sign-in for agents asks for `presentations.readonly` alone, one of the scopes [each of the two tools takes](https://developers.google.com/workspace/slides/api/reference/mcp).
+
+| Function | Tool | What comes back |
+| --- | --- | --- |
+| `presentations::get` | `read_presentation` | The same title, edit link, revision, locale, page size, layouts and slides. `slides_truncated` says more slides follow. Each element has `text_truncated` for its own text. |
+| `presentations::read` | `read_presentation` | The same slide and object ids, shape text, table cells and speaker notes. `truncated` says text was cut or more slides follow. |
+| `pages::get` | `read_slide_page` | The same page id and type, layout and notes ids, skipped flag and elements, including `text_truncated`. |
+
+All three take the same inputs. For both presentation functions, pass `next_slide` back as `from_slide` to continue. Each call reads the requested fields of the whole deck and selects the part locally. Google documents no separate signal for a partial deck. A missing or unreadable `content`, or an id that does not match the request, fails with `UnexpectedAnswer`.
+
+A question from Google reaches the caller as `QuestionOpen`. A refusal by the person, an administrator or a quota limit returns `ToolRefused`. A tool that connect does not yet know returns `ToolNotListed`. None of these sends a request to the API.
+
+`pages::thumbnail` still needs the API. Google's thumbnail tool gives a link that lets anyone holding it see the slide. The worker does not fetch or return that link on the tools route. Changes and the reads they depend on also still need the API. Connect can refuse them when the account requires tools.
 
 ## Functions
 
