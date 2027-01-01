@@ -1,5 +1,6 @@
 import { given } from "connect/service";
-// The handlers of google-sheets::values::* by A1 range: each is one request through connect, decoded
+import { byRoute, onItsWay } from "connect/tools";
+// The handlers of google-sheets::values::* by A1 range: requests through connect, decoded
 // with what Google answers and shaped into the function's output (answers.ts). Reads are kept
 // under the maxCells setting; the wide event gets the spreadsheet's id and counts.
 import { Effect } from "effect";
@@ -30,30 +31,37 @@ import {
   VALUES,
 } from "./google.ts";
 import { service } from "./service.ts";
+import { valuesByTools } from "./tools.ts";
 
 export const getValuesLive = implement(getValues, (input) =>
-  service
-    .send({
-      account: input.account,
-      method: "GET",
-      params: { range: input.range, spreadsheetId: input.spreadsheet_id },
-      path: VALUES,
-      query: {
-        dateTimeRenderOption: input.date_time_render_option,
-        majorDimension: input.major_dimension,
-        valueRenderOption: input.value_render_option,
-      },
-    })
-    .pipe(
-      service.as(ValueRange),
-      Effect.flatMap((answer) => cappedAll(input.spreadsheet_id, [answer])),
-      // One range asked, one answered.
-      Effect.flatMap(([values]) =>
-        values === undefined
-          ? Effect.die("no range answered")
-          : Effect.succeed(values)
-      )
+  byRoute({
+    api: () =>
+      service
+        .send({
+          account: input.account,
+          method: "GET",
+          params: { range: input.range, spreadsheetId: input.spreadsheet_id },
+          path: VALUES,
+          query: {
+            dateTimeRenderOption: input.date_time_render_option,
+            majorDimension: input.major_dimension,
+            valueRenderOption: input.value_render_option,
+          },
+        })
+        .pipe(service.as(ValueRange)),
+    tools: () => valuesByTools(input, input.range),
+  }).pipe(
+    onItsWay(service, input.account),
+    Effect.flatMap((answer) =>
+      cappedAll(input.spreadsheet_id, [answer], ([first]) => first)
+    ),
+    // One range asked, one answered.
+    Effect.flatMap((values) =>
+      values === undefined
+        ? Effect.die("no range answered")
+        : Effect.succeed(values)
     )
+  )
 );
 
 /**
@@ -80,27 +88,36 @@ export const inAskedOrder = (
 // values:batchGet takes each range as a repeated `ranges` query key, which connect cannot send;
 // batchGetByDataFilter takes them in a JSON body, as A1 filters, and answers their values.
 export const batchGetValuesLive = implement(batchGetValues, (input) =>
-  service
-    .send({
-      account: input.account,
-      body: given({
-        dataFilters: input.ranges.map((range) => ({ a1Range: range })),
-        dateTimeRenderOption: input.date_time_render_option,
-        majorDimension: input.major_dimension,
-        valueRenderOption: input.value_render_option,
+  byRoute({
+    api: () =>
+      service
+        .send({
+          account: input.account,
+          body: given({
+            dataFilters: input.ranges.map((range) => ({ a1Range: range })),
+            dateTimeRenderOption: input.date_time_render_option,
+            majorDimension: input.major_dimension,
+            valueRenderOption: input.value_render_option,
+          }),
+          method: "POST",
+          params: { spreadsheetId: input.spreadsheet_id },
+          path: `${SPREADSHEET}/values:batchGetByDataFilter`,
+          reads: true,
+        })
+        .pipe(
+          service.as(MatchedValueRanges),
+          Effect.map((answer) => inAskedOrder(input.ranges, answer))
+        ),
+    tools: () =>
+      Effect.forEach(input.ranges, (range) => valuesByTools(input, range), {
+        concurrency: 4,
       }),
-      method: "POST",
-      params: { spreadsheetId: input.spreadsheet_id },
-      path: `${SPREADSHEET}/values:batchGetByDataFilter`,
-      reads: true,
-    })
-    .pipe(
-      service.as(MatchedValueRanges),
-      Effect.flatMap((answer) =>
-        cappedAll(input.spreadsheet_id, inAskedOrder(input.ranges, answer))
-      ),
-      Effect.map((ranges) => ({ ranges }))
+  }).pipe(
+    onItsWay(service, input.account),
+    Effect.flatMap((answers) =>
+      cappedAll(input.spreadsheet_id, answers, (ranges) => ({ ranges }))
     )
+  )
 );
 
 const update = (input: typeof updateValues.input.Type) =>

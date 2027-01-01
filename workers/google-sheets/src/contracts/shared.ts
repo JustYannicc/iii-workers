@@ -2,6 +2,7 @@
 // What the functions share: the account and spreadsheet fields, ranges, cells, the options
 // Google takes, and the shapes of a tab, a range's values, a write and a data filter.
 import { Id } from "connect/service";
+import { toolFailures } from "connect/tool-contract";
 import { Schema } from "effect";
 import { staysInside } from "google-suite/formulas";
 
@@ -9,6 +10,7 @@ import { service } from "../service.ts";
 
 /** What any Sheets function can fail with. The first two say what a person has to do. */
 export const { Failure, account } = service;
+export const ReadFailure = Schema.Union([Failure, ...toolFailures]);
 
 export const spreadsheet_id = Id.annotate({
   description:
@@ -169,7 +171,7 @@ export const Values = Schema.Struct({
   rows: Rows,
   truncated: Schema.Boolean.annotate({
     description:
-      "The read was over the worker's maxCells setting, which every range of one read shares: whole rows were kept up to it.",
+      "The answer reached the cell or byte limit shared by its ranges. Only whole rows or columns were kept.",
   }),
 });
 export type Values = typeof Values.Type;

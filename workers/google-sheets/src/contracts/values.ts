@@ -15,6 +15,7 @@ import {
   date_time_render_option,
   edited_spreadsheet_id,
   Failure,
+  ReadFailure,
   major_dimension,
   Range,
   Ranges,
@@ -32,7 +33,7 @@ import {
 export const getValues = defineFunction({
   ...reads,
   description: "Reads the values of one range of a spreadsheet.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-sheets::values::get",
   input: Schema.Struct({
     account,
@@ -49,7 +50,7 @@ export const batchGetValues = defineFunction({
   ...reads,
   description:
     "Reads the values of several ranges of a spreadsheet at once, answered in the order asked. The cell cap is shared by all of them.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-sheets::values::batch-get",
   input: Schema.Struct({
     account,
@@ -66,7 +67,7 @@ export const batchGetValuesByDataFilter = defineFunction({
   ...reads,
   description:
     "Reads the values that data filters select: an A1 range, a grid range by numbers, or the rows, columns or tabs developer metadata is attached to. Answered in Google's order, one range per match; the cell cap is shared.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-sheets::values::batch-get-by-data-filter",
   input: takesOnly(
     Schema.Struct({

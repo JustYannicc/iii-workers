@@ -45,7 +45,17 @@ Google lets no app register itself, so whoever runs the engine sets up one Googl
 pnpm call connect::accounts::sign-in '{"service":"google-sheets","account":"work"}'   # the link to open
 ```
 
-Sheets asks Google for one scope, `https://www.googleapis.com/auth/spreadsheets`: see, edit, create and delete every spreadsheet of the account. Google classes it as sensitive, not restricted. It covers what the Sheets API does here, including `spreadsheets.batchUpdate`, copying tabs and developer metadata (each method's reference lists it). `spreadsheets.readonly` would not cover the writes, and a scope added later makes every account sign in again. A new spreadsheet is made by Drive, since `spreadsheets.create` cannot skip an organisation's [default of opening new files to everyone in it](https://knowledge.workspace.google.com/admin/drive/set-general-access-sharing-options-for-your-organization). `google-sheets::spreadsheets::create`, `::export` and `::import` go through `google-drive`, so the account needs Google Drive turned on too (Drive's own scope, which Google classes as restricted); without it they fail with `SignInRequired`, whose link turns it on. Without `account`, they act as Sheets' default account, named to `google-drive`.
+For the API, Sheets asks Google for one scope, `https://www.googleapis.com/auth/spreadsheets`: see, edit, create and delete every spreadsheet of the account. Google classes it as sensitive, not restricted. It covers what the Sheets API does here, including `spreadsheets.batchUpdate`, copying tabs and developer metadata (each method's reference lists it). `spreadsheets.readonly` would not cover the writes, and a scope added later makes every account sign in again. A new spreadsheet is made by Drive, since `spreadsheets.create` cannot skip an organisation's [default of opening new files to everyone in it](https://knowledge.workspace.google.com/admin/drive/set-general-access-sharing-options-for-your-organization). `google-sheets::spreadsheets::create`, `::export` and `::import` go through `google-drive`, so the account needs Google Drive turned on too (Drive's own scope, which Google classes as restricted); without it they fail with `SignInRequired`, whose link turns it on. Without `account`, they act as Sheets' default account, named to `google-drive`.
+
+### Google's own tools
+
+For an account whose agents use [Google's Sheets tools](https://developers.google.com/workspace/sheets/api/reference/mcp), enable the Sheets MCP server in the Google Cloud project. Its [sign-in](https://developers.google.com/workspace/guides/configure-mcp-servers) asks for `drive.readonly`, `drive.file`, `spreadsheets.readonly` and `spreadsheets`. Each account goes its own way throughout a read. A refused tool call never goes on to the API.
+
+- `spreadsheets::get`, `spreadsheets::structure` and `cells::get` ask `get_spreadsheet` for the same fields as the API. A cell's formula, note, link, format, validation and chips still come from the grid. The tool describes its answer as the same spreadsheet resource, so no fields are dropped for this route.
+- `spreadsheets::read` asks `get_spreadsheet` for the tabs, then `get_values` for a requested range only as the first account that could open the spreadsheet. Without a range, `values` is still null.
+- `values::get` and `values::batch-get` ask `get_values` once per range, at most four at a time. A batch keeps the order and duplicates requested. A failure fails the whole batch. Separate reads can see edits between calls.
+- `spreadsheets::get-by-data-filter` and `values::batch-get-by-data-filter` take **one** `a1_range` filter through these tools. Google offers no grid or developer metadata filter here, and separate reads cannot preserve how Google groups and orders several matches.
+- `get_values` gives rows (`major_dimension: ROWS`) in the default display format. The worker refuses `COLUMNS`, `FORMULA`, `UNFORMATTED_VALUE` and either `date_time_render_option` before asking Google. Use `cells::get` for formulas. When Google gives a range without values, `rows` is empty. A missing range, a missing spreadsheet or an unreadable answer fails with `UnexpectedAnswer`.
 
 ## Functions
 
@@ -129,7 +139,7 @@ pnpm call google-sheets::values::append '{"account":"work","spreadsheet_id":"<id
 
 ### How much a read returns
 
-A read returns at most `maxCells` cells (10,000 unless set) over all its ranges (the values functions, `google-sheets::cells::get` and `google-sheets::spreadsheets::get-by-data-filter`). Cell details carry formats and rules besides values, so `google-sheets::cells::get` is heavier per cell: keep its ranges small. Whole rows are kept up to it (whole columns, when read with `major_dimension` `COLUMNS`), and the first row of the answer always, however wide. A range cut short says `truncated: true`, and `rest_range` names what was left out, such as `Sheet1!A101:D1000`, to read next.
+A read returns at most `maxCells` cells (10,000 unless set) over all its ranges (the values functions, `google-sheets::cells::get` and `google-sheets::spreadsheets::get-by-data-filter`). Cell details carry formats and rules besides values, so `google-sheets::cells::get` is heavier per cell: keep its ranges small. Whole rows are kept up to it (whole columns, when read with `major_dimension` `COLUMNS`), and the first row even if it exceeds the cell count. On both routes, the whole answer must also fit in 80,000 bytes of JSON. If even the first row and the details around it are too large, the read fails with `AnswerTooLarge`. Ask for fewer columns. A range cut short says `truncated: true`. For values and cell details, `rest_range` names what was left out, such as `Sheet1!A101:D1000`, to read next. Each grid in `spreadsheets::get-by-data-filter` has its own `truncated` flag. Use `values::batch-get-by-data-filter` for the continuation range.
 
 The cap trims what the worker answers, not what Google sends it: a whole tab of a million cells still travels from Google through connect, and may run into connect's 30-second limit. Ask for a bounded range (`Sheet1!A1:F500`) when a tab is big; `google-sheets::spreadsheets::get` gives each tab's size.
 
@@ -137,7 +147,7 @@ The cap trims what the worker answers, not what Google sends it: a whole tab of 
 pnpm call configuration::set '{"id":"default-google-sheets","value":{"maxCells":2000}}'
 ```
 
-`google-sheets::values::batch-get` sends its ranges in a JSON body to `values:batchGetByDataFilter`, not to `values:batchGet`, which takes each range as a repeated `ranges` query key that `connect::request` cannot send. Google promises no order for that answer, so the worker puts the ranges back in the order asked, by the filter each answer names. `google-sheets::values::batch-get-by-data-filter` answers in Google's order, one range per match.
+On the API, `google-sheets::values::batch-get` sends its ranges in a JSON body to `values:batchGetByDataFilter`, not to `values:batchGet`, which takes each range as a repeated `ranges` query key that `connect::request` cannot send. Google promises no order for that answer, so the worker puts the ranges back in the order asked, by the filter each answer names. `google-sheets::values::batch-get-by-data-filter` answers in Google's order, one range per match.
 
 ## Failures
 
@@ -146,7 +156,11 @@ pnpm call configuration::set '{"id":"default-google-sheets","value":{"maxCells":
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Sheets is not turned on for the account | A person opens its `sign_in_url` |
 | `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Google answered with an error: 404 for a spreadsheet the account cannot open, 400 for a range it cannot parse | Read its `reason` |
+| `ServiceRefused` | A tool does not take an option or filter, or Google answered with an error: 404 for a spreadsheet the account cannot open, 400 for a range it cannot parse | Read its `reason` |
+| `ToolRefused` | Google refused a tool call | Check `by` for a person’s decision, an administrator’s policy or a limit |
+| `QuestionOpen` | Google needs an answer from the person | Once they answer, repeat the same call |
+| `ToolNotListed` | Connect does not yet know the tool | Try again after the worker registers |
+| `AnswerTooLarge` | The reply is too large to pass on | Ask for a smaller range |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For a write, look before sending it again: it may have happened |
 | `NeedsPersonApproval` | The function asks first and the person has not approved exactly this call | Ask the person; its `reason` says which case it is |
 | `NotWhatWasApproved` | Google has something else than the approved call says; nothing was changed | Read it again and ask with what it says now |

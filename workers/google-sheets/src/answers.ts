@@ -10,6 +10,7 @@ import type {
   UpdateValuesResponse,
   ValueRange,
 } from "./google.ts";
+import { readPart } from "./read-part.ts";
 import { settings } from "./settings.ts";
 
 /** One range's values within `budget` cells, and how many cells it holds in all. */
@@ -40,9 +41,12 @@ export const capped = (
 };
 
 /** Ranges' values under one shared budget: the first line of the whole answer is always kept. */
-export const cappedAll = Effect.fn("google-sheets.capped")(function* cappedAll(
+export const cappedAll = Effect.fn("google-sheets.capped")(function* cappedAll<
+  A,
+>(
   spreadsheet: string,
-  answers: readonly ValueRange[]
+  answers: readonly ValueRange[],
+  assemble: (ranges: readonly Values[]) => A
 ) {
   const { maxCells } = yield* settings.get;
   const log = yield* EvlogLogger;
@@ -56,16 +60,18 @@ export const cappedAll = Effect.fn("google-sheets.capped")(function* cappedAll(
     total += one.total;
     return one.values;
   });
-  log.set({
-    cells: {
-      returned,
-      total,
-      truncated: ranges.some((each) => each.truncated),
-    },
-    ranges: ranges.length,
-    spreadsheet_id: spreadsheet,
-  });
-  return ranges;
+  log.set({ ranges: ranges.length, spreadsheet_id: spreadsheet });
+  return yield* readPart(
+    ranges,
+    total,
+    (part, lines) => ({
+      ...part,
+      rest_range: restOf(part.range, part.major_dimension, lines),
+      rows: part.rows.slice(0, lines),
+      truncated: true,
+    }),
+    assemble
+  );
 });
 
 export const updated = (

@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
-import { account, Failure, Range, spreadsheet_id } from "./shared.ts";
+import { account, ReadFailure, Range, spreadsheet_id } from "./shared.ts";
 
 const GoogleObject = Schema.Record(Schema.String, Schema.Json);
 
@@ -45,7 +45,7 @@ export const getCells = defineFunction({
   ...reads,
   description:
     "Reads what a person sees in the cells of one range beyond their values: each cell's shown value, formula, note, link, format, dropdown or checkbox rule, and smart chips. Rows are ragged as Google answers them: empty cells after a row's last filled one, and empty rows at the end, are left out; an empty cell before them is null, an empty row between others is []. Under the worker's maxCells setting, whole rows kept.",
-  error: Failure,
+  error: ReadFailure,
   id: "google-sheets::cells::get",
   input: Schema.Struct({ account, range: Range, spreadsheet_id }),
   output: Schema.Struct({
