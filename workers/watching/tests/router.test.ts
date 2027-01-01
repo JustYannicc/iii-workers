@@ -417,13 +417,17 @@ test("a releases answer that left sources out gives one skipped problem; none or
   ]);
 });
 
-test("a skipped problem names the account it was read through, when the call names one", async () => {
+test("releases pass on both skipped and incomplete for the account and protect reserved codes", async () => {
   const many = providerContracts("many");
   const { run } = withWatching([
     versionLive("many"),
     implement(many.releases, ({ account }) =>
       Effect.succeed({
         account: account ?? "default",
+        incomplete: {
+          code: account === "home" ? "too_many" : "cut_short",
+          reason: "Older releases may be missing.",
+        },
         items: [],
         next_cursor: null,
         skipped: account === "home" ? 3 : 0,
@@ -442,6 +446,18 @@ test("a skipped problem names the account it was read through, when the call nam
       account: "home",
       code: "skipped",
       message: "3 sources were not shown by the service",
+      service: "many",
+    },
+    {
+      account: "home",
+      code: "too_many",
+      message: "many (too_many): Older releases may be missing.",
+      service: "many",
+    },
+    {
+      account: "work",
+      code: "unexpected",
+      message: "many (cut_short): Older releases may be missing.",
       service: "many",
     },
   ]);

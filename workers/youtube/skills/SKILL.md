@@ -10,7 +10,7 @@ This worker is YouTube as a person uses it, through YouTube's Data API, as one o
 
 Use the `watching` layer for lists (Liked videos, Watch later and playlists), subscriptions and releases. Set `services: ["youtube"]` to ask only YouTube. You get every connected YouTube account with a channel unless you narrow `accounts`. A sign-in problem for one account leaves the others' answers usable. To read or change a list, pass `service: "youtube"`, the list's `account` and its `id` as `list`.
 
-YouTube gives a project 10,000 quota units a day across every account, and 100 searches. A read costs 1 unit, a change 50. This engine counts what it spends against the `daily_units` and `daily_searches` settings and refuses past them with `QuotaBudgetSpent` (through the layer, `quota_budget_spent`) before anything is sent; both reset at midnight Pacific time. `watching::releases::list` costs about one unit per subscribed channel it reads, and reads each channel's newest 50 uploads: ask for a recent moment.
+YouTube gives a project 10,000 quota units a day across every account, and 100 searches. A read costs 1 unit, a change 50. This engine counts what it spends against the `daily_units` and `daily_searches` settings and refuses past them with `QuotaBudgetSpent` (through the layer, `quota_budget_spent`) before anything is sent; both reset at midnight Pacific time. `watching::releases::list` costs about one unit per subscribed channel it reads, and reads each channel's newest 50 uploads: ask for a recent moment. Check `problems` on every page. `skipped` counts unreadable channels, `too_many` says how many channels may have older uploads beyond those 50, and `unreadable` how many uploads came without an id or a time.
 
 ## When to Use
 
@@ -34,7 +34,7 @@ YouTube gives a project 10,000 quota units a day across every account, and 100 s
 
 ## Functions
 
-- `youtube::videos::search` — videos matching a query, newest or most relevant first; one of the day's searches.
+- `youtube::videos::search` — videos matching a query. Pass `next_cursor` as `cursor` for another page of the same search, stopping at null. Each page costs one search. Report `left_out` hits missing an id or details.
 - `youtube::videos::get` — up to 50 videos by id, each with the person's rating (`like`, `dislike` or `none`).
 - `youtube::videos::rate` — like, dislike, or take the rating back (`none`); on the person's approval only, and `NotWhatWasApproved` when the video's title is not `title`.
 - `youtube::playlists::create` — a new playlist on the person's channel, private unless `privacy` says otherwise.

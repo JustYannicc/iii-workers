@@ -2,7 +2,7 @@
 // read, the uploads kept, and the quota spent getting there.
 import assert from "node:assert/strict";
 
-import { Effect, Predicate } from "effect";
+import { Clock, Effect, Predicate } from "effect";
 import { call } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
@@ -238,6 +238,132 @@ test("one channel YouTube cannot read is left out; the others still answer", asy
     result.items.map(({ id }) => id),
     ["b-new"]
   );
+  assert.equal(result.skipped, 1);
+  assert.equal(result.incomplete, undefined);
+});
+
+const sinceUpload = "2026-12-01T10:00:00Z";
+const fullPage = Array.from({ length: 50 }, (_, index) =>
+  entry(`e${index}`, `v${index}`, sinceUpload)
+);
+
+test("a walk reports skipped channels and possible older uploads on cached pages too", async () => {
+  const { run, sent } = twoChannels((playlist) =>
+    playlist === "UUa" ? ok(page(fullPage)) : { body: {}, status: 500 }
+  );
+  const pages = success(
+    await run(
+      Effect.gen(function* reading() {
+        const query = { limit: 25, since: sinceUpload };
+        const first = yield* call(watching.releases, query);
+        const last = yield* call(watching.releases, {
+          ...query,
+          cursor: first.next_cursor ?? "",
+        });
+        return [first, last];
+      })
+    )
+  );
+  assert.deepEqual(
+    pages.map((part) => part.items.length),
+    [25, 25]
+  );
+  assert.equal(pages.at(-1)?.next_cursor, null);
+  for (const part of pages) {
+    assert.equal(part.skipped, 1);
+    assert.equal(part.incomplete?.code, "too_many");
+    assert.match(part.incomplete.reason, /1 channel, whose 50/u);
+  }
+  assert.equal(sent.filter((r) => resourceOf(r) === "playlistItems").length, 2);
+});
+
+test("uploads without an id or a time are counted on every page of a walk, unless their video is older", async () => {
+  const old = "2026-11-01T00:00:00Z";
+  const more = entry("more", "more");
+  // Named in one of the two places only.
+  const second = {
+    ...more,
+    contentDetails: { ...more.contentDetails, videoId: "" },
+  };
+  const { run } = twoChannels((playlist) =>
+    ok(
+      page(
+        playlist === "UUa"
+          ? [
+              entry("good", "good"),
+              second,
+              entry("no-id", undefined),
+              entry("empty-id", ""),
+              entry("no-time", "no-time", ""),
+              entry("old", undefined, old),
+              entry("old-no-time", "old-no-time", "", old),
+            ]
+          : []
+      )
+    )
+  );
+  const pages = success(
+    await run(
+      Effect.gen(function* reading() {
+        const query = { limit: 1, since: sinceUpload };
+        const first = yield* call(watching.releases, query);
+        const last = yield* call(watching.releases, {
+          ...query,
+          cursor: first.next_cursor ?? "",
+        });
+        return [first, last];
+      })
+    )
+  );
+  assert.deepEqual(
+    pages.flatMap(({ items }) => items.map(({ id }) => id)),
+    ["good", "more"]
+  );
+  for (const part of pages) {
+    assert.deepEqual(part.incomplete, {
+      code: "unreadable",
+      reason: "4 uploads came without an id or a time and are left out.",
+    });
+  }
+});
+
+test("a full page says both that it may not reach back far enough and what it left out", async () => {
+  const [, ...dated] = fullPage;
+  const { run } = twoChannels((playlist) =>
+    ok(
+      page(
+        playlist === "UUa" ? [entry("undated", "undated", ""), ...dated] : []
+      )
+    )
+  );
+  const result = success(
+    await run(call(watching.releases, { since: sinceUpload }))
+  );
+  assert.equal(result.items.length, 49);
+  assert.equal(result.incomplete?.code, "too_many");
+  assert.match(
+    result.incomplete.reason,
+    /1 channel, whose 50 newest do not reach back.* 1 upload came without/u
+  );
+});
+
+test("a full page reaching before since and a shorter page leave no warning", async () => {
+  const recent = fullPage.slice(1);
+  const { run } = twoChannels((playlist) =>
+    ok(
+      page(
+        playlist === "UUa"
+          ? [...recent, entry("old", "old", "2026-11-01T00:00:00Z")]
+          : recent
+      )
+    )
+  );
+  const result = success(
+    await run(call(watching.releases, { since: sinceUpload }))
+  );
+  assert.equal(result.skipped, 0);
+  assert.equal(result.incomplete, undefined);
+  assert.equal(result.items.length, 49);
 });
 
 test("a spent quota or a rate limit on one channel fails what is new as a whole", async () => {
@@ -487,6 +613,33 @@ const channels = (tuned: Parameters<typeof standIn>[1]) =>
       }
     }
   }, tuned);
+
+test("a cached walk from before channel counts still serves its last page", async () => {
+  const { run, sent } = channels({});
+  const resume = { page: null, since: sinceUpload, walk: "earlier" };
+  const cursor = Buffer.from(JSON.stringify({ ...resume, given: 0 })).toString(
+    "base64url"
+  );
+  const answer = success(
+    await run(
+      Effect.gen(function* cached() {
+        yield* call(stateSet, {
+          key: "work",
+          scope: RELEASES_SCOPE,
+          value: {
+            ...resume,
+            at: yield* Clock.currentTimeMillis,
+            items: [],
+            next: null,
+          },
+        });
+        return yield* call(watching.releases, { cursor, since: sinceUpload });
+      })
+    )
+  );
+  assert.deepEqual(answer, { account: "work", items: [], next_cursor: null });
+  assert.deepEqual(sent, []);
+});
 
 test("a walk found past releases_cache_minutes is deleted and read again, never served", async () => {
   const since = "2026-12-01T00:00:00Z";

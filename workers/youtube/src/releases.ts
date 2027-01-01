@@ -28,7 +28,6 @@ import {
   itemOfEntry,
   Subscriptions,
   subscriptionOf,
-  videoIdOf,
   withDetails,
 } from "./shapes.ts";
 import { walkUploads } from "./walk.ts";
@@ -115,6 +114,10 @@ const Kept = Schema.Struct({
   next: Schema.NullOr(Schema.String),
   page: Schema.NullOr(Schema.String),
   since: Schema.String,
+  // Walks kept before these counts were recorded can still serve their later pages.
+  skipped: Schema.optionalKey(Schema.Int),
+  capped: Schema.optionalKey(Schema.Int),
+  unusable: Schema.optionalKey(Schema.Int),
   walk: Schema.String,
 });
 type Kept = typeof Kept.Type;
@@ -137,13 +140,51 @@ const keep = (name: string, kept: Kept) =>
 const forget = (name: string) =>
   call(stateTake, { key: name, scope: RELEASES_SCOPE }).pipe(Effect.ignore);
 
-/** What came out since `since` in a walk's entries: each video once, newest first. */
-const newestSince = (entries: readonly PlaylistItemAnswer[], since: string) => {
-  const from = Date.parse(since);
+const publishedAt = (entry: PlaylistItemAnswer) =>
+  Date.parse(entry.contentDetails?.videoPublishedAt ?? "");
+
+/** An entry's video, by the first place that names one; an empty name is none. */
+const usableId = ({ contentDetails, snippet }: PlaylistItemAnswer) =>
+  [contentDetails?.videoId, snippet.resourceId?.videoId].find(
+    (id) => id !== undefined && id !== ""
+  );
+
+/**
+ * An entry that may be of the period, without the id or the time it takes to give it. Only the
+ * video's own time says that it is older: the entry's can be the day it came to the playlist.
+ */
+const isUnusable = (entry: PlaylistItemAnswer, from: number) => {
+  const at = publishedAt(entry);
+  return Number.isNaN(at) || (at >= from && usableId(entry) === undefined);
+};
+
+/** What a walk may have missed, in words; undefined when nothing. */
+const missingOf = ({ capped = 0, unusable = 0 }: Kept) => {
+  const reasons: string[] = [];
+  if (capped > 0) {
+    reasons.push(
+      `Older uploads may be missing from ${capped} ${capped === 1 ? "channel" : "channels"}, whose ${MOST_PAGE} newest do not reach back to the requested time.`
+    );
+  }
+  if (unusable > 0) {
+    reasons.push(
+      `${unusable} ${unusable === 1 ? "upload" : "uploads"} came without an id or a time and ${unusable === 1 ? "is" : "are"} left out.`
+    );
+  }
+  return reasons.length === 0
+    ? undefined
+    : {
+        code: capped > 0 ? "too_many" : "unreadable",
+        reason: reasons.join(" "),
+      };
+};
+
+/** Each video since the requested time once, newest first. */
+const newestSince = (entries: readonly PlaylistItemAnswer[], from: number) => {
   const found = new Map<string, { at: number; item: Item }>();
   for (const entry of entries) {
-    const id = videoIdOf(entry);
-    const at = Date.parse(entry.contentDetails?.videoPublishedAt ?? "");
+    const id = usableId(entry);
+    const at = publishedAt(entry);
     if (id !== undefined && at >= from && !found.has(id)) {
       found.set(id, { at, item: itemOfEntry(entry, id) });
     }
@@ -183,7 +224,7 @@ const walkFor = (input: {
       kept.page === page &&
       kept.since === since
     ) {
-      return { cached: true, skipped: 0, units: 0, walk: kept };
+      return { cached: true, units: 0, walk: kept };
     }
     yield* requireChannel(account);
     const walked = yield* walkUploads({
@@ -193,12 +234,21 @@ const walkFor = (input: {
       page: page ?? undefined,
       perChannel: MOST_PAGE,
     });
+    const from = Date.parse(since);
     const walk: Kept = {
       at: now,
-      items: newestSince(walked.entries, since),
+      capped: [...walked.read.values()].filter(
+        (uploads) =>
+          uploads.length === MOST_PAGE &&
+          !uploads.some((entry) => publishedAt(entry) < from)
+      ).length,
+      items: newestSince(walked.entries, from),
       next: walked.next ?? null,
       page,
       since,
+      skipped: walked.skipped,
+      unusable: walked.entries.filter((entry) => isUnusable(entry, from))
+        .length,
       walk: resume?.walk ?? randomUUID(),
     };
     if (releases_cache_minutes > 0) {
@@ -206,7 +256,6 @@ const walkFor = (input: {
     }
     return {
       cached: false,
-      skipped: walked.skipped,
       units: 1 + walked.units,
       walk,
     };
@@ -244,7 +293,7 @@ export const releasesLive = implement(
         cursor === undefined ? undefined : yield* resumeOf(cursor, since);
       const connected = yield* service.find(account);
       const name = connected.account;
-      const { cached, skipped, units, walk } = yield* walkFor({
+      const { cached, units, walk } = yield* walkFor({
         account,
         name,
         owner: ownerOf(connected),
@@ -252,6 +301,8 @@ export const releasesLive = implement(
         since,
       });
       const given = resume?.given ?? 0;
+      const { capped = 0, skipped, unusable = 0 } = walk;
+      const incomplete = missingOf(walk);
       const newest = walk.items.slice(given, given + (limit ?? DEFAULT_LIMIT));
       const next = nextOf(walk, given + newest.length);
       if (next?.page !== walk.page) {
@@ -266,8 +317,10 @@ export const releasesLive = implement(
       log.set({
         youtube: {
           cached,
+          capped,
           releases: newest.length,
-          skipped,
+          skipped: skipped ?? 0,
+          unusable,
           units: units + Math.ceil(newest.length / 50),
         },
       });
@@ -275,6 +328,8 @@ export const releasesLive = implement(
         account: name,
         items: newest.map((item) => withDetails(item, details.get(item.id))),
         next_cursor: next === undefined ? null : cursorOf(next),
+        ...(skipped !== undefined && { skipped }),
+        ...(incomplete !== undefined && { incomplete }),
       };
     }).pipe(forLayer(account))
 );

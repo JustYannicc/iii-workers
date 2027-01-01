@@ -228,7 +228,17 @@ export const listReleasesLive = implement(
       const skipped = results.flatMap(({ source, value }) =>
         (value.skipped ?? 0) > 0 ? [skippedProblem(source, value.skipped)] : []
       );
-      return { items, next_cursors, problems: [...problems, ...skipped] };
+      return {
+        items,
+        next_cursors,
+        problems: [
+          ...problems,
+          ...skipped,
+          ...results.flatMap(({ source, value }) =>
+            incompleteProblems(source, value.incomplete)
+          ),
+        ],
+      };
     })
 );
 

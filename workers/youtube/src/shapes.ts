@@ -99,7 +99,7 @@ export const ChannelAnswer = Schema.Struct({
 });
 
 export const SearchAnswer = Schema.Struct({
-  id: Schema.Struct({ videoId: text }),
+  id: Schema.optionalKey(Schema.Struct({ videoId: text })),
   snippet: Schema.optionalKey(VideoSnippet),
 });
 

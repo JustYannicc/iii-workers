@@ -197,6 +197,12 @@ export const listRatings = defineFunction({
     ),
     offset: optional(Count, "How many to skip, for the next page."),
   }),
-  output: Schema.Struct({ ratings: Schema.Array(Rating) }),
+  output: Schema.Struct({
+    next_offset: Schema.NullOr(Count).annotate({
+      description:
+        "Pass this as offset for the next page of ratings, or stop when it is null.",
+    }),
+    ratings: Schema.Array(Rating),
+  }),
   readOnly: true,
 });

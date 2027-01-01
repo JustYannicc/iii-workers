@@ -72,19 +72,21 @@ test("a change is 50 units: one that would go past the budget is refused whole",
   );
 });
 
-test("searches count against daily_searches, apart from units", async () => {
+test("each page of a search counts against daily_searches, apart from units", async () => {
   const { run, sent } = standIn(
     (request) =>
       request.path.endsWith("/search")
-        ? ok(page([{ id: { kind: "youtube#video", videoId: "v1" } }]))
+        ? ok(page([{ id: { kind: "youtube#video", videoId: "v1" } }], "next"))
         : ok(page([video("v1")])),
     { daily_searches: 1 }
   );
   const { refused, stored } = success(
     await run(
       Effect.gen(function* twice() {
-        yield* call(search, { query: "lofi" });
-        const second = yield* Effect.flip(call(search, { query: "jazz" }));
+        const first = yield* call(search, { query: "lofi" });
+        const second = yield* Effect.flip(
+          call(search, { cursor: first.next_cursor ?? "", query: "lofi" })
+        );
         return { refused: second, stored: yield* spentToday };
       })
     )
