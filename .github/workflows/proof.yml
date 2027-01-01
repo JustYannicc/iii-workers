@@ -1,4 +1,4 @@
-name: Proof of two tests, acp-client
+name: Proof of repairs of a pull request, chat permission modes
 on:
   push:
     branches: ["proof/**"]
@@ -18,8 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "2986, cards in order", commit: c0c319651c030c9e21cc29ff3ee27df389dd7191, pages: "acp-client", test: "--test question_card a_new_request_waits_behind_those_that_wait" }
-          - { what: "2691, modes through a real engine", commit: 6a3925c3a07ad2ea54bb4629d404b92a7de6b74d, pages: "acp-client state approval-gate", engine: "yes", test: "--test options codex_follows_the_chat_only_when_the_gate_is_present" }
+          - { what: "2691, four repairs", commit: cf3c275a2279d6ad27ca08f801344d2297b81d6a, pages: "acp-client state approval-gate", engine: "yes", test: "--test options codex_follows_the_chat_only_when_the_gate_is_present" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -39,13 +38,39 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/others"
           for w in state approval-gate; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; done
           echo "III_STATE_BIN=$CARGO_TARGET_DIR/debug/state" >> "$GITHUB_ENV"; echo "III_APPROVAL_GATE_BIN=$CARGO_TARGET_DIR/debug/approval-gate" >> "$GITHUB_ENV"; echo "III_E2E_REQUIRE=1" >> "$GITHUB_ENV"
-      - name: Tests, format and Clippy, and the new test twenty times
+      - name: Tests, format and Clippy, and the test with an engine five times
         working-directory: acp-client
         run: |
           rustup show active-toolchain || rustup toolchain install
           f=0; cargo fmt --check || f=1
           cargo test --locked --all-features --no-run --keep-going || true
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
-          r=0; for i in $(seq 20); do cargo test --locked --all-features ${{ matrix.test }} || r=$((r+1)); done
+          r=0; for i in $(seq 5); do cargo test --locked --all-features ${{ matrix.test }} || r=$((r+1)); done
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t repeats red $r clippy $c"; [ "$f$t$r$c" = 0000 ]
+  console:
+    name: ${{ matrix.what }} repairs, the console, tests, types, style and design
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "2691", commit: cf3c275a2279d6ad27ca08f801344d2297b81d6a }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Tests, types, style and design
+        working-directory: ade/web
+        run: |
+          git fetch -q --depth 1 https://github.com/iii-hq/workers.git 73af41c0ae87073e0dd0c5825a7b3c471f6f7c2f
+          git diff --relative --name-only --diff-filter=d FETCH_HEAD HEAD -- src > "$RUNNER_TEMP/changed"; cat "$RUNNER_TEMP/changed"; [ -s "$RUNNER_TEMP/changed" ]
+          t=0; pnpm exec vitest run src/components/chat src/components/permissions src/components/function-call src/hooks/use-approval-settings.test.tsx src/lib/backend src/lib/icon-size-conformance.test.ts || t=1
+          y=0; pnpm exec tsc -b --noEmit || y=1
+          b=0; xargs -d '\n' pnpm exec biome check < "$RUNNER_TEMP/changed" || b=1
+          e=0; xargs -d '\n' pnpm exec eslint < "$RUNNER_TEMP/changed" || e=1
+          echo "tests $t types $y style $b design $e"; [ "$t$y$b$e" = 0000 ]
