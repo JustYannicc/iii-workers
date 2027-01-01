@@ -14,7 +14,7 @@ import { onTestFinished, test } from "vitest";
 
 import { backendContracts } from "../src/backend.ts";
 import { listFunctions } from "../src/backends.ts";
-import { backfill, fillGapsNow, inTurn } from "../src/backfill.ts";
+import { backfill, fillGapsNow, gapTurn } from "../src/backfill.ts";
 import { deliver, get, list, NotRaised, search } from "../src/contracts.ts";
 import { deliverLive, onMessageLive } from "../src/events.ts";
 import { historyLayer, historyReady } from "../src/history-state.ts";
@@ -842,7 +842,19 @@ test("a message whose network does not answer is raised all the same, and read o
   );
 });
 
-test("chats that stay silent leave half the backfill to the others, and each comes first in time", async () => {
+/** How many of the gaps waiting so many runs of the backfill try, when each fails. */
+const tried = (pages: number, waiting: number, runs: number) => {
+  const seen = new Set<number>();
+  for (let turn = 0; turn < runs; turn += 1) {
+    const { first, mayFail } = gapTurn(pages, waiting, turn * 600_000);
+    for (let next = 0; next < mayFail; next += 1) {
+      seen.add((first + next) % waiting);
+    }
+  }
+  return seen.size;
+};
+
+test("chats that stay silent leave half the backfill to the others, and each is tried in time", async () => {
   const silent = ["s1", "s2", "s3", "s4"];
   const { network, run, stored } = setup(
     {
@@ -870,10 +882,14 @@ test("chats that stay silent leave half the backfill to the others, and each com
       );
     })
   );
-  const firsts = [0, 1, 2].map(
-    (turn) => inTurn([...silent, "s5"], 2, turn * 600_000)[0]
+  assert.equal(tried(4, 4, 2), 4);
+  assert.equal(tried(4, 5, 3), 5);
+  assert.equal(tried(1, 4, 8), 4);
+  // One page a run: every second run is the others'.
+  assert.deepEqual(
+    [0, 1, 2, 3].map((turn) => gapTurn(1, 4, turn * 600_000).mayFail),
+    [0, 1, 0, 1]
   );
-  assert.deepEqual(firsts, ["s1", "s3", "s5"]);
 });
 
 test("a store failure says what failed without the row PostgreSQL quotes", async () => {

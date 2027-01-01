@@ -22,6 +22,11 @@ const GapRecord = Schema.Struct({
   deleted: Schema.Array(Schema.String),
   /** Read again from the newest message back to this time, epoch milliseconds. */
   from_ms: Schema.Int,
+  /**
+   * How many deliveries were merged into it; none for the first alone. It sets a gap apart from
+   * the one a backfill read before the last of them, so that one's settling does not clear it.
+   */
+  merged: Schema.optionalKey(Schema.Int),
 });
 export type Gap = typeof GapRecord.Type;
 
@@ -61,6 +66,7 @@ const merged = (
     chat: before.chat,
     deleted: [...kept],
     from_ms: Math.min(before.from_ms, fromMs),
+    merged: (before.merged ?? 0) + 1,
   };
 };
 
