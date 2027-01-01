@@ -12,7 +12,7 @@ jobs:
     defaults: { run: { shell: bash, working-directory: "${{ matrix.worker }}" } }
     steps:
       - working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b98a191ea2fb05bd391dff0963ce7ccc4745467b && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2bb3ac515f8cfb55310a5cf3bfb474fffcb1126 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - working-directory: .
@@ -30,6 +30,12 @@ jobs:
           bash "$RUNNER_TEMP/pages.sh" state
           CARGO_TARGET_DIR="$RUNNER_TEMP/state" cargo build --locked --manifest-path state/Cargo.toml --bin state
           echo "III_STATE_BIN=$RUNNER_TEMP/state/debug/state" >> "$GITHUB_ENV"
+      - name: Cron and queue, for github's test on a real engine
+        if: matrix.worker == 'github'
+        working-directory: .
+        run: |
+          bash "$RUNNER_TEMP/pages.sh" cron queue
+          for w in cron queue; do CARGO_TARGET_DIR="$RUNNER_TEMP/$w" cargo build --locked --manifest-path $w/Cargo.toml --bin $w; echo "III_${w^^}_BIN=$RUNNER_TEMP/$w/debug/$w" >> "$GITHUB_ENV"; done
       - run: cargo fmt --all -- --check
       - name: Tests (home without the list that lacks two functions of main, harness::peers and harness::tell)
         if: ${{ !cancelled() }}
@@ -41,7 +47,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b98a191ea2fb05bd391dff0963ce7ccc4745467b && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2bb3ac515f8cfb55310a5cf3bfb474fffcb1126 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v5
         with: { node-version: 22, package-manager-cache: false }
       - env: { GITHUB_TOKEN: "${{ github.token }}" }
