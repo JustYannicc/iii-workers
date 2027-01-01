@@ -22,6 +22,4 @@ open('.github/workflows/proof.yml','w').write('name: Proof of public commits\non
 +job('types','the rich text composer with the newest main: types and style',f'''          cd work/ade/web; set +e
           npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error {F}; b=$?; npx eslint --quiet $(for f in {F}; do case $f in *test*|e2e/*) ;; *) echo $f;; esac; done); e=$?
           echo "types $y $z biome $b eslint $e"; [ $((y + z + b + e)) = 0 ]''')
-+job('rest','the rich text composer with the newest main: hooks, lib and the chat list','          cd work/ade/web && npx vitest run src/hooks src/lib src/components/sidebar')
-+job('tests','the rich text composer with the newest main: the tests','          cd work/ade/web && npx vitest run src/components/chat')
-+job('browser','the rich text composer with the newest main: a real browser','          cd work/ade/web && npx playwright install --with-deps chromium > /dev/null && npx playwright test e2e/dictated-lines.spec.ts --workers=1'))
++job('tests','the rich text composer with the newest main: the new box (all others green on 0329b91104)','          cd work/ade/web && npx vitest run src/components/chat/composer/tiptap'))

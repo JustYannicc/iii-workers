@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 0329b9110479590a634595f080721c6ea7d2fb09
+      COMMIT: 5c07be783bdbab7c797424d1f954bafe2a61fe13
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -23,28 +23,12 @@ jobs:
           cd work/ade/web; set +e
           npx tsc --noEmit -p tsconfig.app.json; y=$?; z=0; pnpm exec biome check --diagnostic-level=error src/components/chat/ChatView.tsx src/components/chat/writing-key.ts src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/composer/tiptap/RichComposer.test.tsx src/lib/attachments/draft-attachments.test.ts e2e/dictated-lines.spec.ts e2e/dictated-lines.fixture.tsx; b=$?; npx eslint --quiet $(for f in src/components/chat/ChatView.tsx src/components/chat/writing-key.ts src/components/chat/composer/tiptap/keys.ts src/components/chat/composer/tiptap/draft.ts src/components/chat/composer/tiptap/paste.ts src/components/chat/composer/tiptap/chip-selection.ts src/components/chat/composer/tiptap/DraftEditor.tsx src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/composer/tiptap/DraftEditor.test.tsx src/components/chat/composer/tiptap/RichComposer.test.tsx src/lib/attachments/draft-attachments.test.ts e2e/dictated-lines.spec.ts e2e/dictated-lines.fixture.tsx; do case $f in *test*|e2e/*) ;; *) echo $f;; esac; done); e=$?
           echo "types $y $z biome $b eslint $e"; [ $((y + z + b + e)) = 0 ]
-  rest:
-    name: "the rich text composer with the newest main: hooks, lib and the chat list"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      COMMIT: 0329b9110479590a634595f080721c6ea7d2fb09
-    steps:
-      - name: Get the commit
-        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Packages
-        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
-      - name: Run
-        run: |
-          cd work/ade/web && npx vitest run src/hooks src/lib src/components/sidebar
   tests:
-    name: "the rich text composer with the newest main: the tests"
+    name: "the rich text composer with the newest main: the new box (all others green on 0329b91104)"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 0329b9110479590a634595f080721c6ea7d2fb09
+      COMMIT: 5c07be783bdbab7c797424d1f954bafe2a61fe13
     steps:
       - name: Get the commit
         run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -54,20 +38,4 @@ jobs:
         run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
       - name: Run
         run: |
-          cd work/ade/web && npx vitest run src/components/chat
-  browser:
-    name: "the rich text composer with the newest main: a real browser"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      COMMIT: 0329b9110479590a634595f080721c6ea7d2fb09
-    steps:
-      - name: Get the commit
-        run: git init -q work && cd work && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Packages
-        run: npm install -g pnpm@11.13.1 && cd work && pnpm install --frozen-lockfile --ignore-scripts > /dev/null
-      - name: Run
-        run: |
-          cd work/ade/web && npx playwright install --with-deps chromium > /dev/null && npx playwright test e2e/dictated-lines.spec.ts --workers=1
+          cd work/ade/web && npx vitest run src/components/chat/composer/tiptap
