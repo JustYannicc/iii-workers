@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - &code
-        run: git init -q . && git fetch -q --depth 5 https://github.com/JustYannicc/workers.git c9de52035f4378f34d719f2b07d7c49a3f28b0d0 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 79eaa70eceabc5ad5e6e073cd9d6a21532912003 && git checkout -q FETCH_HEAD
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
@@ -38,7 +38,7 @@ jobs:
       - name: style of the changed files
         if: always()
         run: |
-          F=$(git fetch -q --depth 1 https://github.com/iii-hq/workers.git 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 && git diff --name-only --diff-filter=d 22c31fd8e7df76f9a8b7fdcfe41a1764f736a4d2 HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
+          F=$(git fetch -q --depth 1 https://github.com/iii-hq/workers.git 8ae6bc5558e22f8e3cf6c4b29b4139827973ee4d && git diff --name-only --diff-filter=d 8ae6bc5558e22f8e3cf6c4b29b4139827973ee4d HEAD -- . | grep -E '\.(ts|tsx|css)$' | grep -v '\.d\.' | sed 's#^ade/web/##')
           pnpm exec biome check $F
         working-directory: ade/web
       - name: design rules
@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git c9de52035f4378f34d719f2b07d7c49a3f28b0d0 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 79eaa70eceabc5ad5e6e073cd9d6a21532912003 && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
@@ -89,7 +89,7 @@ jobs:
     steps:
       - name: Get the commit and the look
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c9de52035f4378f34d719f2b07d7c49a3f28b0d0 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 79eaa70eceabc5ad5e6e073cd9d6a21532912003 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git show "$GITHUB_SHA:look.mjs" > ade/web/look.mjs; mkdir -p "$RUNNER_TEMP/stack/agents" && git show "$GITHUB_SHA:stack.yaml" > "$RUNNER_TEMP/stack/worker-compose.yaml"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
