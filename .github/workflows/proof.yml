@@ -11,14 +11,15 @@ env:
 jobs:
   rust:
     name: ${{ matrix.worker }}, all tests, Clippy, formatting
-    strategy: { fail-fast: false, matrix: { worker: [code-runner, fp] } }
+    strategy: { fail-fast: false, matrix: { worker: [voice] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 274b01a931c07d09b95f7e07dd9cc776eb8d842a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9dcbef66ec364bb5a1032de8310cea5a9d5ef91a && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
       - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" $(echo "${{ matrix.worker }}" | cut -d/ -f1)
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake g++ libvulkan-dev glslc spirv-headers > /dev/null
       - name: The engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
