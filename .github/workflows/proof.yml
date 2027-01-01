@@ -1,0 +1,60 @@
+name: Installed agents tell what changed, and the page listens
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  WORKER: 9943eb03a2855806a30d69f378f593fe1ad7baff
+  PAGE: cc007d1b446b253c02003b82d27d7467b580bd31
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+jobs:
+  worker:
+    name: acp-client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$WORKER" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+      - name: Format, lint, test
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          result=0
+          cargo fmt --all -- --check || result=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          cargo test --locked --all-features --no-fail-fast || result=1
+          exit "$result"
+  page:
+    name: console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$PAGE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types, style of the changed files, tests
+        run: |
+          result=0
+          pnpm --filter chat-app typecheck || result=1
+          pnpm --filter chat-app typecheck:e2e || result=1
+          ( cd ade/web && pnpm exec biome check src/components/agent-registry/use-installed-agents.ts src/pages/Configuration/tabs/RegistryAgentsSection.test.tsx \
+            && pnpm exec eslint src/components/agent-registry/use-installed-agents.ts ) || result=1
+          pnpm --filter chat-app test || result=1
+          exit "$result"
