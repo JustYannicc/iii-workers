@@ -50,6 +50,8 @@ The address is the account's own (connect's `site`, a whole host name): two Graf
 
 ## Functions
 
+For dashboards, pass `next_cursor` as `cursor` with the same filters and limit until null. A full page may have more matches. For annotations, `more` means older results may exist and `oldest` gives the earliest time returned.
+
 Every function takes `account`, the name of a connected Grafana, and uses the default one without it.
 
 | Function | Does | Grafana permission it needs |

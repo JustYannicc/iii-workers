@@ -24,6 +24,7 @@ const Hit = Schema.Struct({
 export const searchDashboardsLive = implement(searchDashboards, (input) =>
   Effect.gen(function* searchDashboardsHandler() {
     const log = yield* EvlogLogger;
+    const limit = input.limit ?? 50;
     const hits = yield* grafana
       .send({
         account: input.account,
@@ -31,7 +32,8 @@ export const searchDashboardsLive = implement(searchDashboards, (input) =>
         path: "/api/search",
         query: {
           folderUIDs: input.folderUid,
-          limit: input.limit ?? 50,
+          limit,
+          page: input.cursor,
           query: input.query,
           starred: input.starred,
           tag: input.tag,
@@ -41,6 +43,7 @@ export const searchDashboardsLive = implement(searchDashboards, (input) =>
       .pipe(grafana.as(Schema.Array(Hit)));
     log.set({ grafana: { dashboards: hits.length } });
     return {
+      next_cursor: hits.length >= limit ? (input.cursor ?? 1) + 1 : null,
       dashboards: hits.map((hit) => ({
         ...folderOf(hit.folderTitle, hit.folderUid),
         starred: hit.isStarred ?? false,

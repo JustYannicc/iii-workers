@@ -82,18 +82,25 @@ const epoch = (description: string) =>
 
 export const searchDashboards = defineFunction({
   description:
-    "Finds dashboards in a Grafana by words in their title, a tag, a folder, or starred.",
+    "Finds dashboards in a Grafana by words in their title, a tag, a folder, or starred. A full page may have more matches. Pass next_cursor as cursor with the same limit and filters until null.",
   error: Failure,
   id: "grafana::dashboards::search",
   input: Schema.Struct({
     account,
+    cursor: optional(
+      Schema.Int.check(Schema.isGreaterThan(0)),
+      "Page number from next_cursor, starting at 1."
+    ),
     folderUid: optional(Id, "Only dashboards in this folder."),
     limit: limit(5000, 50),
     query: optional(Schema.String, "Words in the title."),
     starred: optional(Schema.Boolean, "Only starred dashboards."),
     tag: optional(Schema.String, "Only dashboards with this tag."),
   }),
-  output: Schema.Struct({ dashboards: Schema.Array(DashboardHit) }),
+  output: Schema.Struct({
+    dashboards: Schema.Array(DashboardHit),
+    next_cursor: Schema.NullOr(Schema.Int),
+  }),
   readOnly: true,
 });
 
@@ -113,11 +120,13 @@ export const getDashboard = defineFunction({
 
 export const listDatasources = defineFunction({
   description:
-    "Lists a Grafana's data sources, such as Prometheus and Loki, with the uid a query needs.",
+    "Lists a Grafana's data sources, such as Prometheus and Loki, with the uid a query needs. Grafana may cap this list without reporting its limit.",
   error: Failure,
   id: "grafana::datasources::list",
   input: Schema.Struct({ account }),
-  output: Schema.Struct({ datasources: Schema.Array(Datasource) }),
+  output: Schema.Struct({
+    datasources: Schema.Array(Datasource),
+  }),
   readOnly: true,
 });
 
@@ -196,7 +205,7 @@ export const listAlerts = defineFunction({
 
 export const listAnnotations = defineFunction({
   description:
-    "Lists annotations: the notes and marks on a Grafana's graphs, such as deploys and incidents, newest first.",
+    "Lists annotations: the notes and marks on a Grafana's graphs, such as deploys and incidents, newest first. When more is true, older results may exist. oldest gives the earliest time returned in milliseconds.",
   error: Failure,
   id: "grafana::annotations::list",
   input: Schema.Struct({
@@ -208,6 +217,11 @@ export const listAnnotations = defineFunction({
     tag: optional(Schema.String, "Only those with this tag."),
     to: epoch("Only up to this time"),
   }),
-  output: Schema.Struct({ annotations: Schema.Array(Annotation), blanked }),
+  output: Schema.Struct({
+    annotations: Schema.Array(Annotation),
+    blanked,
+    more: Schema.Boolean,
+    oldest: Schema.NullOr(Schema.Int),
+  }),
   readOnly: true,
 });

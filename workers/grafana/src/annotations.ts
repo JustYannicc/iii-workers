@@ -49,6 +49,9 @@ export const listAnnotationsLive = implement(listAnnotations, (input) =>
       .pipe(grafana.as(Schema.Array(RawAnnotation)));
     log.set({ grafana: { annotations: found.length } });
     return yield* handedOver(listAnnotations, {
+      more: found.length >= (input.limit ?? 100),
+      oldest:
+        found.length === 0 ? null : Math.min(...found.map(({ time }) => time)),
       annotations: found.map((raw) => ({
         ...(raw.dashboardUID === undefined ||
         raw.dashboardUID === null ||
