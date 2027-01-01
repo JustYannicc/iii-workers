@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 8a93ea9e3e2490ad6dfc54d845de1b65a64eaeb8
+  SOURCE: f27bec8215926b6f637d627d88fe15ba4f2a81bb
   III_TELEMETRY_ENABLED: "false"
   SKIP_UI_BUILD: "1"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -72,3 +72,33 @@ jobs:
           cargo build --locked --manifest-path crates/agent-contract/Cargo.toml --bins
           cargo build --locked --manifest-path acp-client/Cargo.toml --features test-fixtures --bins
           timeout 600 python3 crates/agent-contract/examples/acp.py crates/agent-contract/target/debug/agent-contract acp-client/target/debug/acp-client acp-client/target/debug/fake-acp-agent
+  worker:
+    name: acp-client, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [format and lint, tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$SOURCE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" acp-client
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Format and lint
+        if: matrix.part != 'tests'
+        working-directory: acp-client
+        run: |
+          result=0
+          cargo fmt --all -- --check || result=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || result=1
+          exit "$result"
+      - name: Tests
+        if: matrix.part == 'tests'
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
