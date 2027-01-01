@@ -17,7 +17,7 @@ jobs:
           - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
           - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
           - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { what: "style", run: "pnpm exec biome check src/components/sidebar/groups/use-list-groups.tsx src/components/sidebar/ConversationSidebar.groups.test.tsx" }
+          - { what: "style", run: "pnpm exec biome check src/components/sidebar/groups/use-list-groups.tsx src/components/sidebar/ConversationSidebar.groups.test.tsx src/components/sidebar/ConversationSidebar.tsx src/components/sidebar/ConversationSidebar.group-settle.test.tsx" }
     name: "web: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
