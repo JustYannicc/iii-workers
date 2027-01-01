@@ -17,6 +17,7 @@ jobs:
           - { what: "session-manager: clippy", page: "", run: "cd session-manager && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { what: "code-runner: tests and clippy", page: code-runner, run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && unset III_ENGINE_WS_URL III_URL && cd code-runner && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings" }
           - { what: "harness: the scenarios are counted right", page: harness, run: "cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration" }
+          - { what: "#2902 by itself: the list of what agents never call", page: "harness code-runner", run: "git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f22bea7189c1de786cc0d88daec0bb4f8f83625e && git checkout -qf FETCH_HEAD && (cd harness && cargo test --locked --all-features --lib what_agents_never_call) && cd code-runner && cargo test --locked --test agent_dispatch" }
           - { what: "cockpit: all tests", page: "state", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/iii.sh https://install.iii.dev/iii/main/install.sh && sh $RUNNER_TEMP/iii.sh && export III_ENGINE_BIN=$(ls $HOME/.local/bin/iii $HOME/.iii/bin/iii 2>/dev/null | head -1) && cargo build --locked --manifest-path state/Cargo.toml --bin state && export III_STATE_BIN=$PWD/state/target/debug/state && cd cockpit && cargo test --locked" }
           - { what: "the tests that read iii-permissions.yaml", page: "", run: "curl -fsSL --retry 6 --retry-all-errors -o $RUNNER_TEMP/policy.sh https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/policy.sh && bash $RUNNER_TEMP/policy.sh" }
     name: "rust: ${{ matrix.what }}"
@@ -31,7 +32,7 @@ jobs:
         with: { node-version: 22, package-manager-cache: false }
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ad5f4c6aa4e01df7dcab75a7c3f68674aebdc4af && git checkout -qf FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4b6713badd5d83c414596f4a4bb7d15a563832ca && git checkout -qf FETCH_HEAD && git log --oneline -1
           rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
       - name: The worker's page
         if: matrix.page != ''
