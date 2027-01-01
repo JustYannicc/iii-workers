@@ -23,6 +23,8 @@ It needs `connect` running on the same engine and at least one connected PlanetS
 
 ## Boundaries
 
+Query Insights gives one page. When `more` is true, other query patterns or errors may exist. Narrow the period or filter with `q`.
+
 - It is PlanetScale the platform, never the data in a database: it runs no SQL. Querying a PlanetScale database, its tables and its rows is iii's `database` worker, where the database is a connection like any Postgres or MySQL server (`database::query` with that connection's name as `db`).
 - It never returns a password or a connection string. It cannot create roles or passwords, because their secret would pass through the call.
 - Connect tries public client registration unless an operator app is configured. If registration fails, have the operator check whether Connections offers optional app setup before creating an app. Never ask for a client secret or token.

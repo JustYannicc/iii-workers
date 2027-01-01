@@ -268,14 +268,19 @@ test("Query Insights hands back the patterns under queries", async () => {
       branch: "main",
       database: "app-db",
       organization: "acme",
+      per_page: 1,
       period: "1h",
       sort: "totalTime",
     })
   );
-  assert.deepEqual(sent[0]?.query, { period: "1h", sort: "totalTime" });
+  assert.deepEqual(sent[0]?.query, {
+    per_page: "1",
+    period: "1h",
+    sort: "totalTime",
+  });
   assert.ok(result._tag === "Success");
   const { syntax_highlighted_sql: _dropped, ...kept } = pattern;
-  assert.deepEqual(result.success, { queries: [kept] });
+  assert.deepEqual(result.success, { more: true, queries: [kept] });
 });
 
 test("roles never carry a password, even when the answer has one", async () => {

@@ -166,5 +166,8 @@ test("query errors go to insights/errors and come back under errors", async () =
   assert.equal(sent[0]?.path, `${BRANCH_PATH}/insights/errors`);
   assert.deepEqual(sent[0]?.query, { period: "1d", sort: "count" });
   assert.ok(result._tag === "Success");
-  assert.deepEqual(result.success, { errors: [error] });
+  assert.deepEqual(result.success, { errors: [error], more: false });
+  const full = await run(call(listQueryErrors, { ...ON_BRANCH, per_page: 1 }));
+  assert.ok(full._tag === "Success");
+  assert.equal(full.success.more, true);
 });

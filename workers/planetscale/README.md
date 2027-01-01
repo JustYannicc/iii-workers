@@ -74,6 +74,8 @@ Then `database::query {"db":"app-db","sql":"…"}` and every other `database::*`
 
 ## Functions
 
+Query Insights gives one page. When `more` is true, other query patterns or errors may exist. Narrow the period or filter with `q`.
+
 Every function takes `account`, the name of a connected PlanetScale account, and uses the default account without it. Most take `organization`, `database` and `branch`, the names the list functions give.
 
 | Function | Does |

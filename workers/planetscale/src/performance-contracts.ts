@@ -91,7 +91,7 @@ export const getQueryMetrics = defineFunction({
 
 export const listQueries = defineFunction({
   description:
-    "Query Insights for a PlanetScale branch: its query patterns with counts, rows read and latency, worst first by sort.",
+    "Query Insights for a PlanetScale branch: its query patterns with counts, rows read and latency, worst first by sort. When more is true, other patterns may exist. Narrow the period or use q.",
   error: Failure,
   id: "planetscale::insights::queries",
   input: Schema.Struct({
@@ -115,12 +115,16 @@ export const listQueries = defineFunction({
       "Only this kind of statement."
     ),
   }),
-  output: Schema.Struct({ queries: Schema.Array(QueryPattern) }),
+  output: Schema.Struct({
+    more: Schema.Boolean,
+    queries: Schema.Array(QueryPattern),
+  }),
   readOnly: true,
 });
 
 export const listQueryErrors = defineFunction({
-  description: "The query errors Query Insights saw on a PlanetScale branch.",
+  description:
+    "The query errors Query Insights saw on a PlanetScale branch. When more is true, other errors may exist. Narrow the period or use q.",
   error: Failure,
   id: "planetscale::insights::errors",
   input: Schema.Struct({
@@ -146,6 +150,9 @@ export const listQueryErrors = defineFunction({
     tablet_type: tabletType,
     to,
   }),
-  output: Schema.Struct({ errors: Schema.Array(QueryError) }),
+  output: Schema.Struct({
+    errors: Schema.Array(QueryError),
+    more: Schema.Boolean,
+  }),
   readOnly: true,
 });

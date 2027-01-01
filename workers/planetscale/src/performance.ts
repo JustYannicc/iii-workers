@@ -24,6 +24,9 @@ const readInstantMetrics = reader(InstantMetrics);
 const queryPage = lister(QueryPattern);
 const errorPage = lister(QueryError);
 
+const mayHaveMore = (count: number, next: number | null, limit = 100) =>
+  next !== null || count >= limit;
+
 // PlanetScale takes several metric names as one comma-separated value.
 const joined = (names: readonly string[] | undefined) => names?.join(",");
 
@@ -73,7 +76,12 @@ export const listQueriesLive = implement(
       at: underBranch(where, "insights"),
       query,
       where,
-    }).pipe(Effect.map(({ items }) => ({ queries: items })));
+    }).pipe(
+      Effect.map(({ items, next_page }) => ({
+        queries: items,
+        more: mayHaveMore(items.length, next_page, query.per_page),
+      }))
+    );
   }
 );
 
@@ -86,6 +94,11 @@ export const listQueryErrorsLive = implement(
       at: underBranch(where, "insights/errors"),
       query,
       where,
-    }).pipe(Effect.map(({ items }) => ({ errors: items })));
+    }).pipe(
+      Effect.map(({ items, next_page }) => ({
+        errors: items,
+        more: mayHaveMore(items.length, next_page, query.per_page),
+      }))
+    );
   }
 );
