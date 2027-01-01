@@ -39,6 +39,7 @@ export interface Walked {
   readonly stopped: "limit" | "time" | undefined;
   /** The time (Unix ms) the walk looked back to. */
   readonly reached: number;
+  readonly retained: number | undefined;
 }
 
 export interface Found extends Walked {
@@ -204,15 +205,16 @@ export const makeSearch = (db: DatabaseSync, now: () => number = Date.now) => {
       query.to === undefined ? Number.MAX_SAFE_INTEGER : idAt(query.to),
       query.before ?? Number.MAX_SAFE_INTEGER
     );
+    const first = oldest.get()?.id;
+    const retained = typeof first === "number" ? timeOf(first) : undefined;
     // Looked at everything asked for: back to `from`, or to the oldest event there is (to the
     // end of the window when nothing is stored).
     const all = (): Walked => {
-      const first = oldest.get()?.id;
-      const start =
-        typeof first === "number" ? first : Math.min(high, idAt(now()));
+      const start = retained ?? timeOf(Math.min(high, idAt(now())));
       return {
         next: undefined,
-        reached: timeOf(query.from === undefined ? start : low),
+        reached: query.from === undefined ? start : timeOf(low),
+        retained,
         stopped: undefined,
       };
     };
@@ -231,12 +233,12 @@ export const makeSearch = (db: DatabaseSync, now: () => number = Date.now) => {
           holdsAll(query.conditions, facts) &&
           take({ event, id }, facts)
         ) {
-          return { next: id, reached: timeOf(id), stopped: "limit" };
+          return { next: id, reached: timeOf(id), retained, stopped: "limit" };
         }
         looked += 1;
         if (looked % STRIDE === 0) {
           if (expired()) {
-            return { next: id, reached: timeOf(id), stopped: "time" };
+            return { next: id, reached: timeOf(id), retained, stopped: "time" };
           }
           yield;
         }

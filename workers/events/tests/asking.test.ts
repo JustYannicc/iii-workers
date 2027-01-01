@@ -404,3 +404,35 @@ test("only what SQLite throws is the store being unavailable; a bug stays a bug"
     )
   );
 });
+
+test("a nonempty search and both count paths warn when the store starts later", async (t) => {
+  const { filled, worker } = stocked()(t);
+  const from = "2026-12-04T11:54:00Z";
+  const where = [{ equals: "failure", field: "outcome" }];
+  const result = await runOn(
+    worker,
+    Effect.gen(function* history() {
+      const empty = yield* call(search, { from });
+      yield* filled;
+      return {
+        empty,
+        found: yield* call(search, { from, where }),
+        indexed: yield* call(count, { from, where }),
+        walked: yield* call(count, { from }),
+        covered: yield* call(count, { from: "2026-12-04T11:55:00Z" }),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success");
+  const { empty, found, indexed, walked, covered } = result.success;
+  assert.equal(empty.retainedFrom, null);
+  assert.equal(empty.incompleteHistory, true);
+  assert.ok(found.events.length > 0);
+  assert.equal(indexed.events, 43);
+  assert.equal(walked.events, 300);
+  for (const answer of [found, indexed, walked]) {
+    assert.equal(answer.incompleteHistory, true);
+    assert.equal(answer.retainedFrom, "2026-12-04T11:55:00.000Z");
+  }
+  assert.equal(covered.incompleteHistory, undefined);
+});

@@ -23,6 +23,8 @@ In admin-only mode the index contains only signed administrative changes. Search
 
 ## Boundaries
 
+For a search or count with `from`, `incompleteHistory` warns that the interval starts before the oldest stored event. `retainedFrom` gives that event's time, or null if the store is empty. A cursor only continues through stored events.
+
 - Administrative search can lose acknowledged entries when the index is replaced. An absent event or an uncertain outcome never establishes whether to repeat an action. Consult the authoritative private audit.
 - Only wide events are stored: records marked `evlog.wide_event` with a JSON object as their body. Ordinary log lines stay in `engine::logs::list`, spans in `engine::traces::*`.
 - It finds and counts events; it does not chart them, average a number, or sort by anything but time.

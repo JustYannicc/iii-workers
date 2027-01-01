@@ -71,10 +71,12 @@ Search is a disposable view. A restart can catch up from recent engine logs sign
 
 ## Functions
 
+For a search or count with `from`, `incompleteHistory` warns that the interval starts before the oldest stored event. `retainedFrom` gives that event's time, or null if the store is empty. A cursor only continues through stored events.
+
 | Function | Input | Returns | Fails with |
 | --- | --- | --- | --- |
-| `events::search` | `{ where?, from?, to?, limit?, cursor?, select? }` | `{ events, next?, stopped?, searchedBackTo, hints?, window?, tookMs }`, newest first | `InvalidSearch`, `StoreUnavailable` |
-| `events::count` | `{ where?, from?, to?, by?, cursor? }` | `{ events, groups?, otherGroups?, next?, stopped?, countedBackTo, hints?, window?, tookMs }` | `InvalidSearch`, `StoreUnavailable` |
+| `events::search` | `{ where?, from?, to?, limit?, cursor?, select? }` | `{ events, next?, stopped?, searchedBackTo, incompleteHistory?, retainedFrom?, hints?, window?, tookMs }`, newest first | `InvalidSearch`, `StoreUnavailable` |
+| `events::count` | `{ where?, from?, to?, by?, cursor? }` | `{ events, groups?, otherGroups?, next?, stopped?, countedBackTo, incompleteHistory?, retainedFrom?, hints?, window?, tookMs }` | `InvalidSearch`, `StoreUnavailable` |
 | `events::fields` | `{ matching?, limit?, values? }` | The fields that exist, most used first, each with its most common values | `StoreUnavailable` |
 | `events::session` | `{ id, limit? }` | The session's own event and the invocation events that touched it, `continues` and `continuedBy` for a session that carried on under its key; `hints` when nothing belongs to the id | `InvalidSearch`, `StoreUnavailable` |
 | `events::status` | `{}` | What is stored, the limits, and what the recorder stored, skipped and lost | `StoreUnavailable` |
@@ -96,7 +98,7 @@ Search is a disposable view. A restart can catch up from recent engine logs sign
 
 Each event comes back as `{ id, time, trace, action, worker, outcome, sessions, event }`: the wide event itself under `event`, and what leads on from it beside it.
 
-A search looks from the newest event backwards and stops when it has `limit` events (20 unless you say, 200 at most) or when its time budget ends (the `searchSeconds` setting). Either way the answer has `stopped` (`limit` or `time`) and `next`; call again with `"cursor": next` and the same conditions to continue with older events. A cursor belongs to its search: with other conditions or another window it is refused. `searchedBackTo` is how far back it looked. No `next` means everything in the window was looked at.
+A search looks from the newest event backwards and stops when it has `limit` events (20 unless you say, 200 at most) or when its time budget ends (the `searchSeconds` setting). Either way the answer has `stopped` (`limit` or `time`) and `next`; call again with `"cursor": next` and the same conditions to continue with older events. A cursor belongs to its search: with other conditions or another window it is refused. `searchedBackTo` is how far back it looked. No `next` means all stored events in the window were checked. Check `incompleteHistory` before counting on the whole interval.
 
 When a search finds nothing and the question may be why, the answer says so under `hints`: a field no event has, with the fields that look like it (`order_id` → `order.id`, `trace` → `traceId`); a group named where a value was meant (`order`); a value that differs only in case (`Failure`, stored as `failure`); a time window outside what is stored. No hint means the question was fine and nothing matched.
 

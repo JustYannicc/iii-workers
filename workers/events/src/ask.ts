@@ -162,3 +162,15 @@ export const windowOf = (from: number | undefined, to: number | undefined) =>
           ...(to === undefined ? {} : { to: iso(to) }),
         },
       };
+
+/** An older interval may have been pruned, even when some events matched. */
+export const historyOf = (
+  from: number | undefined,
+  oldest: number | undefined
+) =>
+  from !== undefined && (oldest === undefined || from < oldest)
+    ? {
+        incompleteHistory: true as const,
+        retainedFrom: oldest === undefined ? null : iso(oldest),
+      }
+    : {};

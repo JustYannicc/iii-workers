@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Clock, Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { questionOf, windowOf } from "./ask.ts";
+import { historyOf, questionOf, windowOf } from "./ask.ts";
 import { count } from "./contracts.ts";
 import { cursorOf } from "./cursor.ts";
 import { idAt, numberOf, spanOf } from "./db.ts";
@@ -130,9 +130,15 @@ const directCount = (
           from === undefined ? 0 : idAt(from),
           to === undefined ? Number.MAX_SAFE_INTEGER : idAt(to)
         );
-  return events === undefined || events === 0
-    ? undefined
-    : { countedBackTo: iso(from ?? spanOf(db).oldest ?? 0), events };
+  if (events === undefined || events === 0) {
+    return;
+  }
+  const { oldest } = spanOf(db);
+  return {
+    countedBackTo: iso(from ?? oldest ?? 0),
+    events,
+    ...historyOf(from, oldest),
+  };
 };
 
 export const countLive = implement(count, (input) =>
@@ -200,6 +206,7 @@ export const countLive = implement(count, (input) =>
       count: { events: tally.events, stopped: tally.stopped, tookMs: took() },
     });
     return {
+      ...historyOf(from, tally.retained),
       countedBackTo: iso(tally.reached),
       events: tally.events,
       tookMs: took(),
