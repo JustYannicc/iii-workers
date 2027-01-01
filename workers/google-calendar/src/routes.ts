@@ -1,9 +1,10 @@
 // A calendar to and from an .ics file: what Google Calendar's own pages do, made of the API calls
 // it takes.
 import { given } from "connect/service";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
+import { BadTimes } from "./common.ts";
 import { createAnyEvent } from "./event-asks-contracts.ts";
 import { GoogleCalendar } from "./google-resources.ts";
 import {
@@ -14,6 +15,7 @@ import {
   under,
   V3,
 } from "./google.ts";
+import { withDuration } from "./ics-duration.ts";
 import { writeIcs } from "./ics-write.ts";
 import { readIcs } from "./ics.ts";
 import type { IcsEvent } from "./ics.ts";
@@ -67,16 +69,26 @@ const importOne = Effect.fnUntraced(function* importOne(
     return { deleted: there.deleted, id: there.event_id, isNew: false };
   }
   const repeats = event.recurrence.length > 0;
+  const start = zoned(event.start, repeats, zone);
+  const span =
+    "duration" in event
+      ? Option.getOrUndefined(withDuration(start, event.duration))
+      : { end: zoned(event.end, repeats, zone), start };
+  if (span === undefined) {
+    return yield* new BadTimes({
+      reason: "its duration cannot be applied in the calendar's time zone",
+    });
+  }
   const made = yield* service
     .send({
       account,
       body: given({
         description: event.description,
-        end: zoned(event.end, repeats, zone),
+        end: span.end,
         iCalUID: event.uid,
         location: event.location,
         recurrence: repeats ? event.recurrence : undefined,
-        start: zoned(event.start, repeats, zone),
+        start: span.start,
         summary: event.summary,
         visibility: event.isPrivate ? "private" : undefined,
       }),

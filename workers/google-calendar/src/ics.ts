@@ -1,23 +1,34 @@
 // iCalendar (RFC 5545) text read: the events of an .ics file as Google's event bodies. Only what an
 // event's when, what and where need; alarms are skipped, and changed occurrences are named, not
 // imported. Writing is in ics-write.ts.
+import { DateTime, Option } from "effect";
+
+import { durationOf, withDuration } from "./ics-duration.ts";
+import type { IcsDuration } from "./ics-duration.ts";
 import { ianaZone } from "./ics-zones.ts";
 import { isRealTime } from "./shapes.ts";
 
+type GoogleTime = Readonly<Record<string, string>>;
+
+type Span = {
+  readonly start: GoogleTime;
+  readonly floating: boolean;
+} & (
+  | { readonly end: GoogleTime }
+  // A floating duration needs the calendar's zone before it has an end.
+  | { readonly duration: IcsDuration; readonly end?: never }
+);
+
 /** One event read from an .ics file, as Google's import takes it. */
-export interface IcsEvent {
+export type IcsEvent = Span & {
   readonly uid: string;
   readonly summary: string;
   readonly description: string | undefined;
   readonly location: string | undefined;
-  readonly start: Readonly<Record<string, string>>;
-  readonly end: Readonly<Record<string, string>>;
   readonly recurrence: readonly string[];
   /** It says it is private or confidential, so only its calendar's writers may read its details. */
   readonly isPrivate: boolean;
-  /** A time without a zone, meant in the calendar's own. */
-  readonly floating: boolean;
-}
+};
 
 // A long line goes on in the next, which starts with a space or a tab (RFC 5545, 3.1).
 const unfold = (text: string) =>
@@ -88,7 +99,7 @@ const DATE_TIME =
 type Time =
   | {
       readonly floating: boolean;
-      readonly time: Readonly<Record<string, string>>;
+      readonly time: GoogleTime;
     }
   | { readonly reason: string };
 
@@ -118,43 +129,9 @@ const timeOf = (property: Property): Time => {
     return { floating: true, time: { dateTime: local } };
   }
   const zone = ianaZone(tzid);
-  return zone === undefined
+  return zone === undefined || Option.isNone(DateTime.zoneMakeNamed(zone))
     ? { reason: `its time zone ${tzid} is not one Google knows` }
     : { floating: false, time: { dateTime: local, timeZone: zone } };
-};
-
-const count = (part: string | undefined) => Number(part ?? 0);
-
-const DURATION =
-  /^(?<sign>[+-]?)P(?:(?<w>\d+)W)?(?:(?<d>\d+)D)?(?:T(?:(?<h>\d+)H)?(?:(?<m>\d+)M)?(?:(?<s>\d+)S)?)?$/u;
-
-/** The milliseconds of an RFC 5545 duration (3.3.6), or null. */
-const durationOf = (value: string) => {
-  const parts = DURATION.exec(value)?.groups;
-  if (parts === undefined) {
-    return null;
-  }
-  const seconds =
-    count(parts.w) * 604_800 +
-    count(parts.d) * 86_400 +
-    count(parts.h) * 3600 +
-    count(parts.m) * 60 +
-    count(parts.s);
-  return (parts.sign === "-" ? -1 : 1) * seconds * 1000;
-};
-
-/** The end a start and a duration make, in the start's form. */
-const plus = (start: Readonly<Record<string, string>>, ms: number) => {
-  if (start.date !== undefined) {
-    const date = new Date(Date.parse(`${start.date}T00:00:00Z`) + ms);
-    return { date: date.toISOString().slice(0, 10) };
-  }
-  const dateTime = start.dateTime ?? "";
-  const utc = dateTime.endsWith("Z");
-  const moved = new Date(Date.parse(utc ? dateTime : `${dateTime}Z`) + ms)
-    .toISOString()
-    .replace(".000Z", utc ? "Z" : "");
-  return { ...start, dateTime: moved };
 };
 
 const RECURRENCE = new Set(["RRULE", "EXRULE", "RDATE", "EXDATE"]);
@@ -165,22 +142,32 @@ type Read = IcsEvent | { uid: string; reason: string };
  * An event's end: its DTEND, else its start plus its DURATION, else a day for a day and no time for
  * a moment (RFC 5545, 3.6.1).
  */
-const endOf = (
-  start: Readonly<Record<string, string>>,
+const spanOf = (
+  start: Time,
   dtend: Property | undefined,
   duration: Property | undefined
-): Time => {
+): Span | { reason: string } => {
+  if ("reason" in start) {
+    return start;
+  }
+  const { floating, time } = start;
   if (dtend !== undefined) {
-    return timeOf(dtend);
+    const end = timeOf(dtend);
+    return "reason" in end
+      ? end
+      : { end: end.time, floating: floating || end.floating, start: time };
   }
   const length = durationOf(duration?.value ?? "");
-  if (length !== null) {
-    return { floating: false, time: plus(start, length) };
+  if (length === undefined && time.date === undefined) {
+    return { end: time, floating, start: time };
   }
-  return {
-    floating: false,
-    time: plus(start, start.date === undefined ? 0 : 86_400_000),
-  };
+  if (floating && length !== undefined) {
+    return { duration: length, floating, start: time };
+  }
+  const span = withDuration(time, length ?? { days: 1, seconds: 0 });
+  return Option.isSome(span)
+    ? { ...span.value, floating }
+    : { reason: "its duration puts the end outside the range of dates" };
 };
 
 const eventOf = (block: readonly Property[], position: number): Read => {
@@ -201,22 +188,17 @@ const eventOf = (block: readonly Property[], position: number): Read => {
   if (startProperty === undefined) {
     return { reason: "it has no DTSTART", uid };
   }
-  const start = timeOf(startProperty);
-  if ("reason" in start) {
-    return { reason: start.reason, uid };
-  }
-  const end = endOf(start.time, get("DTEND"), get("DURATION"));
-  if ("reason" in end) {
-    return { reason: end.reason, uid };
+  const span = spanOf(timeOf(startProperty), get("DTEND"), get("DURATION"));
+  if ("reason" in span) {
+    return { reason: span.reason, uid };
   }
   const text = (name: string) => {
     const value = get(name)?.value;
     return value === undefined ? undefined : unescape(value);
   };
   return {
+    ...span,
     description: text("DESCRIPTION"),
-    end: end.time,
-    floating: start.floating || end.floating,
     // One without a CLASS is public to whoever sees the calendar; a CLASS nobody knows is private
     // (RFC 5545, 3.8.1.3).
     isPrivate: (get("CLASS")?.value ?? "PUBLIC").toUpperCase() !== "PUBLIC",
@@ -224,7 +206,6 @@ const eventOf = (block: readonly Property[], position: number): Read => {
     recurrence: block
       .filter((each) => RECURRENCE.has(each.name))
       .map((each) => each.line),
-    start: start.time,
     summary: text("SUMMARY") ?? "",
     uid,
   };

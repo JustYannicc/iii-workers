@@ -71,6 +71,116 @@ test("an .ics file's events read as Google takes them, one it cannot read named"
   );
 });
 
+const changeZone = "Europe/Paris";
+
+const durationEvent = (start: string, duration: string) =>
+  [
+    "BEGIN:VEVENT",
+    "UID:meeting",
+    `DTSTART${start}`,
+    `DURATION:${duration}`,
+    "END:VEVENT",
+  ].join("\r\n");
+
+test.each([
+  ["20270328T013000", "PT2H", "2027-03-28T04:30:00"],
+  ["20271031T013000", "PT3H", "2027-10-31T03:30:00"],
+  ["20270327T120000", "P1D", "2027-03-28T12:00:00"],
+  ["20270327T120000", "PT24H", "2027-03-28T13:00:00"],
+  ["20271024T120000", "P1W", "2027-10-31T12:00:00"],
+  ["20270327T013000", "P1DT90M15S", "2027-03-28T04:00:15"],
+  ["20270328T043000", "-PT2H", "2027-03-28T01:30:00"],
+  ["20270115T013000", "PT2H", "2027-01-15T03:30:00"],
+])("Local start %s plus %s ends at %s", (start, duration, dateTime) => {
+  const { events } = readIcs(
+    durationEvent(`;TZID=${changeZone}:${start}`, duration)
+  );
+  assert.deepEqual(events[0]?.end, { dateTime, timeZone: changeZone });
+});
+
+test("a skipped start uses the offset before the jump", () => {
+  const { events } = readIcs(
+    durationEvent(`;TZID=${changeZone}:20270328T023000`, "PT1H")
+  );
+  assert.equal(events[0]?.start.dateTime, "2027-03-28T03:30:00");
+  assert.equal(events[0]?.end?.dateTime, "2027-03-28T04:30:00");
+});
+
+test("an hour from the first 02:30 ends at the second 02:30", () => {
+  const { events } = readIcs(
+    durationEvent(`;TZID=${changeZone}:20271031T023000`, "PT1H")
+  );
+  assert.equal(events[0]?.start.dateTime, "2027-10-31T02:30:00+02:00");
+  assert.equal(events[0]?.end?.dateTime, "2027-10-31T02:30:00+01:00");
+});
+
+test("UTC durations cross no clock change", () => {
+  const { events } = readIcs(durationEvent(":20270328T013000Z", "PT2H"));
+  assert.deepEqual(events[0]?.end, { dateTime: "2027-03-28T03:30:00Z" });
+});
+
+test("an unknown zone leaves only its event unreadable", () => {
+  const { events, unreadable } = readIcs(
+    [
+      durationEvent(";TZID=Mars/Base:20270328T013000", "PT2H"),
+      "BEGIN:VEVENT",
+      "UID:day",
+      "DTSTART;VALUE=DATE:20270328",
+      "DURATION:P2D",
+      "END:VEVENT",
+    ].join("\r\n")
+  );
+  assert.deepEqual(unreadable, [
+    {
+      reason: "its time zone Mars/Base is not one Google knows",
+      uid: "meeting",
+    },
+  ]);
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0]?.end, { date: "2027-03-30" });
+});
+
+test("a timed event keeps its explicit end or defaults to its start", () => {
+  const { events } = readIcs(
+    [
+      "BEGIN:VEVENT",
+      "UID:explicit",
+      `DTSTART;TZID=${changeZone}:20270328T013000`,
+      `DTEND;TZID=${changeZone}:20270328T033000`,
+      "DURATION:PT2H",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:instant",
+      `DTSTART;TZID=${changeZone}:20270328T013000`,
+      "END:VEVENT",
+    ].join("\r\n")
+  );
+  assert.equal(events.length, 2);
+  assert.deepEqual(events[0]?.end, {
+    dateTime: "2027-03-28T03:30:00",
+    timeZone: changeZone,
+  });
+  assert.deepEqual(events[1]?.end, events[1]?.start);
+});
+
+test("a floating duration crosses the clock change in the destination calendar", async () => {
+  const { changes, result } = await runs(
+    importIcs,
+    { ics: durationEvent(":20270328T013000", "PT2H") },
+    ({ method }) =>
+      method === "GET" ? { items: [], timeZone: changeZone } : { id: "made" }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(at(changes[0]?.body, "start"), {
+    dateTime: "2027-03-28T01:30:00",
+    timeZone: changeZone,
+  });
+  assert.deepEqual(at(changes[0]?.body, "end"), {
+    dateTime: "2027-03-28T04:30:00",
+    timeZone: changeZone,
+  });
+});
+
 test("importing a file imports each event by its UID, a floating time in the calendar's zone", async () => {
   const { run, sent } = withConnect(
     functions(),
