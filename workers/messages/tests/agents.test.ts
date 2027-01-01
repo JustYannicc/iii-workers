@@ -407,6 +407,34 @@ test("a network that did not answer its backend is named, and one closed to the 
   );
 });
 
+test("a search that names an open chat and an account on a closed network is refused, and asks nobody", async () => {
+  const world = twoNetworks();
+  await world.run(
+    Effect.gen(function* both() {
+      yield* world.as(CONSOLE, (sent) => call(c.accountsList, {}, sent));
+      yield* world.as(CONSOLE, (sent) => call(c.chatsList, {}, sent));
+      world.asked.length = 0;
+      const refused = yield* Effect.flip(
+        world.as(AGENT, (sent) =>
+          call(
+            c.search,
+            { account: "mix:tg", chat: "mix:open-1", query: "parcel" },
+            sent
+          )
+        )
+      );
+      const alone = yield* Effect.flip(
+        world.as(AGENT, (sent) =>
+          call(c.search, { account: "mix:tg", query: "parcel" }, sent)
+        )
+      );
+      assert.equal(refused._tag, "Refused");
+      assert.equal(refused.message, alone.message);
+      assert.deepEqual(world.asked, []);
+    })
+  );
+});
+
 test("a closed network that does not answer, never listed since the hub started, is not read past either", async () => {
   const world = twoNetworks();
   await world.run(

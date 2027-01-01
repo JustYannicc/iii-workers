@@ -204,18 +204,18 @@ export const fallbackLogins = (
     return (yield* eligibleOwner(network, only.id, kept)) ? logins : [];
   });
 
+const ownerUnchecked = () =>
+  new BackendUnavailable({
+    backend: BACKEND,
+    reason: "The account for these chats could not be checked.",
+  });
+
 export const loginsByNetwork = Effect.gen(function* reading() {
   const { all, answered, kept, silent } = yield* everyKeptLogin;
   const atBridge = new Map<string, readonly BridgeLogin[]>();
   for (const { bridge, logins } of all) {
     const eligible = yield* fallbackLogins(bridge.network, logins, kept).pipe(
-      Effect.mapError(
-        () =>
-          new BackendUnavailable({
-            backend: BACKEND,
-            reason: "The account for these chats could not be checked.",
-          })
-      )
+      Effect.mapError(ownerUnchecked)
     );
     atBridge.set(bridge.network, eligible);
   }
@@ -279,23 +279,25 @@ export const portalOf = (
 };
 
 /** The silent network a room is on, when the room can be a kept login's: its bridge alone could say. */
-const silentAt = (joined: Joined, { atBridge, here, silent }: LoginsNow) => {
-  const info = portalInfo(joined.state?.events ?? []);
-  if (info === undefined || !silent.has(info.network)) {
-    return;
-  }
-  const account = accountOfPortal(info, atBridge);
-  const keptThere = [...here].filter((key) =>
-    key.startsWith(`${info.network}/`)
-  );
-  const parts = account === undefined ? undefined : accountParts(account);
-  // A room that names no receiver can only be the one kept login's.
-  const canBe =
-    parts === undefined
-      ? account === undefined && keptThere.length === 1
-      : here.has(`${parts.network}/${parts.login}`);
-  return canBe ? info.network : undefined;
-};
+const silentAt = (joined: Joined, { here, silent }: LoginsNow) =>
+  Effect.gen(function* finding() {
+    const info = portalInfo(joined.state?.events ?? []);
+    if (info === undefined || !silent.has(info.network)) {
+      return;
+    }
+    const there = `${info.network}/`;
+    if (info.receiver !== undefined) {
+      return here.has(`${there}${info.receiver}`) ? info.network : undefined;
+    }
+    // A room that names no receiver can only be the sole kept login's, as when its bridge answers.
+    const sole = [...here].find((key) => key.startsWith(there));
+    const canBe =
+      sole !== undefined &&
+      (yield* eligibleOwner(info.network, sole.slice(there.length), here).pipe(
+        Effect.mapError(ownerUnchecked)
+      ));
+    return canBe ? info.network : undefined;
+  });
 
 /**
  * One room as a portal, judged against `logins`; a room the account
@@ -312,7 +314,8 @@ export const onePortalWith = (id: string, logins: LoginsNow) =>
     if (portal !== undefined) {
       return portal;
     }
-    const silent = joined === undefined ? undefined : silentAt(joined, logins);
+    const silent =
+      joined === undefined ? undefined : yield* silentAt(joined, logins);
     return yield* silent === undefined
       ? new Refused({
           backend: BACKEND,

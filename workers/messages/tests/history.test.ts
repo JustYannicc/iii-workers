@@ -14,7 +14,7 @@ import { onTestFinished, test } from "vitest";
 
 import { backendContracts } from "../src/backend.ts";
 import { listFunctions } from "../src/backends.ts";
-import { backfill, fillGapsNow } from "../src/backfill.ts";
+import { backfill, fillGapsNow, inTurn } from "../src/backfill.ts";
 import { deliver, get, list, NotRaised, search } from "../src/contracts.ts";
 import { deliverLive, onMessageLive } from "../src/events.ts";
 import { historyLayer, historyReady } from "../src/history-state.ts";
@@ -85,18 +85,21 @@ const setup = (
   chats: Record<string, Message[]>,
   options: { readonly settings?: Partial<Settings> } = {}
 ) => {
-  /** Whether the network's bridge answers its backend: nothing of a chat can be read while not. */
-  const network = { silent: false };
-  const answering = Effect.suspend(() =>
-    network.silent
+  const network = {
+    /** Whether the newest page of a chat holds reactions alone, so no message. */
+    reactionsFirst: false,
+    /** The chats nothing can be read of: the bridge of their network does not answer. */
+    silent: new Set<string>(),
+  };
+  const answering = (chat: string) =>
+    network.silent.has(chat)
       ? Effect.fail(
           new BackendUnavailable({
             backend: "alpha",
             reason: "WhatsApp did not answer just now",
           })
         )
-      : Effect.void
-  );
+      : Effect.void;
   /** What the backend was asked, by function, with the cursor a page was asked from. */
   const asked: { cursor: string | undefined; id: string }[] = [];
   const events: WideEvent[] = [];
@@ -138,11 +141,14 @@ const setup = (
     chatOnWhatsApp(b),
     implement(b.list, (input) => {
       seen(b.list.id, input);
+      if (network.reactionsFirst && input.cursor === undefined) {
+        return Effect.succeed({ has_more: true, messages: [], older: "0" });
+      }
       const all = (chats[input.chat] ?? []).toReversed();
       const from = input.cursor === undefined ? 0 : Number(input.cursor);
       const page = all.slice(from, from + 3);
       const more = from + 3 < all.length;
-      return answering.pipe(
+      return answering(input.chat).pipe(
         Effect.as(
           more
             ? { has_more: true, messages: page, older: String(from + 3) }
@@ -157,7 +163,7 @@ const setup = (
       );
       return found === undefined
         ? Effect.die("no such message")
-        : answering.pipe(Effect.as({ message: found }));
+        : answering(input.chat).pipe(Effect.as({ message: found }));
     }),
     implement(b.search, (input) => {
       seen(b.search.id, input);
@@ -807,7 +813,7 @@ test("a message whose network does not answer is raised all the same, and read o
   const { events, network, rows, run } = setup({ room });
   await run(
     Effect.gen(function* silence() {
-      network.silent = true;
+      network.silent.add("room");
       yield* call(deliver, handed("new", "m1"));
       assert.equal(
         events.filter((event) => event.action === "messages::on-message")
@@ -824,7 +830,8 @@ test("a message whose network does not answer is raised all the same, and read o
       );
       assert.ok(unread instanceof BackendUnavailable, JSON.stringify(unread));
       assert.equal(unread.reason, "WhatsApp did not answer just now");
-      network.silent = false;
+      network.silent.clear();
+      network.reactionsFirst = true;
       yield* fire(backfill);
       const held = yield* Effect.promise(async () => await rows("alpha:room"));
       assert.deepEqual(
@@ -833,6 +840,40 @@ test("a message whose network does not answer is raised all the same, and read o
       );
     })
   );
+});
+
+test("chats that stay silent leave half the backfill to the others, and each comes first in time", async () => {
+  const silent = ["s1", "s2", "s3", "s4"];
+  const { network, run, stored } = setup(
+    {
+      ...Object.fromEntries(
+        silent.map((chat) => [chat, [said(chat, "m1", 5, "waits")]])
+      ),
+      other: [said("other", "m1", 9, "the parcel came")],
+    },
+    { settings: { backfillPages: 4 } }
+  );
+  await run(
+    Effect.gen(function* waiting() {
+      for (const chat of silent) {
+        network.silent.add(chat);
+        const { event } = handed("new", "m1");
+        yield* call(deliver, {
+          event: { ...event, chat, event_id: `new/${chat}/m1` },
+        });
+      }
+      yield* fire(backfill);
+      yield* fire(backfill);
+      assert.equal(
+        yield* Effect.promise(async () => await stored("alpha:other")),
+        1
+      );
+    })
+  );
+  const firsts = [0, 1, 2].map(
+    (turn) => inTurn([...silent, "s5"], 2, turn * 600_000)[0]
+  );
+  assert.deepEqual(firsts, ["s1", "s3", "s5"]);
 });
 
 test("a store failure says what failed without the row PostgreSQL quotes", async () => {

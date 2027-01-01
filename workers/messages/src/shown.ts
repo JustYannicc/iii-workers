@@ -13,7 +13,7 @@ import { ask } from "./backends.ts";
 import type { NamedContact } from "./contracts.ts";
 import { directoryEntry, titleOf } from "./display.ts";
 import { split, tag } from "./ids.ts";
-import { BadId, NotWhatWasShown } from "./model.ts";
+import { BackendUnavailable, BadId, NotWhatWasShown } from "./model.ts";
 import type { Account } from "./model.ts";
 import { isOwn, OwnChats } from "./own.ts";
 import { recipientsOf } from "./recipients.ts";
@@ -186,13 +186,16 @@ export const checkedAccount = (input: {
     );
     const found = accounts.find((each) => each.id === native);
     if (found === undefined) {
-      return yield* new BadId({
-        id: input.account,
-        reason:
-          silent_networks.length === 0
-            ? "no such account: messages::accounts::list has them"
-            : "it is not among the accounts there just now, and a network did not answer: look again in messages::accounts::list in a while",
-      });
+      return yield* silent_networks.length === 0
+        ? new BadId({
+            id: input.account,
+            reason: "no such account: messages::accounts::list has them",
+          })
+        : new BackendUnavailable({
+            backend,
+            reason:
+              "a network did not answer just now, and that account is not among the others: try again in a while",
+          });
     }
     yield* differs(input.account, "network", input.network, found.network).pipe(
       Effect.andThen(

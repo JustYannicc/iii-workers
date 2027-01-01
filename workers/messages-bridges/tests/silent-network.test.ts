@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { call } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import * as c from "../src/contracts.ts";
@@ -149,6 +150,23 @@ test("a listing that names an account goes by one answer of its bridge, so it is
   const found = await w.run(call(c.search, { account, query: "climbing" }));
   assert.ok(found._tag === "Success", JSON.stringify(found));
   assert.equal(found.success.messages.length, 1);
+});
+
+test("a room that names no account stays with the login that left, whether the bridge answers or not", async () => {
+  const w = await beside(true);
+  const bound = { key: "whatsapp", scope: "messages-bridges-unbound" };
+  await w.run(call(stateSet, { ...bound, value: "another login's digest" }));
+  const answering = await w.run(call(c.chat, { chat: ROOM }));
+  w.wa.whoamiFails.now = true;
+  const silent = await w.run(call(c.chat, { chat: ROOM }));
+  for (const asked of [answering, silent]) {
+    assert.ok(
+      asked._tag === "Failure" &&
+        asked.failure._tag === "Refused" &&
+        asked.failure.status === 404,
+      JSON.stringify(asked)
+    );
+  }
 });
 
 test("a room that names no account is not said to be there when two logins could hold it", async () => {
