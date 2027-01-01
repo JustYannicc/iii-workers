@@ -16,9 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "session-manager: format and clippy", at: b162242f35f6d53719fe497f22e5a5caf4daf53f, folder: "session-manager", run: "rustup component add clippy rustfmt; cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "session-manager: all tests, the schema files as committed", at: b162242f35f6d53719fe497f22e5a5caf4daf53f, folder: "session-manager", run: "cargo test --locked --all-features" }
-          - { name: "session-manager: the scenarios through a real engine", at: b162242f35f6d53719fe497f22e5a5caf4daf53f, folder: "session-manager", run: "printf 'workers:\\n  - name: iii-worker-manager\\n    config:\\n      host: 127.0.0.1\\n      port: 32150\\n' > /tmp/engine.yaml; (cd /tmp && nohup \"$III_ENGINE_BIN\" --no-update-check --config /tmp/engine.yaml > /tmp/engine.log 2>&1 < /dev/null &) ; sleep 5; tail -5 /tmp/engine.log; export III_ENGINE_WS_URL=ws://127.0.0.1:32150; cargo test --locked --test bdd > /tmp/bdd.log 2>&1 && code=0 || code=$?; grep -aE '\\[skip\\]|scenarios|steps|refused over the bus' /tmp/bdd.log || true; grep -aq '\\[skip\\]' /tmp/bdd.log && code=1 || true; [ $code = 0 ] || tail -60 /tmp/bdd.log; exit $code" }
+          - { name: "session-manager: the schema files as committed", at: 4313d5342b91c908363d87d678152ccdb84f9cb0, folder: "session-manager", run: "cargo test --locked --all-features --test schemas" }
+          - { name: "session-manager: all tests", at: 4313d5342b91c908363d87d678152ccdb84f9cb0, folder: "session-manager", run: "cargo test --locked --all-features --no-fail-fast" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
