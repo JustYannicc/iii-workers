@@ -1,10 +1,11 @@
 // What people said and showed of a place: its reviews, and its photos as addresses a person can
 // open. Photos take a details call for their names, then one call each, which answers with the
 // picture's address instead of the picture (`skipHttpRedirect`), so nothing but JSON comes back.
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { placePhotos, placeReviews } from "./contracts.ts";
+import { MAX_PHOTOS } from "./contracts/places.ts";
 import { defined } from "./defined.ts";
 import { places } from "./service.ts";
 import { localeFor } from "./settings.ts";
@@ -37,7 +38,7 @@ const GooglePhotos = Schema.Struct({
       Schema.Struct({
         authorAttributions: Schema.optionalKey(Schema.Array(Author)),
         heightPx: Schema.optionalKey(Schema.Int),
-        name: Schema.String,
+        name: Schema.optionalKey(Schema.Unknown),
         widthPx: Schema.optionalKey(Schema.Int),
       })
     )
@@ -96,9 +97,13 @@ export const placePhotosLive = implement(placePhotos, (input) =>
         query: { fields: "photos" },
       })
       .pipe(places.as(GooglePhotos));
-    const chosen = (found.photos ?? [])
-      .filter((photo) => PHOTO_NAME.test(photo.name))
-      .slice(0, input.limit ?? 3);
+    const listed = found.photos ?? [];
+    const usable = listed.flatMap(({ name, ...photo }) =>
+      Predicate.isString(name) && PHOTO_NAME.test(name)
+        ? [{ ...photo, name }]
+        : []
+    );
+    const chosen = usable.slice(0, input.limit ?? 3);
     const most = input.max_pixels ?? 1200;
     const photos = yield* Effect.forEach(
       chosen,
@@ -129,6 +134,11 @@ export const placePhotosLive = implement(placePhotos, (input) =>
       { concurrency: 4 }
     );
     log.set({ google_maps: { photos: photos.length, place: input.id } });
-    return { photos };
+    return {
+      cut_off: usable.length - chosen.length,
+      photos,
+      possibly_more: listed.length >= MAX_PHOTOS,
+      unreadable: listed.length - usable.length,
+    };
   })
 );

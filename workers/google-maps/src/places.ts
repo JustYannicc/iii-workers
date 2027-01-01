@@ -13,6 +13,7 @@ import {
   searchPlaces,
 } from "./contracts.ts";
 import type { Place, PlaceDetails } from "./contracts.ts";
+import { MAX_PLACES } from "./contracts/places.ts";
 import { defined } from "./defined.ts";
 import type { GooglePlace } from "./google-places.ts";
 import {
@@ -176,7 +177,10 @@ export const nearbyPlacesLive = implement(nearbyPlaces, (input) =>
       .pipe(places.as(GooglePlaces));
     const results = (found.places ?? []).map(placeOf);
     log.set({ google_maps: { places: results.length } });
-    return { places: results };
+    return {
+      places: results,
+      possibly_more: results.length >= (input.limit ?? MAX_PLACES),
+    };
   })
 );
 

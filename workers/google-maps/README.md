@@ -86,6 +86,11 @@ If Google rejects the key, choose **Reconnect** on that account in **Connections
 | Compare times and distances to several places | `google-maps::routes::matrix` |
 | Weather and air quality at a place | `google-maps::weather::current`, `google-maps::air-quality::current` |
 
+**When a list fills up**
+
+- `google-maps::places::nearby` returns up to `limit` places (20 by default and at most). When `possibly_more` is true the list filled up and other places may match. Google offers no next page. Try a smaller radius or fewer kinds.
+- `google-maps::places::photos` fetches up to `limit` photos (3 by default). `cut_off` counts additional usable photos that a higher limit can fetch. `unreadable` counts unusable photo names separately. Google lists at most ten photos. At ten, `possibly_more` is true because there may be others beyond that list. Google gives no total or next page.
+
 **Through another route (18).** Two work today through [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started), Google's documented links, which need no key:
 
 | Capability | Function |

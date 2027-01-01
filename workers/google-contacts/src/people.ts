@@ -97,6 +97,7 @@ const searchSource = (
         source,
         ...personOf(person),
       })),
+      source,
       warmUp,
     };
   });
@@ -135,9 +136,15 @@ export const searchPeopleLive = implement(searchPeople, (input) =>
     const early = results.flatMap(({ account, value }) =>
       value.some((each) => !each.isReady) ? [account] : []
     );
+    const possibly_more = results.flatMap(({ account, value }) =>
+      value.flatMap((each) =>
+        each.people.length >= limit ? [{ account, source: each.source }] : []
+      )
+    );
     return {
       missed,
       people,
+      possibly_more,
       ...(early.length > 0 && { search_again: early }),
     };
   })
