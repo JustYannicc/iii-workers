@@ -12,7 +12,9 @@ jobs:
       max-parallel: 13
       matrix:
         include:
-          - { name: "console, a chat gets its worktree back", os: ubuntu-24.04, commit: "428097e649176f635270b22661a63976bed630b8", folder: ade/web, run: "console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; pnpm exec biome check src/components/chat/ChatView.tsx src/hooks/use-conversations.ts src/hooks/use-conversations.meta.test.tsx src/components/chat/ChatView.subagent-project.test.tsx || red=1; [ $red = 0 ]" }
+          - { name: "harness, its worktrees in one: all of it", os: ubuntu-24.04, commit: "be5e22b857eaf8430e2130229bb80ee46d34c1bd", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "provider-claude-code, the folder of a turn", os: ubuntu-24.04, commit: "be5e22b857eaf8430e2130229bb80ee46d34c1bd", folder: provider-claude-code, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1; UPDATE_GOLDENS=1 cargo test --locked --test schemas > /dev/null 2>&1 || true; git add -N tests/golden; echo GOLDENS-BEGIN; git diff --no-color tests/golden; echo GOLDENS-END; git checkout -q -- tests/golden; [ $red = 0 ]" }
+          - { name: "home, what an agent may call", os: ubuntu-24.04, commit: "be5e22b857eaf8430e2130229bb80ee46d34c1bd", folder: home, run: "cargo test --locked --no-fail-fast" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
