@@ -23,11 +23,12 @@ jobs:
         with:
           toolchain: "1.97.1"
           components: rustfmt, clippy
+      # iii-hq/workers has no root Cargo.toml; voice is its own crate.
       - name: fmt
-        run: cargo fmt -p voice -- --check
+        run: cd voice && cargo fmt -- --check
       - name: clippy
         if: always()
-        run: cargo clippy -p voice --locked --all-targets --all-features -- -D warnings
+        run: cd voice && cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: the clean-up test (option 2)
         if: always()
-        run: cargo test -p voice --locked --all-features --test cleanup
+        run: cd voice && cargo test --locked --all-features --test cleanup
