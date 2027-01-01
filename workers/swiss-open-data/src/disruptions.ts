@@ -76,6 +76,36 @@ const unknownSince = (newest: string | null, now: number): string | null => {
   return `I don't know what is disrupted now: SBB's open list ${since}. That doesn't mean that all is running. A station's departures show cancellations and delays.`;
 };
 
+const swissClock = new Intl.DateTimeFormat("sv-SE", {
+  dateStyle: "short",
+  timeStyle: "medium",
+  timeZone: "Europe/Zurich",
+});
+
+/** How many hours Swiss clocks are ahead of UTC at a moment: 1 in winter, 2 in summer. */
+const hoursAhead = (at: number): number =>
+  Math.round(
+    (Date.parse(`${swissClock.format(at).replace(" ", "T")}Z`) - at) / 3_600_000
+  );
+
+/**
+ * When a notice starts or ends. SBB writes the Swiss clock's time and calls it UTC: a notice that
+ * says 16:11 in its text has 16:11+00:00 here. `published` is real UTC.
+ */
+export const swissTime = (value: string | null | undefined): string | null => {
+  const clock =
+    /^(?<clock>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:Z|\+00:00)$/u.exec(
+      value ?? ""
+    )?.groups?.clock;
+  if (clock === undefined) {
+    return value ?? null;
+  }
+  const asUtc = Date.parse(`${clock}Z`);
+  // The offset an hour earlier, so the hours around a clock change come out right.
+  const ahead = hoursAhead(asUtc - hoursAhead(asUtc) * 3_600_000);
+  return `${clock}+0${ahead}:00`;
+};
+
 /** The newest notices, matching a line or place when given, current only unless asked. */
 export const latestDisruptions = (input: {
   readonly query?: string | undefined;
@@ -84,7 +114,10 @@ export const latestDisruptions = (input: {
 }) =>
   Effect.gen(function* readLatestDisruptions() {
     const filters = [
-      input.current === false ? undefined : "enddatetime >= now()",
+      // An end is written in the Swiss clock's time, so it is compared with that.
+      input.current === false
+        ? undefined
+        : `enddatetime >= now(hours=${hoursAhead(Date.now())})`,
       input.query === undefined ? undefined : odsString(input.query),
     ].filter((each) => each !== undefined);
     const page = yield* records(
@@ -103,13 +136,13 @@ export const latestDisruptions = (input: {
       const title = row.title ?? "";
       return {
         description,
-        ends: row.enddatetime ?? null,
+        ends: swissTime(row.enddatetime),
         id: row.link ?? `${title} ${row.published ?? ""}`.trim(),
         lines: linesOf(description),
         link: row.link ?? null,
         operator: row.author ?? null,
         published: row.published ?? null,
-        starts: row.startdatetime ?? null,
+        starts: swissTime(row.startdatetime),
         title,
       };
     });

@@ -5,6 +5,7 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import { departures, disruptions, fare, journeys } from "../src/contracts.ts";
+import { swissTime } from "../src/disruptions.ts";
 import { failure, run, success } from "./stand-in.ts";
 import type { Sent } from "./stand-in.ts";
 
@@ -248,14 +249,40 @@ test("disruptions ask SBB's dataset for what is current and mentions the line", 
     })
   );
   assert.equal(sent[0]?.url.host, "data.sbb.ch");
-  assert.equal(
-    sent[0]?.url.searchParams.get("where"),
-    'enddatetime >= now() and "S12 \\"x\\""'
+  assert.match(
+    sent[0]?.url.searchParams.get("where") ?? "",
+    /^enddatetime >= now\(hours=[12]\) and "S12 \\"x\\""$/u
   );
   assert.equal(
     success(result).disruptions?.[0]?.title,
     "Interrupted service: Kölliken - Safenwil"
   );
+});
+
+test("a notice's start and end are the Swiss clock's, which SBB calls UTC", () => {
+  // Its text says "17.11.2026 16:11 - 16:45", and it was published at 15:44 UTC.
+  assert.equal(
+    swissTime("2026-11-17T16:11:00+00:00"),
+    "2026-11-17T16:11:00+01:00"
+  );
+  assert.equal(
+    swissTime("2026-07-01T08:00:00+00:00"),
+    "2026-07-01T08:00:00+02:00"
+  );
+  // The clocks go back at three in the morning on 25 October 2026, and forward at two on 28 March 2027.
+  assert.equal(
+    swissTime("2026-10-25T01:30:00+00:00"),
+    "2026-10-25T01:30:00+02:00"
+  );
+  assert.equal(
+    swissTime("2027-03-28T03:30:00+00:00"),
+    "2027-03-28T03:30:00+02:00"
+  );
+  assert.equal(
+    swissTime("2026-11-17T16:11:00+01:00"),
+    "2026-11-17T16:11:00+01:00"
+  );
+  assert.equal(swissTime(null), null);
 });
 
 /** SBB's list with its newest notice this many days old, and nothing in effect now. */
