@@ -16,8 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: b827a78db115e321317e9f61bb9d71d294c6de83, pages: harness, run: "cd harness && cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness Clippy and format", commit: b827a78db115e321317e9f61bb9d71d294c6de83, pages: harness, run: "cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness tests", commit: bbafd0c76471933a61a8bae13caa9c70ee819f58, pages: harness, run: "cd harness && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness Clippy and format", commit: bbafd0c76471933a61a8bae13caa9c70ee819f58, pages: harness, run: "cd harness && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "build this commit", commit: bbafd0c76471933a61a8bae13caa9c70ee819f58, pages: harness, run: "cd harness && cargo build --locked --bin harness && mkdir -p ../out && cp target/debug/harness ../out/", keep: this }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
@@ -45,3 +46,6 @@ jobs:
         run: bash "$RUNNER_TEMP/pages.sh" "${{ matrix.pages }}"
       - name: Run it
         run: ${{ matrix.run }}
+      - if: matrix.keep
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: "${{ matrix.keep }}", path: out, retention-days: 2 }
