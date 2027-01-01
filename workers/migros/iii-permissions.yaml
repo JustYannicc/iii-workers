@@ -11,8 +11,8 @@
 # very call (person-approval), so an allow rule or an "approve always" grant only makes them
 # refuse.
 #
-# The settings reload hook and the three events are the engine's and the worker's to call;
-# agents may not. migros::watch::check is the schedule's; an agent calling it by hand only looks once.
+# The settings and account hooks and the slot clock are internal. All three private events
+# remain observable. A manual migros::watch::check respects the same interval as the schedule.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -20,6 +20,8 @@ version: 1
 
 rules:
   - "!migros::on-config-change"
+  - "!migros::on-account-removed"
+  - "!migros::slot::watch-look"
   - migros::product::search
   - migros::product::view
   - migros::offer::list
@@ -39,7 +41,7 @@ rules:
   - migros::cumulus::vouchers
   - migros::cumulus::receipts
   - migros::cumulus::receipt
-  - migros::watch::list
+  - migros::slot::watch-status
   - migros::watch::check
   - migros::account::payment
   - migros::account::sign-in

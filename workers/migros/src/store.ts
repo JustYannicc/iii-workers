@@ -1,11 +1,11 @@
 // What the worker remembers between calls, in iii's state worker under one scope: checkout
-// quotes until they are placed or expire, slot watches, and what the last look saw. A failing
+// quotes until they are placed or expire and what the last look saw. A failing
 // state worker fails the call (a defect): nothing here may be guessed.
 import { Effect, Schema } from "effect";
 import { call } from "iii-effect";
 import {
   stateGet,
-  stateList,
+  stateKeys,
   stateSet,
   stateSwap,
   stateTake,
@@ -63,18 +63,12 @@ export const raw = (key: string) =>
 export const remove = (key: string) =>
   call(stateTake, { key, scope: SCOPE }).pipe(failHard, Effect.asVoid);
 
-/** Every stored value that decodes as `schema` (others in the scope are skipped). */
-export const all = <
-  S extends Schema.Top & { readonly DecodingServices: never },
->(
-  schema: S
-) =>
-  call(stateList, { scope: SCOPE }).pipe(
-    failHard,
-    Effect.map((values) =>
-      values.flatMap((value) => {
-        const found = Schema.decodeUnknownOption(schema)(value);
-        return found._tag === "Some" ? [found.value] : [];
-      })
-    )
-  );
+/** The former slot watches had no chat to tell. Only their own keys are obsolete. */
+export const sweepOldWatches = Effect.gen(function* sweepOld() {
+  const { keys } = yield* call(stateKeys, { scope: SCOPE });
+  for (const key of keys) {
+    if (key.startsWith("watch:") || key === "seen-by-visitor") {
+      yield* call(stateTake, { key, scope: SCOPE });
+    }
+  }
+});

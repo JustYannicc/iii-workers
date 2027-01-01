@@ -27,7 +27,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - A person asks when Migros can deliver: `migros::slot::list`, with their postcode as `zip`, or with their account for the fees.
 - A person wants the cart delivered: `migros::slot::list`, then `migros::checkout::prepare` with a slot and the account, show the person the quote, then `migros::checkout::place` with it unchanged, without its `expires`, and the same account.
 - `migros::checkout::place` fails with `Changed` or `QuoteGone`: prepare again and show the new quote; never reuse the old one.
-- The shop lists no slot when the person wants one: `migros::slot::watch`, and observe `migros::on-slot-opened`.
+- The shop lists no slot when the person wants one: observe `migros::slot::on-event` first, then call `migros::slot::watch`.
 - A person asks where an order is, or wants it changed: `migros::order::list` for its `id`, then `migros::order::view`; `migros::order::cancel` with the account, the order's total from it and `currency: "CHF"`; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged, without its `expires`, `was` and, for an edit, `lines`.
 - A person asks about Cumulus: `migros::cumulus::view`, `migros::cumulus::coupons` and `migros::cumulus::activate` before a shop, `migros::cumulus::receipts` for what was bought.
 - A function fails with `NeedsPerson`: tell the person what `fix` says (a second factor, a captcha, a payment to confirm in their app); do not retry.
@@ -66,22 +66,33 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - `migros::cumulus::coupons`, `migros::cumulus::activate`, `migros::cumulus::deactivate` — personal coupons; load one onto the card or take it off.
 - `migros::cumulus::vouchers` — Cumulus vouchers and their value.
 - `migros::cumulus::receipts`, `migros::cumulus::receipt` — purchases with the card; one receipt's lines.
-- `migros::slot::watch`, `migros::slot::unwatch`, `migros::watch::list` — watch for a delivery slot to be listed; end or list watches.
-- `migros::watch::check` — look now for order changes, opened slots and products in the cart that cannot be bought online any more (runs every 15 minutes).
+- `migros::slot::watch` — start or refresh a watch for delivery slots.
+- `migros::slot::watch-status` — read the snapshot, health and untold changes by `watch_id`.
+- `migros::slot::unwatch` — stop by `watch_id`.
+- `migros::slot::on-event` — observe new listings and the end of a watch.
+- `migros::slot::watch-look` — internal check run by the worker.
+- `migros::on-account-removed` — internal cleanup when Connect removes an account.
+- `migros::watch::check` — check observed orders and carts if due.
 - `migros::account::payment`, `migros::account::sign-in`, `migros::cumulus::redeem` — always refuse, saying where the person does it.
-- `migros::on-order-changed`, `migros::on-slot-opened`, `migros::on-cart-unavailable` — events to observe (below), not to call.
+- `migros::on-order-changed`, `migros::on-cart-unavailable` — events to observe (below), not to call.
 
 ## Observing events
 
-The shop tells nobody when something changes, so `migros::watch::check` looks every 15 minutes (or less often, by the `watchMinutes` setting) and raises:
+To follow delivery slots for this chat:
+
+1. Choose a fresh `watch_id`. Observe `migros::slot::on-event` filtered on `input.watch_id` equal to that id.
+2. Call `migros::slot::watch` with `watch_id`, `expires_at` (with offset, within 30 days) and `thing`. Give `thing` an optional account, an address id or a zip, and optional `from` and `days` (1 to 14). A zip alone uses no account. The default range starts today in Switzerland and lasts three days. Keep the returned `thing` for refreshes. If starting fails, remove the observer.
+3. Report relevant listings from the initial snapshot now. Only new listings raise `slot_opened`. Compare ids and times, and read fees with `migros::slot::list`. The last day passing gives `range_ended`.
+4. Act once per item’s `event_id`. Unless `final_event` is true, observe again before ending your turn and read `migros::slot::watch-status`. Check `untold` if the watch ended. An hour without an observer ends it. While away, you can miss short-lived listings.
+
+The worker checks each of the following only while its event is observed, resuming from the previous look:
 
 - `migros::on-order-changed` — an order moved to a new state (placed, in-preparation, on-the-way, delivered, cancelled, rejected); `from` is absent the first time an open order is seen.
-- `migros::on-slot-opened` — the shop lists a slot a `migros::slot::watch` looks for that it did not list at the last look; the first look raises those it lists already. At most 5 a watch at a look, `more` saying how many there were beyond them: read those with `migros::slot::list`, for the place and days `migros::watch::list` gives for that watch.
 - `migros::on-cart-unavailable` — products in the cart that cannot be bought online any more; only the newly unavailable ones.
 
 **All three can come at the real shop once the person signed in, a slot watched by `zip` alone without that too, and none has been seen there yet,** so tell the person you will try, and never promise it. If the shop also lists full slots, one of them becoming free raises nothing. The order's event carries its `id`: read its number with `migros::order::view` before telling the person.
 
-`migros::on-cart-unavailable` comes when the online shop does not offer a product at that look. Whether that is for a day or for good the shop does not say, and nobody has seen yet what it answers for one that is sold out: tell the person only that it cannot be bought online now, and never promise to say when something sells out. It waits while the answer is not clear, as when every product of the cart is gone at once. Observe it to suggest another product. Observe the others to tell the person when the delivery is on its way or that a slot was listed. Do not observe them to learn the result of your own call: every function returns what it changed. Filter on `input.account` for one account, `input.order` for one order or `input.watch` for one watch; the event fields are in `get function info` for each event.
+`migros::on-cart-unavailable` comes when the online shop does not offer a product at that look. Whether that is for a day or for good the shop does not say, and nobody has seen yet what it answers for one that is sold out: tell the person only that it cannot be bought online now, and never promise to say when something sells out. It waits while the answer is not clear, as when every product of the cart is gone at once. Observe it to suggest another product. Observe the others to tell the person when the delivery is on its way or that a slot was listed. Do not observe them to learn the result of your own call: every function returns what it changed. For orders and carts, filter on `input.account` for one account or `input.order` for one order; the event fields are in `get function info` for each event.
 
 ```ts
 worker.registerFunction("myapp::on-migros-order", async ({ input }) => {

@@ -9,3 +9,10 @@ export * from "./contracts/orders.ts";
 export * from "./contracts/shapes.ts";
 export * from "./contracts/shop.ts";
 export * from "./contracts/watch.ts";
+export {
+  lookAtSlots,
+  slotEvent,
+  slotWatchStatus,
+  unwatchSlots,
+  watchSlots,
+} from "./contracts/slot-watch.ts";

@@ -62,12 +62,20 @@ test("every write refuses a field it does not take, by its name", () => {
           slot,
           total: 1170,
         },
-        "migros::slot::unwatch": { watch: "w1" },
-        "migros::slot::watch": { zip: "8001" },
+        "migros::on-account-removed": {},
+        "migros::slot::unwatch": { watch_id: "w1" },
+        "migros::slot::watch": {
+          expires_at: "2099-06-04T00:00:00Z",
+          thing: { zip: "8001" },
+          watch_id: "w1",
+        },
+        "migros::slot::watch-look": {},
         "migros::watch::check": {},
       },
       exported: Object.values(contracts),
       takesMore: {
+        "migros::on-account-removed":
+          "The engine delivers the account change as an observer activation.",
         "migros::watch::check":
           "Its schedule runs it, and iii's cron worker sends the whole tick.",
       },

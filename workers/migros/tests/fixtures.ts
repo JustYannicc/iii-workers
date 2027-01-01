@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, memoryState } from "iii-effect";
 import type {
@@ -20,13 +21,19 @@ import type { CallFailure } from "web-sessions/contracts";
 import type { Pages } from "web-sessions/testing";
 
 import manifest from "../package.json" with { type: "json" };
-import { placeOrder, watchJob } from "../src/contracts.ts";
+import {
+  onCartUnavailable,
+  onOrderChanged,
+  placeOrder,
+  watchJob,
+} from "../src/contracts.ts";
 import type { Quote } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { webSessions } from "../src/migros/web-sessions.ts";
 import type { Route } from "../src/route.ts";
 import { ACCOUNT_SITE, SITE, standIn } from "../src/route.ts";
 import { settings } from "../src/settings.ts";
+import { forgetting, slotWatching } from "../src/slot-watch.ts";
 import { remove } from "../src/store.ts";
 import { lookerLive } from "../src/watch.ts";
 import { serveShop } from "../stand-in/serve.ts";
@@ -83,6 +90,9 @@ export const withShop = async <A, E>(
   effect: (world: World) => Effect.Effect<A, E, IIIWorker | Route>,
   options: {
     readonly shop?: Shop;
+    readonly at?: number;
+    readonly observed?: TestLayerOptions["observed"];
+    readonly observers?: TestLayerOptions["observers"];
     readonly settings?: Partial<typeof defaults>;
     /** Runs around every call the worker sends, as `testLayer`'s `intercept`. */
     readonly intercept?: TestLayerOptions["intercept"];
@@ -117,6 +127,8 @@ export const withShop = async <A, E>(
         implement(json, options.webSessions ?? throughShop(shop, world.asked))
       ),
       serve(gate.consume),
+      slotWatching.layer,
+      forgetting,
       watchJob.layer.pipe(Layer.provide(lookerLive))
     ).pipe(
       Layer.provideMerge(route),
@@ -127,6 +139,10 @@ export const withShop = async <A, E>(
           caller: { worker: "harness" },
           intercept: options.intercept ?? ((_call, proceed) => proceed),
           name: manifest.name,
+          observed:
+            options.observed ??
+            ((id) => id === onOrderChanged.id || id === onCartUnavailable.id),
+          observers: options.observers ?? (() => []),
           onEvent: (event) => {
             world.events.push(event);
           },
@@ -134,8 +150,14 @@ export const withShop = async <A, E>(
         })
       )
     );
+    const run = Effect.result(effect(world)).pipe(Effect.provide(served));
     return await Effect.runPromise(
-      Effect.result(effect(world)).pipe(Effect.provide(served))
+      options.at === undefined
+        ? run
+        : TestClock.setTime(options.at).pipe(
+            Effect.andThen(run),
+            Effect.provide(TestClock.layer())
+          )
     );
   } finally {
     await server.close();
