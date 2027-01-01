@@ -113,6 +113,8 @@ export const servicesPhrases = {
     "auth.ends needs an identity request, a path under the API, such as /tokens/self, and one top-level field of its answer. auth.renews needs auth.ends, and plain paths and fields too.",
   "services.errors-at":
     "errors.at is a JSON pointer, or a list of them: each empty, or starting with /",
+  "services.refused-fields":
+    "refused_fields is a JSON pointer to an object: it starts with /",
   "services.secret-answers":
     "api.secret_answers takes paths under base_url: each starts with /, holds no .., // or %, and names a segment other than *",
   "services.vendor-sites":

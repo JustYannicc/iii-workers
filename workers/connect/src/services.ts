@@ -670,7 +670,13 @@ const isOnePointer = Schema.is(Schema.String);
 const pointersOf = (at: string | readonly string[]): readonly string[] =>
   isOnePointer(at) ? [at] : at;
 
-const whyNotErrors = ({ errors }: Service): Said | undefined => {
+const whyNotErrors = ({
+  errors,
+  refused_fields: fields,
+}: Service): Said | undefined => {
+  if (fields !== undefined && !fields.startsWith("/")) {
+    return say("services.refused-fields");
+  }
   if (errors === undefined) {
     return undefined;
   }

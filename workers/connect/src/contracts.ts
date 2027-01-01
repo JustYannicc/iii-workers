@@ -1514,6 +1514,12 @@ export const Service = Schema.Struct({
         "The service's machine error codes, by where they are and which: what a worker branches on instead of the service's words.",
     })
   ),
+  refused_fields: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Where a refusal holds an object whose keys are the names of the fields the service objects to, such as Jira's /errors: a JSON pointer. A refusal then names those fields, at most 20, each a plain name of letters, digits, _ and -. Never what the service says of them.",
+    })
+  ),
   id: ServiceId,
   identity: Schema.optionalKey(
     Schema.Struct({

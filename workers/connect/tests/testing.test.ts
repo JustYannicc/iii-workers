@@ -766,3 +766,72 @@ test("a header the description does not declare is refused, a fault in the worke
     JSON.stringify(failure)
   );
 });
+
+/** A service that lists the fields it objects to, each with a sentence of its own. */
+const forms = defineService({
+  api: { base_url: "https://api.forms.example.com" },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  id: "forms",
+  name: "Forms",
+  refused_fields: "/errors",
+});
+
+const fill = defineFunction({
+  description: "Fills in a form.",
+  error: forms.Failure,
+  id: "forms::fill",
+  input: Schema.Struct({}),
+  output: Schema.Unknown,
+});
+
+const objectedTo = async (body: Schema.Json, status = 400) => {
+  const { run } = withConnect(
+    serve(implement(fill, () => forms.send({ method: "POST", path: "/v1/f" }))),
+    { body, status },
+    { service: forms.service }
+  );
+  const result = await run(call(fill, {}).pipe(Effect.flip));
+  assert.ok(
+    result._tag === "Success" && result.success._tag === "ServiceRefused"
+  );
+  return result.success;
+};
+
+test("a refusal names the fields the service objects to, and nothing it says of them", async () => {
+  const refused = await objectedTo({
+    errors: {
+      customfield_10020: "Ada's secret plan is not one of the choices",
+      priority: "Priority 'Ada' is not valid",
+    },
+  });
+  assert.deepEqual(refused.fields, ["customfield_10020", "priority"]);
+  assert.match(
+    refused.message,
+    / It objected to: customfield_10020, priority\.$/u
+  );
+  assert.doesNotMatch(JSON.stringify(refused) + refused.message, /Ada/u);
+  // After a server error nobody can tell whether it was done; both are said.
+  const undecided = await objectedTo({ errors: { due: "no" } }, 500);
+  assert.match(undecided.message, /It objected to: due\./u);
+});
+
+test("a key that is no plain name is left out, and a refusal without any names none", async () => {
+  const names = await objectedTo({
+    errors: { "Ada Example <ada@example.com>": "x", due: "y", "1st": "z" },
+  });
+  assert.deepEqual(names.fields, ["due"]);
+  const many = Object.fromEntries(
+    Array.from({ length: 30 }, (_, index) => [`f${index}`, "x"])
+  );
+  const cut = await objectedTo({ errors: many });
+  assert.equal(cut.fields?.length, 20);
+  const without = await Promise.all(
+    [{ errors: {} }, { errors: ["due"] }, { errors: "due" }, {}, "due"].map(
+      async (body) => await objectedTo(body)
+    )
+  );
+  for (const refused of without) {
+    assert.equal(refused.fields, undefined);
+    assert.doesNotMatch(refused.message, /objected/u);
+  }
+});

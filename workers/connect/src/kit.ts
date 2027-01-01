@@ -27,7 +27,7 @@ import {
   requestSecret,
 } from "./contracts.ts";
 import type { ExactAccount, Service, Withheld } from "./contracts.ts";
-import { codeIn, refusalBody } from "./error-code.ts";
+import { codeIn, fieldsIn, refusalBody } from "./error-code.ts";
 import type { Refusal } from "./error-code.ts";
 import {
   inputNotGiven,
@@ -505,13 +505,14 @@ export const defineService = (service: Service) => {
       // The status in connect's words, and the service's own code only when its description
       // declares it: the service's message may echo what the request carried. The body is still
       // the caller's to read, through the answer itself.
+      const refusal = {
+        body: refusalBody(response.body, answer),
+        headers: response.headers,
+        status: response.status,
+      };
       const { code, reason } = refusalIn(
         service,
-        {
-          body: refusalBody(response.body, answer),
-          headers: response.headers,
-          status: response.status,
-        },
+        refusal,
         asksForChange(input)
       );
       return yield* serviceRefused(
@@ -519,7 +520,9 @@ export const defineService = (service: Service) => {
         response.status,
         reason,
         code,
-        secondsIn(response.headers?.["retry-after"])
+        secondsIn(response.headers?.["retry-after"]),
+        undefined,
+        fieldsIn(service, refusal)
       );
     }
     return response;

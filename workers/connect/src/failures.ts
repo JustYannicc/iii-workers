@@ -140,6 +140,7 @@ export const wasNotSent = (failure: { readonly _tag: string }): boolean =>
 /** What a refusal says beside its reason: the service, the status, and what the service declared. */
 interface RefusedFields {
   code?: string;
+  fields?: readonly string[];
   redirected_to?: string;
   retry_after?: number;
   service: string;
@@ -149,7 +150,7 @@ interface RefusedFields {
 /**
  * A service that answered a request with a refusal: its status, connect's words for it, and the
  * service's code when its description declares it; for a redirect that was not followed, the host
- * it leads to.
+ * it leads to; and the names of the fields it objected to, when it lists them.
  */
 export const serviceRefused = (
   service: string,
@@ -157,9 +158,13 @@ export const serviceRefused = (
   reason: Said,
   code?: string,
   retryAfter?: number,
-  redirectedTo?: string
+  redirectedTo?: string,
+  objectedTo?: readonly string[]
 ) => {
   const fields: RefusedFields = { service, status };
+  if (objectedTo !== undefined) {
+    fields.fields = objectedTo;
+  }
   if (redirectedTo !== undefined) {
     fields.redirected_to = redirectedTo;
   }
