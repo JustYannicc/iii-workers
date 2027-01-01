@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
-import { Cause, Effect } from "effect";
-import * as AiError from "effect/ai/AiError";
+import { Effect } from "effect";
+import { CallFailed } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
@@ -16,10 +16,10 @@ import { storageServer, storeWorld } from "./store-stand-ins.ts";
 const id = "a663f77c-e6e2-4c33-8e19-a11b82168c99";
 const away = () =>
   Effect.fail(
-    new AiError.AiError({
-      method: "generateObject",
-      module: "LanguageModel",
-      reason: new AiError.InternalProviderError({ description: "away" }),
+    new CallFailed({
+      functionId: "router::title",
+      code: "router/no_model",
+      message: "away",
     })
   );
 
@@ -41,10 +41,9 @@ const setup = async () => {
   const one = async (
     current: CaptureRecord,
     generate: (context: string) => Effect.Effect<string, TitleGenerationError>,
-    enabled: () => Effect.Effect<boolean> = () => Effect.succeed(true),
-    retryKey = "model-a"
+    enabled: () => Effect.Effect<boolean> = () => Effect.succeed(true)
   ) => {
-    await run(titleOne(current, generate, enabled, retryKey));
+    await run(titleOne(current, generate, enabled));
   };
   return { ...world, one, run, storage };
 };
@@ -83,7 +82,7 @@ test("provider failures back off without using an answer attempt and can recover
   assert.ok(records.get(id)?.title);
 });
 
-test("settings are rechecked immediately before a durable model lease", async () => {
+test("settings are rechecked immediately before a durable title lease", async () => {
   const { records, one } = await setup();
   const initial = records.get(id);
   assert.ok(initial);
@@ -102,40 +101,16 @@ test("settings are rechecked immediately before a durable model lease", async ()
   assert.equal(records.get(id)?.titleFailures, undefined);
 });
 
-test("malformed JSON, wrong type and invalid titles consume answer attempts", async () => {
-  const { records, one } = await setup();
-  const reject = async (
-    reason: AiError.StructuredOutputError | AiError.InvalidOutputError
-  ) => {
-    const current = records.get(id);
-    assert.ok(current);
-    const answer = new AiError.AiError({
-      method: "generateObject",
-      module: "LanguageModel",
-      reason,
-    });
-    await one(current, () => Effect.fail(answer));
-  };
-  await reject(
-    new AiError.StructuredOutputError({
-      description: "expected JSON",
-      responseText: "not JSON",
-    })
-  );
-  await reject(
-    new AiError.InvalidOutputError({ description: "title should be a string" })
-  );
-  assert.equal(records.get(id)?.titleAttempts, 2);
-  assert.equal(records.get(id)?.titleFailures, 0);
-  assert.equal(records.get(id)?.titleRetryAt, 0);
-  const current = records.get(id);
-  assert.ok(current);
-  let calls = 0;
-  await one(current, () => {
-    calls += 1;
-    return Effect.succeed("too late");
+test("a failure to reach storage after a title costs a try", async () => {
+  const { records, one, failures } = await setup();
+  const initial = records.get(id);
+  assert.ok(initial);
+  await one(initial, () => {
+    failures.set("storage::presignUrl", "function_not_found");
+    return Effect.succeed("Alpine route plan");
   });
-  assert.equal(calls, 0);
+  assert.equal(records.get(id)?.titleAttempts, 1);
+  assert.equal(records.get(id)?.titleFailures, 1);
 });
 
 test("a setting disabled while the lease is reserved prevents the router call", async () => {
@@ -162,16 +137,27 @@ test("a setting disabled while the lease is reserved prevents the router call", 
   assert.equal(records.get(id)?.titleAttempts, undefined);
 });
 
-test("two concurrent title passes reserve only one model call", async () => {
+test("two concurrent title passes reserve only one router call", async () => {
   const { records, one } = await setup();
   const initial = records.get(id);
   assert.ok(initial);
+  const started = Promise.withResolvers<true>();
+  const answer = Promise.withResolvers<string>();
   let calls = 0;
   const generate = () => {
     calls += 1;
-    return Effect.sleep("30 millis").pipe(Effect.as("Alpine route plan"));
+    started.resolve(true);
+    return Effect.promise(async () => await answer.promise);
   };
-  await Promise.all([one(initial, generate), one(initial, generate)]);
+  const first = one(initial, generate);
+  await started.promise;
+  // The second pass read the same record before the first pass reserved it.
+  await one(initial, () => {
+    calls += 1;
+    return Effect.succeed("Duplicate");
+  });
+  answer.resolve("Alpine route plan");
+  await first;
   assert.equal(calls, 1);
   assert.ok(records.get(id)?.title);
 });
@@ -208,7 +194,7 @@ test("a new transcript clears a failed title backoff and removes the old title o
   assert.ok(updated.transcript);
 });
 
-test("an active persisted lease prevents another pass from calling the model", async () => {
+test("an active persisted lease prevents another pass from calling the router", async () => {
   const { records, one } = await setup();
   const initial = records.get(id);
   assert.ok(initial);
@@ -227,7 +213,7 @@ test("an active persisted lease prevents another pass from calling the model", a
   assert.equal(records.get(id)?.titleLeaseUntil, leased.titleLeaseUntil);
 });
 
-test("title storage failure spends its answer, backs off and a new model tries once more", async () => {
+test("title storage failure spends its answer and waits before trying once more", async () => {
   const { records, one, storage } = await setup();
   const initial = records.get(id);
   assert.ok(initial);
@@ -240,7 +226,6 @@ test("title storage failure spends its answer, backs off and a new model tries o
   assert.equal(backedOff.title, undefined);
   assert.equal(backedOff.titleAttempts, 1);
   assert.equal(backedOff.titleFailures, 1);
-  assert.equal(backedOff.titleRetryKey, "model-a");
   assert.ok((backedOff.titleRetryAt ?? 0) > Date.now());
 
   let calls = 0;
@@ -250,15 +235,12 @@ test("title storage failure spends its answer, backs off and a new model tries o
   });
   assert.equal(calls, 0);
 
-  await one(
-    backedOff,
-    () => {
-      calls += 1;
-      return Effect.succeed("Alpine route plan");
-    },
-    () => Effect.succeed(true),
-    "model-b"
-  );
+  const due = { ...backedOff, titleRetryAt: 0 };
+  records.set(id, due);
+  await one(due, () => {
+    calls += 1;
+    return Effect.succeed("Alpine route plan");
+  });
   assert.equal(calls, 1);
   assert.ok(records.get(id)?.title);
   assert.equal(records.get(id)?.titleFailures, undefined);
@@ -277,33 +259,19 @@ test("a request without a known end counts and backs off", async () => {
   assert.ok(failed);
   assert.equal(failed.titleAttempts, 1);
   assert.equal(failed.titleFailures, 1);
-  assert.equal(failed.titleRetryKey, "model-a");
   assert.ok((failed.titleRetryAt ?? 0) > Date.now());
   assert.equal(failed.titleLeaseUntil, undefined);
 
   const due = { ...failed, titleRetryAt: 0 };
   records.set(id, due);
-  await one(due, () => Effect.fail(new Cause.TimeoutError()));
+  await one(due, () =>
+    Effect.fail(
+      new CallFailed({
+        functionId: "router::title",
+        code: "TIMEOUT",
+        message: "timed out",
+      })
+    )
+  );
   assert.equal(records.get(id)?.titleAttempts, 2);
-});
-
-test("a new settings key resets the operational delay after another outage", async () => {
-  const { records, one } = await setup();
-  const initial = records.get(id);
-  assert.ok(initial);
-  const unavailable = away;
-
-  await one(initial, unavailable, () => Effect.succeed(true), "model-a");
-  const first = records.get(id);
-  assert.ok(first);
-  assert.equal(first.titleFailures, 1);
-  assert.equal(first.titleRetryKey, "model-a");
-
-  await one(first, unavailable, () => Effect.succeed(true), "model-b");
-  const second = records.get(id);
-  assert.ok(second);
-  assert.equal(second.titleFailures, 1);
-  assert.equal(second.titleRetryKey, "model-b");
-  assert.ok((second.titleRetryAt ?? 0) >= Date.now() + 15 * 60_000 - 1000);
-  assert.ok((second.titleRetryAt ?? 0) <= Date.now() + 15 * 60_000 + 1000);
 });

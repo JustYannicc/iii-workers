@@ -1,12 +1,15 @@
 import { settings } from "../src/settings.ts";
 
-/** Capture's settings with `titleModel` chosen and everything else off. */
-export const titleSettings = (titleModel: string, titleOlderNotes = true) =>
+/** Only the title switches vary in these tests. */
+export const titleSettings = ({
+  generateTitles = true,
+  titleOlderNotes = false,
+} = {}) =>
   settings.of({
     cleanupInstructions: "",
     cleanupModel: "",
     maxStoredMib: 65_536,
-    titleModel,
+    generateTitles,
     titleOlderNotes,
     transcribeNewRecordings: false,
   });

@@ -34,7 +34,7 @@ const mib = 1024 * 1024;
 test("old settings acquire the 64 GiB default and the limit must be a positive integer", () => {
   const decode = Schema.decodeUnknownSync(settings.schema);
   assert.equal(
-    decode({ titleModel: "", titleOlderNotes: false }).maxStoredMib,
+    decode({ generateTitles: false, titleOlderNotes: false }).maxStoredMib,
     65_536
   );
   for (const maxStoredMib of [0, -1, 1.5, 16_777_217]) {
@@ -125,7 +125,7 @@ test("two concurrent saves cannot both claim the last space", async () => {
       settings.of({
         transcribeNewRecordings: false,
         maxStoredMib: 1,
-        titleModel: "",
+        generateTitles: false,
         cleanupInstructions: "",
         cleanupModel: "",
         titleOlderNotes: false,

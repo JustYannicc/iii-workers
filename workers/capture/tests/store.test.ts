@@ -10,7 +10,6 @@ import {
   titleOne,
   transcriptFor,
 } from "../src/enrichment.ts";
-import { settings } from "../src/settings.ts";
 import {
   audioBytes,
   detail,
@@ -23,6 +22,7 @@ import {
 } from "../src/store.ts";
 import { fillTitles } from "../src/title-worker.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
+import { titleSettings } from "./title-settings.ts";
 
 const ID = "0b9e3c64-6a4f-4c8e-9a51-1f1f3f2d7c10";
 const SECRET_TEXT = "remember the blue door code";
@@ -36,7 +36,7 @@ const textItem = (overrides: Partial<Item> = {}): Item => ({
   ...overrides,
 });
 
-const world = async (title?: string) => {
+const world = async (title?: () => string) => {
   const storage = await storageServer();
   onTestFinished(storage.close);
   const made = storeWorld(storage.base, storage.objects, title);
@@ -281,20 +281,12 @@ test("recent answers the 100 newest, newest first", async () => {
 });
 
 const enabled = fillTitles.pipe(
-  Effect.provide(
-    settings.of({
-      transcribeNewRecordings: false,
-      maxStoredMib: 65_536,
-      titleModel: "test",
-      cleanupInstructions: "",
-      cleanupModel: "",
-      titleOlderNotes: true,
-    })
-  )
+  Effect.provide(titleSettings({ titleOlderNotes: true }))
 );
-test("one bounded model request titles a note without changing the original", async () => {
+
+test("one bounded router call titles a note without changing the original", async () => {
   const title = "Motorcycle trip packing list";
-  const { run, sent } = await world(title);
+  const { run, sent } = await world(() => title);
   const item = textItem({
     text: `Tire ${"x".repeat(20_000)} OMIT ${"z".repeat(20_000)} packing`,
   });
@@ -303,20 +295,13 @@ test("one bounded model request titles a note without changing the original", as
     await run(
       fillTitles.pipe(
         Effect.provide(
-          settings.of({
-            transcribeNewRecordings: false,
-            maxStoredMib: 65_536,
-            titleModel: "",
-            cleanupInstructions: "",
-            cleanupModel: "",
-            titleOlderNotes: true,
-          })
+          titleSettings({ generateTitles: false, titleOlderNotes: true })
         )
       )
     )
   );
   const turns = () =>
-    sent.filter((entry) => entry.functionId === "router::complete");
+    sent.filter((entry) => entry.functionId === "router::title");
   assert.equal(turns().length, 0);
   valueOf(await run(enabled));
   valueOf(await run(enabled));
@@ -337,7 +322,7 @@ test("one bounded model request titles a note without changing the original", as
 
 test("a transcript supersedes a stale title job and keeps the original WAV and caption", async () => {
   const title = "New bike rack dimensions";
-  const { run, sent, records } = await world(title);
+  const { run, sent, records } = await world(() => title);
   const item = textItem({ audio: "wav", text: "Measurements" });
   const audio = wav(7);
   valueOf(await run(save(item, audio)));
@@ -359,7 +344,7 @@ test("a transcript supersedes a stale title job and keeps the original WAV and c
     id: ID,
     created: false,
   });
-  const calls = sent.filter((entry) => entry.functionId === "router::complete");
+  const calls = sent.filter((entry) => entry.functionId === "router::title");
   assert.equal(calls.length, 1);
   assert.ok(JSON.stringify(calls).includes(speech));
 });

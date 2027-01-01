@@ -113,11 +113,10 @@ interface TranscriptWrite {
 export const storeWorld = (
   base: string,
   objects: Map<string, Buffer>,
-  title?: string,
+  title?: () => string,
   /** A chat model behind the router, given what it was sent and answering with plain text. */
   chat?: (sent: string) => string
 ) => {
-  const modelled = title !== undefined || chat !== undefined;
   const failures = new Map<string, string>();
   /** Why the chat model ended its answer. */
   const stop: Stop = { reason: "end" };
@@ -239,10 +238,16 @@ export const storeWorld = (
               new CallFailed({ code, functionId, message: "test failure" })
             );
           }
-          if (modelled && functionId === "router::route") {
+          if (title !== undefined && functionId === "router::title") {
+            return Effect.succeed({
+              model: "p::test",
+              title: title(),
+            });
+          }
+          if (chat && functionId === "router::route") {
             return Effect.succeed({ candidates: ["p"], provider: "p" });
           }
-          if (modelled && functionId === "router::models::get") {
+          if (chat && functionId === "router::models::get") {
             return Effect.succeed({
               model: {
                 id: "test",
@@ -251,15 +256,13 @@ export const storeWorld = (
               },
             });
           }
-          if (modelled && functionId === "router::complete") {
+          if (chat && functionId === "router::complete") {
             return Effect.succeed({
               message: {
                 content: [
                   {
                     type: "text",
-                    text:
-                      chat?.(JSON.stringify(payload)) ??
-                      JSON.stringify({ title }),
+                    text: chat(JSON.stringify(payload)),
                   },
                 ],
                 model: "test",

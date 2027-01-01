@@ -76,7 +76,7 @@ const setup = async (
               return chosen();
             },
             maxStoredMib: 1,
-            titleModel: "",
+            generateTitles: false,
             titleOlderNotes: false,
             transcribeNewRecordings: false,
           })
