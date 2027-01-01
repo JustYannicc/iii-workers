@@ -1,21 +1,15 @@
-// web-sessions' own check of a write's approval, before anything is sent: the kit builds it from
-// person-approval's proof, and this holds it to the same rules on the way in. The function the
-// person approved is marked as a spend, send, physical act or deletion for good (the schema allows
-// no other); every fact a preview must show is among the arguments they approved; and the terms are
-// among them. The function must be one of the site owner's own, so one worker's approval never
-// drives another worker's site by a mis-wired call. That a person approved at all is
-// person-approval's, in the service worker's handler: this cannot see the decision, only that the
-// approval holds together.
+// The kit checks the person's proof in the service worker. Here the runner can only check
+// that the approval holds together and that the registered owner and button words agree.
 import { Effect, Option } from "effect";
 
-import { approvalHolds, factsIn } from "./approval.ts";
+import { approvalHolds } from "./approval.ts";
 import { NotAllowed } from "./contracts.ts";
-import type { Intent, Step } from "./contracts.ts";
+import type { Intent, Site, Step } from "./contracts.ts";
 import { ownerOf } from "./owners.ts";
 
 /** NotAllowed unless an approved write's approval holds what one must; nothing for any other run. */
 export const checkApproval = (
-  site: string,
+  registered: Site,
   intent: Intent,
   steps: readonly Step[],
   account: string | undefined
@@ -23,6 +17,7 @@ export const checkApproval = (
   if (intent === "read" || intent.approval === undefined) {
     return Effect.void;
   }
+  const site = registered.id;
   // A run that names its account names the approval's, or nothing is looked up.
   if (account !== undefined && account !== intent.approval.account) {
     return Effect.fail(
@@ -49,11 +44,18 @@ export const checkApproval = (
           );
     }),
     Effect.andThen(
-      approvalHolds(
-        site,
-        approval.contract.on_behalf,
-        new Set(factsIn(approval.arguments)),
-        { audience: approval.audience, shows: approval.shows, steps }
+      approvalHolds(site, approval, steps, intent.write, registered.acts).pipe(
+        Effect.flatMap((checked) =>
+          checked.act_digest === approval.act_digest
+            ? Effect.void
+            : Effect.fail(
+                new NotAllowed({
+                  site,
+                  reason:
+                    "the act differs from the approved write or the site's button words changed",
+                })
+              )
+        )
       )
     )
   );

@@ -81,7 +81,7 @@ export const runLive = implement(run, (input) =>
     // The site as this run sees it: the origin it names first, so its pages go there.
     const site = yield* atOrigin(registered, input.origin);
     yield* checkFragments(site, input.steps);
-    yield* checkApproval(site.id, input.intent, input.steps, input.account);
+    yield* checkApproval(site, input.intent, input.steps, input.account);
     const rec = yield* callerOf(site, input.account, input.guest);
     log.set({ web: { account: rec.account } });
     if (input.intent !== "read" && input.intent.approval !== undefined) {
@@ -119,7 +119,7 @@ export const runLive = implement(run, (input) =>
     const ran = { all: false };
     const [commit = first] = commitsAt(input.steps);
     const spendOnce = Option.getOrUndefined(
-      yield* spendingOf(site.id, rec.account, input.intent)
+      yield* spendingOf(site, rec.account, input.intent)
     );
     return yield* Effect.gen(function* afterSteps() {
       const { results, stopped } = yield* withRenewal(

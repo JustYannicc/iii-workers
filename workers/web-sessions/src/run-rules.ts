@@ -3,6 +3,7 @@
 // person its previews before that step and never after it, and reads what the person pays (or to
 // whom it goes) last, as the step right before the commit, so what was read is what is committed.
 // Steps that build the cart come before it, are read by it, and only prepare.
+import { actStepsRefusal, isAct } from "./act.ts";
 import type { Intent, Step } from "./contracts.ts";
 import { acts, commitsAt, termFields, unreadRequest } from "./step-shape.ts";
 
@@ -84,6 +85,15 @@ export const stepsRefusal = (
   steps: readonly Step[],
   intent: Intent
 ): string | undefined => {
+  if (steps.some(isAct)) {
+    if (intent === "read") {
+      return "an act is only for a write";
+    }
+    const wrong = actStepsRefusal(steps);
+    if (wrong !== undefined) {
+      return wrong;
+    }
+  }
   const first = steps.findIndex(acts);
   const lastFragment = steps.findLastIndex((step) => step.do === "fragment");
   if (

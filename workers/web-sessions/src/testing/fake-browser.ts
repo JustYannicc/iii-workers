@@ -711,7 +711,7 @@ export const fakeBrowser = (
           : Deferred.succeed(oldest, true);
       }),
       id,
-      locate: (target, select) =>
+      locate: (target, select, button) =>
         run("locate", () => {
           const el = find(target);
           if (el === null) {
@@ -729,6 +729,16 @@ export const fakeBrowser = (
             return Option.some({ ...at, blocked: "disabled" });
           }
           const over = through.covers?.(target, live);
+          if (
+            button !== undefined &&
+            "css" in target &&
+            fieldValue(el, target) !== button
+          ) {
+            return Option.some({
+              ...at,
+              blocked: "no longer the button that was previewed",
+            });
+          }
           return Option.some(
             over === undefined ? at : { ...at, blocked: `covered by ${over}` }
           );
