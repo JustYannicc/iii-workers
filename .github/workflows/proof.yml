@@ -1,4 +1,4 @@
-name: "#2856 and #2948 with iii's newest main"
+name: "#2742, #2856 and #2861 with iii's newest main"
 on:
   push:
     branches: ["proof/**"]
@@ -13,12 +13,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: "#2856", at: 1664cac530a80aec47993feda74f7b0619da0a84, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
-          - { pr: "#2856", at: 1664cac530a80aec47993feda74f7b0619da0a84, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
-          - { pr: "#2856", at: 1664cac530a80aec47993feda74f7b0619da0a84, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { pr: "#2948", at: 81eb087a098b69fcd8586bb7cd341fcc4a4fddc7, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
-          - { pr: "#2948", at: 81eb087a098b69fcd8586bb7cd341fcc4a4fddc7, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
-          - { pr: "#2948", at: 81eb087a098b69fcd8586bb7cd341fcc4a4fddc7, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: "#2742", at: acf5fafab002737bfa65d9a68522fb1638e9e68c, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { pr: "#2742", at: acf5fafab002737bfa65d9a68522fb1638e9e68c, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { pr: "#2742", at: acf5fafab002737bfa65d9a68522fb1638e9e68c, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: "#2856", at: 76b04dd0140c9eef35704400694a3a0b93cf3479, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { pr: "#2856", at: 76b04dd0140c9eef35704400694a3a0b93cf3479, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { pr: "#2856", at: 76b04dd0140c9eef35704400694a3a0b93cf3479, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: "#2861", at: 10834a34b18f260aabd5d7798b7a5de3070f3d54, what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { pr: "#2861", at: 10834a34b18f260aabd5d7798b7a5de3070f3d54, what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { pr: "#2861", at: 10834a34b18f260aabd5d7798b7a5de3070f3d54, what: "types, design lint", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
     name: "${{ matrix.pr }}: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -29,16 +32,3 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -qf FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - run: ${{ matrix.run }}
-  worker:
-    name: "#2948: session-manager and ade, tests and clippy"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, package-manager-cache: false }
-      - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 81eb087a098b69fcd8586bb7cd341fcc4a4fddc7 && git checkout -qf FETCH_HEAD && git log --oneline -1
-          rustup toolchain install 1.97.1 --profile minimal -c clippy && rustup default 1.97.1
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ade
-      - run: (cd session-manager && cargo test --locked --all-features && cargo clippy --locked --all-targets --all-features -- -D warnings)
-      - run: (cd ade && cargo test --locked --lib --bins && cargo clippy --locked --all-targets --all-features -- -D warnings)
