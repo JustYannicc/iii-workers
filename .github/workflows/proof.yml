@@ -1,77 +1,31 @@
-name: Proof of a public commit
+name: Checksums of a Chrome for Testing archive
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-env:
-  REPOSITORY: JustYannicc/workers
-  COMMIT: cae9c1c46d4afd0490582499072a82ebab179e1c
-  III_TELEMETRY_ENABLED: "false"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  rust:
-    name: ${{ matrix.worker }} ${{ matrix.what }}
-    strategy:
-      fail-fast: false
-      matrix:
-        worker: [harness, mcp-client]
-        what: [tests, clippy]
+  sums:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      SKIP_UI_BUILD: "1"
+    timeout-minutes: 10
     steps:
-      - name: Get the commit
+      - name: Fetch it and compare
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: Build the worker's page
-        run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker == 'harness' && 'harness mcp-client' || matrix.worker }}
-      - name: Get the engine some tests start
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Build mcp-client and its stdio server for the harness's tests
-        if: matrix.worker == 'harness' && matrix.what == 'tests'
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo build --locked --manifest-path mcp-client/Cargo.toml --target-dir "$PWD/harness/target" --features test-fixtures --bins
-          echo "III_MCP_CLIENT_BIN=$PWD/harness/target/debug/mcp-client" >> "$GITHUB_ENV"
-      - name: Run it
-        working-directory: ${{ matrix.worker }}
-        run: |
-          set -o pipefail
-          rustup show active-toolchain || rustup toolchain install
-          if [ "${{ matrix.what }}" = clippy ]; then
-            cargo fmt --all -- --check
-            cargo clippy --locked --all-targets --all-features -- -D warnings
-          else
-            cargo test --locked --all-features --no-fail-fast ${{ matrix.worker == 'harness' && '--test app_picture_engine' || '' }} 2>&1 | tee "$RUNNER_TEMP/tests.log"
-          fi
-      - name: The three with the real client ran
-        if: matrix.worker == 'harness' && matrix.what == 'tests'
-        run: |
-          test "$(grep -cE '^test real_client::.* ok$' "$RUNNER_TEMP/tests.log")" = 3
-          ! grep -q 'skipped:' "$RUNNER_TEMP/tests.log"
-      - name: The tests of the stdio programs ran
-        if: matrix.worker == 'mcp-client' && matrix.what == 'tests'
-        run: grep -A1 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" && grep -A2 'Running tests/stdio.rs' "$RUNNER_TEMP/tests.log" | grep -E 'running [1-9][0-9]* tests'
-  scripts:
-    name: iii's rule for which tests run
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Its own tests
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git branch -f main && git log --oneline -1
-          sudo apt-get install -y -q ripgrep > /dev/null && scripts/check-terminology.sh
-          pip install --quiet pytest pytest-xdist pyyaml
-          pytest -n auto .github/scripts/tests/test_discover_changed_workers.py
+          set -euo pipefail
+          at=https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chrome-linux64.zip
+          curl -fsSL --retry 3 -D headers -o a.zip "$at"
+          tr -d '\r' < headers | grep -i '^x-goog-hash' | tee google
+          pip install --quiet google-crc32c
+          python3 - <<'PY'
+          import base64, google_crc32c, hashlib
+          data = open("a.zip", "rb").read()
+          said = open("google").read()
+          md5 = base64.b64encode(hashlib.md5(data).digest()).decode()
+          crc = base64.b64encode(google_crc32c.value(data).to_bytes(4, "big")).decode()
+          sha = hashlib.sha256(data).hexdigest()
+          print(len(data), "md5", md5, "crc32c", crc, "sha256", sha)
+          assert f"md5={md5}" in said and f"crc32c={crc}" in said, "not what Google says"
+          assert sha == "6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb", "another file than the one tested"
+          print("the same file, and Google's own sums fit")
+          PY
+          unzip -q a.zip && sha256sum chrome-linux64/chrome && chrome-linux64/chrome --version
