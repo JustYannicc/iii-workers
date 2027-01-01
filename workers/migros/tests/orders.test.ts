@@ -182,29 +182,60 @@ const listed = async (
   assert.ok(calls.every(({ path }) => path === LIST));
   return {
     ids: result.success.orders.map(({ id }) => id),
+    mayHaveMore: result.success.mayHaveMore,
     pages: calls.length,
   };
 };
 
-test("an open order past the first `limit` is not among the open ones", async () => {
+/** The open orders among `older` past ones, of which the ones named are still to be delivered. */
+const openAmong = async (
+  older: number,
+  undelivered: readonly string[],
+  limit: number
+) => {
   const result = await withShop(({ shop }) => {
-    shop.control.pastOrders(5);
-    shop.control.setOrderStatus("ord-older3", "PLACED");
-    return Effect.all([
-      call(listOrders, { limit: 2, open: true }),
-      call(listOrders, { limit: 6, open: true }),
-    ]);
+    shop.control.pastOrders(older);
+    for (const id of undelivered) {
+      shop.control.setOrderStatus(id, "PLACED");
+    }
+    return call(listOrders, { limit, open: true });
   });
   assert.ok(result._tag === "Success", String(result));
-  assert.deepEqual(
-    result.success.map(({ orders }) => orders.map(({ id }) => id)),
-    [[], ["ord-older3"]]
-  );
+  const { looked, mayHaveMore, orders } = result.success;
+  return { ids: orders.map(({ id }) => id), looked, mayHaveMore };
+};
+
+test("an open order behind closed ones is found, also past the first `limit` and the first page", async () => {
+  assert.deepEqual(await openAmong(5, ["ord-older3"], 2), {
+    ids: ["ord-older3"],
+    looked: 6,
+    mayHaveMore: false,
+  });
+  assert.deepEqual(await openAmong(15, ["ord-older12"], 2), {
+    ids: ["ord-older12"],
+    looked: 16,
+    mayHaveMore: false,
+  });
+});
+
+test("open orders that were not all looked for, or that the limit left out, are said to be more", async () => {
+  // The 41 orders are five pages, of which three are read.
+  assert.deepEqual(await openAmong(40, ["ord-older35"], 2), {
+    ids: [],
+    looked: 30,
+    mayHaveMore: true,
+  });
+  assert.deepEqual(await openAmong(5, ["ord-older2", "ord-older3"], 1), {
+    ids: ["ord-older2"],
+    looked: 6,
+    mayHaveMore: true,
+  });
 });
 
 test("orders are read page by page until there are enough, or no more", async () => {
   const first = await listed(5, 30);
   assert.deepEqual([first.ids.length, first.pages], [5, 1]);
+  assert.equal(first.mayHaveMore, true);
   const enough = await listed(15, 30);
   assert.deepEqual([enough.ids.length, enough.pages], [15, 2]);
   assert.deepEqual(
@@ -213,11 +244,13 @@ test("orders are read page by page until there are enough, or no more", async ()
   );
   const all = await listed(50, 11);
   assert.deepEqual([all.ids.length, all.pages], [12, 2]);
+  assert.equal(all.mayHaveMore, false);
 });
 
 test("a page that brings no order not read yet ends the list", async () => {
   const same = await listed(50, 30, () => "0");
   assert.deepEqual([same.ids.length, same.pages], [10, 2]);
+  assert.equal(same.mayHaveMore, true);
 });
 
 test("an order is cancelled only once the person allows it, at its total; a delivered one is OrderLocked", async () => {

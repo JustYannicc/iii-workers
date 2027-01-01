@@ -250,7 +250,7 @@ export type OrderDetail = typeof OrderDetail.Type;
 export const listOrders = defineFunction({
   ...readOnly,
   description:
-    "Lists the account's orders, in the order the shop's own page has them: number, state, when each is delivered, and total. Whether one can still be cancelled is in migros::order::view.",
+    "Lists the account's orders, in the order the shop's own page has them: number, state, when each is delivered, and total. When `mayHaveMore` is true the shop has orders that are not here: never say there is none without saying how many were looked at. Whether one can still be cancelled is in migros::order::view.",
   error: Failure,
   id: "migros::order::list",
   input: Schema.Struct({
@@ -261,10 +261,19 @@ export const listOrders = defineFunction({
     ),
     open: optional(
       Schema.Boolean,
-      "Only orders still to be delivered, among the first `limit`."
+      "Only orders still to be delivered, looked for among the first 30 orders of the shop's page."
     ),
   }),
-  output: Schema.Struct({ orders: Schema.Array(Order) }),
+  output: Schema.Struct({
+    looked: Schema.Int.annotate({
+      description: "How many of the account's orders were looked at for this.",
+    }),
+    mayHaveMore: Schema.Boolean.annotate({
+      description:
+        "true when the shop has more orders than these: some were not looked at, or `limit` left some out.",
+    }),
+    orders: Schema.Array(Order),
+  }),
 });
 
 export const viewOrder = defineFunction({

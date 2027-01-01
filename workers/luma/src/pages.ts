@@ -80,13 +80,28 @@ export const ticketSteps = (eventId: string): Step[] => [
   { as: "standing", do: "read", fields: { text: { css: STANDING } } },
 ];
 
-/** INFERRED: the person's home page lists invitations with a link to each. */
+// By a part of the class, whatever a build adds to it (`invites_a1b2`).
+const NAMED_INVITATIONS = ":is([class*='invites' i], [class*='invitations' i])";
+/**
+ * INFERRED: the home page keeps a list even when empty, with one link per row. The innermost
+ * element named so, since one around it would count the list itself as a row.
+ */
+const INVITATIONS = `${NAMED_INVITATIONS}:not(:has(${NAMED_INVITATIONS}))`;
+
 export const invitationSteps: Step[] = [
   { do: "go", path: "/home" },
   {
+    as: "invitationList",
+    do: "read",
+    fields: {
+      container: { attr: "class", css: INVITATIONS },
+      text: { css: INVITATIONS },
+    },
+  },
+  {
     as: "invitations",
     do: "read",
-    each: "[class*='invite']",
+    each: `${INVITATIONS} > *`,
     fields: {
       name: { css: "a[href^='/']" },
       url: { attr: "href", css: "a[href^='/']" },

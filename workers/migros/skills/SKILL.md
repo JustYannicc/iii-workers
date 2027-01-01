@@ -56,7 +56,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - `migros::slot::list` — the delivery slots the shop lists for an address or a `zip`, with fees where it names them.
 - `migros::checkout::prepare` — a quote for the cart in one slot; changes nothing.
 - `migros::checkout::place` — place the quoted order and pay; spends money.
-- `migros::order::list`, `migros::order::view` — orders with number, state and delivery time; one order's lines and whether it can still be cancelled.
+- `migros::order::list`, `migros::order::view` — orders with number, state and delivery time; one order's lines and whether it can still be cancelled. With `mayHaveMore` true the list is not all: say how many were `looked` at, never that there is none.
 - `migros::order::reorder` — put a past order's products in the cart.
 - `migros::order::cancel` — cancel an order that can still be changed, at its total; the person approves it.
 - `migros::order::preview-reslot`, `migros::order::reslot` — quote, then make, a move to another slot; spends a different fee.
