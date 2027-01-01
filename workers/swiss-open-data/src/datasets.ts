@@ -13,6 +13,7 @@ import {
   UnreadableFormat,
 } from "./contracts.ts";
 import { csvRows } from "./csv.ts";
+import { notTextKind } from "./file-kind.ts";
 import type { Language } from "./settings.ts";
 import { settings } from "./settings.ts";
 import { Sources } from "./source.ts";
@@ -364,6 +365,13 @@ export const fetchDatasetLive = implement(fetchDataset, (input) =>
       source: new URL(chosen.url).host,
       url: chosen.url,
     });
+    const instead = notTextKind(text);
+    if (instead !== undefined) {
+      return yield* new UnreadableFormat({
+        format: `${instead}, though the catalogue calls it ${chosen.format}`,
+        url: chosen.url,
+      });
+    }
     let rows: Row[];
     let columns: string[];
     if (chosen.format === "CSV") {
