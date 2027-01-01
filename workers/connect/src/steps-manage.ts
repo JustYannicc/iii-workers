@@ -24,6 +24,7 @@ import { SharedAnswers } from "./shared-answers.ts";
 import {
   accountKey,
   announce,
+  changeStepAccount,
   findStepService,
   heldUnanswered,
   saidOf,
@@ -253,7 +254,7 @@ export const stepsRenameLive = implement(stepsRename, (input) =>
     const log = yield* EvlogLogger;
     log.set({ connect: { account: input.account, service: input.service } });
     // Without a title, the name they chose as they connected it is no choice either: calls keep it.
-    const changed = yield* stepAccounts.modify(
+    const changed = yield* changeStepAccount(
       accountKey(input.service, input.account),
       (record) =>
         Option.some(
@@ -361,7 +362,13 @@ export const stepsForgetLive = implement(stepsForget, (input) =>
     }
     const removed = yield* stepAccounts.take(key);
     if (Option.isSome(removed)) {
-      yield* announce(service, input.account, "removed", "steps.removed");
+      yield* announce(
+        service,
+        input.account,
+        "removed",
+        "steps.removed",
+        removed.value
+      );
     }
     yield* forgetTold(service.id, input.account);
     log.set({ connect: { was_kept: Option.isSome(removed) } });

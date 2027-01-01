@@ -123,6 +123,7 @@ import { serviceForRequest, whyNotSent } from "./service-for-request.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
+import { eventIdOf } from "./status-id.ts";
 import { accountForRead, accountsIncludingSteps } from "./steps-accounts.ts";
 import { stepServices } from "./steps-records.ts";
 import { WORKER } from "./token-store.ts";
@@ -482,6 +483,7 @@ export const announceRemoved = Effect.fnUntraced(function* announceRemoved(
   yield* (yield* Announce).send({
     account: record.account,
     at: yield* now,
+    event_id: eventIdOf(record, "removed"),
     message: `${name} (${calledOf(record)}) was removed.`,
     service: suite,
     status: "removed",

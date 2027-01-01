@@ -2162,6 +2162,12 @@ export type AccountWithId = typeof AccountWithId.Type;
 export const AccountEvent = Schema.Struct({
   account: AccountLabel,
   at: Schema.String,
+  event_id: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The account's change to this status. The same each time it is told until the status changes again, also with another reason: act once per event_id. Left out only by a connect from before these ids.",
+    })
+  ),
   message: Schema.String.annotate({
     description: "One sentence a person can act on.",
   }),
@@ -6177,7 +6183,7 @@ export const attemptEnded = defineFunction({
 
 export const accountChanged = defineFunction({
   description:
-    "Called by connect when an account is connected, needs a person, or is removed. Observe it and filter on input.status to react, for example needs_sign_in. An account already connected may be said to be connected again, for instance once a sign-in of several pages is over. Only connect calls it.",
+    "Called by connect when an account is connected, needs a person, or is removed. Observe it and filter on input.status to react, for example needs_sign_in. A status may be told again, such as connected once a sign-in of several pages is over, or needs_sign_in with another reason: event_id is then the same, so act once per event_id. Only connect calls it.",
   id: "connect::accounts::on-changed",
   input: AccountEvent,
   output: AccountEvent,

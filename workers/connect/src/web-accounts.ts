@@ -34,6 +34,7 @@ import type { AccountEvent, Service } from "./contracts.ts";
 import { rereadPages } from "./pages-reread.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { eventIdOf } from "./status-id.ts";
 import { belongs, knownAmong } from "./suite-workers.ts";
 import { besideCancel, keepsReason } from "./web-cancelling.ts";
 import { keepKept } from "./web-kept.ts";
@@ -545,6 +546,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       yield* (yield* Announce).send({
         account: state.account,
         at,
+        event_id: eventIdOf(written.value.after, "needs_sign_in"),
         ...askingFor(
           `${suiteName(first)} (${calledOf(written.value.after)})`,
           state,

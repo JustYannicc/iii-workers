@@ -1936,6 +1936,9 @@ test("the same reason advances the check time quietly until a sign-in finishes",
       reasonOf("second_factor").text,
     ]
   );
+  // Signed out once, for whoever acts on that, however often why is told.
+  assert.equal(new Set(world.events.map((event) => event.event_id)).size, 1);
+  assert.notEqual(world.events[0]?.event_id, undefined);
 });
 
 const connectedOn = (day: number) =>

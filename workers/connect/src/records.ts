@@ -27,6 +27,10 @@ export type Read<A> =
       readonly damaged: boolean;
     };
 
+/** What was read, for a use that can do without it. */
+export const presentIn = <A>(read: Read<A>): A | undefined =>
+  read._tag === "present" ? read.value : undefined;
+
 const ABSENT = { _tag: "absent" } as const;
 const UNREADABLE = { _tag: "unreadable", damaged: false } as const;
 const DAMAGED = { _tag: "unreadable", damaged: true } as const;
