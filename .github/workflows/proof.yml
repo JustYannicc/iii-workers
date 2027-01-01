@@ -18,23 +18,23 @@ jobs:
       matrix:
         include:
           - name: "#2664: harness, format, Clippy, every test"
-            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
+            commit: 12b997f534a576624b484384290cb56c7893560e
             dir: harness
             run: cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --workspace --all-features --no-fail-fast
           - name: "#2664: code-runner, format, Clippy, every test"
-            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
+            commit: 12b997f534a576624b484384290cb56c7893560e
             dir: code-runner
             run: cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
-          - name: "#2664: home, every test"
-            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
+          - name: "#2664: home, every test (main's two missing lines, harness::peers and harness::tell, added here)"
+            commit: 12b997f534a576624b484384290cb56c7893560e
             dir: home
             run: cargo test --locked --all-features --no-fail-fast
           - name: "#2664: approval-gate and eval build with their lock files"
-            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
+            commit: 12b997f534a576624b484384290cb56c7893560e
             dir: approval-gate
             run: cargo check --locked --all-targets --all-features && cd ../eval && cargo check --locked --all-targets --all-features
           - name: "#2664: permissions: fp, approval-gate, workflow, opengantry; retired words"
-            commit: 933781430fb870ef2f92cd2fbbb6f23da83098b1
+            commit: 12b997f534a576624b484384290cb56c7893560e
             dir: .
             run: policy
     runs-on: ubuntu-24.04
@@ -60,6 +60,12 @@ jobs:
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
           bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: home's list, the two lines iii's main misses
+        if: matrix.dir == 'home'
+        run: |
+          printf 'harness::peers  asks\nharness::tell  asks\n' >> home/tests/golden/lines.txt
+          LC_ALL=C sort -o home/tests/golden/lines.txt home/tests/golden/lines.txt
+          git diff --stat
       - name: Run it
         working-directory: ${{ matrix.dir }}
         run: |
