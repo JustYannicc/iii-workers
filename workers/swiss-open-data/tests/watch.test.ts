@@ -4,12 +4,12 @@ import { Schema } from "effect";
 import { memoryState } from "iii-effect";
 import { onTestFinished, test, vi } from "vitest";
 
-import { Disruption, WarningEvent } from "../src/contracts.ts";
+import { CheckState, Disruption, WarningEvent } from "../src/contracts.ts";
 import { linesOf } from "../src/disruptions.ts";
 import { settings } from "../src/settings.ts";
 import { watchDisruptions, watchOnce, watchWarnings } from "../src/watch.ts";
 import { run, success } from "./stand-in.ts";
-import type { Sent } from "./stand-in.ts";
+import type { Answer, Answers, Sent, SETTINGS } from "./stand-in.ts";
 
 const notice = (id: string, lines: string) => ({
   author: "SBB",
@@ -162,7 +162,16 @@ test("a watch turned off forgets, so turning it on again only remembers", async 
   assert.equal(again.raised.length, 0);
 });
 
-const quiet = () => ({ json: { results: [], total_count: 0 } });
+/** SBB's list with nothing in effect, its newest notice from today. */
+const quiet = ({ url }: Sent): Answer =>
+  url.searchParams.get("select") === "published"
+    ? {
+        json: {
+          results: [{ published: new Date().toISOString() }],
+          total_count: 1,
+        },
+      }
+    : { json: { results: [], total_count: 0 } };
 
 const minutes = (count: number) => {
   vi.setSystemTime(Date.now() + count * 60_000);
@@ -221,7 +230,7 @@ test("a new warning reaches whoever observes it on the settings the worker ships
     }
     return sent.url.hostname === "feeds.meteoalarm.org"
       ? { json: { warnings: feed } }
-      : quiet();
+      : quiet(sent);
   };
   const tick = async (observed: boolean) => {
     minutes(30);
@@ -283,4 +292,140 @@ test("forgetting that fails is tried again at the next tick, until it works", as
   for (const each of [first, second, third, fourth]) {
     success(each.result);
   }
+});
+
+// The worker remembers in memory when it last checked, so each of these tests starts a week after the
+// one before it.
+let weeks = 0;
+
+/** An observed worker whose clock moves five minutes with each tick, and the check states it told. */
+const observedWorker = (only: Partial<typeof SETTINGS>) => {
+  vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  weeks += 1;
+  minutes(weeks * 7 * 24 * 60);
+  const state = memoryState();
+  const ticks = async (
+    count: number,
+    answers: Answers,
+    options: { readonly failRaises?: "TIMEOUT" } = {}
+  ): Promise<CheckState[]> => {
+    if (count === 0) {
+      return [];
+    }
+    minutes(5);
+    const { raised, result } = await run(watchOnce(false), answers, only, {
+      ...options,
+      state,
+    });
+    success(result);
+    const told = raised
+      .filter(({ id }) => id === "swiss-open-data::on-check-state")
+      .map(({ payload }) => Schema.decodeUnknownSync(CheckState)(payload));
+    return [...told, ...(await ticks(count - 1, answers, options))];
+  };
+  return ticks;
+};
+
+const WARNINGS_ONLY = {
+  watch_disruptions_minutes: 0,
+  watch_warnings_minutes: 30,
+};
+const feedOf = (sent: Sent): Answer =>
+  sent.url.pathname.endsWith("meta_point.csv")
+    ? { latin1: true, text: POINTS }
+    : { json: { warnings: [alert("a")] } };
+const down = (): Answer => ({ status: 503, text: "busy" });
+
+test("warnings nobody can read for an hour are said once, and once that they can be read again", async () => {
+  const ticks = observedWorker(WARNINGS_ONLY);
+  assert.deepEqual(await ticks(1, feedOf), []);
+  // The next look is due half an hour later, and fails; an hour after the one that worked, it is said.
+  assert.deepEqual(await ticks(11, down), []);
+  const [told, ...others] = await ticks(36, down);
+  assert.deepEqual(others, []);
+  assert.equal(told?.working, false);
+  assert.equal(told.watches, "swiss-open-data::on-warning");
+  assert.equal(Date.now() - Date.parse(told.last_read ?? ""), 47 * 5 * 60_000);
+  assert.match(told.text, /can't tell .* the public service doesn't answer/u);
+  assert.match(told.text, /nothing about whether there are any/u);
+
+  const [again, ...more] = await ticks(12, feedOf);
+  assert.deepEqual(more, []);
+  assert.equal(again?.working, true);
+  assert.equal(again.failing_since, told.failing_since);
+  assert.notEqual(again.event_id, told.event_id);
+});
+
+const noPostcodes = (sent: Sent): Answer =>
+  sent.url.pathname.endsWith("meta_point.csv")
+    ? { status: 503, text: "busy" }
+    : { json: { warnings: [alert("a")] } };
+
+test("a check that reads the warnings and then fails is an outage too", async () => {
+  const ticks = observedWorker(WARNINGS_ONLY);
+  await ticks(1, feedOf);
+  const told = await ticks(24, noPostcodes);
+  assert.deepEqual(
+    told.map(({ working }) => working),
+    [false]
+  );
+});
+
+test("an outage shorter than that is no news", async () => {
+  const ticks = observedWorker(WARNINGS_ONLY);
+  await ticks(1, feedOf);
+  assert.deepEqual(await ticks(10, down), []);
+  assert.deepEqual(await ticks(12, feedOf), []);
+});
+
+test("what couldn't be said for want of the engine is said at the next tick, once", async () => {
+  const ticks = observedWorker(WARNINGS_ONLY);
+  await ticks(1, feedOf);
+  await ticks(20, down, { failRaises: "TIMEOUT" });
+  const told = await ticks(6, down);
+  assert.deepEqual(
+    told.map(({ working }) => working),
+    [false]
+  );
+});
+
+const huge = (): Answer => ({ text: "x".repeat(6 * 1_048_576) });
+
+test("an answer over the size limit is such an outage too", async () => {
+  const ticks = observedWorker(WARNINGS_ONLY);
+  await ticks(1, feedOf);
+  const told = await ticks(14, huge);
+  assert.equal(told.length, 1);
+  assert.match(told[0]?.text ?? "", /too large/u);
+});
+
+const still = ({ url }: Sent): Answer =>
+  url.searchParams.get("select") === "published"
+    ? {
+        json: {
+          results: [{ published: "2026-11-17T15:44:46+00:00" }],
+          total_count: 1,
+        },
+      }
+    : { json: { results: [], total_count: 0 } };
+
+test("whoever observes disruptions hears at once that SBB's list stands still, and that it goes on", async () => {
+  const ticks = observedWorker({
+    watch_disruptions_minutes: 5,
+    watch_warnings_minutes: 0,
+  });
+  const told = await ticks(12, still);
+  assert.deepEqual(
+    told.map(({ watches, working }) => [watches, working]),
+    [["swiss-open-data::on-disruption", false]]
+  );
+  assert.match(told[0]?.text ?? "", /nothing new for days/u);
+  const again = await ticks(3, quiet);
+  assert.deepEqual(
+    again.map(({ working }) => working),
+    [true]
+  );
 });

@@ -16,7 +16,13 @@ import type { IIIWorker } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
 import { onDisruption, onWarning } from "./contracts.ts";
-import { latestDisruptions } from "./disruptions.ts";
+import {
+  latestDisruptions,
+  newestNotice,
+  unknownSince,
+} from "./disruptions.ts";
+import { forgetTrouble, noteLook, noteRead, whyOf } from "./looks.ts";
+import type { Kind, NoLook } from "./looks.ts";
 import { settings } from "./settings.ts";
 import { covers, warningsInForce } from "./warnings.ts";
 import { forecastPoints } from "./weather.ts";
@@ -27,7 +33,6 @@ const REMEMBERED = 500;
 
 const lastChecked = { disruptions: 0, warnings: 0 };
 
-type Kind = "disruptions" | "warnings";
 const keyFor = (kind: Kind) => `seen/${kind}`;
 
 const seenStore = Effect.gen(function* openSeen() {
@@ -56,6 +61,7 @@ const forget = (kind: Kind) =>
   Effect.gen(function* forgetSeen() {
     const store = yield* seenStore;
     yield* store.remove(keyFor(kind));
+    yield* forgetTrouble(kind);
   });
 
 /** Raises an event; whether it was raised, logged when it was not. */
@@ -111,7 +117,7 @@ export const watchDisruptions = Effect.gen(function* watchDisruptions() {
 /** One check of MeteoSwiss's warnings; the number of events raised. */
 export const watchWarnings = Effect.gen(function* watchWarnings() {
   const { language } = yield* settings.get;
-  const regions = yield* warningsInForce(language, 1);
+  const { regions } = yield* warningsInForce(language, 1);
   // Read before anything counts as raised: if the postcodes cannot be read, nothing is remembered.
   const postcodes = (yield* forecastPoints).filter(
     (point) => point.kind === "2" && point.postcode !== null
@@ -131,6 +137,16 @@ export const watchWarnings = Effect.gen(function* watchWarnings() {
         onWarning.id
       )
   );
+});
+
+/** Why SBB's list can't say what is new, though it was read: it stands still. */
+const standstill = Effect.gen(function* findStandstill() {
+  const now = Date.now();
+  yield* noteRead("disruptions", now);
+  const stands = unknownSince(yield* newestNotice, now) !== null;
+  return stands
+    ? { settled: true, why: "SBB's open list has had nothing new for days" }
+    : null;
 });
 
 const due = (kind: Kind, minutes: number, now: number, manual: boolean) =>
@@ -169,11 +185,16 @@ const hearing = (kind: Kind, now: number) =>
  * long (tried again at each tick until it works); checked when due, and again at the next tick if
  * it failed. A run by hand checks whether or not something observes.
  */
-const watchKind = <E extends { readonly message: string }, R>(
+const watchKind = <
+  E extends { readonly _tag?: string; readonly message: string },
+  R,
+>(
   kind: Kind,
   minutes: number,
   manual: boolean,
-  run: Effect.Effect<number, E, R>
+  run: Effect.Effect<number, E, R>,
+  /** What keeps a look that worked from finding out anything. */
+  blind: Effect.Effect<NoLook | null, E, R>
 ) =>
   Effect.gen(function* watchKindOnce() {
     const now = Date.now();
@@ -196,12 +217,23 @@ const watchKind = <E extends { readonly message: string }, R>(
     if (!due(kind, minutes, now, manual)) {
       return null;
     }
-    const raised = yield* run.pipe(saidOnce(`checking ${kind}`));
-    if (Option.isNone(raised)) {
+    let why = whyOf({});
+    const looked = yield* Effect.all([run, blind]).pipe(
+      Effect.tapError((failure) =>
+        Effect.sync(() => {
+          why = whyOf(failure);
+        })
+      ),
+      saidOnce(`checking ${kind}`)
+    );
+    if (Option.isNone(looked)) {
+      yield* noteLook(kind, now, { why });
       return -1;
     }
+    const [raised, trouble] = looked.value;
+    yield* noteLook(kind, now, trouble);
     lastChecked[kind] = now;
-    return raised.value;
+    return raised;
   });
 
 /**
@@ -215,13 +247,15 @@ export const watchOnce = (manual: boolean) =>
       "disruptions",
       current.watch_disruptions_minutes,
       manual,
-      watchDisruptions
+      watchDisruptions,
+      standstill
     );
     const warnings = yield* watchKind(
       "warnings",
       current.watch_warnings_minutes,
       manual,
-      watchWarnings
+      watchWarnings,
+      Effect.succeed(null)
     );
     return { disruptions, manual, warnings };
   });
@@ -230,7 +264,7 @@ export const watch = schedule(
   {
     cron: Result.getOrThrow(cronForInterval("5 minutes")),
     description:
-      "Checks SBB's disruptions and MeteoSwiss's warnings as often as the settings ask, while something observes swiss-open-data::on-disruption or on-warning, and raises them for what is new. Run by the engine's cron; run by hand it checks every watch that is on.",
+      "Checks SBB's disruptions and MeteoSwiss's warnings as often as the settings ask, while something observes swiss-open-data::on-disruption or on-warning, and raises them for what is new. Only the engine's cron runs it.",
     id: "swiss-open-data::watch",
   },
   ({ manual }) =>
