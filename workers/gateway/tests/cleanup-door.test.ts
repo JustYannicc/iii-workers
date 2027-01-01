@@ -84,7 +84,9 @@ test("every app's request gets its dictation cleaned, and none of it reaches the
       assert.equal(contentOf(answer.text), CLEANED);
       assert.deepEqual(
         asked.at(-1),
-        hints.length === 0 ? { text: RAW } : { hints, text: RAW },
+        hints.length === 0
+          ? { cleanup: true, text: RAW }
+          : { cleanup: true, hints, text: RAW },
         app
       );
     }
