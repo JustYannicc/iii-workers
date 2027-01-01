@@ -302,6 +302,7 @@ test("tickets come with journey, validity, price and state, a subscription with 
       to: "Lausanne",
       travel_days: null,
       travellers: ["Ada Muster"],
+      unnamed_passengers: 1,
       valid_from: "2026-12-11T00:00:00+01:00",
       valid_until: "2026-12-12T05:00:00+01:00",
       via: ["Fribourg"],
@@ -533,12 +534,13 @@ test("the days asked for are whole Swiss days, a year back and 90 days ahead whe
     language: "DE",
     swisspassToken: TOKEN,
   });
-  await answered(h, call(listTickets, {}));
+  const listed = await answered(h, call(listTickets, {}));
   const { filter } = Schema.decodeUnknownSync(
     Schema.Struct({
       filter: Schema.Struct({ from: Schema.String, to: Schema.String }),
     })
   )(h.asked[1]?.variables);
+  assert.deepEqual(listed.searched_period, filter);
   const days = (Date.parse(filter.to) - Date.parse(filter.from)) / 86_400_000;
   // 365 or 366 days back, today, and 90 ahead; an hour either way where the clocks changed.
   assert.ok(days > 455.9 && days < 457.1, String(days));

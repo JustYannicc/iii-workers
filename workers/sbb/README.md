@@ -41,6 +41,8 @@ The SBB login is an account in [`connect`](https://github.com/JustYannicc/iii-wo
 
 ## What the reads give
 
+The ticket list returns `searched_period` with the inclusive UTC bounds of the Swiss days requested, including defaults. Each order counts passengers SBB did not name in `unnamed_passengers`.
+
 | Function | Returns | From the website's query |
 | --- | --- | --- |
 | `sbb::tickets::list` | Orders and subscriptions, with route, validity, price, travellers, state and how much was refunded. A travelcard SBB blocked is `blocked`. A ticket whose travel days have to be activated before use says how many are left in `travel_days`, and is never called valid. `from` and `to` are Swiss days; left out, a year back and 90 days ahead, as SBB's page asks, and it is not known which of a ticket's dates SBB goes by | `ordersAndSubscriptionsSummary` |

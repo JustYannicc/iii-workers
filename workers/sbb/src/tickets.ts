@@ -120,6 +120,10 @@ const toTicket = (
     valid_from: wire.validity?.from ?? null,
     valid_until: wire.validity?.to ?? null,
   };
+  const travellers =
+    wire.__typename === "OrderSummary"
+      ? wire.passengers.map(nameOf).filter((name) => name !== "")
+      : [];
   return wire.__typename === "OrderSummary"
     ? {
         ...shared,
@@ -134,7 +138,8 @@ const toTicket = (
         state: orderState(wire),
         to: wire.route?.destination ?? null,
         travel_days: travelDaysOf(wire),
-        travellers: wire.passengers.map(nameOf).filter((name) => name !== ""),
+        travellers,
+        unnamed_passengers: wire.passengers.length - travellers.length,
         via: wire.route?.via ?? [],
       }
     : {
@@ -208,7 +213,7 @@ export const listTicketsLive = implement(listTickets, ({ account, from, to }) =>
       }
     );
     log.set({ sbb: { tickets: found.length } });
-    return { tickets: found.map(toTicket) };
+    return { searched_period: period, tickets: found.map(toTicket) };
   })
 );
 
