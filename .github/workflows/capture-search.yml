@@ -1,0 +1,26 @@
+name: Capture's search
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: tests, run: "pnpm --filter capture test" }
+          - { name: types, run: "pnpm --filter capture typecheck" }
+          - { name: rules, run: "pnpm check:worker workers/capture && pnpm check:imports" }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version-file: .node-version, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile --reporter=append-only
+      - run: ${{ matrix.run }}
