@@ -25,7 +25,7 @@ iii call reader::status
 # { "abilities": [ { "reads": "…", "ready": true, "note": "…" }, … ] }
 ```
 
-A read that takes longer than `wait_seconds` answers `{ "status": "working", "stage": "…", … }`: call again with the same link for the text ([Long reads](#long-reads)).
+A read that takes longer than `wait_seconds` answers `{ "status": "working", "id": "…", "stage": "…", … }`. [Observe its finish](#events) or [call again](#long-reads) with the same link.
 
 ## Configuration
 
@@ -93,12 +93,13 @@ An hour of audio without captions takes minutes, and a call in iii times out aft
 
 - `reader::read` refuses a call with a field it does not take, names the field and reads nothing.
 - `reader::read` waits `wait_seconds` (the `waitSeconds` setting, 20 by default) and then answers `status: "working"` with the `stage` it is in, the `steps` so far and, where it can tell, `expected_seconds`. For video and audio the stage is the media worker's.
-- The read keeps running. **Call `reader::read` again with the same link**: it joins the read under way and returns the text when it is there. Nothing is started twice, however many callers ask.
+- If you can observe, [observe `reader::on-read-finished`](#events) before asking and call again when the event matches the `id` in the working answer.
+- Otherwise call again with the same link without `fresh` as often as needed, joining the same read each time.
 - A caller that would rather block passes a larger `wait_seconds` and a call timeout above it.
 
 Nothing is fetched or looked up before that wait starts, so the answer comes within `wait_seconds` whatever the link is.
 
-A finished read is kept on the reader's disk (`keepPageHours`, `keepMediaHours`, `keepPostHours`), so asking again is free and `cached` says so. What has outlived its keep time is deleted. `fresh: true` reads again; a read that ended within the last minute is fresh enough, so polling with `fresh` does not restart the read being waited for.
+A complete read can also be kept on the reader's disk (`keepPageHours`, `keepMediaHours`, `keepPostHours`), so asking again is free and `cached` says so. What has outlived its keep time is deleted. `fresh: true` reads again; a read that ended within the last minute is fresh enough, so polling with `fresh` does not restart the read being waited for.
 
 ### Long texts
 
@@ -109,7 +110,7 @@ One answer returns at most `max_chars` characters (the `maxChars` setting, 60,00
 - `kind`: `page`, `pdf`, `document`, `video`, `audio`, `post` or `text`.
 - `url`: where the text came from after redirects. `title`, `author`, `published`, `site`, `language`, `description` and `duration_seconds` where they are known, `null` where they are not. `text` is the content alone: put the title and source around it yourself when you hand it to a model.
 - `warnings`: what limits trust in the text. A transcript made by a speech model or from automatic captions says so here; so does a PDF with pages that are scans, a page with very little on it, a page the browser could not open, and one it handed over only in part (it gives at most 64 KB of HTML). A page with enough words of its own that says it has a video or audio (`og:video`, `og:audio`, or an `og:type` of video) is read as its text, with a warning that the recording was not; a player the page does not declare this way goes unmentioned.
-- `complete`: `false` when part of it is known to be missing. Such a read is answered and not kept.
+- `complete`: `false` when part of it is known to be missing. Such a read stays in memory for ten minutes and is never written to disk.
 - `paywalled`: `true` when the publisher marks the article as not free to read; the text is then only what was shown.
 - `notes`: plain facts about the read, such as its page count or that a browser was used.
 - `steps`: everything the reader tried, in order, each with its time and what it gave. A failed step is why a later one ran. The media worker's steps are among them, named `media: …`.
@@ -132,12 +133,29 @@ A read that fails does so with `ReadFailed`: a `reason` to branch on, a `message
 
 A failure is remembered, so callers that ask again get it at once: for a minute when it may pass (`timeout`, `failed`, `unavailable`), for ten when it will not. `fresh: true` tries again once the failure is `retryFailedSeconds` old (30 by default). For a video or audio that could be opened and not read, the message names it: its title, who made it, how long it is.
 
+## Events
+
+For a long video or recording, **observe first, then ask once, then rely on the event**. Nothing is replayed. Wait for the observer to be active before calling `web::fetch` or `reader::read`. Keep events that arrive while the call is returning so you can match `input.id` to the random `id` in the working answer or the timeout message. If you already have the id, filter on `input.id` and ask once after subscribing in case the read has ended.
+
+The reader raises the private `reader::on-read-finished` once per read that answered `working`, however many callers joined it. A read that answered everyone immediately raises nothing. The result is ready when the event is raised. Call the same function promptly with the same link, format and offset, leaving out `fresh`. If you cannot observe or the timeout message has no id, call again as needed.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Random for each new read, shared by its callers, independent of the link |
+| `event_id` | `reader:finished:<id>`. Ignore deliveries with an id you already handled |
+| `status`, `reason` | `done` with `null`, or `failed` with a [failure name](#when-it-cannot), including `timeout` |
+| `kind`, `at` | Kind of content if known, otherwise `null`, and the time the read ended in ISO 8601 |
+
+No observer arguments are needed. The event carries no link, title, text or error message. Delivery is best effort. If the worker stops mid-read, no event comes. Then read once more.
+
+The worker remembers successes (including incomplete reads) and most failures in memory for ten minutes. It remembers `timeout`, `failed` and `unavailable` for one minute. After that, a call uses a still-valid copy on disk if available, otherwise it starts a new read. Only complete reads can go to disk, subject to the keep settings. A restart clears memory and `fresh` can replace a result [sooner](#long-reads).
+
 ## Behind web::fetch
 
 `reader::web::fetch` is the reader as a backend of `web`. When `web`'s `page_reader` setting names this worker, `web::fetch` asks it about a plain page-reading request (`format` `markdown` or `text`) after checking the link against its own address guard, and the reader:
 
 - **reads it**, and answers with `web::fetch`'s success envelope: `content_type: "text/markdown"`, `transformed: "markdown"`, the text in `body` under a heading (its title; what it is, its site, author, date and length; the address it came from; when it was read, which for a kept copy is up to its keep time ago, and that `fresh: true` reads it again; and, as quoted lines, what limits trust in it), and the same as fields under `reader`: `kind`, `site`, `author`, `published` and `duration_seconds` where known, `complete`, `paywalled` and `warnings`. `body` holds at most `max_bytes`; a transcript gives the time of each paragraph. A link that led elsewhere has `final_url` and, in `redirect_chain`, the link and the redirects of the page's own fetch (not the hops of a chain of short links, nor those of a page that turned out to be a video). The caller's content-negotiation headers (`accept-language` among them) are ignored: a link is read the same way whatever they say.
-- **is still reading** when the caller's time is nearly spent, and answers `{ ok: false, error: "timeout" }` with a message that says to call again with the same url, format and offset; the read goes on and the next call joins it.
+- **is still reading** when the caller's time is nearly spent, and answers `{ ok: false, error: "timeout" }` with the event name and read id in the message. Call again with the same url, format and offset. If the reader ran out of time before finding the read, the message has no id.
 - **says why it could not read the link** on a first window (the site's error or refusal, a sign-in page, no text, a worker missing): `{ ok: false, error, message }` with its `ReadFailed` reason as `error` (`timed_out` for a read that ran out of time, since `web` takes `timeout` for still reading). `web` then answers with its own fetch and sets that beside it as `reader_error`. `format: "text"` is read as `markdown` is, and answered in Markdown, which is text (`content_type` says so): a PDF or a video asked for as text would otherwise come back as bytes or a player page.
 - **says what a video or audio link is** when the media worker cannot read it here (`unavailable`): a short Markdown text naming the link, `media::transcript` as what reads it, and what to look at: `media::status` and `MEDIA_CONTAINER_ARGS` when the container's network is what is missing, else `reader::status`. The media worker's own words are not repeated. A plain fetch would give only the player page.
 
@@ -217,7 +235,7 @@ YouTube and many video sites refuse datacenter addresses with a "sign in to conf
 - **Click through consent walls.** A consent banner over a page is ignored by the extraction; a page that is only a consent wall fails with `refused`.
 - **Profiles, searches and lists on X**, live streams, and playlists as a whole. Posts come from FxTwitter alone: when it is down, posts fail.
 - **Download video, or hand back timed segments.** That is the media worker's: `media::download`, `media::transcript`.
-- **Survive a restart mid-read.** Reads under way live in the worker's memory, and a restart cuts them. A caller waiting at that moment gets a failure it can retry: `ReadFailed` with reason `failed` saying the reader was stopped, or `CallFailed` with code `interrupted` when the worker went first. Calling again starts the read over. Finished reads are on disk and survive.
+- **Survive a restart mid-read.** Reads under way live in the worker's memory, and a restart cuts them. A caller waiting at that moment gets a failure it can retry: `ReadFailed` with reason `failed` saying the reader was stopped, or `CallFailed` with code `interrupted` when the worker went first. Calling again starts the read over. Complete reads saved to disk survive.
 
 ## Observability
 
