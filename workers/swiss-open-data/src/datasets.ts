@@ -398,6 +398,16 @@ export const fetchDatasetLive = implement(fetchDataset, (input) =>
         ...new Set(parsed.slice(0, 100).flatMap((row) => Object.keys(row))),
       ];
     }
+    const missing = Object.keys(input.where ?? {}).find(
+      (column) =>
+        !columns.includes(column) && !rows.some((row) => column in row)
+    );
+    if (missing !== undefined) {
+      return yield* new NotFound({
+        given: missing,
+        what: `column in the file (it has ${columns.slice(0, 50).join(", ")})`,
+      });
+    }
     const kept =
       input.where === undefined
         ? rows
