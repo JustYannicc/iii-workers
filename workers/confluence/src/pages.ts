@@ -189,7 +189,10 @@ export const getPageLive = implement(getPage, (input) =>
   Effect.gen(function* getPageHandler() {
     const at = yield* siteOf(input, { page: input.id });
     const page = yield* readContent(at, "pages", input.id);
-    return { ...detailOf(at, page), parent_id: page.parentId ?? null };
+    return {
+      ...detailOf(at, page, input.body),
+      parent_id: page.parentId ?? null,
+    };
   })
 );
 

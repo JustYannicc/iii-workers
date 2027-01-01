@@ -74,8 +74,12 @@ export const summaryOf = (at: At, content: RawContent) => ({
   version: content.version?.number ?? null,
 });
 
-/** A page or blog post read on its own: its summary, last author, body both ways, and when. */
-export const detailOf = (at: At, content: RawContent) => {
+/** A page or blog post read on its own: its summary, last author, body (both ways, or one), and when. */
+export const detailOf = (
+  at: At,
+  content: RawContent,
+  only?: "storage" | "text"
+) => {
   const held = content.body?.storage?.value;
   const storage = held ?? "";
   return {
@@ -83,8 +87,8 @@ export const detailOf = (at: At, content: RawContent) => {
     author_id: content.version?.authorId ?? null,
     formatting: held === undefined ? null : (formattingOf(held) ?? null),
     holds: held === undefined ? null : (holdsOf(held) ?? null),
-    storage,
-    text: storageToText(storage),
+    ...(only === "text" ? {} : { storage }),
+    ...(only === "storage" ? {} : { text: storageToText(storage) }),
     updated: content.version?.createdAt ?? null,
   };
 };

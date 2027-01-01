@@ -8,9 +8,11 @@ import { call, waitFor } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  createBlogPost,
   createComment,
   createPage,
   deletePage,
+  getBlogPost,
   getPage,
   listComments,
   listPages,
@@ -87,12 +89,39 @@ test("a page reads with its body as text and as storage", async () => {
   const page = ok(await run(call(getPage, { id: "1001" })));
   assert.equal(page.title, "Release plan");
   assert.equal(page.text, "Plan\n\nShip & tell.\n\n- One\n- Two");
-  assert.match(page.storage, /^<h1>Plan<\/h1>/u);
+  assert.match(page.storage ?? "", /^<h1>Plan<\/h1>/u);
   assert.equal(page.version, 1);
   assert.equal(
     page.url,
     "https://example.atlassian.net/wiki/spaces/ENG/pages/1001"
   );
+});
+
+test("a page or a post asked for one way comes that way alone, with all the rest", async () => {
+  const { approved, run } = worker();
+  const both = ok(await run(call(getPage, { id: "1001" })));
+  const { storage, ...asText } = both;
+  const { text, ...asStorage } = both;
+  assert.ok(storage !== undefined && text !== undefined);
+  const at = { id: "1001" };
+  assert.deepEqual(
+    ok(await run(call(getPage, { ...at, body: "text" }))),
+    asText
+  );
+  assert.deepEqual(
+    ok(await run(call(getPage, { ...at, body: "storage" }))),
+    asStorage
+  );
+  const { id } = ok(
+    await approved(createBlogPost, {
+      names: { space: "Engineering" },
+      space: "ENG",
+      text: "We shipped.",
+      title: "News",
+    })
+  );
+  const post = ok(await run(call(getBlogPost, { body: "text", id })));
+  assert.deepEqual([post.text, post.storage], ["We shipped.", undefined]);
 });
 
 test("pages are listed by space key, which becomes the space's id", async () => {

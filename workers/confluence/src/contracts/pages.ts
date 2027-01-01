@@ -6,6 +6,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import {
   account,
+  body,
   bodyOutput,
   ContentId,
   cursor,
@@ -135,10 +136,10 @@ export const listPages = defineFunction({
 
 export const getPage = defineFunction({
   description:
-    "Reads one Confluence page: its title, space, status, version, and its body as text and in storage format. Without a published one, it answers the draft (status draft), else the one archived or in the trash.",
+    "Reads one Confluence page: its title, space, status, version, and its body as text and in storage format, or one of the two. Without a published one, it answers the draft (status draft), else the one archived or in the trash.",
   error: Failure,
   id: "confluence::pages::get",
-  input: Schema.Struct({ account, id: ContentId, site }),
+  input: Schema.Struct({ account, body, id: ContentId, site }),
   output: Page,
   readOnly: true,
 });
