@@ -2,14 +2,13 @@ import { createRoot } from 'react-dom/client'
 import { navRowVariants } from '../src/components/ui/nav-row'
 import { cn } from '../src/lib/utils'
 import '../src/index.css'
-const wash = 'bg-sidebar-accent/60 text-sidebar-accent-foreground'
-const Rows = () => (
-  <>
-    <div id="chosen" data-active className={cn(navRowVariants())}>Chosen</div>
-    <div id="both" data-active aria-selected className={cn(navRowVariants())}>Chosen, arrow keys (Settings)</div>
-    <div id="both-workers" data-active aria-selected className={cn(navRowVariants({ size: 'auto' }), wash)}>Chosen, arrow keys (Workers)</div>
-    <div id="arrow" aria-selected className={cn(navRowVariants(), wash)}>Arrow keys</div>
-    <div id="other" aria-selected={false} className={cn(navRowVariants())}>Another</div>
-  </>
+const MATCH = 'bg-transparent font-medium text-foreground group-data-active/row:ink-selected-foreground'
+const row = cn(navRowVariants({ size: 'auto' }), 'gap-2.5 py-2 ink-row-ink')
+createRoot(document.getElementById('root') as HTMLElement).render(
+  <div>
+    <div data-active className={cn(navRowVariants())}><mark id="chosen">a</mark><mark id="chosen-match" className={MATCH}>b</mark></div>
+    <div className={cn(navRowVariants())}><mark id="other-match" className={MATCH}>c</mark></div>
+    <div id="engine" className={row}>d</div>
+    <div id="engine-chosen" data-active className={row}>e</div>
+  </div>,
 )
-createRoot(document.getElementById('root') as HTMLElement).render(<div style={{ width: 300, padding: 20, display: 'grid', gap: 4 }}><Rows /></div>)

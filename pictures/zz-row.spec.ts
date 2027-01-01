@@ -5,11 +5,15 @@ for (const theme of ['light', 'dark'] as const)
   test(theme, async ({ page }) => {
     await page.route('**/*', await fixturePage('zz-row.fixture.tsx', theme))
     await page.goto('http://ade.test/')
-    await expect(page.locator('#both')).toBeVisible()
-    for (const style of ['', ':root{--color-selected:transparent;--selected-weight:600}']) {
-      if (style) await page.addStyleTag({ content: style })
-      await page.waitForTimeout(400)
-      console.log(theme, style ? 'CALM' : 'PLAIN', JSON.stringify(await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#root [id]')].map((e) => [e.id, getComputedStyle(e).backgroundColor])))))
-      await page.screenshot({ path: `${process.env.GITHUB_WORKSPACE}/pictures-rows/row-${theme}-${style ? 'calm' : 'plain'}.png`, clip: { x: 0, y: 0, width: 340, height: 250 } })
-    }
+    await expect(page.locator('#engine')).toBeVisible()
+    const look = async () => { await page.waitForTimeout(500); return page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#root [id]')].map((e) => [e.id, getComputedStyle(e).color]))) }
+    const plain = await look()
+    expect(plain['chosen-match']).toBe(plain['other-match'])
+    await page.addStyleTag({ content: ':root{--selected-ink:rgb(255, 0, 0);--row-ink:rgb(0, 0, 255)}' })
+    const styled = await look()
+    console.log('COLOURS', theme, JSON.stringify({ plain, styled }))
+    expect(styled['chosen-match']).toBe('rgb(255, 0, 0)')
+    expect(styled['other-match']).toBe(plain['other-match'])
+    expect(styled.engine).toBe('rgb(0, 0, 255)')
+    expect(styled['engine-chosen']).toBe('rgb(255, 0, 0)')
   })
