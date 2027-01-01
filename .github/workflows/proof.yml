@@ -1,0 +1,66 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: 599e2d6bc6cc00961cfae941b25d5a81058a5c81
+      SKIP_UI_BUILD: "1"
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_URL: ws://127.0.0.1:9
+      III_TELEMETRY_ENABLED: "false"
+      III_NATIVE_UI_BUDGET_SCALE: "4"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q "$COMMIT"
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Build the browser pages
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh
+          bash "$RUNNER_TEMP/pages.sh" browser
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Get what the browser's tests need
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
+          google-chrome --version
+          cat /proc/sys/kernel/core_pattern; ulimit -c
+          sudo apt-get update -q
+          # Ubuntu's server can be very slow (94 MB took 40 minutes once): a new connection goes on where the last one stopped.
+          for i in 1 2 3 4 5 6; do timeout 150 sudo apt-get install -yq --no-install-recommends --download-only ffmpeg && break; echo "slow, try $((i + 1))"; done
+          sudo apt-get install -yq --no-install-recommends ffmpeg && ffmpeg -version | head -1
+          echo "BROWSER_TEST_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
+      - name: Check formatting and lint
+        working-directory: browser
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Repeat the page crash tests ten times
+        working-directory: browser
+        run: |
+          for round in {1..10}; do
+            echo "Round $round"
+            cargo test --locked --lib --test integration page_crash_
+          done
+      - name: Run the browser suite
+        if: ${{ !cancelled() }}
+        working-directory: browser
+        run: cargo test --locked --no-fail-fast
