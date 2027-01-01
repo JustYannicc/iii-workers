@@ -48,7 +48,7 @@ import { judgeCall } from "../src/automations/only-reads.ts";
 import { handOver, lookAfter, runOfChat } from "../src/automations/runs.ts";
 import { isToSayAgain } from "../src/automations/say-again.ts";
 import { Store } from "../src/automations/store.ts";
-import { Triggers } from "../src/automations/triggers.ts";
+import { catchUp, Triggers } from "../src/automations/triggers.ts";
 import { ownAutomations } from "../src/own-automations.ts";
 import { settings } from "../src/settings.ts";
 import {
@@ -1185,6 +1185,45 @@ test("started by hand, a scheduled one reads today, and one that needs its event
       const { chat } = yield* call(runAutomation, { id: today.id });
       const { written } = yield* nextMessage(chat);
       assert.match(JSON.stringify(written), /"id":"\d{4}-\d{2}-\d{2}"/u);
+    })
+  );
+});
+
+test("times of a schedule that passed while it was away start one run, for the last of them", async () => {
+  await onWorld(
+    makeWorld(),
+    Effect.gen(function* missingTimes() {
+      const { id } = yield* call(saveAutomation, {
+        ...invoices,
+        trigger: { at: "*/5 * * * *", kind: "schedule", timezone: "UTC" },
+      });
+      const { automation } = yield* call(getAutomation, { id });
+      const store = yield* Store;
+      // No run is over here: the stand-in harness takes one and does nothing with it.
+      const runs = store.live(id);
+      const look = (of: typeof automation) =>
+        catchUp(of).pipe(Effect.provide(settings.of(SETTINGS)));
+      // Just saved: what passed before that is nothing it missed.
+      yield* look(automation);
+      assert.equal((yield* runs).length, 0);
+      const before = Date.now();
+      const since = before - 60 * 60_000;
+      const old = { ...automation, createdAt: since, since };
+      yield* look({ ...old, on: false });
+      yield* look({ ...old, removed: true });
+      assert.equal((yield* runs).length, 0);
+      yield* look(old);
+      yield* look(old);
+      const [run, ...more] = yield* runs;
+      assert.equal(more.length, 0);
+      const time = new Date(
+        Schema.decodeUnknownSync(Schema.Struct({ time: Schema.String }))(
+          run?.event
+        ).time
+      );
+      assert.equal(time.getUTCMinutes() % 5, 0);
+      const late = before - time.getTime();
+      assert.ok(late > 60_000 && late < 8 * 60_000, `${late} ms late`);
     })
   );
 });
