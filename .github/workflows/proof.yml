@@ -11,14 +11,14 @@ env:
 jobs:
   rust:
     name: ${{ matrix.worker }}, all tests, Clippy, formatting
-    strategy: { fail-fast: false, matrix: { worker: [session-manager] } }
+    strategy: { fail-fast: false, matrix: { worker: [harness, session-manager, harness-tui, code-runner, home, harness/tests/integration] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ca548a964ff5eaefa08017bf45e4df5defea08ba && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a43ba623d85a2ad6a1c85e443ed164d481cba2fc && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22, package-manager-cache: false }
-      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ${{ matrix.worker }}
+      - run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" $(echo "${{ matrix.worker }}" | cut -d/ -f1)
       - name: The engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -29,7 +29,7 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           cargo fmt --check; a=$?
-          cargo test --locked --all-features --no-fail-fast; b=$?
+          cargo test --locked --all-features --no-fail-fast ${{ matrix.worker == 'harness/tests/integration' && '--lib --bins' || '' }}; b=$?
           cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
           echo "formatting $a, tests $b, Clippy $c"
           exit $((a + b + c))
