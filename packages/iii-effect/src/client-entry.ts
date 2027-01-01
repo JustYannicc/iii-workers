@@ -23,3 +23,5 @@ export { isRecord } from "./is-record.ts";
 // A repeating call's failure said once per change, as a worker says it: needs nothing of Node.
 export { failureName, sayingChanges, sayOnChange } from "./said-once.ts";
 export { ENVELOPE_KEY, ENVELOPE_START, FORMAT } from "./wire-call.ts";
+// The invocation a handler runs in: which function of the worker's it is.
+export { CurrentInvocation } from "./service.ts";

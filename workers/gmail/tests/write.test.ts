@@ -539,6 +539,22 @@ test("connect not knowing Gmail yet took nothing, so the draft is looked at agai
   }
 });
 
+test.each(["no_gmail", "unknown"] as const)(
+  "an approved draft goes out once connect says which way, though it could not at first (%s)",
+  async (at_first) => {
+    const { run, sent } = gmail(
+      ({ method }) => (method === "GET" ? DRAFT : SENT),
+      { wayAt: (nth) => (nth === 1 ? at_first : undefined) }
+    );
+    const result = await run(once(sendDraft, { ...SENDABLE, id: "r1" }));
+    assert.ok(result._tag === "Success", String(result));
+    assert.deepEqual(
+      sent.map(({ method }) => method),
+      ["GET", "POST"]
+    );
+  }
+);
+
 test("a send for which connect found nobody at Gmail did not go out, and is not made again by itself", async () => {
   let tries = 0;
   const { run, sent } = gmail(() => DRAFT, {

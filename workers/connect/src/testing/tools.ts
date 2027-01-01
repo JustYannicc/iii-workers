@@ -121,7 +121,10 @@ export const toolStandIn = ({
         tool: input.tool,
       };
       if (asks(one)) {
-        return yield* new QuestionOpen({ number: 1, service: service.name });
+        return yield* new QuestionOpen({
+          number: QUESTION,
+          service: service.name,
+        });
       }
       sent.push(one);
       const record = recordOf(service, input.account ?? "work");
@@ -237,6 +240,8 @@ const withoutApi = (options: ToolStandInOptions) => {
   return { ...stand, door, problems };
 };
 
+/** The number the stand-in's questions wait under. */
+const QUESTION = `q_${"0".repeat(31)}1`;
 const isQuestion = Schema.is(QuestionOpen);
 
 /** Runs the function with a question before its call number `step`, and again once it is answered. */

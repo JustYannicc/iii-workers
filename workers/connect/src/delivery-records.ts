@@ -34,6 +34,7 @@ import {
 import type { WrittenValue } from "./delivery-secrets.ts";
 import { collection } from "./records.ts";
 import { secretRef, TokenStore } from "./token-store.ts";
+import { beforeUse } from "./token-use.ts";
 
 /** A delivery a person allowed, and a fingerprint of what connect last wrote there. */
 const Allowed = Schema.Struct({
@@ -461,6 +462,7 @@ export const handOver = Effect.fn("connect.handOver")(function* handOver(
       others: before,
       unfinished: true,
     });
+    yield* beforeUse(record);
     const made = yield* store.write(next.secret, token, current, [next.worker]);
     if (!made) {
       // Someone else's write came first, so nothing of this one is there.
@@ -557,6 +559,7 @@ export const keepCurrent = Effect.fn("connect.keepCurrent")(
         ],
         written: held,
       });
+      yield* beforeUse(record);
       const made = yield* (yield* TokenStore).write(
         kept.secret,
         token,

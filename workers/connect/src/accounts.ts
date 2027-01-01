@@ -30,7 +30,7 @@ import {
   personMatcher,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
-import { apartOf, appSuite, isForAgents } from "./apart.ts";
+import { agentsSuiteOf, apartOf, appSuite, isForAgents } from "./apart.ts";
 import { switchOnAt } from "./api-off.ts";
 import { isBeingRemoved } from "./being-removed.ts";
 import { CheckRetry, missedRead } from "./check-retry.ts";
@@ -2700,8 +2700,7 @@ const shown = (
   const visible = {
     // Where a key or a session is kept is connect's to know: no answer names it.
     ...Struct.omit(record, [
-      // A worker's own key for the account: connect::accounts::get and the kit answer it, never
-      // a listing or the page.
+      // Added separately where the account id is needed.
       "account_id",
       "api_states",
       "began_at",
@@ -2844,7 +2843,7 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
       ),
       others === undefined ? mine : accountChoices(mine, others)
     );
-    return shown(
+    const row = shown(
       record,
       base,
       place,
@@ -2854,6 +2853,10 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
       all,
       at
     );
+    // The id for a choice must come from this very listing, even if a name changes hands.
+    return seesOwn && agentsSuiteOf(record.service) !== undefined
+      ? { ...row, ...Struct.pick(record, ["account_id"]) }
+      : row;
   });
 });
 

@@ -35,6 +35,7 @@ import { deliveryKey, nameTaken } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
 import { rereadPages } from "./pages-reread.ts";
 import { readBy, TokenStore } from "./token-store.ts";
+import { beforeUse } from "./token-use.ts";
 
 /**
  * One change of the declared copies at a time: what decides a write or a delete is read again
@@ -288,7 +289,8 @@ const writeOver = Effect.fn("connect.declared.writeOver")(function* writeOver(
   before: Copy | undefined,
   next: Written,
   value: Redacted.Redacted,
-  { held: expected, isOurs }: There
+  { held: expected, isOurs }: There,
+  record: AccountRecord | undefined
 ) {
   const store = yield* TokenStore;
   const isThere = Option.isSome(expected);
@@ -320,6 +322,7 @@ const writeOver = Effect.fn("connect.declared.writeOver")(function* writeOver(
   const isMade = yield* (
     isNarrower ? store.setReaders(next.secret, stay) : Effect.void
   ).pipe(
+    Effect.andThen(record === undefined ? Effect.void : beforeUse(record)),
     Effect.andThen(store.write(next.secret, value, expected, next.readers)),
     Effect.tapError(() =>
       Effect.gen(function* notWritten() {
@@ -424,10 +427,17 @@ export const put = Effect.fn("connect.declared.put")(function* put(
     return "kept_elsewhere";
   }
   const copy = { key, service: service.id };
-  const result = yield* writeOver(copy, before, next, value, {
-    held: there,
-    isOurs: Option.isSome(ours),
-  });
+  const result = yield* writeOver(
+    copy,
+    before,
+    next,
+    value,
+    {
+      held: there,
+      isOurs: Option.isSome(ours),
+    },
+    record
+  );
   if (result === "written") {
     yield* keep(
       { ...next, ...decision, ...copy },

@@ -1,5 +1,5 @@
 // Reading mail: lists, searches across accounts, messages and conversations as text, attachments.
-import { byRoute } from "connect/tools";
+import { byRoute, onItsWay } from "connect/tools";
 import { Effect, Schema } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
@@ -146,7 +146,7 @@ export const searchMessagesLive = implement(searchMessages, (input) =>
         return byRoute({
           api: () => searchByApi(account, input.query, limit),
           tools: () => searchByTools(account, input.query, limit),
-        });
+        }).pipe(onItsWay(service, account));
       }
     );
     const messages = results

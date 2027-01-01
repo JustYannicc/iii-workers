@@ -9,6 +9,8 @@ import { defineService, suites } from "connect/service";
 import { Effect } from "effect";
 import { call } from "iii-effect";
 
+import { WITHOUT_TOOL } from "./without-tool.ts";
+
 export const service = defineService(
   suites.google({
     limits: "none",
@@ -29,7 +31,8 @@ export const service = defineService(
       "https://www.googleapis.com/auth/contacts",
       "https://www.googleapis.com/auth/contacts.other.readonly",
     ],
-  })
+  }),
+  { withoutTool: WITHOUT_TOOL }
 );
 
 export const directory = defineService(
@@ -51,7 +54,8 @@ export const directory = defineService(
     // people.searchDirectoryPeople, people.listDirectoryPeople, and people.get of a directory
     // person: https://developers.google.com/people/api/rest/v1/people/searchDirectoryPeople
     scopes: ["https://www.googleapis.com/auth/directory.readonly"],
-  })
+  }),
+  { withoutTool: WITHOUT_TOOL }
 );
 
 /**

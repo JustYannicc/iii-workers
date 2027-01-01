@@ -2,6 +2,9 @@
 // suite: one Google sign-in serves Gmail, Drive, Meet and any other Google service a person
 // turns on.
 import { defineService, suites } from "connect/service";
+import { functionsOf } from "google-suite";
+
+import { WITH_TOOL } from "./with-tool.ts";
 
 export const service = defineService(
   suites.google({
@@ -32,5 +35,14 @@ export const service = defineService(
       // made, not only those this app made.
       "https://www.googleapis.com/auth/meetings.space.settings",
     ],
-  })
+  }),
+  {
+    withoutTool: {
+      allBut: WITH_TOOL,
+      of: functionsOf(
+        "google-meet",
+        async () => await import("./contracts.ts")
+      ),
+    },
+  }
 );

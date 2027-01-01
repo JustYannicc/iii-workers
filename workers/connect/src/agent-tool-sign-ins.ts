@@ -87,6 +87,9 @@ const tokenOf = Effect.fnUntraced(function* tokenOf(
       .pipe(
         // Neither names the sign-in for agents: to a caller there is no such account.
         Effect.catchTags({
+          // Said only of an ordinary sign-in, which this is not.
+          RequestRefused: () =>
+            Effect.fail(unavailable(service.id, say("tools.no-token"))),
           ServiceUnavailable: () =>
             Effect.fail(unavailable(service.id, say("tools.no-token"))),
           SignInRequired: () =>

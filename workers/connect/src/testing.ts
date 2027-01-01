@@ -61,6 +61,7 @@ import { whyNot } from "./services.ts";
 import { originFor } from "./signed.ts";
 import { atSite, sampleRegion } from "./sites.ts";
 import { answeredAs } from "./testing/answered.ts";
+import { isWatchRequest } from "./watch-requests.ts";
 
 const readJson = Schema.decodeUnknownOption(Schema.Json);
 
@@ -170,8 +171,8 @@ const filledIn = (
 ):
   | { readonly ok: true; readonly sent: Sent }
   | { readonly ok: false; readonly said: Said } => {
-  // `reads` is for connect's own words: nothing of it goes to the service.
-  const { params, reads: _reads, ...rest } = input;
+  // `reads` and `instead_of_tools` are for connect itself: nothing of them goes to the service.
+  const { instead_of_tools: _why, params, reads: _reads, ...rest } = input;
   if (params === undefined) {
     return { ok: true, sent: rest };
   }
@@ -207,6 +208,12 @@ const sendsTo = Effect.fnUntraced(function* sendsTo(
   input: typeof request.input.Type
 ) {
   yield* protocolHeaders(service, input);
+  if (
+    input.instead_of_tools?.reason === "watch" &&
+    !isWatchRequest(service, input)
+  ) {
+    return yield* requestRefused(say("testing.no-watch"));
+  }
   // A media origin's request: one the description lists, a GET for bytes with nothing else sent,
   // its path checked as it would be there.
   if (input.media !== undefined) {

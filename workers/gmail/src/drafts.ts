@@ -1,6 +1,7 @@
 // Drafts: created, read, listed and sent; draft-changes.ts changes them, deletes.ts deletes them. A
 // draft's message is composed in compose.ts; a 404 on a draft is DraftNotFound, so a caller can tell
 // "gone" from a refusal.
+import { onItsWay } from "connect/tools";
 import { Effect } from "effect";
 import { readHtml } from "google-suite/html-text";
 import { EvlogLogger, implement } from "iii-effect";
@@ -124,12 +125,18 @@ export const sendDraftLive = implement(sendDraft, (input) =>
     yield* requirePersonApproval(sendDraft);
     const { account, id } = input;
     const answer = yield* untilTaken(
-      sendApproved({
-        account,
-        approved: { sendable: input },
-        id,
-        ...(yield* onRoute),
-      })
+      onRoute.pipe(
+        Effect.flatMap((route) =>
+          sendApproved({
+            account,
+            approved: { sendable: input },
+            id,
+            ...route,
+          })
+        ),
+        // Inside each try: connect may not know the way yet at the first.
+        onItsWay(service, account)
+      )
     );
     if (answer.result === "sent") {
       return answer.message;

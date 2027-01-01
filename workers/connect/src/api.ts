@@ -43,7 +43,12 @@ import {
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
 import { neverLeft, nextNo, offline, reachedNobody } from "./check-retry.ts";
 import { AnswerTooLarge } from "./contracts.ts";
-import type { RequestRefused, Service, Withheld } from "./contracts.ts";
+import type {
+  RequestRefused,
+  Service,
+  ServiceUnavailable,
+  Withheld,
+} from "./contracts.ts";
 import { credentialOf } from "./credential-parts.ts";
 import { Credentials } from "./credentials.ts";
 import { Declared, declaredFor } from "./declared-entries.ts";
@@ -88,6 +93,7 @@ import { RedirectHost } from "./service-contract.ts";
 import { settings } from "./settings.ts";
 import { identityAddress } from "./sites.ts";
 import type { TokenStore } from "./token-store.ts";
+import { beforeUse } from "./token-use.ts";
 import { statusAttributes, traceWithoutUrl } from "./traced.ts";
 
 export interface ApiRequest {
@@ -1070,6 +1076,7 @@ const follow = Effect.fnUntraced(function* follow(
   token: Redacted.Redacted,
   request: ApiRequest,
   first: HttpClientRequest.HttpClientRequest,
+  leaving: Effect.Effect<void, RequestRefused | ServiceUnavailable>,
   /** The caller's own headers: a condition such as If-Match holds for the same request again. */
   said: Readonly<Record<string, string>>
 ) {
@@ -1124,6 +1131,9 @@ const follow = Effect.fnUntraced(function* follow(
         )
       : plain;
     const sent = yield* withBody(withCredential, request);
+    if (carried) {
+      yield* leaving;
+    }
     // Where a redirect led is the service's answer: a failure there says only that it was one.
     response = yield* manual(client.execute(sent)).pipe(
       Effect.mapError((failure) =>
@@ -1684,7 +1694,10 @@ export const send = Effect.fn("connect.send")(function* send(
   from: "request" | "identity-check" | "confirmation" = "request",
   limits?: LimitObserver,
   /** What has to happen right before the request leaves, or stops it: nothing was sent then. */
-  leaving: Effect.Effect<void, RequestRefused> = Effect.void
+  leaving: Effect.Effect<
+    void,
+    RequestRefused | ServiceUnavailable
+  > = Effect.void
 ) {
   const secrets = [token];
   const blank = [...filled, ...secretUser(service, token)];
@@ -1731,7 +1744,15 @@ export const send = Effect.fn("connect.send")(function* send(
     // redirect followed stop at the first response.
     const { at, carried, redirected, response } =
       redirects && from === "request" && request.redirects !== "none"
-        ? yield* follow(client, service, token, request, outgoing, sent)
+        ? yield* follow(
+            client,
+            service,
+            token,
+            request,
+            outgoing,
+            leaving,
+            sent
+          )
         : {
             at: url,
             carried: true,
@@ -2133,9 +2154,12 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   );
   // Once for the request, though a renewed credential sends it again.
   const env = yield* Effect.context<AccountsEnv | TokenStore>();
-  const leaving = yield* Effect.cached(
+  const once = yield* Effect.cached(
     takeOnce(service, record, filled.once).pipe(Effect.provide(env))
   );
+  // A retry or a redirect takes no input twice, but checks the choice each time.
+  const checkWay = beforeUse(record).pipe(Effect.provide(env));
+  const leaving = once.pipe(Effect.andThen(checkWay));
   const attempt = Effect.fnUntraced(function* attempt(used: Redacted.Redacted) {
     const response = yield* send(
       target,
@@ -2199,7 +2223,8 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       undefined,
       destination,
       service.identity?.from === "id_token" ? "confirmation" : "identity-check",
-      limits
+      limits,
+      checkWay
     ).pipe(
       // Swallowed on purpose: a failed identity check cannot confirm a refusal. The caller still gets the original response.
       Effect.option

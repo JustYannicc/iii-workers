@@ -25,6 +25,7 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { usesTools } from "./agents-way.ts";
 import type { Service } from "./contracts.ts";
 import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
 import { Credentials } from "./credentials.ts";
@@ -52,7 +53,10 @@ import {
   sameTarget,
 } from "./delivery-rules.ts";
 import type { SettingsRead, Target } from "./delivery-rules.ts";
+import { requestRefused } from "./failures.ts";
+import { suiteNameOf, say } from "./said.ts";
 import { atSite } from "./sites.ts";
+import { mayTakeOut } from "./token-use.ts";
 
 // A stock worker reads the token itself, so it is renewed this long before it runs out: longer
 // than the ten minutes between connect's checks.
@@ -173,9 +177,11 @@ export const ownToken = Effect.fn("connect.ownToken")(function* ownToken(
 ) {
   const token = yield* freshToken(given, record);
   const now = yield* storedAccount(record);
-  return Option.isSome(now) && sameAccount(now.value, record)
-    ? Option.some({ record: now.value, token })
-    : Option.none<{ record: AccountRecord; token: Redacted.Redacted }>();
+  if (Option.isNone(now) || !sameAccount(now.value, record)) {
+    return Option.none<{ record: AccountRecord; token: Redacted.Redacted }>();
+  }
+  yield* mayTakeOut(now.value);
+  return Option.some({ record: now.value, token });
 });
 
 /** Whether the account the page showed is still there; so it is where no page showed one. */
@@ -252,7 +258,7 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
     if (Option.isNone(token)) {
       return accountGone(service);
     }
-    return yield* handOver(
+    const why = yield* handOver(
       service,
       {
         ...shown,
@@ -264,6 +270,18 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
       record,
       token.value
     );
+    // Chosen while it was being handed over: whoever chose may have looked for deliveries before this
+    // one was there.
+    const kept = yield* deliveries.get(key);
+    if (Option.isSome(kept) && (yield* usesTools(record))) {
+      yield* takeBack(kept.value);
+      return yield* requestRefused(
+        say("tools.only-tools", {
+          service: suiteNameOf({ id: record.service }),
+        })
+      );
+    }
+    return why;
   }
 );
 
@@ -302,7 +320,9 @@ const deliverOne = Effect.fn("connect.deliver")(function* deliver(
     // Made anew under its name since: the person allowed the one that was there.
     isAnother(found, allowed) ||
     // Turned off for the account: its token is the whole sign-in's, and nobody uses it there now.
-    !Object.hasOwn(onOf(found.value), allowed.service)
+    !Object.hasOwn(onOf(found.value), allowed.service) ||
+    // Its agents use the service's own tools: who holds the token would go past them.
+    (yield* usesTools(found.value))
   ) {
     yield* takeBack(allowed);
     return;

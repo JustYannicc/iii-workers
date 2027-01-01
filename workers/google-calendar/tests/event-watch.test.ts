@@ -41,11 +41,16 @@ const Cursor = Schema.fromJsonString(
 const cursorOf = Schema.decodeUnknownSync(Cursor);
 
 const SINCE = "2026-12-10T10:00:00.000Z";
-const following = (token: string, account = "work", calendar = "primary") =>
+const following = (
+  token: string,
+  account = "work",
+  calendar = "primary",
+  phase = "following"
+) =>
   JSON.stringify({
     account,
     calendar,
-    phase: "sync",
+    phase,
     since: SINCE,
     token,
   });
@@ -85,6 +90,13 @@ const poll = (
   };
 };
 
+/** What every page is asked for, the first and any after it: no title, guest or place. */
+const ASKED = {
+  fields:
+    "updated,nextPageToken,nextSyncToken,items(id,status,created,updated,recurringEventId)",
+  maxResults: "2500",
+};
+
 test("the first poll reads every event, a page at a time, to find a sync token, and reports none", async () => {
   const first = poll(() => ({
     body: {
@@ -103,7 +115,7 @@ test("the first poll reads every event, a page at a time, to find a sync token, 
   assert.ok(done._tag === "Success");
   assert.deepEqual(done.success.changes, []);
   assert.equal(done.success.more, true);
-  assert.deepEqual(first.sent[0]?.query, { maxResults: "2500" });
+  assert.deepEqual(first.sent[0]?.query, ASKED);
   assert.equal(first.sent[0]?.path, "/calendar/v3/calendars/primary/events");
   const last = poll(
     () => ({ body: { items: [], nextSyncToken: "s1" }, status: 200 }),
@@ -111,15 +123,12 @@ test("the first poll reads every event, a page at a time, to find a sync token, 
   );
   const ended = await last.result;
   assert.ok(ended._tag === "Success");
-  assert.deepEqual(last.sent[0]?.query, {
-    maxResults: "2500",
-    pageToken: "p2",
-  });
+  assert.deepEqual(last.sent[0]?.query, { ...ASKED, pageToken: "p2" });
   assert.deepEqual(ended.success.changes, []);
   assert.equal(ended.success.more, false);
   // Google's own time, from the newest event it answered: never this worker's clock.
   assert.deepEqual(cursorOf(ended.success.cursor), {
-    phase: "sync",
+    phase: "following",
     since: "2026-12-09T08:00:00Z",
     token: "s1",
   });
@@ -161,7 +170,7 @@ test("following the token reports each event created, changed or cancelled, by i
   );
   const done = await result;
   assert.ok(done._tag === "Success");
-  assert.deepEqual(sent[0]?.query, { syncToken: "s1" });
+  assert.deepEqual(sent[0]?.query, { ...ASKED, syncToken: "s1" });
   assert.deepEqual(
     done.success.changes.map(({ calendar_event_id, kind }) => [
       calendar_event_id,
@@ -196,11 +205,26 @@ test("following the token reports each event created, changed or cancelled, by i
   });
   assert.ok(!JSON.stringify(done.success).includes("Private title"));
   assert.deepEqual(cursorOf(done.success.cursor), {
-    phase: "sync",
+    phase: "following",
     since: "2026-12-10T10:08:00Z",
     token: "s2",
   });
 });
+
+test.each(["sync", "full"])(
+  "a token from before the watch asked for fields (%s) is not followed: it starts again from now",
+  async (phase) => {
+    const { result, sent } = poll(
+      () => ({ body: { items: [], nextSyncToken: "s9" }, status: 200 }),
+      following("s1", "work", "primary", phase)
+    );
+    const done = await result;
+    assert.ok(done._tag === "Success");
+    assert.deepEqual(sent[0]?.query, ASKED);
+    assert.equal(done.success.restarted, "token_dropped");
+    assert.equal(cursorOf(done.success.cursor).token, "s9");
+  }
+);
 
 test("a token Google dropped (410) starts reading every event again; other refusals back off", async () => {
   const gone = await poll(
@@ -212,7 +236,7 @@ test("a token Google dropped (410) starts reading every event again; other refus
   assert.equal(gone.success.more, true);
   assert.equal(gone.success.restarted, "token_dropped");
   assert.deepEqual(cursorOf(gone.success.cursor), {
-    phase: "full",
+    phase: "reading",
     since: "2026-12-10T10:00:00.000Z",
   });
   const limited = await poll(

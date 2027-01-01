@@ -108,6 +108,7 @@ import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import { hasSite } from "./sites.ts";
 import { accountOf, keyName, secretRef } from "./token-store.ts";
+import { TokenUseNow } from "./token-use.ts";
 
 export type Checked = typeof AccountStatus.Type | "unreachable";
 
@@ -547,7 +548,11 @@ const askService = Effect.fn("connect.check")(function* askService(
           undefined,
           "identity-check"
         )
-  ).pipe(Effect.provideService(CheckingAccount, true), Effect.result);
+  ).pipe(
+    Effect.provideService(CheckingAccount, true),
+    Effect.provideService(TokenUseNow, { for: "connect" }),
+    Effect.result
+  );
   const at = yield* now;
   if (answer._tag === "Failure") {
     const { failure } = answer;

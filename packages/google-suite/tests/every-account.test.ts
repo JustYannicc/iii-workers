@@ -310,7 +310,8 @@ test("with no account for the service and none listed as default, it asks withou
 });
 
 test("a question for the person is the caller's failure, whatever the other accounts answered", async () => {
-  const question = new QuestionOpen({ number: 7, service: "Gmail" });
+  const number = `q_${"7".repeat(32)}`;
+  const question = new QuestionOpen({ number, service: "Gmail" });
   const { result } = await run(
     [account("personal", ["gmail"]), account("work", ["gmail"])],
     (name) =>
@@ -318,5 +319,5 @@ test("a question for the person is the caller's failure, whatever the other acco
   );
   assert.ok(result._tag === "Failure");
   assert.ok(result.failure instanceof QuestionOpen);
-  assert.equal(result.failure.number, 7);
+  assert.equal(result.failure.number, number);
 });

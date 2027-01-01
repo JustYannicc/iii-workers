@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import type { Schema } from "effect";
 import { test } from "vitest";
 
-import { differences, readList, snapshotOf } from "./tool-schemas-reduce.ts";
+import {
+  differenceReport,
+  differences,
+  readList,
+  snapshotOf,
+} from "./tool-schemas-reduce.ts";
 
 const URL_OF = "https://tools.example.com/mcp/v1";
 const listing = (inputSchema: typeof Schema.Json.Type, more = {}) =>
@@ -83,4 +88,13 @@ test("where a live list differs is said by place", () => {
     `${at}/properties/to: new`,
     `${at}/required: changed`,
   ]);
+});
+
+test("a difference names the day Google published lists were read", () => {
+  const changed = ["Drive lists a new tool"];
+  assert.equal(differenceReport("2026-12-30", []), "");
+  assert.equal(
+    differenceReport("2026-12-30", changed),
+    "Google tool table based on lists read on 2026-12-30.\nDrive lists a new tool\n"
+  );
 });

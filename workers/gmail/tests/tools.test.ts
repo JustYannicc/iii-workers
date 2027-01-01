@@ -62,6 +62,28 @@ const byTools = (given = answer, names: readonly string[] = []) => {
   return { ...stand, run, toApi };
 };
 
+test("a search over two accounts goes each account's own way", async () => {
+  const stand = toolStandIn({ answer, published, tools });
+  const { run, sent: toApi } = gmail(
+    ({ path }) => (path.endsWith("/messages") ? ok({ messages: [] }) : ok({})),
+    {
+      accounts: [account("home"), account("work")],
+      door: stand.door,
+      onTools: ["work"],
+    }
+  );
+  const found = await run(call(searchMessages, { query: "lunch" }));
+  assert.ok(Result.isSuccess(found));
+  assert.deepEqual(
+    [...new Set(stand.sent.map((each) => each.account))],
+    ["work"]
+  );
+  assert.deepEqual(
+    toApi.map((each) => each.account),
+    ["home"]
+  );
+});
+
 test("both functions go to the API and call no tool, as shipped", async () => {
   const { door, sent } = toolStandIn({
     answer,

@@ -21,8 +21,8 @@ export class Questions extends Context.Service<
   Questions,
   {
     /** Shows it to the person, and answers the number it waits under. */
-    readonly ask: (question: ToolQuestion) => Effect.Effect<number>;
+    readonly ask: (question: ToolQuestion) => Effect.Effect<string>;
     /** What the person chose, handed out once, or that they have not yet. */
-    readonly take: (number: number) => Effect.Effect<string>;
+    readonly take: (number: string) => Effect.Effect<string>;
   }
 >()("connect/Questions") {}

@@ -101,6 +101,9 @@ const RULE = "user:a.b+c@example.com";
 
 const V3 = "/calendar/v3";
 const MINE_AT = `${V3}/calendars/a.b%2Bc%40example.com`;
+/** What a watch asks for: nothing of an event but that it changed. */
+const WATCHED =
+  "fields=updated%2CnextPageToken%2CnextSyncToken%2Citems%28id%2Cstatus%2Ccreated%2Cupdated%2CrecurringEventId%29&maxResults=2500";
 const GROUP_AT = `${V3}/calendars/${encodeURIComponent(GROUP)}`;
 const HOLIDAY_AT = `${V3}/calendars/en.usa%23holiday%40example.net`;
 
@@ -564,12 +567,12 @@ const cases: readonly Case[] = [
   [
     "the first poll of a watched calendar",
     call(pollOnce, { label: "team" }),
-    [`GET ${MINE_AT}/events?maxResults=2500`],
+    [`GET ${MINE_AT}/events?${WATCHED}`],
   ],
   [
     "the first poll of a watched calendar whose id has a slash",
     call(pollOnce, { label: "odd" }),
-    [`GET ${V3}/calendars/Q3%20plan%2Fdraft/events?maxResults=2500`],
+    [`GET ${V3}/calendars/Q3%20plan%2Fdraft/events?${WATCHED}`],
   ],
   [
     "reading a calendar",

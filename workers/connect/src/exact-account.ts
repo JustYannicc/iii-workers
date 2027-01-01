@@ -22,6 +22,7 @@ import { wrongDoor } from "./secret-answers.ts";
 import { serviceForRequest, whyNotSent } from "./service-for-request.ts";
 import { atSite } from "./sites.ts";
 import { accountByIdForRead } from "./steps-accounts.ts";
+import { withAgentsWay } from "./token-use.ts";
 
 const refuse = Effect.fnUntraced(function* refuse(why: string) {
   const log = yield* EvlogLogger;
@@ -121,6 +122,8 @@ export const getAccountByIdLive = implement(getAccountById, (input) =>
   Effect.gen(function* getAccountByIdHandler() {
     const log = yield* EvlogLogger;
     log.set({ connect: { exact: true, service: input.service } });
-    return yield* accountByIdForRead(input.service, input.account_id);
+    return yield* withAgentsWay(
+      yield* accountByIdForRead(input.service, input.account_id)
+    );
   })
 );

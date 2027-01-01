@@ -9,9 +9,14 @@
 // only be read.
 // Reference: https://developers.google.com/youtube/v3/docs
 import { defineService, suites } from "connect/service";
+import { functionsOf } from "google-suite";
 
 /** The Data API's address; every path below starts with it. */
 export const API = "/youtube/v3";
+
+const of = functionsOf("youtube", async () => await import("./contracts.ts"), [
+  "youtube::on-upload::poll",
+]);
 
 export const service = defineService(
   suites.google({
@@ -28,7 +33,8 @@ export const service = defineService(
     name: "YouTube",
     // See the account's subscriptions, playlists, likes and channel; search.
     scopes: ["https://www.googleapis.com/auth/youtube.readonly"],
-  })
+  }),
+  { withoutTool: { allBut: [], of } }
 );
 
 export const manage = defineService(
@@ -48,5 +54,6 @@ export const manage = defineService(
     // subscribe and unsubscribe. The narrower `youtube` would do for these; force-ssl adds
     // comments and captions, so nobody signs in again once those are built.
     scopes: ["https://www.googleapis.com/auth/youtube.force-ssl"],
-  })
+  }),
+  { withoutTool: { allBut: [], of } }
 );

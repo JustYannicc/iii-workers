@@ -2,6 +2,8 @@
 // suite: one Google sign-in serves Gmail, Drive and any other Google service a person turns on.
 import { defineService, suites } from "connect/service";
 
+import { WITHOUT_TOOL } from "./without-tool.ts";
+
 const google = suites.google({
   limits: {
     // The account's storage, which Drive shares with Gmail and Photos: the one figure a Google
@@ -41,13 +43,16 @@ const google = suites.google({
   withhold: [{ fields: ["jwt"], path: "/drive/v3/files/generateCseToken" }],
 });
 
-export const service = defineService({
-  ...google,
-  api: {
-    ...google.api,
-    // Part of a file: a request may ask for a byte range, and the answer says which bytes it is.
-    // date: Google's own time, from which the file event tells new files from old ones.
-    pass_headers: ["content-range", "date"],
-    send_headers: ["range"],
+export const service = defineService(
+  {
+    ...google,
+    api: {
+      ...google.api,
+      // Part of a file: a request may ask for a byte range, and the answer says which bytes it is.
+      // date: Google's own time, from which the file event tells new files from old ones.
+      pass_headers: ["content-range", "date"],
+      send_headers: ["range"],
+    },
   },
-});
+  { withoutTool: WITHOUT_TOOL }
+);
