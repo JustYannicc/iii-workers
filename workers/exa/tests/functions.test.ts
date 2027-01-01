@@ -75,6 +75,7 @@ test("a search sends the query with the settings' defaults and keeps the contrac
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     cost_dollars: 0.005,
+    more: false,
     results: [
       {
         highlights: ["Rust's borrow checker"],
@@ -131,6 +132,7 @@ test("a deep search asking for text passes every filter and returns Exa's synthe
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     results: [{ text: "Full text", title: "C", url: "https://example.com/c" }],
+    more: false,
     synthesis: "Three vendors lead.",
   });
 });
@@ -416,4 +418,28 @@ test("a search that names no number stays under the limit instead of failing", a
     ),
     [{ numResults: 3 }]
   );
+});
+
+test("a full search and a page at the text budget warn independently", async () => {
+  const url = "https://example.com/a";
+  const response = {
+    body: { results: [{ text: "x".repeat(100), url }] },
+    status: 200,
+  };
+  const found = await exaWith(response).run(
+    call(search, {
+      contents: "text",
+      max_characters: 100,
+      query: "posts",
+      results: 1,
+    })
+  );
+  assert.ok(found._tag === "Success");
+  assert.equal(found.success.more, true);
+  assert.equal(found.success.results[0]?.text_possibly_cut_off, true);
+  const read = await exaWith(response, { pageCharacters: 100 }).run(
+    call(readPages, { urls: [url] })
+  );
+  assert.ok(read._tag === "Success");
+  assert.equal(read.success.pages[0]?.text_possibly_cut_off, true);
 });
