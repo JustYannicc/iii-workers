@@ -23,12 +23,13 @@ try {
   await new Promise((d) => web.listen(WEB, '127.0.0.1', d))
   start('ide', process.env.TRY_IDE, ['--config', process.env.TRY_CONFIG, '--url', URL_])
   iii = registerWorker(URL_, { workerName: 'n15-try', otel: { enabled: false } })
-  iii.registerFunction('try::out', async (e) => { out += e.data ? Buffer.from(e.data, 'base64').toString() : ''; return {} })
+  const OUT = 'iii::shell-ui::pty-output::console-0f8fad5b-d9cb-469f-a165-70867728950e'
+  iii.registerFunction(OUT, async (e) => { out += e.data ? Buffer.from(e.data, 'base64').toString() : ''; return {} })
   let out = ''
   const call = (function_id, payload, timeoutMs = 20000) => iii.call({ function_id, payload, timeoutMs })
   const tabs = async () => (await call('browser::sessions::list', {})).sessions
   await until('the browser answers', tabs); await until('the ide answers', () => call('shell::pty::sessions', {}))
-  const open = (more = {}) => call('shell::pty::open', { cwd: dir, cols: 100, rows: 30, output_function_id: 'try::out', ...more })
+  const open = (more = {}) => call('shell::pty::open', { cwd: dir, cols: 100, rows: 30, output_function_id: OUT, ...more })
   const type = (t, data) => call('shell::pty::write', { session_id: t.session_id, access_key: t.access_key, data: Buffer.from(data).toString('base64') })
   const told = (name) => until(name, async () => existsSync(`${dir}/${name}.rc`) && { text: readFileSync(`${dir}/${name}.txt`, 'utf8'), rc: readFileSync(`${dir}/${name}.rc`, 'utf8').trim() })
 

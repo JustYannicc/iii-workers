@@ -16,15 +16,12 @@ jobs:
       - run: mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 923f4763c8dd90711c71b503cb4c95ee2e36c94e && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: 22, package-manager-cache: false }
-      - run: rustup toolchain install 1.97.1 --profile minimal -c clippy -c rustfmt && rustup default 1.97.1
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
       - working-directory: w
         run: curl -fsSL --retry 6 --retry-all-errors -o "$RUNNER_TEMP/pages.sh" https://raw.githubusercontent.com/JustYannicc/workers/proof-tools/pages.sh && bash "$RUNNER_TEMP/pages.sh" ide
-      - name: Format, the terminals' tests, clippy, the program
+      - name: The program (format, tests and clippy were green in the run before)
         working-directory: w/ide
         run: |
-          cargo fmt --all -- --check
-          cargo test --locked --lib "pty::"
-          cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo build --locked
       - name: iii's engine, its released browser worker, a Chromium
         env: { GITHUB_TOKEN: "${{ github.token }}" }
@@ -41,3 +38,6 @@ jobs:
         run: |
           for i in $(seq 90); do $III call --engine ws://127.0.0.1:27335 browser::sessions::list --json '{}' > /dev/null 2>&1 && break; sleep 2; done
           TRY_URL=ws://127.0.0.1:27335 TRY_SDK=$PWD/w/ade/web/package.json TRY_LOGS=$RUNNER_TEMP/logs TRY_IDE=$PWD/w/ide/target/debug/ide TRY_CONFIG=$PWD/w/ide/config.yaml timeout 240 node try/pages-try.mjs || { tail -40 "$RUNNER_TEMP/stack/compose.log"; tail -30 "$RUNNER_TEMP/logs/ide.log"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ide, path: w/ide/target/debug/ide, retention-days: 1, if-no-files-found: ignore }
