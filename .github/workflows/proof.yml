@@ -16,12 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: 4a219d1b21725444131f8bf23b380e389262ac3a, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness Clippy and format", commit: 4a219d1b21725444131f8bf23b380e389262ac3a, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "provider-claude-code tests", commit: 4a219d1b21725444131f8bf23b380e389262ac3a, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "provider-claude-code Clippy and format", commit: 4a219d1b21725444131f8bf23b380e389262ac3a, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "acp-client tests, #3471", commit: 8e77400ee5c19da01744b6685cdca914ed1b1ca7, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "acp-client Clippy and format, #3471", commit: 8e77400ee5c19da01744b6685cdca914ed1b1ca7, folder: acp-client, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness tests", commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness Clippy and format", commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "provider-claude-code tests", commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "provider-claude-code Clippy and format", commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20, folder: provider-claude-code, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "acp-client tests, #3471", commit: 0d32d59769bfb29eb2b7ab16ec274f102ae2c934, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "acp-client Clippy and format, #3471", commit: 0d32d59769bfb29eb2b7ab16ec274f102ae2c934, folder: acp-client, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
@@ -55,8 +55,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { worker: provider-claude-code, commit: 4a219d1b21725444131f8bf23b380e389262ac3a }
-          - { worker: acp-client, commit: 8e77400ee5c19da01744b6685cdca914ed1b1ca7 }
+          - { worker: provider-claude-code, commit: 385c3302be6a62fac2f21b5feeeba112a5f1ea20 }
+          - { worker: acp-client, commit: 0d32d59769bfb29eb2b7ab16ec274f102ae2c934 }
     name: "${{ matrix.worker }} end to end, the harness away for 20 seconds included"
     runs-on: ubuntu-24.04
     env:
