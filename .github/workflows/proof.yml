@@ -46,13 +46,14 @@ jobs:
           ( cd "$RUNNER_TEMP/stack" && env -u III_URL -u III_ENGINE_WS_URL -u III_ENGINE_URL "$iii" compose --up -f worker-compose.yaml > compose.log 2>&1 ) & up=$!
           for w in $workers; do
             for _ in $(seq 150); do
-              there=$(find "$HOME/.iii/compose/packages" -maxdepth 2 -type f -path "*/$w-[0-9]*/$w" 2>/dev/null | head -1)
+              there=$(find "$HOME/.iii/compose/packages" -maxdepth 2 -type f -path "*/$w-[0-9]*-x86_64-*/$w" ! -path "*.unpacking-*" 2>/dev/null | head -1)
               [ -n "$there" ] && break; sleep 2
             done
             [ -n "$there" ] || { echo "no released $w"; tail -40 "$RUNNER_TEMP/stack/compose.log"; exit 1; }
             ln -s "$there" "$bin/$w"; echo "$w $there"
           done
           sleep 5; pkill -TERM -P "$up" || true; kill "$up" || true; sleep 5
+          for w in $workers; do [ -x "$bin/$w" ] || { echo "$w is gone: $(readlink "$bin/$w")"; exit 1; }; done
           echo "III_WORKERS_DIR=$bin" >> "$GITHUB_ENV"
       - name: The kit
         if: matrix.part != 'acp-client'
