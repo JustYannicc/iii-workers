@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: be469a7ebde7b7c9da55fd6e453f7067209c09fb
+  COMMIT: a5de8b3e146d1e1e9130893b3efb1cea10472223
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: be469a7ebde7b7c9da55fd6e453f7067209c09fb, workers: harness }
-          - { commit: be469a7ebde7b7c9da55fd6e453f7067209c09fb, workers: llm-router }
-          - { commit: be469a7ebde7b7c9da55fd6e453f7067209c09fb, workers: harness-tui }
-          - { commit: be469a7ebde7b7c9da55fd6e453f7067209c09fb, workers: voice }
+          - { commit: a5de8b3e146d1e1e9130893b3efb1cea10472223, workers: harness }
+          - { commit: a5de8b3e146d1e1e9130893b3efb1cea10472223, workers: llm-router }
+          - { commit: a5de8b3e146d1e1e9130893b3efb1cea10472223, workers: harness-tui }
+          - { commit: a5de8b3e146d1e1e9130893b3efb1cea10472223, workers: voice }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
