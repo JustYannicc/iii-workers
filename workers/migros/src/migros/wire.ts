@@ -171,10 +171,12 @@ export const toProductDetail = (
 /** The products a search found, best first; without `items` when it found none. */
 export const SearchAnswer = Schema.Struct({
   items: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Unknown))),
+  numberOfProducts: Schema.optionalKey(Schema.Unknown),
 });
 /** What is on offer. A list without its `items` is an answer not seen, never an empty one. */
 export const OffersAnswer = Schema.Struct({
   items: Schema.Array(Schema.Unknown),
+  numberOfItems: Schema.optionalKey(Schema.Unknown),
 });
 export const SearchHit = Schema.Struct({
   id: Schema.Int,

@@ -21,6 +21,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 ## When to Use
 
 - A person wants "the usual": `migros::list::list`, then `migros::list::to-cart`, or `migros::order::list` and `migros::order::reorder` for a past order.
+- When search, offers or favourites say `mayHaveMore`, tell the person there may be more. For search and offers, say how many products were `looked` at and report any `unreadable` hits or cards, even when the list is empty.
 - A person names things to buy: `migros::product::search`, then `migros::cart::add` with the product's id.
 - A person asks what is in the cart, or wants it changed: `migros::cart::view`, `migros::cart::set` (0 removes), `migros::cart::substitute` for what happens if something is missing on the day.
 - A person asks when Migros can deliver: `migros::slot::list`, with their postcode as `zip`, or with their account for the fees.

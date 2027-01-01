@@ -1,6 +1,6 @@
 // The catalogue, read signed out as any visitor would: a search gives product ids, and the shop's
 // product cards give their online price, size, offer and availability.
-import { Array as Arr, Clock, Effect, Schema } from "effect";
+import { Array as Arr, Clock, Effect, Option, Schema } from "effect";
 import { implement } from "iii-effect";
 
 import {
@@ -13,6 +13,7 @@ import {
 import { ask, noteOn } from "./migros/client.ts";
 import { routes } from "./migros/routes.ts";
 import {
+  given,
   OffersAnswer,
   readEach,
   SearchAnswer,
@@ -79,36 +80,62 @@ export const productsWith = (ids: readonly number[]) =>
     };
   });
 
+/** How many there are in all, when the shop's answer says so in a way that can be read. */
+const totalOf = Schema.decodeUnknownOption(
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+);
+
 /** The products a list of the shop's names, best first: the ids in its answer, then their cards. */
 const productsOf = (
   list: ShopRequest,
   items: readonly unknown[],
-  most: number
+  most: number,
+  total: Option.Option<number>
 ) =>
   Effect.gen(function* listed() {
     const hits = yield* readable(SearchHit, items, list);
     const ids = hits.read
       .flatMap(({ id, type }) => (type === "PRODUCT" ? [id] : []))
       .slice(0, most);
-    if (ids.length === 0) {
-      yield* found({ results: 0, unread: hits.unread });
-      return [];
-    }
     const cards = yield* productsWith(ids);
     const unknown = unknownBadges(cards.read);
     yield* found({
       results: cards.read.length,
       unread: hits.unread + cards.unread,
-      ...(unknown.length === 0 ? {} : { unknown_badges: unknown }),
+      ...given("unknown_badges", unknown.length === 0 ? undefined : unknown),
     });
-    return cards.read.map(toProduct);
+    const looked = cards.read.length;
+    const unreadable = {
+      cards: Math.max(cards.unread, ids.length - looked),
+      hits: hits.unread,
+    };
+    // Without a total that can be read, a full page may be only the first.
+    const more = Option.match(total, {
+      onNone: () => items.length >= most,
+      onSome: (all) => all > ids.length,
+    });
+    return {
+      looked,
+      mayHaveMore:
+        more ||
+        items.length > most ||
+        unreadable.cards > 0 ||
+        unreadable.hits > 0,
+      products: cards.read.map(toProduct),
+      unreadable,
+    };
   });
 
 const searched = (query: string, most: number) =>
   Effect.gen(function* search() {
     const request = routes.search(query, most);
-    const { items } = yield* ask(request, SearchAnswer);
-    return yield* productsOf(request, items ?? [], most);
+    const { items, numberOfProducts } = yield* ask(request, SearchAnswer);
+    return yield* productsOf(
+      request,
+      items ?? [],
+      most,
+      totalOf(numberOfProducts)
+    );
   });
 
 export const searchProductsLive = implement(
@@ -116,7 +143,7 @@ export const searchProductsLive = implement(
   ({ limit, query }) =>
     Effect.gen(function* searching() {
       const most = limit ?? (yield* settings.get).searchLimit;
-      return { products: yield* searched(query, most) };
+      return yield* searched(query, most);
     })
 );
 
@@ -147,26 +174,40 @@ const LOOKED_THROUGH = 100;
 const listed = (most: number) =>
   Effect.gen(function* list() {
     const request = routes.offers(most);
-    const { items } = yield* ask(request, OffersAnswer);
-    const products = yield* productsOf(request, items, most);
-    return products.length === 0
+    const { items, numberOfItems } = yield* ask(request, OffersAnswer);
+    const answer = yield* productsOf(
+      request,
+      items,
+      most,
+      totalOf(numberOfItems)
+    );
+    return answer.products.length === 0
       ? yield* new UnexpectedAnswer({
           reason: "the shop's list of offers names no product",
           route: `${request.method} ${request.path}`,
         })
-      : products;
+      : answer;
+  });
+
+const matchingOffers = (query: string, most: number) =>
+  Effect.gen(function* matching() {
+    const answer = yield* searched(query, LOOKED_THROUGH);
+    const offers = answer.products.filter(({ offer }) => offer !== undefined);
+    return {
+      ...answer,
+      mayHaveMore: answer.mayHaveMore || offers.length > most,
+      products: offers.slice(0, most),
+    };
   });
 
 export const listOffersLive = implement(listOffers, ({ limit, query }) =>
   Effect.gen(function* offers() {
     const most = limit ?? (yield* settings.get).searchLimit;
-    const products =
+    const answer =
       query === undefined
         ? yield* listed(most)
-        : (yield* searched(query, LOOKED_THROUGH))
-            .filter(({ offer }) => offer !== undefined)
-            .slice(0, most);
-    yield* found({ offers: products.length });
-    return { products };
+        : yield* matchingOffers(query, most);
+    yield* found({ offers: answer.products.length });
+    return answer;
   })
 );

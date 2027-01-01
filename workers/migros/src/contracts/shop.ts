@@ -26,6 +26,25 @@ const limit = optional(
   "Most products to return; the searchLimit setting (20) unless given."
 );
 
+const Catalogue = Schema.Struct({
+  looked: Schema.Int.annotate({
+    description:
+      "How many product cards were read, before picking out offers or limiting the answer.",
+  }),
+  mayHaveMore: Schema.Boolean.annotate({
+    description:
+      "When true, say how many products were looked at. More may match, even if none are listed here.",
+  }),
+  products: Schema.Array(Product),
+  unreadable: Schema.Struct({
+    cards: Schema.Int,
+    hits: Schema.Int,
+  }).annotate({
+    description:
+      "Say how many search hits could not be read and how many product cards were missing or unreadable.",
+  }),
+});
+
 export const searchProducts = defineFunction({
   ...readOnly,
   description:
@@ -38,7 +57,7 @@ export const searchProducts = defineFunction({
       description: "What to look for, such as oat milk or M-Budget pasta.",
     }),
   }),
-  output: Schema.Struct({ products: Schema.Array(Product) }),
+  output: Catalogue,
 });
 
 export const ProductDetail = Schema.Struct({
@@ -79,7 +98,7 @@ export const listOffers = defineFunction({
       "Only offers the shop's search finds for this, such as Käse. The shop searches in German."
     ),
   }),
-  output: Schema.Struct({ products: Schema.Array(Product) }),
+  output: Catalogue,
 });
 
 export const listFavourites = defineFunction({
@@ -89,7 +108,13 @@ export const listFavourites = defineFunction({
   error: Failure,
   id: "migros::favourite::list",
   input: Schema.Struct({ account, limit }),
-  output: Schema.Struct({ products: Schema.Array(Product) }),
+  output: Schema.Struct({
+    mayHaveMore: Schema.Boolean.annotate({
+      description:
+        "When true, the favourites filled the requested limit. Tell the person there may be more.",
+    }),
+    products: Schema.Array(Product),
+  }),
 });
 
 export const ShoppingList = Schema.Struct({
